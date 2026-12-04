@@ -1,0 +1,10 @@
+[package]
+name = "vending-driver"
+version = "0.1.0"
+edition = "2021"
+description = "Lets the vending machine rulebook check the real vending machine."
+publish = false
+
+[dependencies]
+reglur-driver = { path = "../../../../rust/reglur-driver" }
+vending = { path = "../vending" }

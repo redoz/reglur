@@ -1,0 +1,6 @@
+name = "reglur"
+version = "0.1.0"
+defaultTargets = ["Reglur"]
+
+[[lean_lib]]
+name = "Reglur"

@@ -1,0 +1,46 @@
+{
+  "reglur": 1,
+  "rulebook": "token on a line",
+  "fingerprint": "token-1",
+  "actions": [
+    {"name": "rename",
+     "inputs": [{"name": "type", "type": "string"},
+                {"name": "nickName", "type": {"option": "string"}}]},
+    {"name": "move",
+     "inputs": [{"name": "by", "type": "int"},
+                {"name": "path", "type": {"list": {"ref": "Direction"}}}]},
+    {"name": "reset", "inputs": []}
+  ],
+  "returned": {"ref": "Outcome"},
+  "announced": {"ref": "Event"},
+  "observers": [
+    {"name": "statusLine", "shownAs": "the \"status\" line", "slow": false,
+     "view": {"ref": "Status"}},
+    {"name": "fullAudit", "shownAs": "the full audit", "slow": true,
+     "view": {"ref": "Audit"}}
+  ],
+  "types": {
+    "Direction": {"choice": [{"name": "north", "fields": []},
+                             {"name": "southEast", "fields": []}]},
+    "Outcome": {"choice": [
+      {"name": "done", "fields": []},
+      {"name": "movedTo",
+       "fields": [{"name": "position", "type": "int"},
+                  {"name": "via", "type": {"list": {"ref": "Direction"}}}]},
+      {"name": "refused",
+       "fields": [{"name": "match", "type": {"option": {"ref": "Direction"}}}]}
+    ]},
+    "Event": {"choice": [
+      {"name": "renamed",
+       "fields": [{"name": "from", "type": "string"}, {"name": "to", "type": "string"}]},
+      {"name": "wasReset", "fields": []}
+    ]},
+    "Status": {"record": [{"name": "type", "type": "string"},
+                          {"name": "nickName", "type": {"option": "string"}},
+                          {"name": "position", "type": "int"},
+                          {"name": "isHome", "type": "bool"}]},
+    "Audit": {"record": [{"name": "status", "type": {"ref": "Status"}},
+                         {"name": "moves", "type": "nat"},
+                         {"name": "trail", "type": {"list": {"list": {"ref": "Direction"}}}}]}
+  }
+}

@@ -1,0 +1,179 @@
+import Lean
+import Reglur.Definition
+import Reglur.Sugar.Registry
+
+/-!
+# A rulebook's vocabulary, for the tools that write drivers
+
+A driver never learns the rules. It learns the vocabulary: which actions there
+are and what they take, what can be handed back and announced, and what each
+observer sees. This file works that out from a rulebook's types and writes it
+as JSON. `docs/vocabulary.md` describes the result.
+
+It also derives `Lean.ToJson` for the types involved that lack it, so that the
+author does not have to.
+-/
+
+namespace Reglur.Sugar
+
+open Lean Elab Command Meta
+
+/-! ## Deriving what is missing -/
+
+def hasToJson (type : Expr) : MetaM Bool := do
+  try
+    return (← synthInstance? (← mkAppM ``Lean.ToJson #[type])).isSome
+  catch _ =>
+    return false
+
+/-- The types of the parts a value of this type is made of, when it is a
+structure or a choice between cases that the author declared. -/
+def partsOf (type : Expr) : MetaM (Option (Name × Array Expr)) := do
+  let type ← whnfR type
+  let .const name _ := type.getAppFn | return none
+  let some (.inductInfo info) := (← getEnv).find? name | return none
+  let parameters := type.getAppArgs.extract 0 info.numParams
+  let mut parts : Array Expr := #[]
+  for constructor in info.ctors do
+    let constructorType ← instantiateForall (← getConstInfo constructor).type parameters
+    let fields ← forallTelescope constructorType fun fields _ =>
+      fields.filterMapM fun field => do
+        let fieldType ← inferType field
+        return if fieldType.hasFVar then none else some fieldType
+    parts := parts ++ fields
+  return some (name, parts)
+
+/-- Make sure values of this type can be written as JSON, deriving `ToJson`
+for it and for what it is made of where that is missing. -/
+partial def ensureToJson (type : Expr) : StateT (Array Name) CommandElabM Unit := do
+  if ← liftTermElabM (hasToJson type) then return
+  let some (name, parts) ← liftTermElabM (partsOf type) | return
+  if (← get).contains name then return
+  modify (·.push name)
+  for part in parts do
+    ensureToJson part
+  unless ← liftTermElabM (hasToJson type) do
+    elabCommand (← `(deriving instance Lean.ToJson for $(mkCIdent name)))
+
+/-! ## Describing the types -/
+
+/-- The types described so far: the name a driver knows each by, the type, and
+its description. -/
+abbrev DescribeM := StateRefT (Array (String × Expr × Json)) MetaM
+
+/-- The name a driver knows a type by: `Coins`, or `PerResourceOfSlots` for
+`PerResource Slots`. -/
+partial def labelOf (type : Expr) : MetaM String := do
+  let type ← whnfR type
+  let .const name _ := type.getAppFn
+    | throwError "a driver cannot be told about `{type}`"
+  let mut label := name.getString!
+  let arguments := type.getAppArgs
+  unless arguments.isEmpty do
+    label := label ++ "Of"
+    for argument in arguments do
+      label := label ++ (← labelOf argument)
+  return label
+
+partial def describe (type : Expr) : DescribeM Json := do
+  let type ← whnfR type
+  match type.getAppFnArgs with
+  | (``Nat, #[]) => return Json.str "nat"
+  | (``Int, #[]) => return Json.str "int"
+  | (``String, #[]) => return Json.str "string"
+  | (``Bool, #[]) => return Json.str "bool"
+  | (``List, #[item]) | (``Array, #[item]) => return Json.mkObj [("list", ← describe item)]
+  | (``Option, #[item]) => return Json.mkObj [("option", ← describe item)]
+  | (name, arguments) =>
+    let some (.inductInfo info) := (← getEnv).find? name
+      | throwError "a driver cannot be told about `{type}`: it is not made of structures, \
+          choices, lists, optional values, numbers, text and booleans"
+    let label ← labelOf type
+    match (← get).find? (·.1 == label) with
+    | some (_, known, _) =>
+      unless ← isDefEq known type do
+        throwError "two different types would both be called `{label}` in a driver"
+    | none =>
+      modify (·.push (label, type, Json.null))
+      let parameters := arguments.extract 0 info.numParams
+      let cases ← info.ctors.toArray.mapM fun constructor => do
+        let constructorType ← instantiateForall (← getConstInfo constructor).type parameters
+        let fields ← forallTelescope constructorType fun fields _ => fields.mapM fun field => do
+          let declaration ← field.fvarId!.getDecl
+          if declaration.userName.hasMacroScopes then
+            throwError "every part of `{constructor}` needs a name, so that a driver can \
+              tell them apart"
+          if declaration.userName.toString.endsWith "?" then
+            throwError "the part `{declaration.userName}` of `{constructor}` has a name ending \
+              in `?`, which Lean writes as JSON in a way of its own: name it without the `?`"
+          return Json.mkObj [("name", declaration.userName.toString),
+                             ("type", ← describe declaration.type)]
+        return (constructor.getString!, fields)
+      let description :=
+        if isStructure (← getEnv) name then
+          Json.mkObj [("record", Json.arr cases[0]!.2)]
+        else
+          Json.mkObj [("choice", Json.arr (cases.map fun (caseName, fields) =>
+            Json.mkObj [("name", caseName), ("fields", Json.arr fields)]))]
+      modify fun described => described.map fun entry =>
+        if entry.1 == label then (label, type, description) else entry
+    return Json.mkObj [("ref", label)]
+
+/-- The world an observer watches and what it sees, read from its type. -/
+def observerTypes (observer : Name) : MetaM (Name × Expr) := do
+  let (``Reglur.Observer, #[world, view]) :=
+      (← whnfR (← getConstInfo observer).type).getAppFnArgs
+    | throwError "`@[observer]` goes on a definition of type `Reglur.Observer World View`"
+  let .const worldName _ := world
+    | throwError "the world the observer `{observer}` watches has no name"
+  return (worldName, view)
+
+/-- What an action hands back and what it announces, read from `perform`. -/
+def outcomeTypes (declared : Declared) : MetaM (Expr × Expr) := do
+  forallTelescope (← getConstInfo declared.perform).type fun _ result => do
+    let (``Reglur.Outcome, #[_, returned, announced]) := (← whnfR result).getAppFnArgs
+      | throwError "`{declared.perform}` does not give back a `Reglur.Outcome`"
+    return (returned, announced)
+
+/-- The whole vocabulary of a rulebook, as JSON. -/
+def describeRulebook (title : String) (declared : Declared) (observers : Array Name) :
+    MetaM Json := do
+  let (returned, announced) ← outcomeTypes declared
+  let work : DescribeM Json := do
+    let actionLabel := declared.action.getString!
+    discard <| describe (mkConst declared.action)
+    let some (_, _, actionDescription) := (← get).find? (·.1 == actionLabel)
+      | throwError "`{declared.action}` could not be described"
+    modify (·.filter (·.1 != actionLabel))
+    let .ok (.arr actionCases) := actionDescription.getObjVal? "choice"
+      | throwError "`{declared.action}` is not a choice between actions"
+    let actions := actionCases.map fun (entry : Json) =>
+      Json.mkObj [("name", entry.getObjValD "name"), ("inputs", entry.getObjValD "fields")]
+    let returnedType ← describe returned
+    let announcedType ← if (← whnfR announced).isConstOf ``Reglur.Silent then pure Json.null
+      else describe announced
+    let observerDescriptions ← observers.mapM fun observer => do
+      let (_, view) ← observerTypes observer
+      let shown ← whnf (← mkAppM ``Reglur.Observer.name #[mkConst observer])
+      let .lit (.strVal shownName) := shown
+        | throwError "the name of the observer `{observer}` must be written out as text"
+      let slow ← whnf (← mkAppM ``Reglur.Observer.slow #[mkConst observer])
+      let viewType ← describe view
+      let .ok viewLabel := viewType.getObjValAs? String "ref"
+        | throwError "what the observer `{observer}` sees must be a structure"
+      let some (_, _, viewDescription) := (← get).find? (·.1 == viewLabel)
+        | throwError "what the observer `{observer}` sees could not be described"
+      if (viewDescription.getObjVal? "record").toOption.isNone then
+        throwError "what the observer `{observer}` sees must be a structure"
+      return Json.mkObj [
+        ("name", observer.getString!), ("shownAs", shownName),
+        ("slow", slow.isConstOf ``Bool.true), ("view", viewType)]
+    let types := Json.mkObj ((← get).toList.map fun (label, _, description) => (label, description))
+    return Json.mkObj [
+      ("reglur", (1 : Nat)), ("rulebook", title), ("actions", Json.arr actions),
+      ("returned", returnedType), ("announced", announcedType),
+      ("observers", Json.arr observerDescriptions), ("types", types)]
+  let vocabulary ← work.run' #[]
+  return vocabulary.setObjVal! "fingerprint" (toString (hash vocabulary.compress))
+
+end Reglur.Sugar

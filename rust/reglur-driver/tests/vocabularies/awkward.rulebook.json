@@ -1,0 +1,37 @@
+{
+  "reglur": 1,
+  "rulebook": "awkward names",
+  "fingerprint": "awkward-1",
+  "actions": [
+    {"name": "serve",
+     "inputs": [{"name": "self", "type": {"ref": "Option"}},
+                {"name": "json", "type": {"ref": "String"}}]},
+    {"name": "session",
+     "inputs": [{"name": "thorough", "type": "bool"},
+                {"name": "action", "type": {"ref": "Vec"}}]}
+  ],
+  "returned": {"list": {"ref": "Result"}},
+  "announced": null,
+  "observers": [
+    {"name": "running", "shownAs": "the only observer", "slow": true,
+     "view": {"ref": "Nothing"}}
+  ],
+  "types": {
+    "Option": {"record": [{"name": "inputs", "type": {"option": "nat"}}]},
+    "String": {"record": [{"name": "fields", "type": "string"}]},
+    "Vec": {"choice": [
+      {"name": "self", "fields": []},
+      {"name": "json",
+       "fields": [{"name": "json", "type": "int"}, {"name": "f0", "type": "int"}]}
+    ]},
+    "Result": {"choice": [
+      {"name": "Ok", "fields": []},
+      {"name": "Err", "fields": [{"name": "fields", "type": {"ref": "String"}}]}
+    ]},
+    "Nothing": {"record": []},
+    "Never": {"choice": []},
+    "Json": {"record": [{"name": "never", "type": {"option": {"ref": "Never"}}}]},
+    "Running": {"record": [{"name": "d", "type": {"list": {"ref": "D"}}}]},
+    "D": {"choice": [{"name": "session", "fields": [{"name": "inside", "type": {"list": {"ref": "D"}}}]}]}
+  }
+}

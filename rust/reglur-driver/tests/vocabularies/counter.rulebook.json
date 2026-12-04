@@ -1,0 +1,14 @@
+{
+  "reglur": 1,
+  "rulebook": "counter",
+  "fingerprint": "counter-1",
+  "actions": [{"name": "tick", "inputs": []}],
+  "returned": "nat",
+  "announced": null,
+  "observers": [
+    {"name": "face", "shownAs": "the face", "slow": false, "view": {"ref": "Face"}}
+  ],
+  "types": {
+    "Face": {"record": [{"name": "count", "type": "nat"}]}
+  }
+}

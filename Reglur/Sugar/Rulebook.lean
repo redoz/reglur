@@ -1,0 +1,122 @@
+import Lean
+import Reglur.Definition
+import Reglur.Wire
+import Reglur.Sugar.Registry
+import Reglur.Sugar.Actions
+import Reglur.Sugar.Scenarios
+import Reglur.Sugar.Vocabulary
+
+/-!
+# `declare_rulebook`
+
+    /-- The rulebook for the vending machine. -/
+    declare_rulebook "vending machine" where
+      pickAction := pickNextAction
+      randomScenarios := 100
+
+gathers everything written so far into a definition called `rulebook`:
+
+* the actions, from `declare_actions`;
+* every observer tagged `@[observer]`;
+* every scenario tagged `@[scenario "..."]`.
+
+It also derives `Lean.ToJson` for the rulebook's types where that is missing,
+and works out the vocabulary for the tools that write drivers.
+
+The lines after `where` set any other field of `Reglur.Rulebook`.
+
+Without the sugar this is one structure, written out; see `Definition.lean`.
+-/
+
+namespace Reglur.Sugar
+
+open Lean Elab Command Meta
+
+syntax reglurField := ident " := " term
+
+syntax (name := declareRulebook)
+  (docComment)? "declare_rulebook " str (" where" manyIndent(reglurField))? : command
+
+elab_rules : command
+  | `($[$doc:docComment]? declare_rulebook $title $[where $fields*]?) => do
+    let namespaceName ← getCurrNamespace
+    let everyDeclared := declaredExt.getState (← getEnv)
+    let declared ← match everyDeclared.filter (·.action == namespaceName ++ `Action) with
+      | #[declared] => pure declared
+      | _ => match everyDeclared with
+        | #[declared] => pure declared
+        | #[] => throwError "no actions are declared: `declare_actions` must come first"
+        | _ => throwError "more than one set of actions is declared, and none of them in \
+            `{namespaceName}`"
+
+    let (observers, scenarios, returned, announced, views) ← liftTermElabM do
+      let observers ← (observerExt.getState (← getEnv)).filterM fun observer =>
+        return (← observerTypes observer).1 == declared.world
+      let scenarios ← (scenarioExt.getState (← getEnv)).filterM fun (scenario, _) =>
+        return (← scenarioWorld scenario) == declared.world
+      let (returned, announced) ← outcomeTypes declared
+      let views ← observers.mapM fun observer => return (← observerTypes observer).2
+      return (observers, scenarios, returned, announced, views)
+
+    discard <| (do
+      ensureToJson (mkConst declared.action)
+      ensureToJson returned
+      ensureToJson announced
+      for view in views do
+        ensureToJson view : StateT (Array Name) CommandElabM Unit).run #[]
+
+    let vocabulary ← liftTermElabM <| describeRulebook title.getString declared observers
+
+    -- How each action reads in a report: its title with its inputs filled in.
+    let environment ← getEnv
+    let tagged := (actionExt.getState environment).filter fun tagged =>
+      environment.contains (declared.action ++ tagged.rule.getString!.toName)
+    let titles ← tagged.mapM fun tagged => do
+      let signature ← liftTermElabM <| signatureOf tagged.rule
+      let case := mkCIdent (declared.action ++ tagged.rule.getString!.toName)
+      let inputs := signature.inputs.map (·.1)
+      let pieces ← match tagged.title.map titlePieces with
+        | none => pure none
+        | some (.ok pieces) => pure (some pieces)
+        | some (.error problem) => throwError "the title of `{tagged.rule}` has {problem}"
+      match pieces with
+      | none =>
+        let blanks ← inputs.mapM fun _ => `(_)
+        `(Lean.Parser.Term.matchAltExpr| | $case $blanks* => none)
+      | some pieces =>
+        let mut text : Term ← `("")
+        for piece in pieces do
+          text ← match piece with
+            | .words words => `($text ++ $(quote words))
+            | .input name => `($text ++ Reglur.shown $(mkIdent name))
+        `(Lean.Parser.Term.matchAltExpr| | $case $inputs* => some $text)
+    let titleOf ← `(fun $titles:matchAlt*)
+
+    let world := mkCIdent declared.world
+    let returnedType ← liftTermElabM <| typeAsWritten returned
+    let announcedType ← liftTermElabM <| typeAsWritten announced
+    let observerTerms ← observers.mapM fun observer =>
+      `(($(mkCIdent observer) : Reglur.AnyObserver $world))
+    let scenarioTerms ← scenarios.mapM fun (scenario, scenarioTitle) =>
+      `(($(quote scenarioTitle), $(mkCIdent scenario)))
+    let mut all : Array (TSyntax ``Lean.Parser.Term.structInstField) := #[
+      ← `(Lean.Parser.Term.structInstField| name := $title),
+      ← `(Lean.Parser.Term.structInstField| start := $(mkCIdent declared.start)),
+      ← `(Lean.Parser.Term.structInstField| perform := $(mkCIdent declared.perform)),
+      ← `(Lean.Parser.Term.structInstField| observers := [$observerTerms,*]),
+      ← `(Lean.Parser.Term.structInstField| scenarios := [$scenarioTerms,*]),
+      ← `(Lean.Parser.Term.structInstField| vocabulary := some $(quote vocabulary.compress)),
+      ← `(Lean.Parser.Term.structInstField| title := $titleOf)]
+    for field in fields.getD #[] do
+      match field with
+      | `(reglurField| $name:ident := $value) =>
+        all := all.push (← `(Lean.Parser.Term.structInstField| $name:ident := $value))
+      | _ => throwUnsupportedSyntax
+
+    elabCommand (← `(
+      $[$doc:docComment]?
+      def $(mkIdent `rulebook) :
+          Reglur.Rulebook $world $(mkCIdent declared.action) $returnedType $announcedType :=
+        { $all:structInstField,* }))
+
+end Reglur.Sugar

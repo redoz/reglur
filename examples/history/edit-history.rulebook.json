@@ -1,0 +1,75 @@
+{"types":
+ {"Returned":
+  {"choice":
+   [{"name": "ok", "fields": []},
+    {"name": "created", "fields": [{"type": "nat", "name": "part"}]},
+    {"name": "refused", "fields": [{"type": "string", "name": "reason"}]}]},
+  "Reopened":
+  {"record":
+   [{"type": {"ref": "Project"}, "name": "project"},
+    {"type": "nat", "name": "position"},
+    {"type": "nat", "name": "editCount"},
+    {"type": {"option": "string"}, "name": "undoLabel"},
+    {"type": {"option": "string"}, "name": "redoLabel"}]},
+  "Project":
+  {"record":
+   [{"type": "string", "name": "name"},
+    {"type": {"list": {"ref": "Part"}}, "name": "parts"}]},
+  "Part":
+  {"record":
+   [{"type": "nat", "name": "id"},
+    {"type": "string", "name": "name"},
+    {"type": "int", "name": "x"},
+    {"type": "int", "name": "y"},
+    {"type": "int", "name": "z"}]},
+  "Note":
+  {"choice":
+   [{"name": "committed",
+     "fields":
+     [{"type": "string", "name": "label"},
+      {"type": "nat", "name": "discardedRedo"},
+      {"type": "bool", "name": "historyRestarted"}]},
+    {"name": "undone", "fields": [{"type": "string", "name": "label"}]},
+    {"name": "redone", "fields": [{"type": "string", "name": "label"}]},
+    {"name": "moved",
+     "fields":
+     [{"type": "nat", "name": "fromPosition"},
+      {"type": "nat", "name": "toPosition"},
+      {"type": "string", "name": "label"}]}]},
+  "InMemory":
+  {"record":
+   [{"type": {"ref": "Project"}, "name": "project"},
+    {"type": "nat", "name": "position"},
+    {"type": "nat", "name": "editCount"},
+    {"type": {"option": "string"}, "name": "undoLabel"},
+    {"type": {"option": "string"}, "name": "redoLabel"},
+    {"type": "nat", "name": "revision"},
+    {"type": "bool", "name": "unsaved"}]}},
+ "rulebook": "edit history",
+ "returned": {"ref": "Returned"},
+ "reglur": 1,
+ "observers":
+ [{"view": {"ref": "InMemory"},
+   "slow": false,
+   "shownAs": "the session in memory",
+   "name": "inMemory"},
+  {"view": {"ref": "Reopened"},
+   "slow": true,
+   "shownAs": "the saved project, reopened",
+   "name": "savedFile"}],
+ "fingerprint": "5475292641763164619",
+ "announced": {"ref": "Note"},
+ "actions":
+ [{"name": "importPart", "inputs": [{"type": "string", "name": "name"}]},
+  {"name": "movePart",
+   "inputs":
+   [{"type": "nat", "name": "part"},
+    {"type": "int", "name": "x"},
+    {"type": "int", "name": "y"},
+    {"type": "int", "name": "z"}]},
+  {"name": "duplicatePart", "inputs": [{"type": "nat", "name": "part"}]},
+  {"name": "removePart", "inputs": [{"type": "nat", "name": "part"}]},
+  {"name": "undo", "inputs": []},
+  {"name": "redo", "inputs": []},
+  {"name": "jumpTo", "inputs": [{"type": "nat", "name": "position"}]},
+  {"name": "markSaved", "inputs": []}]}

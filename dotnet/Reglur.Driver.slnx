@@ -1,0 +1,5 @@
+<Solution>
+  <Project Path="Reglur.Driver/Reglur.Driver.csproj" />
+  <Project Path="Reglur.Driver.Generator/Reglur.Driver.Generator.csproj" />
+  <Project Path="Reglur.Driver.Tests/Reglur.Driver.Tests.csproj" />
+</Solution>

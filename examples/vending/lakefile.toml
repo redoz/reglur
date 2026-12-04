@@ -1,0 +1,14 @@
+name = "vending"
+version = "0.1.0"
+defaultTargets = ["Vending"]
+
+[[require]]
+name = "reglur"
+path = "../.."
+
+[[lean_lib]]
+name = "Vending"
+
+[[lean_exe]]
+name = "vending"
+root = "Main"

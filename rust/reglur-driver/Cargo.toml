@@ -1,0 +1,9 @@
+[package]
+name = "reglur-driver"
+version = "0.1.0"
+edition = "2021"
+description = "What a Reglur driver needs: the rulebook! macro and the conversation with the runner."
+publish = false
+
+[dependencies]
+reglur-driver-macros = { path = "../reglur-driver-macros" }

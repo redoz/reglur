@@ -1,0 +1,10 @@
+name = "reglur-tests"
+version = "0.1.0"
+defaultTargets = ["ReglurTests"]
+
+[[require]]
+name = "reglur"
+path = ".."
+
+[[lean_lib]]
+name = "ReglurTests"

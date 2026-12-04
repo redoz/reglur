@@ -1,0 +1,127 @@
+# The vocabulary file, and the conversation with a driver
+
+A driver never learns a rulebook's rules. It learns the vocabulary, from a
+JSON file, and then answers the runner's requests one line at a time. This
+page describes both. `Reglur/Wire.lean` and `Reglur/Runner.lean` are the
+runner's side of it.
+
+## Writing the file
+
+```powershell
+lake exe vending vocabulary vending.rulebook.json
+```
+
+The file is checked in next to the rulebook. Each language's package generates
+the driver's types and stub from it. A build server can check that the file
+is still what the rulebook says:
+
+```powershell
+lake exe vending vocabulary --check vending.rulebook.json
+```
+
+## What is in the file
+
+```json
+{
+  "reglur": 1,
+  "rulebook": "vending machine",
+  "fingerprint": "6909313956052799253",
+  "actions": [
+    { "name": "insert", "inputs": [{ "name": "coin", "type": { "ref": "Coin" } }] },
+    { "name": "cancel", "inputs": [] }
+  ],
+  "returned": { "ref": "Returned" },
+  "announced": { "ref": "Notice" },
+  "observers": [
+    { "name": "display", "shownAs": "the customer display", "slow": false,
+      "view": { "ref": "Display" } }
+  ],
+  "types": {
+    "Coin":  { "choice": [{ "name": "nickel", "fields": [] }, { "name": "dime", "fields": [] }] },
+    "Coins": { "record": [{ "name": "nickels", "type": "nat" }] }
+  }
+}
+```
+
+| Entry | Meaning |
+| --- | --- |
+| `reglur` | The version of this file's shape. Now 1. |
+| `rulebook` | The rulebook's name, as shown in reports. |
+| `fingerprint` | Changes whenever anything else in the file does. Copied, never worked out again. |
+| `actions` | Everything that can be done, each with its named inputs, in the rulebook's order. |
+| `returned` | The type of what an action hands back. |
+| `announced` | The type of one announcement, or `null` if the rulebook's actions announce nothing. |
+| `observers` | Who sees what. `name` is for code, `shownAs` is the name used in the conversation and in reports. A `slow` observer is asked only at thorough steps. `view` always names a record under `types`. |
+| `types` | Every type the entries above mention, by name. |
+
+A type is one of:
+
+| In the file | Meaning | As JSON in the conversation |
+| --- | --- | --- |
+| `"nat"` | A whole number, 0 or more | a number |
+| `"int"` | A whole number | a number |
+| `"string"` | Text | a string |
+| `"bool"` | True or false | `true` or `false` |
+| `{"list": T}` | Any number of `T`, in order | an array |
+| `{"option": T}` | A `T`, or nothing | the value, or `null` |
+| `{"ref": "Name"}` | The type of that name under `types` | as that type |
+
+A type under `types` is one of:
+
+| In the file | Meaning | As JSON in the conversation |
+| --- | --- | --- |
+| `{"record": [fields]}` | All of the named fields | an object with one entry for each field |
+| `{"choice": [cases]}` | Exactly one of the cases | a case with no fields is its name as a string: `"accepted"`. A case with fields is an object whose only key is its name: `{"vended": {"change": {...}}}` |
+
+An action travels like a case of a choice: `"cancel"`, or
+`{"insert": {"coin": "dime"}}`.
+
+Numbers have no upper limit in a rulebook. A driver may use its language's
+ordinary whole-number type, and fails if a value does not fit.
+
+No name in the file ends in `?`. Lean writes a field with such a name in a way
+of its own, so a rulebook that has one is refused when its vocabulary is
+worked out.
+
+## The conversation
+
+The runner starts the driver as a separate program. The driver holds the
+system under test (SUT). Each message is one line
+of JSON: requests arrive on the driver's standard input, answers leave on its
+standard output. The driver writes nothing else to standard output. Anything
+else it wants to say goes to standard error.
+
+| The runner sends | The driver does | The driver answers |
+| --- | --- | --- |
+| `{"hello": {"protocol": 1, "fingerprint": "..."}}`, once, first | nothing | `{"hello": {"protocol": 1, "fingerprint": "..."}}` with its own fingerprint, the one in the file it was built from |
+| `"start"` | throws away the running SUT, if any, and starts a fresh one | `"started"` |
+| `{"perform": {"action": ..., "thorough": true}}` | carries out the action on the running SUT | `{"performed": {"returned": ..., "announced": [...], "sightings": [...]}}` |
+| `"stop"` | exits with code 0 | nothing |
+
+In the answer to `perform`:
+
+* `returned` is what the action handed back.
+* `announced` is everything announced since the previous action, oldest
+  first. `[]` if nothing was.
+* `sightings` has one entry for each observer, in any order:
+  `{"observer": "the customer display", "view": {...}}`, where `observer` is
+  the observer's `shownAs` and `view` is everything it sees. Slow observers
+  are left out unless `thorough` is `true`.
+
+The runner refuses a driver whose protocol or fingerprint differs from its own.
+A driver that cannot go on writes why to standard error and exits with a code
+other than 0.
+
+Details that are easy to miss:
+
+* **The end of the input.** If the requests stop without a `"stop"`, the
+  driver exits quietly with code 0. That is what happens when the runner
+  refuses a fingerprint, and the runner has already said why.
+* **A driver written by hand.** One that was not generated from a vocabulary
+  file may send `null` as its fingerprint, and the runner then skips that
+  check. It may also send `null` for `announced` if it cannot tell what was
+  announced, and the runner then does not compare announcements. A generated
+  driver sends neither.
+* **Entries it does not know.** A driver ignores extra entries in a request.
+  The runner does not ignore extra entries in a view: an observer that reports
+  something the rulebook does not mention has failed.

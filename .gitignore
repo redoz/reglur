@@ -1,0 +1,9 @@
+# Lean build output
+.lake/
+
+# .NET build output
+bin/
+obj/
+
+# Rust build output
+target/

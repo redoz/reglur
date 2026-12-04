@@ -1,0 +1,68 @@
+import Lean.Data.Json
+import Lean.Elab.Deriving.FromToJson
+import Reglur.Outcome
+
+/-!
+# What travels between the runner and a driver
+
+The runner and a driver are separate programs. They exchange one line of JSON
+per message: the runner asks, the driver answers.
+
+A rulebook's own types travel in the form Lean derives for them:
+
+* a structure is an object with one entry per field;
+* a choice with no inputs, such as `undo`, is its name as a string;
+* a choice with inputs, such as `movePart`, is an object with the name as its
+  only key and the inputs inside;
+* a missing optional value is `null`.
+
+The driver must write nothing but its answers to standard output. Anything
+else it wants to say goes to standard error.
+
+Before anything else the two greet each other. The runner sends
+`{"hello": {"protocol": 1, "fingerprint": ".."}}` and the driver answers in
+the same shape. The fingerprint names the vocabulary each side was built from;
+either may send `null` if it does not know. The runner refuses a driver whose
+protocol or fingerprint differs from its own.
+-/
+
+namespace Reglur
+
+open Lean
+
+/-- What the runner asks of a driver.
+
+* `start`: throw away the running SUT, if any, and start a fresh one.
+  The driver answers `"started"`.
+* `perform`: carry out one action, then report. `thorough` says whether to
+  consult the slow observers too. The driver answers with
+  `{"performed": {"returned": .., "announced": .., "sightings": [..]}}`, where
+  `announced` is the list of announcements since the previous action, or `null`
+  if this driver cannot tell, and each sighting is
+  `{"observer": "its name", "view": {..}}`. There must be one sighting for
+  each of the rulebook's observers, leaving out the slow ones unless `thorough`
+  is set, and each holds everything that observer sees.
+* `stop`: the run is over. The driver exits without answering. -/
+inductive Request (Action : Type) where
+  | start
+  | perform (action : Action) (thorough : Bool)
+  | stop
+deriving ToJson
+
+instance : ToJson Silent where
+  toJson nothing := nomatch nothing
+
+/-- The version of the conversation between runner and driver described here. -/
+def protocol : Nat := 1
+
+/-- A value as it reads in a report: the way it is sent to a driver, without
+the quotes around text. So a coin is `dime` and a slot is `1`. -/
+def shown {α : Type} [ToJson α] (value : α) : String :=
+  match toJson value with
+  | .str text => text
+  | other => other.compress
+
+/-- Whether two pieces of JSON say the same thing. -/
+def sameJson (a b : Json) : Bool := a.compress == b.compress
+
+end Reglur

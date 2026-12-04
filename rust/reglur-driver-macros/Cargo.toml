@@ -1,0 +1,9 @@
+[package]
+name = "reglur-driver-macros"
+version = "0.1.0"
+edition = "2021"
+description = "The rulebook! macro of reglur-driver. Depend on reglur-driver, which re-exports it."
+publish = false
+
+[lib]
+proc-macro = true

@@ -1,0 +1,330 @@
+# Writing a rulebook, and a driver for it
+
+This walks through the vending machine in `examples/vending/`, first as the
+person who writes the rulebook and then as the person who writes a driver.
+Every snippet is from the files there, and every piece of output was copied
+from a real run.
+
+## The author's side, in Lean
+
+### 1. The world
+
+The world is what the system under test (SUT) remembers. The value after each
+`:=` is what a freshly started SUT has, and every scenario starts from that.
+
+```lean
+structure World where
+  stock   : List Nat := prices.map fun _ => 0   -- how many items are left in each slot
+  coins   : Coins    := noCoins   -- the coins in its tubes; inserted coins go straight in
+  credit  : Nat      := 0         -- what the customer has inserted and not yet spent or got back
+  takings : Nat      := 0         -- what has been sold since the coins were last collected
+deriving Repr, DecidableEq
+```
+
+### 2. What an action hands back and announces
+
+Ordinary Lean types. `Outcome` puts the three results of an action together:
+what it hands back, what it announces, and the world it leaves.
+
+```lean
+inductive Returned where
+  | accepted                    -- done, with nothing to hand back
+  | vended (change : Coins)     -- the product, and this change
+  | refunded (coins : Coins)    -- the customer's credit, as these coins
+  | collected (coins : Coins)   -- all of the machine's coins, for the operator
+  | refused (reason : Refusal)
+deriving Repr, DecidableEq
+
+inductive Notice where
+  | sold (slot : Nat)
+  | soldOut (slot : Nat)             -- the last item in the slot has just gone
+  | exactChangeLight (on : Bool)     -- the light has just gone on or off
+deriving Repr, DecidableEq
+
+abbrev Outcome := Reglur.Outcome World Returned Notice
+```
+
+### 3. The actions
+
+An action's rule is a function from the world, and the action's inputs, to an
+outcome. `@[action]` marks it as one. The text is how the action reads in a
+report, and each `{...}` names one of the rule's inputs. The text can be left
+out: `@[action]`.
+
+```lean
+/-- Buy one item from a slot. All of the credit is used up: whatever is left
+after the price comes back as change. -/
+@[action "select slot {slot}"]
+def World.select (world : World) (slot : Nat) : Outcome :=
+  if slot ≥ slotCount then refuse world .unknownSlot
+  else if world.stockOf slot = 0 then refuse world .soldOut
+  else if world.credit < priceOf slot then refuse world .insufficientCredit
+  else
+    match world.coins.makeChange (world.credit - priceOf slot) with
+    | none => refuse world .cannotMakeChange
+    | some change =>
+      let after := { world with
+        stock := world.stock.modify slot (· - 1),
+        coins := world.coins.without change,
+        takings := world.takings + priceOf slot,
+        credit := 0 }
+      { returned := .vended change,
+        announced := [.sold slot] ++ (if after.stockOf slot = 0 then [.soldOut slot] else [])
+          ++ lightChange world after,
+        world := after }
+```
+
+After the last action comes one line:
+
+```lean
+/-- Everything that can be done to the machine. -/
+declare_actions
+```
+
+It makes the type `Action` with one case for each rule, the function `perform`
+that carries one out, the type `Scenario`, and one step for each action, for
+scenarios to use.
+
+### 4. Who can see what
+
+The world cannot be seen from outside. An observer says what can. Every driver
+has to report what each observer sees, after every step.
+
+```lean
+/-- What the customer sees on the front of the machine. -/
+structure Display where
+  credit          : Nat
+  available       : List Bool   -- for each slot, whether it has an item left
+  exactChangeOnly : Bool
+deriving Repr, DecidableEq
+
+@[observer] def display : Reglur.Observer World Display where
+  name := "the customer display"
+  sees world :=
+    { credit := world.credit,
+      available := world.stock.map (· > 0),
+      exactChangeOnly := world.exactChangeOnly }
+```
+
+The vending machine has two more: the service panel, and a slow one that looks
+again after the machine has been saved and started from the file.
+
+### 5. Scenarios
+
+A scenario is one behavior. It is a `do` block: each line is a step or an
+expectation.
+
+```lean
+/-- Four quarters for a 60-cent item means 40 in change. A quarter and a dime
+would leave 5 that cannot be paid, so the machine gives four dimes. -/
+@[scenario "change that largest coin first cannot find"]
+def largestCoinFirstFails : Scenario Unit := do
+  sixDimesInTheTubes
+  restock (slot := 1) (count := 1)
+  times 4 (insert quarter)
+  select 1
+  expect returned = vended { nickels := 0, dimes := 4, quarters := 0 }
+  expect announced = [sold 1, soldOut 1]
+```
+
+Inside `expect`, `returned` and `announced` are what the latest action handed
+back and announced, and an observer's name stands for what it sees right now:
+`expect display.credit = 0`.
+
+Where a step takes more than one input, name them, as in
+`restock (slot := 1) (count := 1)`. The names are the ones the rule gave its
+inputs, and they can come in any order. Lean does not insist on this, so it is
+a habit to keep rather than a rule the tool checks.
+
+A setup that several scenarios share is an ordinary definition:
+
+```lean
+def sixDimesInTheTubes : Scenario Unit := do
+  restock (slot := 1) (count := 1)
+  times 6 (insert dime)
+  select 1
+```
+
+The build runs every scenario against the rules. When the rules do not meet an
+expectation, the build fails at that scenario:
+
+```text
+error: the rules do not meet the scenario "a wrong value"
+after 8 steps: Probe.lean:10: expect returned = vended { nickels := 0, dimes := 1, quarters := 0 }
+  expected:       Vending.Returned.vended { nickels := 0, dimes := 1, quarters := 0 }
+  the rules give: Vending.Returned.vended { nickels := 0, dimes := 0, quarters := 0 }
+```
+
+A person has to read the scenarios: they are the check that the rules say what
+was meant.
+
+### 6. Laws
+
+A law is a statement about every possible world and every action, with a proof
+that Lean checks. This is the part that needs real Lean.
+
+```lean
+/-- No action can turn a sound machine into a broken one. So every coin in the
+machine is always either the customer's credit or takings. -/
+theorem stays_sound (world : World) (action : Action) (h : world.Sound) :
+    (perform world action).world.Sound := by
+```
+
+### 7. The rulebook
+
+```lean
+declare_rulebook "vending machine" where
+  pickAction := pickNextAction
+  randomScenarios := 100
+```
+
+This gathers the actions, the observers and the scenarios into a definition
+called `rulebook`. `Main.lean` gives it a command line:
+
+```powershell
+lake build                                          # check the scenarios and every proof
+lake exe vending list                               # show every scenario
+lake exe vending vocabulary vending.rulebook.json   # write out what a driver needs to know
+```
+
+## The implementer's side, in C#
+
+A driver carries out each action on the real SUT and reports what each
+observer sees. It never judges anything: the runner does the comparing.
+
+The project references the runtime, the generator and the vocabulary file:
+
+```xml
+<ItemGroup>
+  <ProjectReference Include="..\Vending\Vending.csproj" />
+  <ProjectReference Include="..\..\..\..\dotnet\Reglur.Driver\Reglur.Driver.csproj" />
+  <ProjectReference Include="..\..\..\..\dotnet\Reglur.Driver.Generator\Reglur.Driver.Generator.csproj"
+                    OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+  <AdditionalFiles Include="..\..\vending.rulebook.json" />
+</ItemGroup>
+```
+
+From the file the generator writes the rulebook's types and an abstract class
+`Driver`, with one method to write for each action and each observer. The
+driver's author derives from it:
+
+```csharp
+internal sealed class MachineDriver : Rulebook.Driver
+{
+    private readonly VendingMachine _machine = new();
+
+    public MachineDriver() => _machine.Announced += notice => Announce(ToRulebook(notice));
+
+    protected override Rulebook.Returned Insert(Rulebook.Coin coin) => ToRulebook(_machine.Insert(ToMachine(coin)));
+
+    protected override Rulebook.Returned Select(int slot) => ToRulebook(_machine.Select(slot));
+
+    protected override Rulebook.Display Display() => DisplayOf(_machine);
+
+    // ... the other actions and observers, and the translations between the
+    // rulebook's types and the machine's own
+}
+```
+
+```csharp
+return Driver.Serve(() => new MachineDriver());
+```
+
+When the rulebook gains an action or an observer, or an observer gains a
+value, the driver stops compiling until it is written.
+
+## The implementer's side, in Rust
+
+The same vocabulary file, read by a macro. The driver depends on one crate,
+which needs nothing else:
+
+```toml
+[dependencies]
+reglur-driver = { path = "../../../../rust/reglur-driver" }
+vending = { path = "../vending" }
+```
+
+The macro writes the rulebook's types and a trait `Driver` in which every
+action and every observer is a required method:
+
+```rust
+reglur_driver::rulebook!("../../vending.rulebook.json");
+
+fn main() -> ExitCode {
+    serve(|| Machine(VendingMachine::new()))
+}
+
+struct Machine(VendingMachine);
+
+impl Driver for Machine {
+    fn select(&mut self, slot: u32) -> Returned {
+        match self.0.select(slot as usize) {
+            Ok(change) => Returned::Vended {
+                change: coins(change),
+            },
+            Err(reason) => refused(reason),
+        }
+    }
+
+    fn display(&mut self) -> Display {
+        display_of(&self.0)
+    }
+
+    fn announced(&mut self) -> Vec<Notice> {
+        self.0.take_notices().into_iter().map(notice).collect()
+    }
+
+    // ... the other actions and observers
+}
+```
+
+The Rust machine is not a copy of the C# one. Its methods give back
+`Result<Coins, Refusal>` where the C# gives back a union, it keeps its
+announcements in a queue where the C# raises events, and it finds change with
+one loop where the C# uses two. The driver is where each is fitted to the one
+rulebook.
+
+## Running it
+
+```powershell
+dotnet build examples\vending\csharp\Vending.Driver
+cargo build --manifest-path examples\vending\rust\driver\Cargo.toml
+cd examples\vending
+lake exe vending run --jobs 4 csharp\Vending.Driver\bin\Debug\net11.0\Vending.Driver.exe
+lake exe vending run --jobs 4 rust\driver\target\debug\vending-driver.exe
+```
+
+Both print:
+
+```text
+rulebook "vending machine": 111 scenarios, 111 passed, 0 failed, 2036 steps carried out (1s)
+```
+
+A driver built from an older vocabulary file is refused before anything runs:
+
+```text
+the run was cut short: the driver was built from another vocabulary (its fingerprint is "1234", the rulebook's is "6909313956052799253"): write the vocabulary out again and rebuild the driver
+```
+
+With either machine's change-making swapped for "largest coin first", the
+run fails, on the scenario written for it and on two of the random ones:
+
+```text
+FAIL  change that largest coin first cannot find
+      step 14 of 14: select slot 1
+      what it handed back
+        the rulebook says: {"vended":{"change":{"dimes":4,"nickels":0,"quarters":0}}}
+        the SUT shows:     {"refused":{"reason":"cannotMakeChange"}}
+
+rulebook "vending machine": 111 scenarios, 108 passed, 3 failed, 2005 steps carried out (1s)
+```
+
+With an observer reporting a wrong value:
+
+```text
+FAIL  change that largest coin first cannot find
+      step 14 of 14: select slot 1
+      takings, as seen by the service panel
+        the rulebook says: 120
+        the SUT shows:     121
+```

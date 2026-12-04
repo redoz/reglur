@@ -1,0 +1,64 @@
+{"types":
+ {"Slot":
+  {"record":
+   [{"type": "nat", "name": "start"}, {"type": "nat", "name": "length"}]},
+  "Returned":
+  {"choice":
+   [{"name": "offered",
+     "fields": [{"type": {"list": {"ref": "Slot"}}, "name": "slots"}]},
+    {"name": "booked", "fields": [{"type": "nat", "name": "number"}]},
+    {"name": "cancelled", "fields": []},
+    {"name": "refused",
+     "fields": [{"type": {"ref": "Refusal"}, "name": "reason"}]}]},
+  "Refusal":
+  {"choice":
+   [{"name": "invalidLength", "fields": []},
+    {"name": "offTheGrid", "fields": []},
+    {"name": "outsideHours", "fields": []},
+    {"name": "taken", "fields": []},
+    {"name": "unknownBooking", "fields": []}]},
+  "Notice":
+  {"choice":
+   [{"name": "confirmationSent",
+     "fields":
+     [{"type": "nat", "name": "number"},
+      {"type": "string", "name": "customer"}]},
+    {"name": "cancellationSent",
+     "fields":
+     [{"type": "nat", "name": "number"},
+      {"type": "string", "name": "customer"}]}]},
+  "FrontDesk":
+  {"record":
+   [{"type": "nat", "name": "bookings"},
+    {"type": "nat", "name": "bookedMinutes"},
+    {"type": {"option": "nat"}, "name": "nextOpening"}]},
+  "Calendar":
+  {"record": [{"type": {"list": {"ref": "Booking"}}, "name": "bookings"}]},
+  "Booking":
+  {"record":
+   [{"type": "nat", "name": "number"},
+    {"type": "string", "name": "customer"},
+    {"type": {"ref": "Slot"}, "name": "slot"}]}},
+ "rulebook": "appointments",
+ "returned": {"ref": "Returned"},
+ "reglur": 1,
+ "observers":
+ [{"view": {"ref": "Calendar"},
+   "slow": false,
+   "shownAs": "the calendar",
+   "name": "calendar"},
+  {"view": {"ref": "FrontDesk"},
+   "slow": false,
+   "shownAs": "the front desk",
+   "name": "frontDesk"}],
+ "fingerprint": "14007715694935982879",
+ "announced": {"ref": "Notice"},
+ "actions":
+ [{"name": "search",
+   "inputs":
+   [{"type": "nat", "name": "length"}, {"type": "nat", "name": "notBefore"}]},
+  {"name": "book",
+   "inputs":
+   [{"type": "string", "name": "customer"},
+    {"type": {"ref": "Slot"}, "name": "slot"}]},
+  {"name": "cancel", "inputs": [{"type": "nat", "name": "number"}]}]}

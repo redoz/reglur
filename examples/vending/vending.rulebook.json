@@ -1,0 +1,76 @@
+{"types":
+ {"ServicePanel":
+  {"record":
+   [{"type": {"list": "nat"}, "name": "stock"},
+    {"type": {"ref": "Coins"}, "name": "coins"},
+    {"type": "nat", "name": "takings"}]},
+  "Returned":
+  {"choice":
+   [{"name": "accepted", "fields": []},
+    {"name": "vended",
+     "fields": [{"type": {"ref": "Coins"}, "name": "change"}]},
+    {"name": "refunded",
+     "fields": [{"type": {"ref": "Coins"}, "name": "coins"}]},
+    {"name": "collected",
+     "fields": [{"type": {"ref": "Coins"}, "name": "coins"}]},
+    {"name": "refused",
+     "fields": [{"type": {"ref": "Refusal"}, "name": "reason"}]}]},
+  "Refusal":
+  {"choice":
+   [{"name": "unknownSlot", "fields": []},
+    {"name": "soldOut", "fields": []},
+    {"name": "insufficientCredit", "fields": []},
+    {"name": "cannotMakeChange", "fields": []},
+    {"name": "tubeFull", "fields": []},
+    {"name": "slotFull", "fields": []},
+    {"name": "customerHasCredit", "fields": []}]},
+  "Notice":
+  {"choice":
+   [{"name": "sold", "fields": [{"type": "nat", "name": "slot"}]},
+    {"name": "soldOut", "fields": [{"type": "nat", "name": "slot"}]},
+    {"name": "exactChangeLight", "fields": [{"type": "bool", "name": "on"}]}]},
+  "Everything":
+  {"record":
+   [{"type": {"ref": "Display"}, "name": "display"},
+    {"type": {"ref": "ServicePanel"}, "name": "servicePanel"}]},
+  "Display":
+  {"record":
+   [{"type": "nat", "name": "credit"},
+    {"type": {"list": "bool"}, "name": "available"},
+    {"type": "bool", "name": "exactChangeOnly"}]},
+  "Coins":
+  {"record":
+   [{"type": "nat", "name": "nickels"},
+    {"type": "nat", "name": "dimes"},
+    {"type": "nat", "name": "quarters"}]},
+  "Coin":
+  {"choice":
+   [{"name": "nickel", "fields": []},
+    {"name": "dime", "fields": []},
+    {"name": "quarter", "fields": []}]}},
+ "rulebook": "vending machine",
+ "returned": {"ref": "Returned"},
+ "reglur": 1,
+ "observers":
+ [{"view": {"ref": "Display"},
+   "slow": false,
+   "shownAs": "the customer display",
+   "name": "display"},
+  {"view": {"ref": "ServicePanel"},
+   "slow": false,
+   "shownAs": "the service panel",
+   "name": "servicePanel"},
+  {"view": {"ref": "Everything"},
+   "slow": true,
+   "shownAs": "after a power cut",
+   "name": "afterPowerCut"}],
+ "fingerprint": "6909313956052799253",
+ "announced": {"ref": "Notice"},
+ "actions":
+ [{"name": "insert", "inputs": [{"type": {"ref": "Coin"}, "name": "coin"}]},
+  {"name": "select", "inputs": [{"type": "nat", "name": "slot"}]},
+  {"name": "cancel", "inputs": []},
+  {"name": "restock",
+   "inputs":
+   [{"type": "nat", "name": "slot"}, {"type": "nat", "name": "count"}]},
+  {"name": "collectCoins", "inputs": []}]}

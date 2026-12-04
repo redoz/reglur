@@ -1,0 +1,14 @@
+name = "appointments"
+version = "0.1.0"
+defaultTargets = ["Appointments"]
+
+[[require]]
+name = "reglur"
+path = "../.."
+
+[[lean_lib]]
+name = "Appointments"
+
+[[lean_exe]]
+name = "appointments"
+root = "Main"

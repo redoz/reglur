@@ -1,0 +1,14 @@
+name = "edit-history"
+version = "0.1.0"
+defaultTargets = ["EditHistory"]
+
+[[require]]
+name = "reglur"
+path = "../.."
+
+[[lean_lib]]
+name = "EditHistory"
+
+[[lean_exe]]
+name = "edit-history"
+root = "Main"
