@@ -115,14 +115,14 @@ structure StepContext where
 
 def StepContext.refused (ctx : StepContext) (reason : Term) : CommandElabM Term :=
   `({ returned := (.refused $reason : $(ctx.current.returned)), announced := [],
-      world := $beforeIdent })
+      model := $beforeIdent })
 
 def StepContext.finished (ctx : StepContext) (returned : Term) : CommandElabM Term := do
   let mut announced : Term := ctx.notes
   for more in ctx.current.whenevers do
     announced ← `($announced ++ $more)
   `({ returned := ($returned : $(ctx.current.returned)), announced := $announced,
-      world := $(ctx.current.state) })
+      model := $(ctx.current.state) })
 
 /-- The list that one `announce` line adds. -/
 def announcement (announcedType : Term) : TSyntax `reglur_step → CommandElabM Term

@@ -18,11 +18,11 @@ namespace Vending
 /-! ## What "sound" means -/
 
 /-- A machine whose money adds up. -/
-structure World.Sound (world : World) : Prop where
+structure Model.Sound (model : Model) : Prop where
   /-- Every coin in the machine is either the customer's credit or takings. -/
-  conserved : world.coins.value = world.credit + world.takings
+  conserved : model.coins.value = model.credit + model.takings
   /-- The machine holds coins that add up to the customer's credit. -/
-  refundable : (world.coins.makeChange world.credit).isSome
+  refundable : (model.coins.makeChange model.credit).isSome
 
 /-! ## Stepping stones -/
 
@@ -80,17 +80,17 @@ theorem Coins.value_without {coins taken : Coins} (hn : taken.nickels ≤ coins.
   simp only [Coins.without, Coins.value]
   omega
 
-theorem insert_sound (world : World) (coin : Coin) (h : world.Sound) :
-    (world.insert coin).world.Sound := by
-  unfold World.insert
+theorem insert_sound (model : Model) (coin : Coin) (h : model.Sound) :
+    (model.insert coin).model.Sound := by
+  unfold Model.insert
   split
   · exact h
   · exact ⟨by simp [Coins.value_plus, h.conserved]; omega, Coins.canPay_plus coin h.refundable⟩
 
-theorem select_sound (world : World) (slot : Nat) (h : world.Sound) :
-    (world.select slot).world.Sound := by
+theorem select_sound (model : Model) (slot : Nat) (h : model.Sound) :
+    (model.select slot).model.Sound := by
   have hconserved := h.conserved
-  unfold World.select
+  unfold Model.select
   split
   · exact h
   split
@@ -105,9 +105,9 @@ theorem select_sound (world : World) (slot : Nat) (h : world.Sound) :
     simp [Coins.value_without hn hd hq]
     omega
 
-theorem cancel_sound (world : World) (h : world.Sound) : world.cancel.world.Sound := by
+theorem cancel_sound (model : Model) (h : model.Sound) : model.cancel.model.Sound := by
   have hconserved := h.conserved
-  unfold World.cancel
+  unfold Model.cancel
   split
   · exact h
   · next refund hrefund =>
@@ -116,82 +116,82 @@ theorem cancel_sound (world : World) (h : world.Sound) : world.cancel.world.Soun
     simp [Coins.value_without hn hd hq]
     omega
 
-theorem restock_sound (world : World) (slot count : Nat) (h : world.Sound) :
-    (world.restock slot count).world.Sound := by
-  unfold World.restock
+theorem restock_sound (model : Model) (slot count : Nat) (h : model.Sound) :
+    (model.restock slot count).model.Sound := by
+  unfold Model.restock
   split
   · exact h
   split
   · exact h
   · exact ⟨h.conserved, h.refundable⟩
 
-theorem collectCoins_sound (world : World) (h : world.Sound) :
-    world.collectCoins.world.Sound := by
-  unfold World.collectCoins
+theorem collectCoins_sound (model : Model) (h : model.Sound) :
+    model.collectCoins.model.Sound := by
+  unfold Model.collectCoins
   split
   · exact h
   · next hcredit =>
-    have hnone : world.credit = 0 := by omega
+    have hnone : model.credit = 0 := by omega
     exact ⟨by simp [noCoins, Coins.value, hnone], by simpa [hnone] using Coins.canPay_zero noCoins⟩
 
 /-! ## The laws -/
 
 /-- A new machine is sound. -/
-theorem fresh_sound : World.fresh.Sound :=
+theorem fresh_sound : Model.fresh.Sound :=
   ⟨rfl, Coins.canPay_zero _⟩
 
 /-- No action can turn a sound machine into a broken one. So every coin in the
 machine is always either the customer's credit or takings. -/
-theorem stays_sound (world : World) (action : Action) (h : world.Sound) :
-    (perform world action).world.Sound := by
+theorem stays_sound (model : Model) (action : Action) (h : model.Sound) :
+    (perform model action).model.Sound := by
   cases action with
-  | insert coin => exact insert_sound world coin h
-  | select slot => exact select_sound world slot h
-  | cancel => exact cancel_sound world h
-  | restock slot count => exact restock_sound world slot count h
-  | collectCoins => exact collectCoins_sound world h
+  | insert coin => exact insert_sound model coin h
+  | select slot => exact select_sound model slot h
+  | cancel => exact cancel_sound model h
+  | restock slot count => exact restock_sound model slot count h
+  | collectCoins => exact collectCoins_sound model h
 
 /-- Whatever is done to a new machine, and however much of it, the machine
 stays sound. This holds at every step of every scenario. -/
 theorem always_sound (actions : List Action) :
-    (Reglur.after perform World.fresh actions).Sound :=
+    (Reglur.after perform Model.fresh actions).Sound :=
   Reglur.always fresh_sound stays_sound actions
 
 /-- A refused action changes nothing at all. -/
-theorem refused_changes_nothing (world : World) (action : Action) (reason : Refusal)
-    (h : (perform world action).returned = .refused reason) :
-    (perform world action).world = world := by
+theorem refused_changes_nothing (model : Model) (action : Action) (reason : Refusal)
+    (h : (perform model action).returned = .refused reason) :
+    (perform model action).model = model := by
   cases action
-  all_goals simp only [perform, World.insert, World.select, World.cancel, World.restock,
-    World.collectCoins, refuse] at h ⊢
+  all_goals simp only [perform, Model.insert, Model.select, Model.cancel, Model.restock,
+    Model.collectCoins, refuse] at h ⊢
   all_goals repeat' split
   all_goals simp_all
 
 /-- A refused action announces nothing. -/
-theorem refused_announces_nothing (world : World) (action : Action) (reason : Refusal)
-    (h : (perform world action).returned = .refused reason) :
-    (perform world action).announced = [] := by
+theorem refused_announces_nothing (model : Model) (action : Action) (reason : Refusal)
+    (h : (perform model action).returned = .refused reason) :
+    (perform model action).announced = [] := by
   cases action
-  all_goals simp only [perform, World.insert, World.select, World.cancel, World.restock,
-    World.collectCoins, refuse] at h ⊢
+  all_goals simp only [perform, Model.insert, Model.select, Model.cancel, Model.restock,
+    Model.collectCoins, refuse] at h ⊢
   all_goals repeat' split
   all_goals simp_all
 
 /-- A sound machine never refuses to give the credit back, and gives back
 exactly the credit. -/
-theorem cancel_never_refuses (world : World) (h : world.Sound) :
-    ∃ refund, world.cancel.returned = .refunded refund ∧ refund.value = world.credit := by
+theorem cancel_never_refuses (model : Model) (h : model.Sound) :
+    ∃ refund, model.cancel.returned = .refunded refund ∧ refund.value = model.credit := by
   have hcan := h.refundable
-  unfold World.cancel
+  unfold Model.cancel
   split
   · next hnone => simp [hnone] at hcan
   · next refund hrefund => exact ⟨refund, rfl, (Coins.makeChange_some hrefund).1⟩
 
 /-- The change from a sale and the price add up to the credit. -/
-theorem change_is_exact (world : World) (slot : Nat) (change : Coins)
-    (h : (world.select slot).returned = .vended change) :
-    change.value + priceOf slot = world.credit := by
-  unfold World.select at h
+theorem change_is_exact (model : Model) (slot : Nat) (change : Coins)
+    (h : (model.select slot).returned = .vended change) :
+    change.value + priceOf slot = model.credit := by
+  unfold Model.select at h
   split at h
   · simp [refuse] at h
   split at h

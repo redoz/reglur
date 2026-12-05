@@ -34,8 +34,8 @@ def Session.sound (s : Session) : Bool :=
 
 #guard Session.blank.sound
 #guard moved.sound
-#guard branched.world.sound
-#guard (Session.jumpTo moved 0).world.sound
+#guard branched.model.sound
+#guard (Session.jumpTo moved 0).model.sound
 #guard saved.sound
 
 /-! ## Stepping stones -/
@@ -109,7 +109,7 @@ theorem chained_take_snoc {start : Project} {edits : List Edit}
       | succ k => simpa using hedit
 
 theorem commit_sound (s : Session) (label : String) (changed : Project) (h : s.sound) :
-    (commit s label changed).world.sound := by
+    (commit s label changed).model.sound := by
   rw [Session.sound_iff] at h
   obtain ⟨hle, hmax, hchain, hcurrent, hsaved⟩ := h
   unfold commit
@@ -132,7 +132,7 @@ theorem commit_sound (s : Session) (label : String) (changed : Project) (h : s.s
       · simp [Session.projectAt_eq]
 
 theorem creating_sound (o : Outcome) (part : Nat) :
-    (creating part o).world.sound = o.world.sound := rfl
+    (creating part o).model.sound = o.model.sound := rfl
 
 /-- Adding a part always changes the project. -/
 theorem Project.withImported_ne (p : Project) (id : Nat) (name : String) :
@@ -149,7 +149,7 @@ theorem Project.withCopy_ne (p : Project) (newId : Nat) (original : Part) :
 
 theorem announced_keeps_saved (s : Session) (a : Action)
     (h : (perform s a).announced ≠ []) :
-    (perform s a).world.savedRevision = s.savedRevision := by
+    (perform s a).model.savedRevision = s.savedRevision := by
   cases a
   all_goals simp only [perform, Session.importPart, Session.movePart, Session.duplicatePart, Session.removePart, Session.undo, Session.redo,
     Session.jumpTo, Session.markSaved, commit, creating, nothingHappens, refuse] at h ⊢
@@ -160,7 +160,7 @@ theorem announced_keeps_saved (s : Session) (a : Action)
 
 /-- No action can turn a sound session into a broken one. -/
 theorem stays_sound (s : Session) (a : Action) (h : s.sound) :
-    (perform s a).world.sound := by
+    (perform s a).model.sound := by
   have hs := h
   rw [Session.sound_iff] at h
   obtain ⟨hle, hmax, hchain, hcurrent, hsaved⟩ := h
@@ -239,7 +239,7 @@ theorem always_sound (actions : List Action) : (after Session.blank actions).sou
 /-- A refused action changes nothing at all. -/
 theorem refused_changes_nothing (s : Session) (a : Action) (reason : String)
     (h : (perform s a).returned = .refused reason) :
-    (perform s a).world = s := by
+    (perform s a).model = s := by
   cases a
   all_goals simp only [perform, Session.importPart, Session.movePart, Session.duplicatePart, Session.removePart, Session.undo, Session.redo,
     Session.jumpTo, Session.markSaved, commit, creating, nothingHappens, refuse] at h ⊢
@@ -249,7 +249,7 @@ theorem refused_changes_nothing (s : Session) (a : Action) (reason : String)
 /-- Apart from saving, an action that announces nothing changes nothing. -/
 theorem silent_means_unchanged (s : Session) (a : Action) (hnotSave : a ≠ .markSaved)
     (h : (perform s a).announced = []) :
-    (perform s a).world = s := by
+    (perform s a).model = s := by
   cases a
   all_goals simp only [perform, Session.importPart, Session.movePart, Session.duplicatePart, Session.removePart, Session.undo, Session.redo,
     Session.jumpTo, Session.markSaved, commit, creating, nothingHappens, refuse] at h ⊢
@@ -259,7 +259,7 @@ theorem silent_means_unchanged (s : Session) (a : Action) (hnotSave : a ≠ .mar
 /-- Anything announced is exactly one change, however big. -/
 theorem announced_means_one_revision (s : Session) (a : Action)
     (h : (perform s a).announced ≠ []) :
-    (perform s a).world.revision = s.revision + 1 := by
+    (perform s a).model.revision = s.revision + 1 := by
   cases a
   all_goals simp only [perform, Session.importPart, Session.movePart, Session.duplicatePart, Session.removePart, Session.undo, Session.redo,
     Session.jumpTo, Session.markSaved, commit, creating, nothingHappens, refuse] at h ⊢
@@ -269,7 +269,7 @@ theorem announced_means_one_revision (s : Session) (a : Action)
 /-- Every announced change leaves the project with unsaved changes. -/
 theorem change_means_unsaved (s : Session) (a : Action) (h : s.sound)
     (hannounced : (perform s a).announced ≠ []) :
-    (perform s a).world.unsaved := by
+    (perform s a).model.unsaved := by
   rw [Session.sound_iff] at h
   have hrevision := announced_means_one_revision s a hannounced
   have hsaved := announced_keeps_saved s a hannounced
@@ -278,7 +278,7 @@ theorem change_means_unsaved (s : Session) (a : Action) (h : s.sound)
 
 /-- Right after saving, there are no unsaved changes. -/
 theorem saving_clears_unsaved (s : Session) :
-    (Session.markSaved s).world.unsaved = false := by
+    (Session.markSaved s).model.unsaved = false := by
   simp [Session.markSaved, Session.unsaved]
 
 /-- A sound session never refuses undo or redo. -/
@@ -306,7 +306,7 @@ theorem undo_and_redo_never_refuse (s : Session) (h : s.sound) :
 
 /-- Undo then redo puts everything back. Only the revision counter moves on. -/
 theorem undo_then_redo (s : Session) (h : s.sound) (hasUndo : s.canUndo) :
-    (Session.redo (Session.undo s).world).world = { s with revision := s.revision + 2 } := by
+    (Session.redo (Session.undo s).model).model = { s with revision := s.revision + 2 } := by
   rw [Session.sound_iff] at h
   obtain ⟨hle, hmax, hchain, hcurrent, hsaved⟩ := h
   have hpos : 0 < s.position := by simpa [Session.canUndo] using hasUndo
@@ -319,7 +319,7 @@ theorem undo_then_redo (s : Session) (h : s.sound) (hasUndo : s.canUndo) :
 
 /-- Redo then undo puts everything back as well. -/
 theorem redo_then_undo (s : Session) (h : s.sound) (hasRedo : s.canRedo) :
-    (Session.undo (Session.redo s).world).world = { s with revision := s.revision + 2 } := by
+    (Session.undo (Session.redo s).model).model = { s with revision := s.revision + 2 } := by
   rw [Session.sound_iff] at h
   obtain ⟨hle, hmax, hchain, hcurrent, hsaved⟩ := h
   have hlt : s.position < s.edits.length := by simpa [Session.canRedo] using hasRedo
@@ -332,9 +332,9 @@ theorem redo_then_undo (s : Session) (h : s.sound) (hasRedo : s.canRedo) :
 
 /-- Undo, redo and jumping never add or remove edits. -/
 theorem moving_keeps_edits (s : Session) :
-    (Session.undo s).world.edits = s.edits
-      ∧ (Session.redo s).world.edits = s.edits
-      ∧ ∀ position, (Session.jumpTo s position).world.edits = s.edits := by
+    (Session.undo s).model.edits = s.edits
+      ∧ (Session.redo s).model.edits = s.edits
+      ∧ ∀ position, (Session.jumpTo s position).model.edits = s.edits := by
   refine ⟨?_, ?_, fun position => ?_⟩
   all_goals simp only [Session.undo, Session.redo, Session.jumpTo, nothingHappens, refuse]
   all_goals repeat' split
@@ -344,7 +344,7 @@ theorem moving_keeps_edits (s : Session) :
 theorem new_edit_clears_redo (s : Session) (a : Action) (label : String)
     (discardedRedo : Nat) (historyRestarted : Bool)
     (h : (perform s a).announced = [.committed label discardedRedo historyRestarted]) :
-    (perform s a).world.canRedo = false := by
+    (perform s a).model.canRedo = false := by
   cases a
   all_goals simp only [perform, Session.importPart, Session.movePart, Session.duplicatePart, Session.removePart, Session.undo, Session.redo,
     Session.jumpTo, Session.markSaved, commit, creating, nothingHappens, refuse] at h ⊢

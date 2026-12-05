@@ -1,6 +1,11 @@
 //! The code `rulebook!` generates for the smallest vocabulary there could
-//! be, and for one whose names are all taken by something else in Rust or in
-//! the generated code.
+//! be, with and without a driver that listens to the limit of each step, and
+//! for one whose names are all taken by something else in Rust or in the
+//! generated code.
+
+use std::cell::RefCell;
+use std::rc::Rc;
+use std::time::Duration;
 
 use reglur_driver::wire::{FromJson, ToJson};
 use reglur_driver::{converse, Run};
@@ -22,6 +27,51 @@ mod counter {
 
         fn face(&mut self) -> Face {
             Face { count: self.0 }
+        }
+    }
+}
+
+mod timed {
+    use std::cell::RefCell;
+    use std::rc::Rc;
+    use std::time::Duration;
+
+    reglur_driver::rulebook!("tests/vocabularies/counter.rulebook.json");
+
+    /// What a `Timed` counter was asked to do, in the order it was asked.
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub enum Asked {
+        Limit(Option<Duration>),
+        Tick,
+        Face,
+    }
+
+    /// A counter that writes down everything it is asked, and that gives up
+    /// when the step's limit is no time at all.
+    pub struct Timed {
+        pub asked: Rc<RefCell<Vec<Asked>>>,
+        pub limit: Option<Duration>,
+        pub count: u32,
+    }
+
+    impl Driver for Timed {
+        fn tick(&mut self) -> u32 {
+            self.asked.borrow_mut().push(Asked::Tick);
+            if self.limit == Some(Duration::ZERO) {
+                panic!("the counter did not tick within {:?}", Duration::ZERO);
+            }
+            self.count += 1;
+            self.count
+        }
+
+        fn face(&mut self) -> Face {
+            self.asked.borrow_mut().push(Asked::Face);
+            Face { count: self.count }
+        }
+
+        fn limit(&mut self, limit: Option<Duration>) {
+            self.asked.borrow_mut().push(Asked::Limit(limit));
+            self.limit = limit;
         }
     }
 }
@@ -83,6 +133,122 @@ fn the_smallest_vocabulary() {
             r#"{"performed":{"returned":2,"announced":[],"sightings":[{"observer":"the face","view":{"count":2}}]}}"#,
         ]
     );
+}
+
+#[test]
+fn a_driver_that_leaves_the_limit_out_works_with_one_and_without() {
+    let answers = answers_to(
+        &[
+            START,
+            r#"{"perform":{"action":"tick","thorough":true,"within":5000}}"#,
+            r#"{"perform":{"action":"tick","thorough":true}}"#,
+            r#"{"perform":{"action":"tick","thorough":false,"within":0}}"#,
+            r#""stop""#,
+        ],
+        |requests, answers| {
+            let start = |_: &Run| counter::session(counter::Counter::default());
+            assert_eq!(
+                converse(counter::FINGERPRINT, start, requests, answers),
+                Ok(())
+            );
+        },
+    );
+    assert_eq!(
+        answers,
+        [
+            r#""started""#,
+            r#"{"performed":{"returned":1,"announced":[],"sightings":[{"observer":"the face","view":{"count":1}}]}}"#,
+            r#"{"performed":{"returned":2,"announced":[],"sightings":[{"observer":"the face","view":{"count":2}}]}}"#,
+            r#"{"performed":{"returned":3,"announced":[],"sightings":[{"observer":"the face","view":{"count":3}}]}}"#,
+        ]
+    );
+}
+
+/// Holds a conversation with a `Timed` counter. Returns how it ended, the
+/// lines that were answered, and what the counter was asked.
+fn converse_with_timed(
+    requests: &[&str],
+) -> (
+    std::result::Result<(), String>,
+    Vec<String>,
+    Vec<timed::Asked>,
+) {
+    let asked = Rc::new(RefCell::new(Vec::new()));
+    let mut ended = Ok(());
+    let answers = answers_to(requests, |requests, answers| {
+        let start = |_: &Run| {
+            timed::session(timed::Timed {
+                asked: Rc::clone(&asked),
+                limit: None,
+                count: 0,
+            })
+        };
+        ended = converse(timed::FINGERPRINT, start, requests, answers);
+    });
+    let asked = asked.borrow().clone();
+    (ended, answers, asked)
+}
+
+#[test]
+fn the_driver_is_told_the_limit_of_each_step_before_its_action() {
+    use timed::Asked::{Face, Limit, Tick};
+
+    let (ended, answers, asked) = converse_with_timed(&[
+        START,
+        r#"{"perform":{"action":"tick","thorough":true,"within":5000}}"#,
+        r#"{"perform":{"action":"tick","thorough":false}}"#,
+        r#"{"perform":{"within":250,"thorough":false,"action":"tick"}}"#,
+        r#""stop""#,
+    ]);
+    assert_eq!(ended, Ok(()));
+    assert_eq!(answers.len(), 4);
+    assert_eq!(
+        asked,
+        [
+            Limit(Some(Duration::from_millis(5000))),
+            Tick,
+            Face,
+            // A step without a limit takes away the one before it.
+            Limit(None),
+            Tick,
+            Face,
+            Limit(Some(Duration::from_millis(250))),
+            Tick,
+            Face,
+        ]
+    );
+}
+
+#[test]
+fn a_driver_that_gives_up_at_the_limit_ends_the_conversation_with_its_message() {
+    use timed::Asked::{Limit, Tick};
+
+    let request = r#"{"perform":{"action":"tick","thorough":true,"within":0}}"#;
+    let (ended, answers, asked) = converse_with_timed(&[START, request, START]);
+    assert_eq!(
+        ended,
+        Err(format!(
+            "could not handle the request {request}: \
+             the driver panicked: the counter did not tick within 0ns"
+        ))
+    );
+    assert_eq!(answers, [r#""started""#]);
+    assert_eq!(asked, [Limit(Some(Duration::ZERO)), Tick]);
+}
+
+#[test]
+fn a_limit_that_is_not_a_time_is_refused_before_the_driver_is_asked_anything() {
+    let request = r#"{"perform":{"action":"tick","thorough":true,"within":"soon"}}"#;
+    let (ended, answers, asked) = converse_with_timed(&[START, request]);
+    assert_eq!(
+        ended,
+        Err(format!(
+            "could not handle the request {request}: perform.within: \
+             expected a whole number of milliseconds, 0 or more, found \"soon\""
+        ))
+    );
+    assert_eq!(answers, [r#""started""#]);
+    assert!(asked.is_empty());
 }
 
 #[test]

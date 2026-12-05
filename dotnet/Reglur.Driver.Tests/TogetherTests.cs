@@ -101,7 +101,7 @@ public sealed class TogetherTests
 
     private const string Start = """{"start":{"scenario":"two arrive at once","run":"k7f3q2-014"}}""";
 
-    private static readonly Lazy<Func<Run, ISession>> Built = new(Build);
+    private static readonly Lazy<Func<Run, ISession>> Built = new(() => Build(Vocabulary, Place));
 
     [Fact]
     public void Two_actions_taken_together_are_running_at_the_same_time()
@@ -223,8 +223,11 @@ public sealed class TogetherTests
         return new(exitCode, output.ToString().Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries), errors.ToString());
     }
 
-    /// <summary>Compiles the generated code with the driver above, and finds the way to start it.</summary>
-    private static Func<Run, ISession> Build()
+    /// <summary>
+    /// Compiles the code generated for a vocabulary with a driver written for it, and finds the way
+    /// to start it: the driver's <c>Demo.Driver.Entry.Start</c>.
+    /// </summary>
+    internal static Func<Run, ISession> Build(string vocabulary, string driver)
     {
         var options = new CSharpParseOptions(LanguageVersion.Preview);
         var references = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!)
@@ -235,8 +238,8 @@ public sealed class TogetherTests
         var compilation = CSharpCompilation.Create(
             "Demo.Driver",
             [
-                CSharpSyntaxTree.ParseText(GeneratorTests.Generated(Vocabulary), options),
-                CSharpSyntaxTree.ParseText(Place, options),
+                CSharpSyntaxTree.ParseText(GeneratorTests.Generated(vocabulary), options),
+                CSharpSyntaxTree.ParseText(driver, options),
             ],
             references,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));

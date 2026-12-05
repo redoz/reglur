@@ -4,6 +4,7 @@
 use std::io::{self, BufRead, Write};
 use std::panic::{self, AssertUnwindSafe};
 use std::process::ExitCode;
+use std::time::Duration;
 
 use crate::{wire, Json, Run};
 
@@ -20,7 +21,18 @@ pub trait Session {
     /// `action` is as the runner sent it: `"cancel"`, or
     /// `{"insert": {"coin": "dime"}}`. `thorough` says whether to ask the
     /// slow observers too. An error ends the conversation.
-    fn perform(&mut self, action: &Json, thorough: bool) -> Result<Performed, String>;
+    ///
+    /// `limit` is how long the runner gives this step, or `None` if it gave
+    /// no limit. A little after that time the runner stops the driver from
+    /// outside and reports the scenario as cut short. A session whose calls
+    /// into the SUT may block uses the limit as their timeout, and returns
+    /// an error when the time is up.
+    fn perform(
+        &mut self,
+        action: &Json,
+        thorough: bool,
+        limit: Option<Duration>,
+    ) -> Result<Performed, String>;
 }
 
 /// What happened when an action was carried out.
@@ -51,6 +63,10 @@ pub struct Sighting {
 /// every scenario, with the [`Run`] that is starting. A driver whose SUT
 /// other runs are using at the same time makes its names with that run, so
 /// that they cannot collide.
+///
+/// The runner may give each step a time limit, which reaches
+/// [`Session::perform`]. If no answer has come a little after that time, the
+/// runner stops this process and reports the scenario as cut short.
 ///
 /// Return what this returns from `main`. If the conversation could not go
 /// on, the reason has been written to standard error and the exit code says
@@ -130,10 +146,11 @@ fn answer_to<S: Session>(
                 .get("action")
                 .ok_or_else(|| format!("perform.action is missing from {perform}"))?;
             let thorough = wire::field(perform, "perform", "thorough")?;
+            let limit = limit_of(perform)?;
             let session = session
                 .as_mut()
                 .ok_or("no system under test is running, because no \"start\" came first")?;
-            let performed = guarded(|| session.perform(action, thorough))??;
+            let performed = guarded(|| session.perform(action, thorough, limit))??;
             let sightings = performed.sightings.into_iter().map(|sighting| {
                 Json::object([
                     ("observer", Json::String(sighting.observer)),
@@ -164,6 +181,24 @@ fn answer_to<S: Session>(
     Ok(Some(answer))
 }
 
+/// How long the runner gives the step that `perform` asks for: its
+/// `"within"`, which is in milliseconds. `None` when there is no `"within"`,
+/// and so no limit.
+fn limit_of(perform: &Json) -> Result<Option<Duration>, String> {
+    match perform.get("within") {
+        None => Ok(None),
+        Some(Json::Number(milliseconds)) => u64::try_from(*milliseconds)
+            .map(|milliseconds| Some(Duration::from_millis(milliseconds)))
+            .map_err(|_| not_a_limit(&Json::Number(*milliseconds))),
+        Some(other) => Err(not_a_limit(other)),
+    }
+}
+
+/// The error for a `"within"` that is not a time.
+fn not_a_limit(found: &Json) -> String {
+    format!("perform.within: expected a whole number of milliseconds, 0 or more, found {found}")
+}
+
 /// Runs code that belongs to the driver or the SUT, and turns a
 /// panic in it into an error. The panic has already written its own message
 /// to standard error by then.
@@ -180,7 +215,7 @@ fn guarded<T>(work: impl FnOnce() -> T) -> Result<T, String> {
 
 #[cfg(test)]
 mod tests {
-    use std::cell::Cell;
+    use std::cell::{Cell, RefCell};
     use std::rc::Rc;
 
     use super::*;
@@ -194,7 +229,12 @@ mod tests {
     struct Echo;
 
     impl Session for Echo {
-        fn perform(&mut self, action: &Json, thorough: bool) -> Result<Performed, String> {
+        fn perform(
+            &mut self,
+            action: &Json,
+            thorough: bool,
+            _: Option<Duration>,
+        ) -> Result<Performed, String> {
             if *action == Json::String("fail".to_string()) {
                 return Err("the echo has no such action".to_string());
             }
@@ -310,7 +350,12 @@ mod tests {
         }
 
         impl Session for Counted {
-            fn perform(&mut self, _: &Json, _: bool) -> Result<Performed, String> {
+            fn perform(
+                &mut self,
+                _: &Json,
+                _: bool,
+                _: Option<Duration>,
+            ) -> Result<Performed, String> {
                 self.performed += 1;
                 Ok(Performed {
                     returned: Json::Number(i64::from(self.performed)),
@@ -502,6 +547,27 @@ mod tests {
                 "{\"perform\":{\"action\":\"cancel\",\"thorough\":1}}",
                 "perform.thorough: expected true or false, found 1",
             ),
+            (
+                "{\"perform\":{\"action\":\"cancel\",\"thorough\":true,\"within\":-1}}",
+                "perform.within: expected a whole number of milliseconds, 0 or more, found -1",
+            ),
+            (
+                "{\"perform\":{\"action\":\"cancel\",\"thorough\":true,\"within\":\"5000\"}}",
+                "perform.within: expected a whole number of milliseconds, 0 or more, \
+                 found \"5000\"",
+            ),
+            (
+                "{\"perform\":{\"action\":\"cancel\",\"thorough\":true,\"within\":null}}",
+                "perform.within: expected a whole number of milliseconds, 0 or more, found null",
+            ),
+            (
+                "{\"perform\":{\"action\":\"cancel\",\"thorough\":true,\"within\":true}}",
+                "perform.within: expected a whole number of milliseconds, 0 or more, found true",
+            ),
+            (
+                "{\"perform\":{\"action\":\"cancel\",\"thorough\":true,\"within\":1.5}}",
+                "it is not JSON: only whole numbers are understood at line 1, column 57",
+            ),
         ] {
             let (ended, answers) = converse_with_echo(&[START, request, START]);
             assert_eq!(
@@ -510,6 +576,87 @@ mod tests {
             );
             assert_eq!(answers, ["\"started\""], "{request}");
         }
+    }
+
+    /// Records the limit of every step it is asked for.
+    struct Timed(Rc<RefCell<Vec<Option<Duration>>>>);
+
+    impl Session for Timed {
+        fn perform(
+            &mut self,
+            action: &Json,
+            _: bool,
+            limit: Option<Duration>,
+        ) -> Result<Performed, String> {
+            self.0.borrow_mut().push(limit);
+            Ok(Performed {
+                returned: action.clone(),
+                announced: vec![],
+                sightings: vec![],
+            })
+        }
+    }
+
+    #[test]
+    fn the_limit_of_a_step_reaches_the_session() {
+        let limits = Rc::new(RefCell::new(Vec::new()));
+        let requests = [
+            START,
+            r#"{"perform":{"action":"cancel","thorough":true,"within":5000}}"#,
+            r#"{"perform":{"action":"cancel","thorough":false}}"#,
+            r#"{"perform":{"within":0,"action":"cancel","thorough":false}}"#,
+            r#"{"perform":{"action":"cancel","thorough":false,"within":86400000}}"#,
+            r#""stop""#,
+        ]
+        .join("\n");
+        let mut answers = Vec::new();
+
+        let ended = converse(
+            "abc",
+            |_| Timed(Rc::clone(&limits)),
+            requests.as_bytes(),
+            &mut answers,
+        );
+
+        assert_eq!(ended, Ok(()));
+        assert_eq!(
+            *limits.borrow(),
+            [
+                Some(Duration::from_millis(5000)),
+                None,
+                Some(Duration::ZERO),
+                Some(Duration::from_secs(24 * 60 * 60)),
+            ]
+        );
+        // The answer is the same with a limit as without one.
+        let answers = String::from_utf8(answers).unwrap();
+        let answers: Vec<&str> = answers.lines().collect();
+        assert_eq!(answers.len(), 5);
+        assert_eq!(answers[1], answers[2]);
+    }
+
+    #[test]
+    fn a_session_is_not_asked_for_a_step_whose_limit_cannot_be_read() {
+        let limits = Rc::new(RefCell::new(Vec::new()));
+        let request = r#"{"perform":{"action":"cancel","thorough":true,"within":-5000}}"#;
+        let requests = [START, request].join("\n");
+        let mut answers = Vec::new();
+
+        let ended = converse(
+            "abc",
+            |_| Timed(Rc::clone(&limits)),
+            requests.as_bytes(),
+            &mut answers,
+        );
+
+        assert_eq!(
+            ended,
+            Err(format!(
+                "could not handle the request {request}: perform.within: \
+                 expected a whole number of milliseconds, 0 or more, found -5000"
+            ))
+        );
+        assert!(limits.borrow().is_empty());
     }
 
     #[test]

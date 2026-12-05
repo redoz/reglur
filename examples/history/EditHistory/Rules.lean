@@ -6,7 +6,7 @@ import EditHistory.Project
 
 How to read this file, top to bottom:
 
-1. What the SUT remembers
+1. The model: the rules' record of what the SUT remembers
 2. What each action hands back and announces
 3. The actions
 4. Who can see what
@@ -37,7 +37,9 @@ Not described here yet:
 
 namespace EditHistory
 
-/-! ## 1. What the SUT remembers -/
+/-! ## 1. The model: the rules' record of what the SUT remembers
+
+Here the model is called `Session`. -/
 
 /-- One step in the history. -/
 structure Edit where
@@ -61,7 +63,8 @@ def maxEdits : Nat := 1000
 
 namespace Session
 
-/-- A freshly started SUT with a new, empty project. -/
+/-- The model every scenario starts from: a new, empty project, as a freshly
+started SUT should have. -/
 def blank : Session :=
   { start := Project.empty, edits := [], position := 0, current := Project.empty,
     revision := 0, savedRevision := 0, nextPartId := 0 }
@@ -101,10 +104,10 @@ deriving Repr, DecidableEq
 abbrev Outcome := Reglur.Outcome Session Returned Note
 
 def nothingHappens (s : Session) : Outcome :=
-  { returned := .ok, announced := [], world := s }
+  { returned := .ok, announced := [], model := s }
 
 def refuse (s : Session) (reason : String) : Outcome :=
-  { returned := .refused reason, announced := [], world := s }
+  { returned := .refused reason, announced := [], model := s }
 
 /-! ## 3. The actions -/
 
@@ -124,7 +127,7 @@ def commit (s : Session) (label : String) (changed : Project) : Outcome :=
     let edit : Edit := { label := label, before := s.current, after := changed }
     { returned := .ok,
       announced := [.committed label discardedRedo historyFull],
-      world :=
+      model :=
         if historyFull then
           { s with start := changed, edits := [], position := 0,
                    current := changed, revision := s.revision + 1 }
@@ -136,7 +139,7 @@ def commit (s : Session) (label : String) (changed : Project) : Outcome :=
 that number up. -/
 def creating (part : Nat) (o : Outcome) : Outcome :=
   { o with returned := .created part,
-           world := { o.world with nextPartId := part + 1 } }
+           model := { o.model with nextPartId := part + 1 } }
 
 /-- Import a part from a file. It lands at the origin. -/
 @[action "import a part called {name}"]
@@ -186,7 +189,7 @@ def Session.undo (s : Session) : Outcome :=
       else
         { returned := .ok,
           announced := [.undone edit.label],
-          world := { s with current := edit.before, position := s.position - 1,
+          model := { s with current := edit.before, position := s.position - 1,
                             revision := s.revision + 1 } }
 
 /-- Redo: step forward one edit. With nothing to redo, nothing happens. -/
@@ -199,7 +202,7 @@ def Session.redo (s : Session) : Outcome :=
     else
       { returned := .ok,
         announced := [.redone edit.label],
-        world := { s with current := edit.after, position := s.position + 1,
+        model := { s with current := edit.after, position := s.position + 1,
                           revision := s.revision + 1 } }
 
 /-- Jump straight to a position in history.
@@ -218,14 +221,14 @@ def Session.jumpTo (s : Session) (position : Nat) : Outcome :=
     else
       { returned := .ok,
         announced := [.moved s.position position label],
-        world := { s with current := target, position := position,
+        model := { s with current := target, position := position,
                           revision := s.revision + 1 } }
 
 /-- The project has just been written to disk as it stands. -/
 @[action "mark the project as saved"]
 def Session.markSaved (s : Session) : Outcome :=
   { returned := .ok, announced := [],
-    world := { s with savedRevision := s.revision } }
+    model := { s with savedRevision := s.revision } }
 
 /-- Every action in one list. Scenarios are made of these, and every driver
 must be able to carry out each one on the real SUT. -/
@@ -233,8 +236,8 @@ declare_actions starting from Session.blank
 
 /-! ## 4. Who can see what
 
-The session itself cannot be seen from outside. Each observer below says what
-can, and every driver has to report it after each step. -/
+What the SUT remembers cannot be seen from outside. Each observer below says
+what can, and every driver has to report it after each step. -/
 
 /-- What can be read from the session the SUT is holding. -/
 structure InMemory where
@@ -285,7 +288,7 @@ build fails. These look inside the session, which scenarios cannot do. -/
 
 open Session
 
-/-- Carry out several actions in a row and return where that leaves the SUT. -/
+/-- Carry out several actions in a row and return the session that leaves. -/
 def after (s : Session) (actions : List Action) : Session :=
   Reglur.after perform s actions
 
@@ -314,8 +317,8 @@ def moved : Session := after imported [.movePart 0 5 0 0]
 
 -- Undo takes back the last edit and says which one.
 #guard moved.undo.announced == [Note.undone "Transform part"]
-#guard moved.undo.world.current == imported.current
-#guard moved.undo.world.canRedo
+#guard moved.undo.model.current == imported.current
+#guard moved.undo.model.canRedo
 
 -- Undo with nothing to undo, and redo with nothing to redo, do nothing.
 #guard blank.undo == nothingHappens blank
@@ -329,8 +332,8 @@ def branched : Outcome := perform (after moved [.undo]) (.duplicatePart 0)
 
 #guard branched.returned == Returned.created 1
 #guard branched.announced == [Note.committed "Duplicate part" 1 false]
-#guard !branched.world.canRedo
-#guard branched.world.current.parts
+#guard !branched.model.canRedo
+#guard branched.model.current.parts
          == [cube, { id := 1, name := "cube copy", x := 10, y := 10, z := 0 }]
 
 -- Part numbers are never reused, even after the part that had one is undone.
@@ -339,9 +342,9 @@ def branched : Outcome := perform (after moved [.undo]) (.duplicatePart 0)
 
 -- Jumping to the start keeps both edits, so both can be redone.
 #guard (moved.jumpTo 0).announced == [Note.moved 2 0 "Start of retained history"]
-#guard (moved.jumpTo 0).world.current == Project.empty
-#guard (moved.jumpTo 0).world.edits == moved.edits
-#guard (moved.jumpTo 0).world.revision == moved.revision + 1
+#guard (moved.jumpTo 0).model.current == Project.empty
+#guard (moved.jumpTo 0).model.edits == moved.edits
+#guard (moved.jumpTo 0).model.revision == moved.revision + 1
 
 -- Jumping to where you already are does nothing.
 #guard moved.jumpTo 2 == nothingHappens moved
@@ -367,7 +370,7 @@ def saved : Session := after moved [.markSaved]
 #guard (after saved [.undo, .redo]).unsaved
 
 -- What the session in memory shows after undoing the move.
-#guard inMemory.sees moved.undo.world ==
+#guard inMemory.sees moved.undo.model ==
   { project := { name := "cube", parts := [cube] }, position := 1, editCount := 2,
     undoLabel := some "Import part", redoLabel := some "Transform part",
     revision := 3, unsaved := true }

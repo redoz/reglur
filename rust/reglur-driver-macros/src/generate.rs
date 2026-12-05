@@ -14,6 +14,7 @@ const STRING: &str = "::std::string::String";
 const RESULT: &str = "::std::result::Result";
 const OPTION: &str = "::std::option::Option";
 const VEC: &str = "::std::vec::Vec";
+const DURATION: &str = "::std::time::Duration";
 
 /// The name of the generated trait, which no type in the vocabulary may have.
 const TRAIT: &str = "Driver";
@@ -214,12 +215,32 @@ fn driver_trait(vocabulary: &Vocabulary) -> Result<String, String> {
         declared +=
             &format!("    #[doc = {doc:?}]\n    fn announced(&mut self) -> {VEC}<{announced}>;\n");
     }
+    let limit_doc = "Told how long the runner gives the step that is about to be carried \
+                     out, before each action. `None` means the runner gave no limit.\n\n\
+                     A driver whose calls into the system under test may block stores the \
+                     limit here and uses it as their timeout. When the time is up it \
+                     returns an error or panics, which ends the driver with a message. A \
+                     driver that does not is stopped from outside a moment after the \
+                     limit. The scenario is reported as cut short either way.\n\n\
+                     Does nothing unless a driver writes its own.";
+    declared += &format!(
+        "    #[doc = {limit_doc:?}]\n    #[allow(unused_variables)]\n    \
+         fn limit(&mut self, limit: {OPTION}<{DURATION}>) {{}}\n"
+    );
 
     let mut doc = format!(
         "What a driver for the rulebook {:?} must be able to do: carry out every \
          action on the system under test, and report what every observer sees.\n\n\
-         Every method is required. When the rulebook gains an action or an \
-         observer, a driver stops compiling until it has it too.",
+         Every method for an action or an observer is required. When the rulebook \
+         gains an action or an observer, a driver stops compiling until it has it \
+         too.\n\n\
+         The runner gives each step a time limit, and `limit` is told it before the \
+         action is carried out. A driver whose calls into the system under test may \
+         block stores the limit there, uses it as their timeout, and returns an \
+         error or panics when the time is up, which ends the driver with a message. \
+         A driver that does not is stopped from outside a moment later. The scenario \
+         is reported as cut short either way. A driver whose calls cannot block \
+         leaves `limit` as it is.",
         vocabulary.rulebook
     );
     let kinds = handle_kinds(vocabulary);
@@ -335,7 +356,9 @@ pub fn session<D: {TRAIT}>(driver: D) -> impl ::reglur_driver::Session {{
             &mut self,
             action: &{JSON},
             {thorough}: bool,
+            limit: {OPTION}<{DURATION}>,
         ) -> {RESULT}<::reglur_driver::Performed, {STRING}> {{
+            {TRAIT}::limit(&mut self.0, limit);
             let returned = match {WIRE}::case_parts(action) {{
 {actions}                _ => return {RESULT}::Err({WIRE}::not_an_action(action)),
             }};
@@ -364,7 +387,8 @@ pub fn serve<D: {TRAIT}>(
 }
 
 /// The names of the trait's methods: one for each action, then one for each
-/// observer.
+/// observer. Refuses an action or an observer that would be called what one
+/// of the trait's own methods, `announced` and `limit`, is called.
 fn method_names(vocabulary: &Vocabulary) -> Result<Vec<String>, String> {
     let mut methods = Vec::new();
     for action in &vocabulary.actions {
@@ -388,6 +412,7 @@ fn method_names(vocabulary: &Vocabulary) -> Result<Vec<String>, String> {
             "announced".to_string(),
         ));
     }
+    methods.push(("the method for the time", "limit", "limit".to_string()));
     distinct(&methods)?;
     methods.truncate(vocabulary.actions.len() + vocabulary.observers.len());
     Ok(methods.into_iter().map(|(_, _, rust)| rust).collect())
@@ -547,6 +572,42 @@ mod tests {
     }
 
     #[test]
+    fn the_trait_has_a_method_for_the_limit_that_a_driver_may_leave_out() {
+        let code = squeezed(&generated(SMALL).unwrap());
+        assert!(
+            code.contains(
+                "#[allow(unused_variables)] \
+                 fn limit(&mut self, limit: ::std::option::Option<::std::time::Duration>) {}"
+            ),
+            "{code}"
+        );
+    }
+
+    #[test]
+    fn the_limit_is_told_before_the_action_is_carried_out() {
+        let code = squeezed(&generated(SMALL).unwrap());
+        assert!(
+            code.contains(
+                "fn perform( &mut self, action: &::reglur_driver::Json, thorough: bool, \
+                 limit: ::std::option::Option<::std::time::Duration>, ) \
+                 -> ::std::result::Result<::reglur_driver::Performed, ::std::string::String> { \
+                 Driver::limit(&mut self.0, limit); \
+                 let returned = match ::reglur_driver::wire::case_parts(action) {"
+            ),
+            "{code}"
+        );
+        assert_eq!(code.matches("Driver::limit(").count(), 1);
+    }
+
+    #[test]
+    fn the_trait_says_what_the_limit_is_for() {
+        let code = generated(SMALL).unwrap();
+        assert!(code.contains("The runner gives each step a time limit"));
+        assert!(code.contains("uses it as their timeout"));
+        assert!(code.contains("The scenario is reported as cut short either way."));
+    }
+
+    #[test]
     fn nothing_is_asked_about_announcements_when_there_are_none() {
         let code =
             generated(&SMALL.replace("\"announced\": {\"ref\": \"Item\"}", "\"announced\": null"))
@@ -670,6 +731,18 @@ mod tests {
             "the action \"announced\" and the method for what was \"announced\" \
              would both be called `announced` in Rust"
         );
+        assert_eq!(
+            generated(&SMALL.replace("\"popAll\"", "\"limit\"")).unwrap_err(),
+            "the action \"limit\" and the method for the time \"limit\" \
+             would both be called `limit` in Rust"
+        );
+        assert_eq!(
+            generated(&SMALL.replace("\"onDisk\"", "\"Limit\"")).unwrap_err(),
+            "the observer \"Limit\" and the method for the time \"limit\" \
+             would both be called `limit` in Rust"
+        );
+        // An input or a field may be called `limit`: only methods collide.
+        assert!(generated(&SMALL.replace("\"howMany\"", "\"limit\"")).is_ok());
         assert_eq!(
             generated(&SMALL.replace("\"howMany\"", "\"Item\"")).unwrap_err(),
             "the input of push \"item\" and the input of push \"Item\" \

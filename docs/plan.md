@@ -40,9 +40,10 @@ Run time
 2. **Sugar is added only where the plain version hurts,** and stays Lean-like:
    attributes on ordinary definitions, and a new word only where Lean has no
    way to say it. Everything the sugar does can still be written by hand.
-3. **The world cannot be seen from outside.** Observers say what can, the
-   rulebook owns them, and a scenario's expectations look through them.
-4. **A fresh world is the world with every field at its default value.**
+3. **What the SUT remembers cannot be seen from outside.** Observers say what
+   can, the rulebook owns them, and a scenario's expectations look through
+   them.
+4. **A fresh model is the model with every field at its default value.**
 5. **The drivers learn the vocabulary, never the rules.** Lean exports it as
    JSON. A source generator in each language's package turns it into types and
    a stub in which a new action is a compile error until it is implemented.
@@ -50,14 +51,14 @@ Run time
 7. **The vocabulary file is checked in.** The runner and the driver compare
    fingerprints of it when they start, so a stale driver is refused.
 8. **Every step of a scenario goes through the real SUT.** No
-   setting the world up behind its back, for now.
+   setting the SUT up by some other way, for now.
 
 ## The sugar
 
 | What hurts in plain Lean | Sugar |
 | --- | --- |
 | Each action is written three times: the rule, the case in `Action`, the step | `@[action]` on the rule, then `declare_actions` |
-| `abbrev Scenario := Reglur.Scenario World Action Returned Notice` | made by `declare_actions` |
+| `abbrev Scenario := Reglur.Scenario Model Action Returned Notice` | made by `declare_actions` |
 | A scenario's name lives in a list, apart from its body | `@[scenario "..."]` |
 | The build check is a line the author must remember | each scenario is checked where it is defined |
 | `expectEqual result (vended noCoins)` says only that it failed, not where | `expect result = vended noCoins` names the line and shows both values |
@@ -110,8 +111,9 @@ All five phases are done. What was checked, and how:
 | An observer reporting a wrong value | caught, naming the observer and the value |
 | A driver built from another vocabulary | refused before anything runs |
 | The sugar, fourteen ways of misusing it, and six scenarios the rules do not meet | `tests/` builds |
-| The C# runtime and generator | 85 tests |
-| The Rust runtime and macro | 66 and 43 tests |
+| The C# runtime and generator | 115 tests |
+| The Rust runtime and macro | 72 and 46 tests |
+| A step that never answers: a driver made to hang, and the appointments API frozen | cut short after the limit, the driver stopped, the next scenario on a fresh one, exit 2 |
 | The edit history rulebook, moved to the sugar | builds, laws still prove, same 87 scripts as before |
 | Two customers booking one slot at the same moment, with the API's booking made to look first and write later | caught: both were given the slot. The 125 scenarios that do one thing at a time passed |
 | An appointments API written from prose alone, against the appointments rulebook, on one shared server | 123 of 125 at first: the reminder went out a minute late. 125 of 125 after the fix, 2025 steps, also with 32 scenarios at once |
@@ -123,7 +125,7 @@ All five phases are done. What was checked, and how:
 * **The contention gate.** Its rulebook and driver live in Raun and predate
   this version of the core.
 * **TypeScript.**
-* **Seeing the world at the cursor, and `then?`.** Discussed, not started.
+* **Seeing the model at the cursor, and `then?`.** Discussed, not started.
 * **Scenarios with unknowns,** such as `for any slot`. Discussed, not started.
 
 ### Found on the way
@@ -145,3 +147,7 @@ All five phases are done. What was checked, and how:
   in C# and `u32` or `i32` in Rust, and fail on a value that does not fit.
 * **Random scenarios alone are not enough.** In 100 of them the "coin tube
   full" refusal is never reached. The handwritten scenario reaches it.
+* **Two things were both called the world.** The rules' own record of what
+  the SUT should be remembering is now the model: a plain value, fresh for
+  every scenario. "World" is kept for what the driver makes for one run, the
+  way to reach the SUT and its helpers, which is what the word means in Raun.

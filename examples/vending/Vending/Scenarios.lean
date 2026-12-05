@@ -166,10 +166,10 @@ def pickSlot : Gen Nat :=
   Gen.weighted [(9, Gen.below slotCount), (1, pure slotCount)]
 
 /-- A customer with enough credit for the cheapest item is more likely to buy. -/
-def pickNextAction (world : World) : Gen Action :=
+def pickNextAction (model : Model) : Gen Action :=
   Gen.weighted
     [ (40, do return .insert (← pickCoin)),
-      (if world.credit ≥ 35 then 40 else 8, do return .select (← pickSlot)),
+      (if model.credit ≥ 35 then 40 else 8, do return .select (← pickSlot)),
       (8, pure .cancel),
       (15, do return .restock (slot := ← pickSlot) (count := ← Gen.below 4)),
       (4, pure .collectCoins) ]

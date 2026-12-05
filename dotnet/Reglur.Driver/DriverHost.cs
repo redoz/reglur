@@ -14,7 +14,14 @@ public interface ISession
     /// Carry out one action and report: what it handed back, what was announced, and what each
     /// observer sees. Slow observers are left out unless <paramref name="thorough"/> is set.
     /// </summary>
-    JsonObject Perform(JsonNode action, bool thorough);
+    /// <param name="action">The action, as the runner sent it.</param>
+    /// <param name="thorough">Whether to ask the slow observers too.</param>
+    /// <param name="cancellation">
+    /// Cancelled when the time the runner gave this step is up. Never cancelled if the runner set
+    /// no limit. Pass it on to calls into the SUT that may block, and let the
+    /// <see cref="OperationCanceledException"/> out: the host then says that the driver gave up.
+    /// </param>
+    JsonObject Perform(JsonNode action, bool thorough, CancellationToken cancellation);
 
     /// <summary>
     /// Carry out several actions at the same moment, wait for all of them, and report: what each
@@ -30,7 +37,11 @@ public interface ISession
     /// </remarks>
     /// <param name="actions">At least two actions, each as it would be given to <see cref="Perform"/>.</param>
     /// <param name="thorough">Whether to ask the slow observers too.</param>
-    JsonObject PerformTogether(IReadOnlyList<JsonNode> actions, bool thorough);
+    /// <param name="cancellation">
+    /// Cancelled when the time the runner gave this step is up, as for <see cref="Perform"/>. The
+    /// limit is for the whole step, so every action is given this same token.
+    /// </param>
+    JsonObject PerformTogether(IReadOnlyList<JsonNode> actions, bool thorough, CancellationToken cancellation);
 }
 
 /// <summary>
@@ -74,6 +85,10 @@ public static class DriverHost
             while (requests.ReadLine() is { } line)
             {
                 JsonNode? answer;
+
+                // The time the runner gave this step, if it gave one, and what is cancelled when it is up.
+                long? within = null;
+                CancellationTokenSource? limit = null;
                 try
                 {
                     var request = JsonNode.Parse(line) ?? throw new DriverException("The request is null.");
@@ -110,9 +125,12 @@ public static class DriverHost
                         var running = session ?? throw new DriverException("An action arrived before the first start.");
                         performed++;
                         var action = perform["action"] ?? throw new DriverException("The request names no action.");
+                        var thorough = Wire.Flag(perform["thorough"]);
+                        within = Within(perform);
+                        limit = Limit(within);
                         answer = new JsonObject
                         {
-                            ["performed"] = running.Perform(action, Wire.Flag(perform["thorough"])),
+                            ["performed"] = running.Perform(action, thorough, limit?.Token ?? CancellationToken.None),
                         };
                     }
                     else if (request["together"] is { } together)
@@ -132,9 +150,13 @@ public static class DriverHost
                             .. listed.Select(action =>
                                 action ?? throw new DriverException("One of the actions to carry out together is null.")),
                         ];
+                        var thorough = Wire.Flag(together["thorough"]);
+                        within = Within(together);
+                        limit = Limit(within);
                         answer = new JsonObject
                         {
-                            ["performedTogether"] = running.PerformTogether(actions, Wire.Flag(together["thorough"])),
+                            ["performedTogether"] =
+                                running.PerformTogether(actions, thorough, limit?.Token ?? CancellationToken.None),
                         };
                     }
                     else
@@ -145,9 +167,24 @@ public static class DriverHost
                 catch (Exception problem) when (problem is not OutOfMemoryException)
                 {
                     var where = performed == 0 ? "" : $" (action {performed} since the last start)";
+
+                    // Giving up is a cancellation that came out of the step once its time was up. The
+                    // SUT's own code may report it with a token of its own, so the token is not compared.
+                    if (problem is OperationCanceledException && limit is { IsCancellationRequested: true })
+                    {
+                        var milliseconds = within == 1 ? "1 millisecond" : $"{within} milliseconds";
+                        errors.WriteLine($"The driver gave up: the step took longer than the {milliseconds} it was given.");
+                        errors.WriteLine($"It was answering{where}: {line}");
+                        return 1;
+                    }
+
                     errors.WriteLine($"The driver failed while answering{where}: {line}");
                     errors.WriteLine(problem is DriverException or JsonException ? problem.Message : problem.ToString());
                     return 1;
+                }
+                finally
+                {
+                    limit?.Dispose();
                 }
 
                 answers.WriteLine(answer.ToJsonString());
@@ -160,6 +197,43 @@ public static class DriverHost
         {
             (session as IDisposable)?.Dispose();
         }
+    }
+
+    /// <summary>
+    /// How long the runner gives this step, in milliseconds, or nothing if the request sets no
+    /// limit.
+    /// </summary>
+    private static long? Within(JsonNode step)
+    {
+        if (step is not JsonObject entries || !entries.TryGetPropertyValue("within", out var within))
+        {
+            return null;
+        }
+
+        return within is JsonValue value && value.TryGetValue<long>(out var milliseconds) && milliseconds >= 0
+            ? milliseconds
+            : throw new DriverException(
+                "Expected \"within\" to be a whole number of milliseconds that is 0 or more, " +
+                $"got {within?.ToJsonString() ?? "null"}.");
+    }
+
+    /// <summary>What is cancelled once that long has passed, or nothing if there is no limit.</summary>
+    private static CancellationTokenSource? Limit(long? within)
+    {
+        if (within is not { } milliseconds)
+        {
+            return null;
+        }
+
+        var limit = new CancellationTokenSource();
+
+        // A timer cannot wait longer than this, which is some 49 days. A longer limit is as good as none.
+        if (milliseconds <= uint.MaxValue - 1)
+        {
+            limit.CancelAfter(TimeSpan.FromMilliseconds(milliseconds));
+        }
+
+        return limit;
     }
 }
 

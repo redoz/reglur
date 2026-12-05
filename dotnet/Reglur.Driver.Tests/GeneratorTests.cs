@@ -259,6 +259,35 @@ public sealed class GeneratorTests
         Assert.Contains("should not be given such scenarios", code, StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData(Small)]
+    [InlineData(Booked)]
+    public void The_driver_is_given_the_limit_of_the_step_to_pass_on_and_is_told_what_it_is_for(string vocabulary)
+    {
+        var code = Generated(vocabulary);
+
+        Assert.Contains(
+            "protected global::System.Threading.CancellationToken Cancellation { get; private set; }",
+            code,
+            StringComparison.Ordinal);
+        Assert.Contains("The runner gives each step a limit", code, StringComparison.Ordinal);
+        Assert.Contains("<c>http.Send(request, Cancellation)</c>", code, StringComparison.Ordinal);
+        Assert.Equal(2, System.Text.RegularExpressions.Regex.Matches(code, "stopped from outside a moment later").Count);
+        Assert.Equal(2, System.Text.RegularExpressions.Regex.Matches(code, "reported as cut short either").Count);
+    }
+
+    [Fact]
+    public void The_limit_is_set_for_the_length_of_a_step_and_taken_away_after_it()
+    {
+        var code = Generated(Small);
+
+        Assert.Equal(2, System.Text.RegularExpressions.Regex.Matches(code, "Cancellation = cancellation;").Count);
+        Assert.Equal(
+            2,
+            System.Text.RegularExpressions.Regex.Matches(
+                code, @"finally\s*\{\s*Cancellation = global::System\.Threading\.CancellationToken\.None;\s*\}").Count);
+    }
+
     [Fact]
     public void Actions_taken_together_go_through_the_same_methods_as_one_alone()
     {

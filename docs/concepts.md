@@ -13,17 +13,17 @@ The examples are from `examples/vending/` and `examples/appointments/`.
 ```mermaid
 flowchart LR
     subgraph rulebook["A rulebook (Lean)"]
-        World
+        Model
         Rule["Rule, one for each action"]
         Observer
         Scenario
         Law
     end
-    Rule -->|"gives"| Outcome["Outcome: handed back, announced, world left"]
-    Observer -->|"sees part of"| World
+    Rule -->|"gives"| Outcome["Outcome: handed back, announced, model left"]
+    Observer -->|"works out what should be seen from"| Model
     Scenario -->|"is made of"| Step["Steps and expectations"]
     Scenario -->|"leaves"| Script
-    Law -->|"holds for every"| World
+    Law -->|"holds for every"| Model
     rulebook -->|"is written out as"| Vocabulary
     Vocabulary -->|"is turned into"| Stub
     Driver -->|"fills in"| Stub
@@ -37,25 +37,26 @@ flowchart LR
 | Word | What it is | In the vending machine |
 | --- | --- | --- |
 | **Rulebook** | A description of how a system should behave, apart from its code | `examples/vending/` |
-| **World** | What the SUT remembers. A new one is where every scenario starts | `World`: stock, coins, credit, takings |
+| **Model** | The rules' own record of what the SUT should be remembering. A plain value in Lean, which never touches the SUT. Every scenario starts from a fresh one of its own, and nothing of it is shared | `Model`: stock, coins, credit, takings |
 | **Action** | One thing that can be done to the SUT, with its inputs | `select (slot)` |
-| **Rule** | What an action does: a function from the world and the inputs to an outcome | `World.select` |
-| **Outcome** | The three results of an action: what it hands back, what it announces, the world it leaves | `Reglur.Outcome` |
+| **Rule** | What an action does: a function from the model and the inputs to an outcome | `Model.select` |
+| **Outcome** | The three results of an action: what it hands back, what it announces, the model it leaves | `Reglur.Outcome` |
 | **Handed back** | What the one who did the action gets | `vended change`, `refused soldOut` |
 | **Refusal** | Something handed back that means "no". By habit it changes nothing and announces nothing, and a law says so | `refused tubeFull` |
 | **Announced** | What the SUT tells whoever is listening, in order | `sold 1`, `soldOut 1` |
 | **Title** | How an action reads in a report | `"select slot {slot}"` |
-| **Observer** | Someone who sees part of the world from outside. The world itself cannot be seen | `display`, `servicePanel` |
+| **Observer** | Someone who sees part of what the SUT remembers, from outside. The rules work out from the model what they should see. Nothing else of the SUT is compared | `display`, `servicePanel` |
 | **View** | What one observer sees | `Display`: credit, available, exactChangeOnly |
 | **Slow observer** | One that costs time, and is skipped during steps taken `quickly` | `afterPowerCut` |
 | **Scenario** | One behavior: steps, and what is expected along the way | "change that largest coin first cannot find" |
 | **Step** | One action carried out in a scenario. Asked, it gives back what the action handed back | `select 1`, `let result ← select 1` |
 | **Expectation** | A statement of what the rules should give at that point | `expect result = vended noCoins` |
 | **Setup** | Steps that several scenarios share: an ordinary definition | `sixDimesInTheTubes` |
-| **Picker** | How to choose the next action of a random scenario, given the world | `pickNextAction` |
-| **Law** | A statement about every world and every action, with a proof | `stays_sound` |
+| **Picker** | How to choose the next action of a random scenario, given the model | `pickNextAction` |
+| **Law** | A statement about every value the model can have and every action, with a proof | `stays_sound` |
 | **Handle** | A name the SUT chooses, which the rules cannot know in advance. The rules count them: 1, 2, 3 | none here. In appointments: a booking's number |
-| **Sound** | What a world that makes sense looks like. Laws say actions keep it so | `World.Sound`: the money adds up |
+| **Own name** | A name the scenario chooses, which has to belong to its run alone. The runner adds the run's text to it on the way to the driver | none here. In appointments: a customer's name |
+| **Sound** | What a model that makes sense looks like. Laws say actions keep it so | `Model.Sound`: the money adds up |
 
 ### What the tool makes from that
 
@@ -75,8 +76,15 @@ flowchart LR
 | **System under test (SUT)** | The real thing being checked: an application, a service, a library |
 | **Stub** | The types and the list of methods a driver must write, generated from the vocabulary |
 | **Driver** | A program that carries out each action on the SUT and reports what each observer sees. It judges nothing |
+| **World** | What the driver makes when a run starts, and keeps for that run only: the way to reach the SUT, any helpers (an HTTP client, a stub for an outside service) and the run's text. In C# it is the object given back in `Driver.Serve(run => new CalendarDriver(server, run))`, in Rust the value the closure given to `serve` returns |
 | **Runtime** | The package a driver is built on: the conversation with the runner |
 | **Generator** | The part of that package that turns a vocabulary file into a stub |
+
+The model and the world are the two sides of one run. The model is in Lean:
+what the rules say that run's part of the SUT should be remembering. The world
+is in the driver: how that part of the SUT is reached. Each run has one of
+each, neither knows of the other, and the SUT itself may be started once and
+shared by every run.
 
 ### What happens in a run
 
@@ -87,9 +95,11 @@ flowchart LR
 | **Sighting** | What one observer saw after one step |
 | **Thorough step** | A step after which the slow observers are asked too |
 | **Mismatch** | One place where the SUT and the rules disagree |
+| **Limit** | How long the runner waits, in real time, for a step, a scenario or the whole run. The driver is told, and is stopped if it overruns |
+| **Cut short** | A scenario that could not be finished. Neither passed nor failed |
 | **Run** | One scenario replayed once. It has a short text of its own, such as `k7f3q2-014`, which the driver puts into the names of what it makes on the SUT, and which the failure report shows |
 | **Together** | Several steps sent to the SUT at the same moment. The rules do not say which comes first, so whatever any order gives is right, and nothing else is |
-| **Shared SUT** | One running SUT that many runs use at once, each on things of its own: its own calendar, its own customers |
+| **Shared SUT** | One running SUT that many runs use at once, each on things of its own: its own calendar, its own customers. A run's model then describes that run's part of the SUT, not all of it |
 
 ## Ways of sorting things
 
@@ -97,7 +107,7 @@ flowchart LR
 
 | Check | What is compared | When | Covers |
 | --- | --- | --- | --- |
-| A law | The rules with a statement | Build | Every world and every action |
+| A law | The rules with a statement | Build | Every value the model can have, and every action |
 | An expectation | The rules with what the author meant | Build | One point in one scenario |
 | A step | The SUT with the rules | Run | Everything handed back, announced and seen, at that step |
 | The stub | The driver with the vocabulary | The driver's build | Every action and observer must be written |
@@ -115,6 +125,7 @@ Laws and expectations are about the rules. Only a run is about the SUT.
 | The rulebook gained an action or an observer | The implementer | The driver stops compiling |
 | The driver was built from another vocabulary | Whoever runs it | The run is refused, exit 2 |
 | The SUT disagrees with the rules | Whoever runs it | `FAIL`, with the step and both values, exit 1 |
+| A step does not answer in time, or the driver stops | Whoever runs it | `CUT SHORT`, with the step and why, exit 2. Not a failure of the rules |
 | The driver crashed or answered nonsense | Whoever runs it | The run is cut short, exit 2 |
 
 ### Kinds of scenario
@@ -156,9 +167,9 @@ From `docs/coverage.md`:
 stateDiagram-v2
     [*] --> Launched
     Launched --> Greeted: hello, answered with its own fingerprint
-    Greeted --> Running: start, a fresh SUT
+    Greeted --> Running: start, a new world
     Running --> Running: perform, answered with what happened
-    Running --> Running: start, the old SUT is dropped
+    Running --> Running: start, the old world is dropped and a new one made
     Greeted --> [*]: stop
     Running --> [*]: stop
     Greeted --> Failed: perform before any start
@@ -178,7 +189,7 @@ stateDiagram-v2
     BuildFails --> Written: the author changes the scenario or the rules
     Met --> Gathered: declare_rulebook
     Gathered --> Script: run against the rules, keeping only the actions
-    Script --> Replaying: the runner starts a fresh SUT
+    Script --> Replaying: the runner starts a run, and the driver makes a new world
     Replaying --> Replaying: a step, and the SUT agrees
     Replaying --> Failed: a step, and the SUT disagrees
     Replaying --> Passed: no steps left
@@ -234,7 +245,7 @@ stateDiagram-v2
     HasBooking --> [*]
 ```
 
-The rulebook has no customer in its world. This chart is what the scenarios
+The rulebook has no customer in its model. This chart is what the scenarios
 walk through: "someone else gets there first" is the arrow from Offered back
 to Looking.
 

@@ -48,22 +48,22 @@ unsafe def evalProblemUnsafe (problem : Expr) : MetaM (Option String) :=
 @[implemented_by evalProblemUnsafe]
 opaque evalProblem (problem : Expr) : MetaM (Option String)
 
-/-- The world a scenario is about, read from its type. -/
-def scenarioWorld (scenario : Name) : MetaM Name := do
+/-- The model a scenario is about, read from its type. -/
+def scenarioModel (scenario : Name) : MetaM Name := do
   let info ← getConstInfo scenario
-  let (``Reglur.Scenario, #[world, _, _, _, result]) := (← whnfR info.type).getAppFnArgs
+  let (``Reglur.Scenario, #[model, _, _, _, result]) := (← whnfR info.type).getAppFnArgs
     | throwError "`@[scenario]` goes on a definition of type `Scenario Unit`"
   unless result.isConstOf ``Unit || result.isConstOf ``PUnit do
     throwError "`@[scenario]` goes on a definition of type `Scenario Unit`"
-  let .const worldName _ := world
-    | throwError "the world of the scenario `{scenario}` has no name"
-  return worldName
+  let .const modelName _ := model
+    | throwError "the model of the scenario `{scenario}` has no name"
+  return modelName
 
 /-- Run a scenario against the rules. Gives what is wrong, if anything. -/
 def scenarioProblem? (scenario : Name) : MetaM (Option String) := do
-  let world ← scenarioWorld scenario
-  let some declared := (declaredExt.getState (← getEnv)).find? (·.world == world)
-    | throwError "no actions are declared for `{world}`: `declare_actions` must come before \
+  let model ← scenarioModel scenario
+  let some declared := (declaredExt.getState (← getEnv)).find? (·.model == model)
+    | throwError "no actions are declared for `{model}`: `declare_actions` must come before \
         the scenarios"
   let problem ← mkAppM ``Reglur.Scenario.problem?
     #[mkConst scenario, mkConst declared.perform, mkConst declared.start]

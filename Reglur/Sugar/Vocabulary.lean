@@ -1,6 +1,7 @@
 import Lean
 import Reglur.Definition
 import Reglur.Handle
+import Reglur.OwnName
 import Reglur.Sugar.Registry
 
 /-!
@@ -85,6 +86,8 @@ partial def describe (type : Expr) : DescribeM Json := do
   | (``Bool, #[]) => return Json.str "bool"
   | (``List, #[item]) | (``Array, #[item]) => return Json.mkObj [("list", ← describe item)]
   | (``Option, #[item]) => return Json.mkObj [("option", ← describe item)]
+  -- To a driver an own name is text: the runner has marked it by then.
+  | (``Reglur.OwnName, #[_]) => return Json.str "string"
   | (``Reglur.Handle, #[kind]) =>
     let .lit (.strVal kindText) ← whnf kind
       | throwError "the kind of a handle must be written out as text, as in `Reglur.Handle \"booking\"`"
@@ -124,14 +127,14 @@ partial def describe (type : Expr) : DescribeM Json := do
         if entry.1 == label then (label, type, description) else entry
     return Json.mkObj [("ref", label)]
 
-/-- The world an observer watches and what it sees, read from its type. -/
+/-- The model an observer watches and what it sees, read from its type. -/
 def observerTypes (observer : Name) : MetaM (Name × Expr) := do
-  let (``Reglur.Observer, #[world, view]) :=
+  let (``Reglur.Observer, #[model, view]) :=
       (← whnfR (← getConstInfo observer).type).getAppFnArgs
-    | throwError "`@[observer]` goes on a definition of type `Reglur.Observer World View`"
-  let .const worldName _ := world
-    | throwError "the world the observer `{observer}` watches has no name"
-  return (worldName, view)
+    | throwError "`@[observer]` goes on a definition of type `Reglur.Observer Model View`"
+  let .const modelName _ := model
+    | throwError "the model the observer `{observer}` watches has no name"
+  return (modelName, view)
 
 /-- What an action hands back and what it announces, read from `perform`. -/
 def outcomeTypes (declared : Declared) : MetaM (Expr × Expr) := do

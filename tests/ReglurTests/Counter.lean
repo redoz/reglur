@@ -24,7 +24,7 @@ structure Pair (α : Type) where
   second : α
 deriving Repr, DecidableEq
 
-structure World where
+structure Model where
   count : Int := 0
   log   : List String := []
 deriving Repr, DecidableEq
@@ -35,20 +35,20 @@ inductive Returned where
 deriving Repr, DecidableEq
 
 /-- This rulebook announces plain text. -/
-abbrev Outcome := Reglur.Outcome World Returned String
+abbrev Outcome := Reglur.Outcome Model Returned String
 
 /-- Add to the count, and maybe leave a note. -/
 @[action "add {amount}, {size}, with the note {note}"]
-def World.add (world : World) (amount : Int) (size : Size) (note : Option String) :
+def Model.add (model : Model) (amount : Int) (size : Size) (note : Option String) :
     Outcome :=
-  if amount = 0 then { returned := .refused "nothing to add", announced := [], world := world }
+  if amount = 0 then { returned := .refused "nothing to add", announced := [], model := model }
   else
     let step := if size = .large then amount * 10 else amount
     { returned := .ok, announced := [s!"added {step}"],
-      world := { count := world.count + step, log := world.log ++ note.toList } }
+      model := { count := model.count + step, log := model.log ++ note.toList } }
 
-@[action] def World.reset (world : World) : Outcome :=
-  { returned := .ok, announced := if world.count = 0 then [] else ["reset"], world := {} }
+@[action] def Model.reset (model : Model) : Outcome :=
+  { returned := .ok, announced := if model.count = 0 then [] else ["reset"], model := {} }
 
 /-- Everything that can be done to the counter. -/
 declare_actions
@@ -61,26 +61,26 @@ structure Shown where
   grid   : List (List Nat)
 deriving Repr, DecidableEq
 
-@[observer] def screen : Reglur.Observer World Shown where
+@[observer] def screen : Reglur.Observer Model Shown where
   name := "the screen"
-  sees world :=
-    { count := world.count, last := world.log.getLast?, log := world.log,
+  sees model :=
+    { count := model.count, last := model.log.getLast?, log := model.log,
       sizes := { first := .small, second := .large }, grid := [[1], []] }
 
 structure Summary where
   count : Int
 deriving Repr, DecidableEq
 
-@[observer] def archive : Reglur.Observer World Summary where
+@[observer] def archive : Reglur.Observer Model Summary where
   name := "the archive"
   slow := true
-  sees world := { count := world.count }
+  sees model := { count := model.count }
 
 /-! ## What `declare_actions` made -/
 
-#guard (World.fresh : World) == {}
-#guard perform {} (.add 2 .small none) == World.add {} 2 .small none
-#guard perform { count := 5 } .reset == World.reset { count := 5 }
+#guard (Model.fresh : Model) == {}
+#guard perform {} (.add 2 .small none) == Model.add {} 2 .small none
+#guard perform { count := 5 } .reset == Model.reset { count := 5 }
 #guard (default : Action) == .reset || (default : Action) == .add 0 .small none
 
 /-! ## Scenarios -/
@@ -233,7 +233,7 @@ def givingBack : Scenario Unit := do
   for amount in [1, 2] do
     add amount .small none
 
-#guard (givingBack.record perform World.fresh).toOption.map (·.length) == some 8
+#guard (givingBack.record perform Model.fresh).toOption.map (·.length) == some 8
 
 #fails_with "expected a refusal"
   @[scenario "a result that is not the one wanted"]
@@ -242,7 +242,7 @@ def givingBack : Scenario Unit := do
 #end
 
 -- `expect` brings nothing into reach: an observer is read with `see`.
-#fails_with "of type `Reglur.Observer World Shown`"
+#fails_with "of type `Reglur.Observer Model Shown`"
   @[scenario "an observer that was not read"]
   def notRead : Scenario Unit := do
     add 1 .small none

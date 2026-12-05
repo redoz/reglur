@@ -4,7 +4,7 @@ import ReglurTests.Support
 /-!
 # Steps taken together
 
-A scenario with `together` is checked once for every world its steps could
+A scenario with `together` is checked once for every model its steps could
 have left, and leaves one script with one step for the whole group.
 -/
 
@@ -12,29 +12,29 @@ namespace ReglurTests.Together
 
 open Lean Reglur
 
-structure World where
+structure Model where
   count : Nat := 0
 deriving Repr, DecidableEq
 
-abbrev Outcome := Reglur.Outcome World Nat String
+abbrev Outcome := Reglur.Outcome Model Nat String
 
 /-- Add to the count. Hands back the new count. -/
 @[action "add {amount}"]
-def World.add (world : World) (amount : Nat) : Outcome :=
-  { returned := world.count + amount, announced := [s!"added {amount}"],
-    world := { count := world.count + amount } }
+def Model.add (model : Model) (amount : Nat) : Outcome :=
+  { returned := model.count + amount, announced := [s!"added {amount}"],
+    model := { count := model.count + amount } }
 
 /-- Double the count. Hands back the new count. -/
 @[action "double"]
-def World.double (world : World) : Outcome :=
-  { returned := world.count * 2, announced := ["doubled"], world := { count := world.count * 2 } }
+def Model.double (model : Model) : Outcome :=
+  { returned := model.count * 2, announced := ["doubled"], model := { count := model.count * 2 } }
 
 /-- Set the count, but only while it is still 0. Hands back the count. -/
 @[action "claim {amount}"]
-def World.claim (world : World) (amount : Nat) : Outcome :=
-  if world.count == 0 then
-    { returned := amount, announced := [s!"claimed {amount}"], world := { count := amount } }
-  else { returned := world.count, announced := [], world := world }
+def Model.claim (model : Model) (amount : Nat) : Outcome :=
+  if model.count == 0 then
+    { returned := amount, announced := [s!"claimed {amount}"], model := { count := amount } }
+  else { returned := model.count, announced := [], model := model }
 
 declare_actions
 
@@ -42,25 +42,25 @@ structure Shown where
   count : Nat
 deriving Repr, DecidableEq
 
-@[observer] def screen : Reglur.Observer World Shown where
+@[observer] def screen : Reglur.Observer Model Shown where
   name := "the screen"
-  sees world := { count := world.count }
+  sees model := { count := model.count }
 
 open Reglur.Scenario
 
 
-/-! ## The worlds several actions can leave -/
+/-! ## The models several actions can leave -/
 
 def countsAfter (actions : List Action) : Option (List Nat) :=
-  (worldsAfter perform World.fresh actions).map fun left => (left.map (·.1.count)).mergeSort
+  (modelsAfter perform Model.fresh actions).map fun left => (left.map (·.1.count)).mergeSort
 
 #guard countsAfter [.add 1, .double] == some [1, 2]
--- Six orders, one world: the orders are not counted, the worlds are.
+-- Six orders, one model: the orders are not counted, the models are.
 #guard countsAfter [.add 1, .add 2, .add 3] == some [6]
--- Twenty after the same thing: whoever comes first has it, so twenty worlds.
+-- Twenty after the same thing: whoever comes first has it, so twenty models.
 #guard countsAfter ((List.range 20).map fun place => .claim (place + 1))
          == some ((List.range 20).map (· + 1))
--- Twenty that all change the world can happen in too many ways to look at.
+-- Twenty that all change the model can happen in too many ways to look at.
 #guard countsAfter ((List.range 20).map fun place => .add (2 ^ place)) == none
 #guard countsAfter ((List.range 10).map fun place => .add (2 ^ place)) == some [1023]
 
@@ -77,7 +77,7 @@ def eitherOrder : Scenario Unit := do
   add 10
 
 -- One step for the group, then the step after it.
-#guard (eitherOrder.record perform World.fresh).toOption.map (·.map (·.actions))
+#guard (eitherOrder.record perform Model.fresh).toOption.map (·.map (·.actions))
          == some [[.add 1, .double], [.add 10]]
 
 @[scenario "twenty claims at the same moment"]
@@ -172,11 +172,11 @@ declare_rulebook "together"
 
 def group : Step Action := { actions := [.add 1, .double], thorough := true }
 
-def fresh : Possibility World := { world := World.fresh, names := [] }
+def fresh : Possibility Model := { model := Model.fresh, names := [] }
 
 def foreseen (order : List Nat) : String × String × String × Nat :=
-  let (request, returned, announced, world) := rulebook.foresee fresh group order
-  (request.compress, returned.compress, announced.compress, world.count)
+  let (request, returned, announced, model) := rulebook.foresee fresh group order
+  (request.compress, returned.compress, announced.compress, model.count)
 
 -- What is handed back is listed in the order the actions were written,
 -- whichever happened first. What is announced is in the order it happened.
@@ -199,8 +199,8 @@ def answer (returned : String) (announced : String) (count : Nat) : Json :=
 
 /-- Whether an answer is what the rules give for the group in this order. -/
 def agrees (order : List Nat) (reply : Json) : Bool :=
-  let (_, returned, announced, world) := rulebook.foresee fresh group order
-  match checkAnswer [] returned announced [("the screen", toJson (screen.sees world))] reply
+  let (_, returned, announced, model) := rulebook.foresee fresh group order
+  match checkAnswer [] returned announced [("the screen", toJson (screen.sees model))] reply
       "performedTogether" with
   | .ok (_, none) => true
   | _ => false
@@ -218,7 +218,7 @@ def agrees (order : List Nat) (reply : Json) : Bool :=
 /-- The counts the rules allow after the group, given what the SUT answered. -/
 def ways (step : Step Action) (reply : Json) : Option (List Nat) :=
   match rulebook.waysTogether fresh step reply with
-  | .ok found => some (found.map (·.world.count))
+  | .ok found => some (found.map (·.model.count))
   | .error _ => none
 
 #guard ways group (answer "[1,2]" "[\"added 1\",\"doubled\"]" 2) == some [2]

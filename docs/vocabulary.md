@@ -84,6 +84,11 @@ from then on, so a driver only ever sees the SUT's own names. A handle the SUT
 never named arrives as text starting with `?`, such as `?booking-7`, and the
 driver asks the SUT about it as about any name it does not know.
 
+A name the scenario chooses and that belongs to its run alone, an own name, is
+`"string"` in the file. The runner has added the run's text to it before a
+driver sees it, as in `Jane-k7f3q2-014`, and expects it back the same way. A
+driver passes it through.
+
 Numbers have no upper limit in a rulebook. A driver may use its language's
 ordinary whole-number type, and fails if a value does not fit.
 
@@ -94,7 +99,7 @@ worked out.
 ## The conversation
 
 The runner starts the driver as a separate program. The driver holds the
-system under test (SUT). Each message is one line
+system under test (SUT), or the way to reach it. Each message is one line
 of JSON: requests arrive on the driver's standard input, answers leave on its
 standard output. The driver writes nothing else to standard output. Anything
 else it wants to say goes to standard error.
@@ -102,7 +107,7 @@ else it wants to say goes to standard error.
 | The runner sends | The driver does | The driver answers |
 | --- | --- | --- |
 | `{"hello": {"protocol": 2, "fingerprint": "..."}}`, once, first | nothing | `{"hello": {"protocol": 2, "fingerprint": "..."}}` with its own fingerprint, the one in the file it was built from |
-| `{"start": {"scenario": "someone else gets there first", "run": "k7f3q2-014"}}` | throws away the running SUT, if any, and starts a fresh one. `scenario` is the scenario's name. `run` is a short text no other run shares: on a SUT that other runs are using at the same time, the driver puts it in the names of what it makes there (a calendar, a user), so that they cannot collide, and it is what to search the SUT's logs for afterwards | `"started"` |
+| `{"start": {"scenario": "someone else gets there first", "run": "k7f3q2-014"}}` | drops the world of the run before, if any, and makes a new one: a fresh SUT of its own, or the way to reach a shared one. `scenario` is the scenario's name. `run` is a short text no other run shares: on a SUT that other runs are using at the same time, the driver puts it in the names of what it makes there (a calendar, a user), so that they cannot collide, and it is what to search the SUT's logs for afterwards | `"started"` |
 | `{"perform": {"action": ..., "thorough": true}}` | carries out the action on the running SUT | `{"performed": {"returned": ..., "announced": [...], "sightings": [...]}}` |
 | `{"together": {"actions": [..., ...], "thorough": true}}` | carries out all the actions on the running SUT at the same moment, and waits until every one has finished. There are at least two, each written as the `action` of a `perform` | `{"performedTogether": {"returned": [..., ...], "announced": [...], "sightings": [...]}}` |
 | `"stop"` | exits with code 0 | nothing |
@@ -128,6 +133,15 @@ driver for a rulebook without such scenarios never sees the request. A driver
 that cannot do it, for example one whose SUT is not safe to use from several
 threads at once, fails with a clear message, as for anything else it cannot
 go on from.
+
+A `perform` or a `together` may carry one more entry, `within`: how long the
+driver has to answer, in milliseconds, as a whole number that is 0 or more.
+`{"perform": {"action": ..., "thorough": true, "within": 5000}}`. It may be
+absent, and then there is no limit. A driver may pass the limit on to the SUT,
+and give up when the time is up by failing with a message that says so. A
+driver that has not answered a little after the limit is stopped from outside,
+and the next scenario gets a fresh one. Either way the scenario is reported as
+cut short, which is neither a pass nor a failure.
 
 The runner refuses a driver whose protocol or fingerprint differs from its own.
 A driver that cannot go on writes why to standard error and exits with a code

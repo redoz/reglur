@@ -13,25 +13,26 @@ namespace Reglur
 /-- A rulebook describes how a system should behave, apart from the code that
 implements it. The real system is the system under test, or SUT. The author supplies four types:
 
-* `World`: what the SUT remembers.
+* `Model`: the rules' own record of what the SUT should be remembering.
 * `Action`: everything that can be done to it.
 * `Returned`: what an action hands back.
 * `Announced`: what an action announces.
 -/
-structure Rulebook (World Action Returned Announced : Type) where
+structure Rulebook (Model Action Returned Announced : Type) where
   /-- Shown in reports, and used to name the files the tool writes. -/
   name : String
-  /-- The world every scenario starts from: a freshly started SUT. -/
-  start : World
+  /-- The model every scenario starts from. Each scenario has its own, and
+  nothing of it is shared. -/
+  start : Model
   /-- What each action does. -/
-  perform : World → Action → Outcome World Returned Announced
+  perform : Model → Action → Outcome Model Returned Announced
   /-- Who can see what, from outside. -/
-  observers : List (AnyObserver World) := []
+  observers : List (AnyObserver Model) := []
   /-- The scenarios, each with its name. -/
-  scenarios : List (String × Scenario World Action Returned Announced Unit) := []
-  /-- How to pick the next action of a random scenario, given where the world
-  is. Without it there are no random scenarios. -/
-  pickAction : Option (World → Gen Action) := none
+  scenarios : List (String × Scenario Model Action Returned Announced Unit) := []
+  /-- How to pick the next action of a random scenario, given the model so
+  far. Without it there are no random scenarios. -/
+  pickAction : Option (Model → Gen Action) := none
   /-- How many random scenarios to make. -/
   randomScenarios : Nat := 0
   /-- A random scenario has at least this many steps. -/
@@ -46,18 +47,18 @@ structure Rulebook (World Action Returned Announced : Type) where
   `declare_rulebook` fills this in. -/
   vocabulary : Option String := none
 
-variable {World Action Returned Announced : Type}
+variable {Model Action Returned Announced : Type}
 
-def Rulebook.randomActions (book : Rulebook World Action Returned Announced)
-    (pick : World → Gen Action) : Nat → World → Gen (List Action)
+def Rulebook.randomActions (book : Rulebook Model Action Returned Announced)
+    (pick : Model → Gen Action) : Nat → Model → Gen (List Action)
   | 0, _ => return []
-  | count + 1, world => do
-    let action ← pick world
-    let rest ← randomActions book pick count (book.perform world action).world
+  | count + 1, model => do
+    let action ← pick model
+    let rest ← randomActions book pick count (book.perform model action).model
     return action :: rest
 
-def Rulebook.randomScript (book : Rulebook World Action Returned Announced)
-    (pick : World → Gen Action) (seed : Nat) : Script Action :=
+def Rulebook.randomScript (book : Rulebook Model Action Returned Announced)
+    (pick : Model → Gen Action) (seed : Nat) : Script Action :=
   let actions := Gen.run (seed := seed) do
     let extra ← Gen.below (max 1 (book.longest - book.shortest))
     randomActions book pick (book.shortest + extra) book.start
@@ -67,14 +68,14 @@ def Rulebook.randomScript (book : Rulebook World Action Returned Announced)
 variable [BEq Action]
 
 /-- Each scenario run against the rules: its script, or why it stopped. -/
-def Rulebook.recorded (book : Rulebook World Action Returned Announced) :
+def Rulebook.recorded (book : Rulebook Model Action Returned Announced) :
     List (String × Except Scenario.Failure (Script Action)) :=
   book.scenarios.map fun (name, scenario) =>
     (name, (scenario.record book.perform book.start).map fun steps =>
       { name := name, steps := steps })
 
 /-- One entry for each scenario whose expectations the rules do not meet. -/
-def Rulebook.problems (book : Rulebook World Action Returned Announced) : List String :=
+def Rulebook.problems (book : Rulebook Model Action Returned Announced) : List String :=
   book.recorded.filterMap fun (name, result) =>
     match result with
     | .ok _ => none
@@ -83,7 +84,7 @@ def Rulebook.problems (book : Rulebook World Action Returned Announced) : List S
 
 /-- Everything to replay against the SUT: the scripts the scenarios
 left, then the random ones. -/
-def Rulebook.scripts (book : Rulebook World Action Returned Announced) : List (Script Action) :=
+def Rulebook.scripts (book : Rulebook Model Action Returned Announced) : List (Script Action) :=
   let written := book.recorded.filterMap fun (_, result) => result.toOption
   match book.pickAction with
   | none => written
@@ -91,13 +92,13 @@ def Rulebook.scripts (book : Rulebook World Action Returned Announced) : List (S
 
 /-- A short name for the rulebook's vocabulary, which changes whenever the
 vocabulary does. A driver built from an older vocabulary carries an older one. -/
-def Rulebook.fingerprint (book : Rulebook World Action Returned Announced) : Option String := do
+def Rulebook.fingerprint (book : Rulebook Model Action Returned Announced) : Option String := do
   let vocabulary ← (Lean.Json.parse (← book.vocabulary)).toOption
   (vocabulary.getObjValAs? String "fingerprint").toOption
 
 /-- Fail unless the rules meet every scenario's expectations. Put
 `#eval rulebook.check` after a rulebook to have the build do this. -/
-def Rulebook.check (book : Rulebook World Action Returned Announced) : IO Unit :=
+def Rulebook.check (book : Rulebook Model Action Returned Announced) : IO Unit :=
   match book.problems with
   | [] => pure ()
   | problems => throw (IO.userError ("\n\n".intercalate problems))

@@ -122,7 +122,7 @@ def historyFillsUp : Scenario Unit := do
 
 /-! ## Picked at random
 
-How to choose the next action, given where the SUT is. The numbers are
+How to choose the next action, given the session so far. The numbers are
 weights: an action with weight 25 is picked 25 times in 100. -/
 
 def partNames : List String := ["cube", "gear", "bracket", "lid", "Untitled"]

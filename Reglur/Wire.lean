@@ -2,6 +2,7 @@ import Lean.Data.Json
 import Lean.Elab.Deriving.FromToJson
 import Reglur.Outcome
 import Reglur.Handle
+import Reglur.OwnName
 
 /-!
 # What travels between the runner and a driver
@@ -67,9 +68,10 @@ def protocol : Nat := 2
 
 /-- A value as it reads in a report: the way it is sent to a driver, without
 the quotes around text. So a coin is `dime` and a slot is `1`. A handle reads
-as the rules count it: the first booking is `1`. -/
+as the rules count it: the first booking is `1`. An own name reads as the
+scenario wrote it: `Jane`. -/
 def shown {α : Type} [ToJson α] (value : α) : String :=
-  match Names.fill [] (fun _ index => toJson index) (toJson value) with
+  match Names.fill [] (fun _ index => toJson index) (markOwnNames "" (toJson value)) with
   | .str text => text
   | other => other.compress
 

@@ -71,12 +71,12 @@ initialize scenarioExt : SimplePersistentEnvExtension (Name × String) (Array (N
     addImportedFn := fun imported => imported.flatten
   }
 
-/-- What `declare_actions` made for one world. -/
+/-- What `declare_actions` made for one model. -/
 structure Declared where
-  world   : Name   -- the type of the world
+  model   : Name   -- the type of the model
   action  : Name   -- the type with one case for each action
   perform : Name   -- the function that carries an action out
-  start   : Name   -- the world every scenario starts from
+  start   : Name   -- the model every scenario starts from
 deriving Inhabited
 
 initialize declaredExt : SimplePersistentEnvExtension Declared (Array Declared) ←
@@ -85,7 +85,7 @@ initialize declaredExt : SimplePersistentEnvExtension Declared (Array Declared) 
     addImportedFn := fun imported => imported.flatten
   }
 
-/-- The names of a rule's inputs, the world first. -/
+/-- The names of a rule's inputs, the model first. -/
 def inputNames : Expr → List Name
   | .forallE name _ rest _ => name :: inputNames rest
   | .mdata _ inner => inputNames inner
@@ -97,7 +97,7 @@ syntax (name := action) "action" (ppSpace str)? : attr
 
 initialize registerBuiltinAttribute {
   name := `action
-  descr := "a rule that says what one action does to the world, with how it reads in a report; \
+  descr := "a rule that says what one action does to the model, with how it reads in a report; \
     `declare_actions` gathers them"
   add := fun rule stx kind => do
     unless kind == .global do
@@ -120,7 +120,7 @@ initialize registerBuiltinAttribute {
 
 initialize registerBuiltinAttribute {
   name := `observer
-  descr := "someone who sees part of the world from outside; `declare_rulebook` gathers them"
+  descr := "someone who sees part of the model from outside; `declare_rulebook` gathers them"
   add := fun observer _ kind => do
     unless kind == .global do
       throwError "`@[observer]` cannot be local or scoped"

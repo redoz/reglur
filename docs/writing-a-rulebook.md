@@ -7,13 +7,17 @@ from a real run.
 
 ## The author's side, in Lean
 
-### 1. The world
+### 1. The model
 
-The world is what the system under test (SUT) remembers. The value after each
-`:=` is what a freshly started SUT has, and every scenario starts from that.
+The model is the rules' own record of what the system under test (SUT) should
+be remembering. It is a plain value in Lean. The SUT is the real thing, and
+the model never touches it.
+
+The value after each `:=` is what a fresh model has. Each scenario starts from
+a fresh model of its own, and nothing of it is shared with any other scenario.
 
 ```lean
-structure World where
+structure Model where
   stock   : List Nat := prices.map fun _ => 0   -- how many items are left in each slot
   coins   : Coins    := noCoins   -- the coins in its tubes; inserted coins go straight in
   credit  : Nat      := 0         -- what the customer has inserted and not yet spent or got back
@@ -24,7 +28,7 @@ deriving Repr, DecidableEq
 ### 2. What an action hands back and announces
 
 Ordinary Lean types. `Outcome` puts the three results of an action together:
-what it hands back, what it announces, and the world it leaves.
+what it hands back, what it announces, and the model it leaves.
 
 ```lean
 inductive Returned where
@@ -41,12 +45,12 @@ inductive Notice where
   | exactChangeLight (on : Bool)     -- the light has just gone on or off
 deriving Repr, DecidableEq
 
-abbrev Outcome := Reglur.Outcome World Returned Notice
+abbrev Outcome := Reglur.Outcome Model Returned Notice
 ```
 
 ### 3. The actions
 
-An action's rule is a function from the world, and the action's inputs, to an
+An action's rule is a function from the model, and the action's inputs, to an
 outcome. `@[action]` marks it as one. The text is how the action reads in a
 report, and each `{...}` names one of the rule's inputs. The text can be left
 out: `@[action]`.
@@ -55,23 +59,23 @@ out: `@[action]`.
 /-- Buy one item from a slot. All of the credit is used up: whatever is left
 after the price comes back as change. -/
 @[action "select slot {slot}"]
-def World.select (world : World) (slot : Nat) : Outcome :=
-  if slot ≥ slotCount then refuse world .unknownSlot
-  else if world.stockOf slot = 0 then refuse world .soldOut
-  else if world.credit < priceOf slot then refuse world .insufficientCredit
+def Model.select (model : Model) (slot : Nat) : Outcome :=
+  if slot ≥ slotCount then refuse model .unknownSlot
+  else if model.stockOf slot = 0 then refuse model .soldOut
+  else if model.credit < priceOf slot then refuse model .insufficientCredit
   else
-    match world.coins.makeChange (world.credit - priceOf slot) with
-    | none => refuse world .cannotMakeChange
+    match model.coins.makeChange (model.credit - priceOf slot) with
+    | none => refuse model .cannotMakeChange
     | some change =>
-      let after := { world with
-        stock := world.stock.modify slot (· - 1),
-        coins := world.coins.without change,
-        takings := world.takings + priceOf slot,
+      let after := { model with
+        stock := model.stock.modify slot (· - 1),
+        coins := model.coins.without change,
+        takings := model.takings + priceOf slot,
         credit := 0 }
       { returned := .vended change,
         announced := [.sold slot] ++ (if after.stockOf slot = 0 then [.soldOut slot] else [])
-          ++ lightChange world after,
-        world := after }
+          ++ lightChange model after,
+        model := after }
 ```
 
 After the last action comes one line:
@@ -87,8 +91,9 @@ scenarios to use.
 
 ### 4. Who can see what
 
-The world cannot be seen from outside. An observer says what can. Every driver
-has to report what each observer sees, after every step.
+What the SUT remembers cannot be seen from outside. An observer says what can:
+it takes the model and gives what should be seen. Every driver has to report
+what each observer sees on the SUT, after every step.
 
 ```lean
 /-- What the customer sees on the front of the machine. -/
@@ -98,12 +103,12 @@ structure Display where
   exactChangeOnly : Bool
 deriving Repr, DecidableEq
 
-@[observer] def display : Reglur.Observer World Display where
+@[observer] def display : Reglur.Observer Model Display where
   name := "the customer display"
-  sees world :=
-    { credit := world.credit,
-      available := world.stock.map (· > 0),
-      exactChangeOnly := world.exactChangeOnly }
+  sees model :=
+    { credit := model.credit,
+      available := model.stock.map (· > 0),
+      exactChangeOnly := model.exactChangeOnly }
 ```
 
 The vending machine has two more: the service panel, and a slow one that looks
@@ -171,14 +176,14 @@ was meant.
 
 ### 6. Laws
 
-A law is a statement about every possible world and every action, with a proof
-that Lean checks. This is the part that needs real Lean.
+A law is a statement about every value the model can have and every action,
+with a proof that Lean checks. This is the part that needs real Lean.
 
 ```lean
 /-- No action can turn a sound machine into a broken one. So every coin in the
 machine is always either the customer's credit or takings. -/
-theorem stays_sound (world : World) (action : Action) (h : world.Sound) :
-    (perform world action).world.Sound := by
+theorem stays_sound (model : Model) (action : Action) (h : model.Sound) :
+    (perform model action).model.Sound := by
 ```
 
 ### 7. The rulebook
@@ -348,7 +353,7 @@ running, and other runs are using it at the same moment. The appointments
 example in `examples/appointments/` is checked that way: one API server, and
 every scenario at once.
 
-Two things make that work, and neither changes how a scenario reads.
+Three things make that work, and none of them changes how a scenario reads.
 
 ### Every run has a text of its own
 
@@ -359,20 +364,73 @@ no other run shares, such as `l6s4v4-022`. The driver gets it at the start:
 return Driver.Serve(run => new CalendarDriver(server, run));
 ```
 
-The driver uses it to claim what the scenario needs for itself. Here that is
-a calendar of its own, made at the start, and customers whose names nobody
-else is using:
+What that line makes is the driver's world for the run: the way to reach the
+SUT, whatever helpers the driver needs, and the run's text. The SUT was
+started once and is shared. The world is made again for every run.
+
+The driver uses the world to claim what the scenario needs for itself. Here
+that is a calendar of its own, made at the start. Every request also carries
+the run's text, so that the run can be found in the API's logs:
 
 ```csharp
-request.Headers.Add("X-Customer", _run.Name(customer));   // "Jane" goes out as "Jane-l6s4v4-022"
+public CalendarDriver(Uri server, Run run)
+{
+    _http = new HttpClient(Connections, disposeHandler: false) { BaseAddress = server };
+    _http.DefaultRequestHeaders.Add("X-Run", run.Id);
+
+    var (status, created) = Call(HttpMethod.Post, "calendars");
+    _calendar = ...   // the calendar this run has to itself
+}
 ```
+
+Here the API picks the calendar's name. Where the driver has to make a name
+up itself, `run.Name("calendar")` gives one with the run's text in it, which
+no other run will make.
+
+So the scenario's model describes that one calendar, not everything the
+server holds. A failure report shows the run's text, and that is what to
+search the SUT's logs for.
+
+A stub for an outside service, such as a WireMock server standing in for a
+payment provider, is reached the same way: the client for it lives in the
+driver's world. What the stubbed service does is behavior, so it belongs in
+the rulebook. "The payment provider declines the next charge" is an action,
+which the driver carries out by setting a stub that applies to this run only.
+"What was sent to the provider" is an observer, which the driver reads from
+the stub's log of requests for this run.
+
+### Names the scenario chooses
+
+A scenario says "Jane". On a shared SUT, Jane in one run must not be the same
+customer as Jane in another. The rulebook says so by giving the name the type
+`Reglur.OwnName "customer"` instead of `String`:
+
+```lean
+/-- A customer's name. Each run of a scenario has customers of its own. -/
+abbrev Customer := Reglur.OwnName "customer"
+```
+
+Scenarios go on writing plain text:
+
+```lean
+book (as := "Jane") (slot := halfHourAt 9 0)
+```
+
+The runner adds the run's text on the way out, so the driver and the SUT see
+`Jane-l6s4v4-022`. Wherever the rules expect "Jane" in what comes back, the
+runner expects exactly that name. The driver passes the text through
+untouched and does nothing else:
 
 ```csharp
-new Rulebook.Booking(Text(booking, "id"), _run.Plain(Text(booking, "customer")), ...)   // and comes back as "Jane"
+request.Headers.Add("X-Customer", customer);   // already "Jane-l6s4v4-022"
 ```
 
-The scenario still says `book (as := "Jane")`. A failure report shows the
-run's text, and that is what to search the SUT's logs for.
+To a driver such a name is ordinary text, a `string` in C# and a `String` in
+Rust, and in the vocabulary file its type is `"string"`.
+
+A name that is not marked this way travels as written, and two runs that both
+say "Jane" would then mean the same customer. Marking the type is what keeps
+runs apart. The driver's author no longer has to remember.
 
 ### Names the SUT chooses
 
@@ -459,7 +517,7 @@ def sameSlotAtOnce : Scenario Unit := do
 The rules stay as they are: each action still happens on its own. What
 `together` adds is that nobody says which comes first.
 
-* **In the build,** the scenario is checked once for every world the steps
+* **In the build,** the scenario is checked once for every model the steps
   could have left, whichever order they happened in, and each expectation
   after `together` has to hold in all of them. One that holds in only some
   fails, and the message names an order that breaks it.
@@ -481,7 +539,7 @@ def twentyAtOnce : Scenario Unit := do
 ```
 
 Twenty steps can happen in more orders than anyone could list, and they are
-not listed. What costs is how many different worlds the steps can leave on
+not listed. What costs is how many different models the steps can leave on
 the way. Twenty customers after one slot leave twenty: whoever came first has
 it. Twenty customers after twenty different slots leave a million, since any
 of them may be in already while the others are not, and that is refused with

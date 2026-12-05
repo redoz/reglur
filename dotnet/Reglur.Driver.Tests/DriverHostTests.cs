@@ -13,13 +13,13 @@ public sealed class DriverHostTests
     {
         public int Performed { get; private set; }
 
-        public JsonObject Perform(JsonNode action, bool thorough)
+        public JsonObject Perform(JsonNode action, bool thorough, CancellationToken cancellation)
         {
             Performed++;
             return new JsonObject { ["returned"] = action.DeepClone(), ["thorough"] = thorough };
         }
 
-        public JsonObject PerformTogether(IReadOnlyList<JsonNode> actions, bool thorough)
+        public JsonObject PerformTogether(IReadOnlyList<JsonNode> actions, bool thorough, CancellationToken cancellation)
         {
             Performed++;
             return new JsonObject
@@ -281,6 +281,152 @@ public sealed class DriverHostTests
     }
 
     [Theory]
+    [InlineData("""{"perform":{"action":"cancel","thorough":true,"within":60000}}""")]
+    [InlineData("""{"together":{"actions":["cancel","cancel"],"thorough":true,"within":60000}}""")]
+    public void A_limit_becomes_a_token_that_is_not_yet_cancelled_when_the_step_starts(string request)
+    {
+        var watching = new Watching();
+        var talk = Talk("f", _ => watching, Start, request, "\"stop\"");
+
+        Assert.Equal("", talk.Errors);
+        Assert.Equal(0, talk.ExitCode);
+        Assert.Contains("""{"canBeCancelled":true,"cancelled":false}""", talk.Answers[1], StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("""{"perform":{"action":"cancel","thorough":true}}""")]
+    [InlineData("""{"together":{"actions":["cancel","cancel"],"thorough":true}}""")]
+    public void Without_a_limit_the_token_is_never_cancelled(string request)
+    {
+        var watching = new Watching();
+        var talk = Talk("f", _ => watching, Start, request, "\"stop\"");
+
+        Assert.Equal("", talk.Errors);
+        Assert.Contains("""{"canBeCancelled":false,"cancelled":false}""", talk.Answers[1], StringComparison.Ordinal);
+        Assert.Equal(CancellationToken.None, Assert.Single(watching.Given));
+    }
+
+    [Fact]
+    public void A_limit_of_0_is_one_that_is_up_at_once()
+    {
+        var talk = Talk(
+            "f", _ => new Watching(), Start, """{"perform":{"action":"cancel","thorough":true,"within":0}}""", "\"stop\"");
+
+        Assert.Equal("", talk.Errors);
+        Assert.Contains("""{"canBeCancelled":true,"cancelled":true}""", talk.Answers[1], StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Every_step_has_a_limit_of_its_own_and_it_is_thrown_away_after_the_step()
+    {
+        var watching = new Watching();
+        var talk = Talk(
+            "f",
+            _ => watching,
+            Start,
+            """{"perform":{"action":"cancel","thorough":true,"within":60000}}""",
+            """{"together":{"actions":["cancel","cancel"],"thorough":true,"within":60000}}""",
+            "\"stop\"");
+
+        Assert.Equal("", talk.Errors);
+        Assert.Equal(2, watching.Given.Distinct().Count());
+        Assert.All(watching.Given, given => Assert.Throws<ObjectDisposedException>(() => given.WaitHandle));
+    }
+
+    [Theory]
+    [InlineData("-1")]
+    [InlineData("1.5")]
+    [InlineData("\"5000\"")]
+    [InlineData("true")]
+    [InlineData("null")]
+    [InlineData("[5000]")]
+    public void A_limit_that_is_not_a_whole_number_of_milliseconds_is_refused(string within)
+    {
+        foreach (var request in new[]
+        {
+            """{"perform":{"action":"cancel","thorough":true,"within":""" + within + "}}",
+            """{"together":{"actions":["cancel","cancel"],"thorough":true,"within":""" + within + "}}",
+        })
+        {
+            var watching = new Watching();
+            var talk = Talk("f", _ => watching, Start, request);
+
+            Assert.Equal(1, talk.ExitCode);
+            Assert.Equal(["\"started\""], talk.Answers);
+            Assert.Contains(
+                $"Expected \"within\" to be a whole number of milliseconds that is 0 or more, got {within}.",
+                talk.Errors,
+                StringComparison.Ordinal);
+            Assert.Empty(watching.Given);
+        }
+    }
+
+    [Theory]
+    [InlineData("""{"perform":{"action":"cancel","thorough":true,"within":50}}""")]
+    [InlineData("""{"together":{"actions":["cancel","cancel"],"thorough":true,"within":50}}""")]
+    public void A_step_that_is_cancelled_when_its_time_is_up_is_the_driver_giving_up(string request)
+    {
+        var talk = Talk(
+            "f",
+            _ => new Lingering(cancellation => new OperationCanceledException(cancellation)),
+            Start,
+            request);
+
+        Assert.Equal(1, talk.ExitCode);
+        Assert.Equal(["\"started\""], talk.Answers);
+        Assert.Equal(
+            [
+                "The driver gave up: the step took longer than the 50 milliseconds it was given.",
+                $"It was answering (action 1 since the last start): {request}",
+            ],
+            talk.Errors.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
+    }
+
+    [Fact]
+    public void A_cancellation_the_SUT_reports_in_its_own_way_once_the_time_is_up_is_giving_up_too()
+    {
+        var talk = Talk(
+            "f",
+            _ => new Lingering(_ => new TaskCanceledException("the request was cancelled")),
+            Start,
+            """{"perform":{"action":"cancel","thorough":true,"within":1}}""");
+
+        Assert.Equal(1, talk.ExitCode);
+        Assert.StartsWith(
+            "The driver gave up: the step took longer than the 1 millisecond it was given.", talk.Errors, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("""{"perform":{"action":"cancel","thorough":true,"within":60000}}""")]
+    [InlineData("""{"perform":{"action":"cancel","thorough":true}}""")]
+    [InlineData("""{"together":{"actions":["cancel","cancel"],"thorough":true,"within":60000}}""")]
+    public void A_cancellation_that_is_not_the_time_being_up_is_an_ordinary_failure(string request)
+    {
+        var talk = Talk("f", _ => new HangingUp(), Start, request);
+
+        Assert.Equal(1, talk.ExitCode);
+        Assert.Equal(["\"started\""], talk.Answers);
+        Assert.DoesNotContain("gave up", talk.Errors, StringComparison.Ordinal);
+        Assert.StartsWith(
+            $"The driver failed while answering (action 1 since the last start): {request}", talk.Errors, StringComparison.Ordinal);
+        Assert.Contains("System.OperationCanceledException: the SUT hung up", talk.Errors, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Another_failure_after_the_time_is_up_is_an_ordinary_failure()
+    {
+        var talk = Talk(
+            "f",
+            _ => new Lingering(_ => new InvalidOperationException("the machine is on fire")),
+            Start,
+            """{"perform":{"action":"cancel","thorough":true,"within":50}}""");
+
+        Assert.Equal(1, talk.ExitCode);
+        Assert.DoesNotContain("gave up", talk.Errors, StringComparison.Ordinal);
+        Assert.Contains("System.InvalidOperationException: the machine is on fire", talk.Errors, StringComparison.Ordinal);
+    }
+
+    [Theory]
     [InlineData("not json")]
     [InlineData("\"dance\"")]
     [InlineData("""{"sing":1}""")]
@@ -314,20 +460,61 @@ public sealed class DriverHostTests
 
     private sealed class Failing : ISession
     {
-        public JsonObject Perform(JsonNode action, bool thorough) =>
+        public JsonObject Perform(JsonNode action, bool thorough, CancellationToken cancellation) =>
             throw new InvalidOperationException("the machine is on fire");
 
-        public JsonObject PerformTogether(IReadOnlyList<JsonNode> actions, bool thorough) =>
+        public JsonObject PerformTogether(IReadOnlyList<JsonNode> actions, bool thorough, CancellationToken cancellation) =>
             throw new InvalidOperationException("the machine is on fire");
+    }
+
+    /// <summary>A session that says what it can tell about the token it was given, and keeps it.</summary>
+    private sealed class Watching : ISession
+    {
+        public List<CancellationToken> Given { get; } = [];
+
+        public JsonObject Perform(JsonNode action, bool thorough, CancellationToken cancellation)
+        {
+            Given.Add(cancellation);
+            return new JsonObject
+            {
+                ["canBeCancelled"] = cancellation.CanBeCanceled,
+                ["cancelled"] = cancellation.IsCancellationRequested,
+            };
+        }
+
+        public JsonObject PerformTogether(IReadOnlyList<JsonNode> actions, bool thorough, CancellationToken cancellation) =>
+            Perform(actions[0], thorough, cancellation);
+    }
+
+    /// <summary>A session that waits until its time is up, as a call into a SUT that hangs would, and then fails.</summary>
+    private sealed class Lingering(Func<CancellationToken, Exception> failure) : ISession
+    {
+        public JsonObject Perform(JsonNode action, bool thorough, CancellationToken cancellation) =>
+            cancellation.WaitHandle.WaitOne(TimeSpan.FromSeconds(30))
+                ? throw failure(cancellation)
+                : throw new InvalidOperationException("the time was never up");
+
+        public JsonObject PerformTogether(IReadOnlyList<JsonNode> actions, bool thorough, CancellationToken cancellation) =>
+            Perform(actions[0], thorough, cancellation);
+    }
+
+    /// <summary>A session whose SUT cancels for a reason of its own, whatever time is left.</summary>
+    private sealed class HangingUp : ISession
+    {
+        public JsonObject Perform(JsonNode action, bool thorough, CancellationToken cancellation) =>
+            throw new OperationCanceledException("the SUT hung up");
+
+        public JsonObject PerformTogether(IReadOnlyList<JsonNode> actions, bool thorough, CancellationToken cancellation) =>
+            throw new OperationCanceledException("the SUT hung up");
     }
 
     private sealed class Disposable : ISession, IDisposable
     {
         public bool Disposed { get; private set; }
 
-        public JsonObject Perform(JsonNode action, bool thorough) => [];
+        public JsonObject Perform(JsonNode action, bool thorough, CancellationToken cancellation) => [];
 
-        public JsonObject PerformTogether(IReadOnlyList<JsonNode> actions, bool thorough) => [];
+        public JsonObject PerformTogether(IReadOnlyList<JsonNode> actions, bool thorough, CancellationToken cancellation) => [];
 
         public void Dispose() => Disposed = true;
     }

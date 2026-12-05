@@ -7,9 +7,10 @@ namespace Appointments.Driver;
 
 /// <summary>
 /// Carries out the rulebook's actions on the appointments API, over HTTP, and reports what the
-/// rulebook's observers see. The API is shared: each run makes a calendar of its own and gives its
-/// customers names no other run uses. Types written <c>Rulebook.X</c> are the rulebook's,
-/// generated from its vocabulary.
+/// rulebook's observers see. The API is shared: each run makes a calendar of its own. Its
+/// customers' names arrive already marked with the run, so no other run uses them, and are passed
+/// on as they are. Types written <c>Rulebook.X</c> are the rulebook's, generated from its
+/// vocabulary.
 /// </summary>
 internal sealed class CalendarDriver : Rulebook.Driver
 {
@@ -78,7 +79,7 @@ internal sealed class CalendarDriver : Rulebook.Driver
     {
         var bookings = List(Expect(HttpStatusCode.OK, HttpMethod.Get, $"{Calendar_}/bookings"));
         return new([.. bookings.Select(booking => new Rulebook.Booking(
-            Text(booking, "id"), _run.Plain(Text(booking, "customer")), SlotOf(booking?["slot"])))]);
+            Text(booking, "id"), Text(booking, "customer"), SlotOf(booking?["slot"])))]);
     }
 
     protected override Rulebook.FrontDesk FrontDesk()
@@ -98,7 +99,7 @@ internal sealed class CalendarDriver : Rulebook.Driver
         var notices = List(Expect(HttpStatusCode.OK, HttpMethod.Get, $"{Calendar_}/outbox"));
         foreach (var notice in notices.Skip(_noticesSeen))
         {
-            var (booking, customer) = (Text(notice, "bookingId"), _run.Plain(Text(notice, "customer")));
+            var (booking, customer) = (Text(notice, "bookingId"), Text(notice, "customer"));
             Announce(Text(notice, "kind") switch
             {
                 "confirmation" => new Rulebook.Notice.ConfirmationSent(booking, customer),
@@ -150,10 +151,10 @@ internal sealed class CalendarDriver : Rulebook.Driver
 
         if (customer is not null)
         {
-            request.Headers.Add("X-Customer", _run.Name(customer));
+            request.Headers.Add("X-Customer", customer);
         }
 
-        using var response = _http.Send(request);
+        using var response = _http.Send(request, Cancellation);
         using var reader = new StreamReader(response.Content.ReadAsStream());
         var text = reader.ReadToEnd();
         return (response.StatusCode, text.Length == 0 ? null : JsonNode.Parse(text));

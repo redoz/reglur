@@ -376,7 +376,7 @@ weights: of two things, the one with twice the weight is picked twice as often. 
 
 open Reglur (Gen)
 
-def pickCustomer : Gen String := Gen.oneOf ["Jane", "Omar", "Ana"]
+def pickCustomer : Gen Customer := Gen.oneOf ["Jane", "Omar", "Ana"]
 
 /-- Mostly a length that is allowed, sometimes one that is not. -/
 def pickLength : Gen Nat :=
@@ -391,16 +391,16 @@ def pickStart : Gen Time :=
       (1, Gen.oneOf [time 8 45, time 16 45, closes]) ]
 
 /-- Mostly today or one of the next two days, sometimes the day before. -/
-def pickDay (world : World) : Gen Nat :=
-  Gen.weighted [(9, do return world.today + (← Gen.below 3)), (1, pure (world.today - 1))]
+def pickDay (model : Model) : Gen Nat :=
+  Gen.weighted [(9, do return model.today + (← Gen.below 3)), (1, pure (model.today - 1))]
 
 /-- Mostly a booking that was made, sometimes one that never was. -/
-def pickNumber (world : World) : Gen Nat := Gen.below (world.nextNumber + 1)
+def pickNumber (model : Model) : Gen Nat := Gen.below (model.nextNumber + 1)
 
 /-- Mostly the customer whose booking it is, sometimes someone else. -/
-def pickCancel (world : World) : Gen Action := do
-  let number ← pickNumber world
-  let customer ← match world.find ⟨number⟩ with
+def pickCancel (model : Model) : Gen Action := do
+  let number ← pickNumber model
+  let customer ← match model.find ⟨number⟩ with
     | some booking => Gen.weighted [(4, pure booking.customer), (1, pickCustomer)]
     | none => pickCustomer
   return .cancel (as := customer) (number := ⟨number⟩)
@@ -408,14 +408,14 @@ def pickCancel (world : World) : Gen Action := do
 /-- From a few minutes to a whole day. -/
 def pickWait : Gen Nat := Gen.oneOf [5, 20, 60, hours 3, hours 8, hours 24]
 
-def pickNextAction (world : World) : Gen Action :=
+def pickNextAction (model : Model) : Gen Action :=
   Gen.weighted
-    [ (20, do return .search (day := ← pickDay world) (length := ← pickLength)
+    [ (20, do return .search (day := ← pickDay model) (length := ← pickLength)
                              (notBefore := ← pickStart)),
       (45, do return .book (as := ← pickCustomer)
-                           (slot := { day := ← pickDay world, start := ← pickStart,
+                           (slot := { day := ← pickDay model, start := ← pickStart,
                                       length := ← pickLength })),
-      (20, pickCancel world),
+      (20, pickCancel model),
       (15, do return .wait (minutes := ← pickWait)) ]
 
 end Appointments

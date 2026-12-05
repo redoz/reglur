@@ -10,64 +10,64 @@ it.
 
 namespace ReglurTests.Mistakes
 
-structure World where
+structure Model where
   count : Nat := 0
 deriving Repr, DecidableEq
 
-abbrev Outcome := Reglur.Outcome World Nat Reglur.Silent
+abbrev Outcome := Reglur.Outcome Model Nat Reglur.Silent
 
-def unchanged (world : World) : Outcome := { returned := world.count, announced := [], world := world }
+def unchanged (model : Model) : Outcome := { returned := model.count, announced := [], model := model }
 
 #fails_with "there are no rules tagged `@[action]` to gather"
   declare_actions
 #end
 
 #fails_with "must give back a `Reglur.Outcome`"
-  @[action] def World.count' (world : World) : Nat := world.count
+  @[action] def Model.count' (model : Model) : Nat := model.count
   declare_actions
 #end
 
-#fails_with "must take the world as its first input"
+#fails_with "must take the model as its first input"
   @[action] def nothing : Outcome := unchanged {}
   declare_actions
 #end
 
 #fails_with "every input of the rule"
-  @[action] def World.add (world : World) : Nat → Outcome := fun _ => unchanged world
+  @[action] def Model.add (model : Model) : Nat → Outcome := fun _ => unchanged model
   declare_actions
 #end
 
-#fails_with "put the rule in the world's namespace, as `World.bump`"
-  @[action] def bump (world : World) : Outcome := unchanged world
+#fails_with "put the rule in the model's namespace, as `Model.bump`"
+  @[action] def bump (model : Model) : Outcome := unchanged model
   declare_actions
 #end
 
-#fails_with "are about different worlds"
+#fails_with "are about different models"
   structure Other where
     name : String := ""
-  @[action] def World.bump (world : World) : Outcome := unchanged world
+  @[action] def Model.bump (model : Model) : Outcome := unchanged model
   @[action] def Other.rename (other : Other) : Reglur.Outcome Other Nat Reglur.Silent :=
-    { returned := 0, announced := [], world := other }
+    { returned := 0, announced := [], model := other }
   declare_actions
 #end
 
 #fails_with "cannot be local or scoped"
-  @[local action] def World.bump (world : World) : Outcome := unchanged world
+  @[local action] def Model.bump (model : Model) : Outcome := unchanged model
 #end
 
 #fails_with "the title mentions `amount`, which is not an input of this rule: its inputs are [by]"
   @[action "bump by {amount}"]
-  def World.bumpBy (world : World) («by» : Nat) : Outcome := unchanged { count := world.count + «by» }
+  def Model.bumpBy (model : Model) («by» : Nat) : Outcome := unchanged { count := model.count + «by» }
 #end
 
 #fails_with "has a `{` that is never closed"
   @[action "bump {by"]
-  def World.bumpBy (world : World) («by» : Nat) : Outcome := unchanged { count := world.count + «by» }
+  def Model.bumpBy (model : Model) («by» : Nat) : Outcome := unchanged { count := model.count + «by» }
 #end
 
 #fails_with "has a `}` with no `{` before it"
   @[action "bump by}"]
-  def World.bumpBy (world : World) («by» : Nat) : Outcome := unchanged { count := world.count + «by» }
+  def Model.bumpBy (model : Model) («by» : Nat) : Outcome := unchanged { count := model.count + «by» }
 #end
 
 #fails_with "no actions are declared: `declare_actions` must come first"
@@ -78,7 +78,7 @@ def unchanged (world : World) : Outcome := { returned := world.count, announced 
   inductive Action where
     | bump
   @[scenario "before the actions"]
-  def early : Reglur.Scenario World Action Nat Reglur.Silent Unit := pure ()
+  def early : Reglur.Scenario Model Action Nat Reglur.Silent Unit := pure ()
 #end
 
 #fails_with "`@[scenario]` goes on a definition of type `Scenario Unit`"
@@ -86,39 +86,39 @@ def unchanged (world : World) : Outcome := { returned := world.count, announced 
   def notOne : Nat := 1
 #end
 
-#fails_with "`@[observer]` goes on a definition of type `Reglur.Observer World View`"
-  @[action] def World.bump (world : World) : Outcome := unchanged world
+#fails_with "`@[observer]` goes on a definition of type `Reglur.Observer Model View`"
+  @[action] def Model.bump (model : Model) : Outcome := unchanged model
   declare_actions
   @[observer] def notOne : Nat := 1
   declare_rulebook "with a bad observer"
 #end
 
 #fails_with "sees must be a structure"
-  @[action] def World.bump (world : World) : Outcome := unchanged world
+  @[action] def Model.bump (model : Model) : Outcome := unchanged model
   declare_actions
-  @[observer] def counter : Reglur.Observer World Nat where
+  @[observer] def counter : Reglur.Observer Model Nat where
     name := "the counter"
-    sees world := world.count
+    sees model := model.count
   declare_rulebook "with a plain view"
 #end
 
 #fails_with "a driver cannot be told about"
-  @[action] def World.bump (world : World) : Outcome := unchanged world
+  @[action] def Model.bump (model : Model) : Outcome := unchanged model
   declare_actions
   structure Odd where
     rule : Nat → Nat
-  @[observer] def odd : Reglur.Observer World Odd where
+  @[observer] def odd : Reglur.Observer Model Odd where
     name := "the odd one"
     sees _ := { rule := id }
   declare_rulebook "with a function in view"
 #end
 
 #fails_with "has a name ending in `?`"
-  @[action] def World.bump (world : World) : Outcome := unchanged world
+  @[action] def Model.bump (model : Model) : Outcome := unchanged model
   declare_actions
   structure Maybe where
     label? : Option String
-  @[observer] def maybe : Reglur.Observer World Maybe where
+  @[observer] def maybe : Reglur.Observer Model Maybe where
     name := "the label"
     sees _ := { label? := none }
   declare_rulebook "with a questionable name"
@@ -126,8 +126,8 @@ def unchanged (world : World) : Outcome := { returned := world.count, announced 
 
 /-! ## And used rightly: a rulebook that announces nothing -/
 
-@[action] def World.bump (world : World) : Outcome :=
-  unchanged { world with count := world.count + 1 }
+@[action] def Model.bump (model : Model) : Outcome :=
+  unchanged { model with count := model.count + 1 }
 
 declare_actions starting from { count := 7 }
 
@@ -135,12 +135,12 @@ structure Shown where
   count : Nat
 deriving Repr, DecidableEq
 
-@[observer] def counter : Reglur.Observer World Shown where
+@[observer] def counter : Reglur.Observer Model Shown where
   name := "the counter"
-  sees world := { count := world.count }
+  sees model := { count := model.count }
 
 open Reglur.Scenario in
-@[scenario "starts from the world it was told to"]
+@[scenario "starts from the model it was told to"]
 def startsAtSeven : Scenario Unit := do
   expect (← see counter).count = 7
   let result ← bump
@@ -149,7 +149,7 @@ def startsAtSeven : Scenario Unit := do
 
 declare_rulebook "silent"
 
-#guard World.fresh == { count := 7 }
+#guard Model.fresh == { count := 7 }
 #guard rulebook.problems == []
 #guard ((Lean.Json.parse (rulebook.vocabulary.getD "")).toOption.map
           fun vocabulary => ((vocabulary.getObjValD "announced").compress,

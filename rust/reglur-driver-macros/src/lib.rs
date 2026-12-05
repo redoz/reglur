@@ -38,7 +38,10 @@ const USAGE: &str = "rulebook! takes one thing: the path of a vocabulary file, i
 /// * `trait Driver`, with a required method for every action, a required
 ///   method for every observer, and `announced` if the rulebook's actions
 ///   announce anything. A driver implements this trait by calling the system
-///   under test.
+///   under test. The trait also has `limit`, which a driver may leave out:
+///   it is told how long the runner gives each step, before the action is
+///   carried out. A driver whose calls into the system under test may block
+///   uses that as their timeout.
 /// * `fn serve<D: Driver>(start: impl FnMut(&reglur_driver::Run) -> D) -> ExitCode`,
 ///   which holds the conversation with the runner on standard input and
 ///   output. `start` makes a fresh system under test for the run it is

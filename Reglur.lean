@@ -5,6 +5,7 @@ import Reglur.Observer
 import Reglur.Scenario
 import Reglur.Definition
 import Reglur.Handle
+import Reglur.OwnName
 import Reglur.Wire
 import Reglur.Runner
 import Reglur.Tool

@@ -22,7 +22,7 @@ order. The runner replays the script against the system under test (SUT).
 So what a scenario reads back, from a step or with `returned`, `announced` and
 `see`, is what the rules say. A scenario cannot react to what the SUT does.
 
-A scenario cannot look at the world directly, only through an observer. What
+A scenario cannot look at the model directly, only through an observer. What
 no observer sees is not behavior.
 
 ## Steps taken together
@@ -34,9 +34,9 @@ no observer sees is not behavior.
 
 The steps inside `together` are sent to the SUT at the same moment. The rules
 do not say which comes first, so from there on the scenario is checked once
-for every world they could have left, whichever order they happened in, and
+for every model they could have left, whichever order they happened in, and
 what it expects has to hold in each. That is why a scenario gives back a
-list: one entry for each such world.
+list: one entry for each such model.
 -/
 
 namespace Reglur
@@ -44,8 +44,8 @@ namespace Reglur
 namespace Scenario
 
 /-- Where a scenario has got to. -/
-structure Progress (World Action Returned Announced : Type) where
-  world  : World
+structure Progress (Model Action Returned Announced : Type) where
+  model  : Model
   /-- The steps carried out so far, oldest first. -/
   steps  : Array (Step Action) := #[]
   /-- What the latest action handed back and announced. -/
@@ -73,24 +73,24 @@ end Scenario
 /-- Something a scenario does, giving back an `α`. A whole scenario is a
 `Scenario ... Unit`.
 
-It gives back a list because of `together`: one entry for each world the
+It gives back a list because of `together`: one entry for each model the
 steps taken together could have left. Without `together` the list has one
 entry.
 
 Each rulebook fixes the first four types once:
 
-    abbrev Scenario := Reglur.Scenario World Action Returned Notice
+    abbrev Scenario := Reglur.Scenario Model Action Returned Notice
 -/
-def Scenario (World Action Returned Announced : Type) (α : Type) : Type :=
-  (World → Action → Outcome World Returned Announced) →
-    Scenario.Progress World Action Returned Announced →
-      Except Scenario.Failure (List (α × Scenario.Progress World Action Returned Announced))
+def Scenario (Model Action Returned Announced : Type) (α : Type) : Type :=
+  (Model → Action → Outcome Model Returned Announced) →
+    Scenario.Progress Model Action Returned Announced →
+      Except Scenario.Failure (List (α × Scenario.Progress Model Action Returned Announced))
 
 namespace Scenario
 
-variable {World Action Returned Announced : Type}
+variable {Model Action Returned Announced : Type}
 
-instance : Monad (Scenario World Action Returned Announced) where
+instance : Monad (Scenario Model Action Returned Announced) where
   pure value := fun _ progress => .ok [(value, progress)]
   bind scenario next := fun perform progress => do
     let mut all := []
@@ -100,14 +100,14 @@ instance : Monad (Scenario World Action Returned Announced) where
 
 /-- Which order the steps taken together are taken to have happened in, for a
 failure's message. Nothing when there was no `together`. -/
-def Progress.inWhichOrder (progress : Progress World Action Returned Announced) : String :=
+def Progress.inWhichOrder (progress : Progress Model Action Returned Announced) : String :=
   if progress.orders.isEmpty then ""
   else
     let each := progress.orders.toList.map fun order => ", ".intercalate (order.map toString)
     s!"\n  when the steps taken together happen in the order {"; then ".intercalate each}"
 
 /-- Stop here: the scenario has gone wrong. -/
-def fail {α : Type} (message : String) : Scenario World Action Returned Announced α :=
+def fail {α : Type} (message : String) : Scenario Model Action Returned Announced α :=
   fun _ progress =>
     .error { afterSteps := progress.steps.size, message := message ++ progress.inWhichOrder }
 
@@ -133,7 +133,7 @@ instance {Returned : Type} : GivesBack Returned Returned := ⟨id, none⟩
 /-- Carry out one action, and give back what it handed back. Inside
 `together` the action is only noted, to be carried out with the others. -/
 def act {α : Type} [GivesBack Returned α] (action : Action) :
-    Scenario World Action Returned Announced α :=
+    Scenario Model Action Returned Announced α :=
   fun perform progress =>
     match progress.gathering with
     | some gathered =>
@@ -144,46 +144,46 @@ def act {α : Type} [GivesBack Returned α] (action : Action) :
                  message := "inside `together` a step cannot be asked what it handed back: \
                    that depends on which step came first" }
     | none =>
-      let outcome := perform progress.world action
+      let outcome := perform progress.model action
       .ok [(GivesBack.give outcome.returned, { progress with
-        world := outcome.world,
+        model := outcome.model,
         steps := progress.steps.push (.one action (!progress.quick)),
         latest := some (outcome.returned, outcome.announced),
         blurred := false })]
 
-/-- Every world that several actions can leave, whichever order they happen
+/-- Every model that several actions can leave, whichever order they happen
 in, each with one order that leaves it. Gives `none` when there are more ways
 to go than `budget` allows looking at.
 
-Orders that reach the same world with the same actions still to come are
-followed once, so the work grows with how many different worlds there are on
+Orders that reach the same model with the same actions still to come are
+followed once, so the work grows with how many different models there are on
 the way, not with how many orders. Twenty customers after one slot is twenty
-worlds. Twenty customers after twenty different slots is a million, because
+models. Twenty customers after twenty different slots is a million, because
 any of them may have got in first. -/
-def worldsAfter [BEq World] (perform : World → Action → Outcome World Returned Announced)
-    (start : World) (actions : List Action) (budget : Nat := 3000) :
-    Option (List (World × List Nat)) := Id.run do
-  -- Each entry: a world, the places of the actions still to come, and the
+def modelsAfter [BEq Model] (perform : Model → Action → Outcome Model Returned Announced)
+    (start : Model) (actions : List Action) (budget : Nat := 3000) :
+    Option (List (Model × List Nat)) := Id.run do
+  -- Each entry: a model, the places of the actions still to come, and the
   -- places already taken, latest first.
-  let mut todo : List (World × List Nat × List Nat) := [(start, List.range actions.length, [])]
-  let mut seen : Array (World × List Nat) := #[]
-  let mut left : Array (World × List Nat) := #[]
+  let mut todo : List (Model × List Nat × List Nat) := [(start, List.range actions.length, [])]
+  let mut seen : Array (Model × List Nat) := #[]
+  let mut left : Array (Model × List Nat) := #[]
   let mut looked := 0
   while true do
     match todo with
     | [] => return some left.toList
-    | (world, remaining, taken) :: rest =>
+    | (model, remaining, taken) :: rest =>
       todo := rest
-      if seen.any fun (other, others) => others == remaining && other == world then continue
-      seen := seen.push (world, remaining)
+      if seen.any fun (other, others) => others == remaining && other == model then continue
+      seen := seen.push (model, remaining)
       looked := looked + 1
       if looked > budget then return none
       let next := remaining.filterMap fun place =>
-        actions[place]?.map fun action => (place, (perform world action).world)
-      if next.all fun (_, after) => after == world then
-        -- Nothing still to come changes anything, so this world is what is left.
-        if !left.any fun (other, _) => other == world then
-          left := left.push (world, taken.reverse ++ remaining)
+        actions[place]?.map fun action => (place, (perform model action).model)
+      if next.all fun (_, after) => after == model then
+        -- Nothing still to come changes anything, so this model is what is left.
+        if !left.any fun (other, _) => other == model then
+          left := left.push (model, taken.reverse ++ remaining)
         continue
       for (place, after) in next do
         todo := (after, remaining.erase place, place :: taken) :: todo
@@ -198,10 +198,10 @@ afterwards has to hold whichever order that was.
       book (as := "Omar") (slot := nine)
 
 Inside, steps are written on lines of their own. -/
-def together [BEq World] (steps : Scenario World Action Returned Announced Unit) :
-    Scenario World Action Returned Announced Unit :=
+def together [BEq Model] (steps : Scenario Model Action Returned Announced Unit) :
+    Scenario Model Action Returned Announced Unit :=
   fun perform progress =>
-    let stop (message : String) : Except Failure (List (Unit × Progress World Action Returned Announced)) :=
+    let stop (message : String) : Except Failure (List (Unit × Progress Model Action Returned Announced)) :=
       .error { afterSteps := progress.steps.size, message := message }
     if progress.gathering.isSome then stop "`together` cannot be used inside `together`"
     else
@@ -210,14 +210,14 @@ def together [BEq World] (steps : Scenario World Action Returned Announced Unit)
       | .ok [((), gathered)] =>
         let actions := (gathered.gathering.getD #[]).toList
         if actions.length < 2 then stop "`together` needs at least two steps"
-        else match worldsAfter perform progress.world actions with
+        else match modelsAfter perform progress.model actions with
         | none =>
-          stop "the steps taken together can leave more different worlds on the way than can \
+          stop "the steps taken together can leave more different models on the way than can \
             be looked at: take fewer together, or steps that get in each other's way"
         | some left =>
-          .ok (left.map fun (world, order) =>
+          .ok (left.map fun (model, order) =>
             ((), { progress with
-              world := world,
+              model := model,
               steps := progress.steps.push { actions := actions, thorough := !progress.quick },
               latest := none,
               blurred := true,
@@ -225,7 +225,7 @@ def together [BEq World] (steps : Scenario World Action Returned Announced Unit)
       | .ok _ => stop "`together` cannot be used inside `together`"
 
 /-- Why there is nothing to read back from the latest step. -/
-def nothingToRead (progress : Progress World Action Returned Announced) (what : String) : Failure :=
+def nothingToRead (progress : Progress Model Action Returned Announced) (what : String) : Failure :=
   { afterSteps := progress.steps.size,
     message :=
       if progress.blurred then
@@ -233,39 +233,39 @@ def nothingToRead (progress : Progress World Action Returned Announced) (what : 
       else s!"nothing has been done yet, so nothing was {what}" }
 
 /-- What the latest action handed back, for when the step itself was not asked. -/
-def returned : Scenario World Action Returned Announced Returned :=
+def returned : Scenario Model Action Returned Announced Returned :=
   fun _ progress =>
     match progress.latest with
     | some (returned, _) => .ok [(returned, progress)]
     | none => .error (nothingToRead progress "handed back")
 
 /-- What the latest action announced. -/
-def announced : Scenario World Action Returned Announced (List Announced) :=
+def announced : Scenario Model Action Returned Announced (List Announced) :=
   fun _ progress =>
     match progress.latest with
     | some (_, announced) => .ok [(announced, progress)]
     | none => .error (nothingToRead progress "announced")
 
 /-- What an observer sees right now. -/
-def see {View : Type} (observer : Observer World View) :
-    Scenario World Action Returned Announced View :=
-  fun _ progress => .ok [(observer.sees progress.world, progress)]
+def see {View : Type} (observer : Observer Model View) :
+    Scenario Model Action Returned Announced View :=
+  fun _ progress => .ok [(observer.sees progress.model, progress)]
 
 /-- Say what must hold here. The sugar for this and for `expectEqual` is `expect`. -/
 def expectThat (condition : Prop) [Decidable condition]
     (otherwise : String := "what was expected does not hold") :
-    Scenario World Action Returned Announced Unit :=
+    Scenario Model Action Returned Announced Unit :=
   if condition then pure () else fail otherwise
 
 /-- Say what a value must be. When it is something else, the failure shows both. -/
 def expectEqual {α : Type} [BEq α] [Repr α] (actual expected : α) :
-    Scenario World Action Returned Announced Unit :=
+    Scenario Model Action Returned Announced Unit :=
   if actual == expected then pure ()
   else fail s!"expected {repr expected}\nbut the rules give {repr actual}"
 
 /-- Stop here if something is wrong: `none` when all is well, or what is
 wrong. `expect` is written in terms of this. -/
-def verify (verdict : Option String) : Scenario World Action Returned Announced Unit :=
+def verify (verdict : Option String) : Scenario Model Action Returned Announced Unit :=
   match verdict with
   | none => pure ()
   | some message => fail message
@@ -282,8 +282,8 @@ def checkEqual {α : Type} [BEq α] [Repr α] (what : String) (actual expected :
   else some s!"{what}\n  expected:       {repr expected}\n  the rules give: {repr actual}"
 
 /-- Do something without consulting the slow observers. For long setups. -/
-def quickly {α : Type} (steps : Scenario World Action Returned Announced α) :
-    Scenario World Action Returned Announced α :=
+def quickly {α : Type} (steps : Scenario Model Action Returned Announced α) :
+    Scenario Model Action Returned Announced α :=
   fun perform progress =>
     match steps perform { progress with quick := true } with
     | .error failure => .error failure
@@ -291,21 +291,21 @@ def quickly {α : Type} (steps : Scenario World Action Returned Announced α) :
       .ok (results.map fun (value, after) => (value, { after with quick := progress.quick }))
 
 /-- Do the same thing several times in a row. -/
-def times {α : Type} (count : Nat) (steps : Scenario World Action Returned Announced α) :
-    Scenario World Action Returned Announced Unit := do
+def times {α : Type} (count : Nat) (steps : Scenario Model Action Returned Announced α) :
+    Scenario Model Action Returned Announced Unit := do
   for _ in [0:count] do
     let _ ← steps
 
-/-- Run a scenario against the rules, from a fresh world. Gives the steps it
+/-- Run a scenario against the rules, from a fresh model. Gives the steps it
 carried out, or why it stopped.
 
-After `together` the scenario has been run once for every world. Each of
+After `together` the scenario has been run once for every model. Each of
 those must have carried out the same steps, or there would be no one script
 to replay. -/
-def record [BEq Action] (scenario : Scenario World Action Returned Announced Unit)
-    (perform : World → Action → Outcome World Returned Announced) (start : World) :
+def record [BEq Action] (scenario : Scenario Model Action Returned Announced Unit)
+    (perform : Model → Action → Outcome Model Returned Announced) (start : Model) :
     Except Failure (List (Step Action)) :=
-  match scenario perform { world := start } with
+  match scenario perform { model := start } with
   | .error failure => .error failure
   | .ok [] => .ok []
   | .ok ((_, first) :: others) =>
@@ -316,8 +316,8 @@ def record [BEq Action] (scenario : Scenario World Action Returned Announced Uni
                  came first, so there is no one list of steps to replay" }
 
 /-- What is wrong with a scenario, if the rules do not meet its expectations. -/
-def problem? [BEq Action] (scenario : Scenario World Action Returned Announced Unit)
-    (perform : World → Action → Outcome World Returned Announced) (start : World) :
+def problem? [BEq Action] (scenario : Scenario Model Action Returned Announced Unit)
+    (perform : Model → Action → Outcome Model Returned Announced) (start : Model) :
     Option String :=
   match scenario.record perform start with
   | .ok _ => none

@@ -51,9 +51,9 @@ elab_rules : command
 
     let (observers, scenarios, returned, announced, views) ← liftTermElabM do
       let observers ← (observerExt.getState (← getEnv)).filterM fun observer =>
-        return (← observerTypes observer).1 == declared.world
+        return (← observerTypes observer).1 == declared.model
       let scenarios ← (scenarioExt.getState (← getEnv)).filterM fun (scenario, _) =>
-        return (← scenarioWorld scenario) == declared.world
+        return (← scenarioModel scenario) == declared.model
       let (returned, announced) ← outcomeTypes declared
       let views ← observers.mapM fun observer => return (← observerTypes observer).2
       return (observers, scenarios, returned, announced, views)
@@ -92,11 +92,11 @@ elab_rules : command
         `(Lean.Parser.Term.matchAltExpr| | $case $inputs* => some $text)
     let titleOf ← `(fun $titles:matchAlt*)
 
-    let world := mkCIdent declared.world
+    let model := mkCIdent declared.model
     let returnedType ← liftTermElabM <| typeAsWritten returned
     let announcedType ← liftTermElabM <| typeAsWritten announced
     let observerTerms ← observers.mapM fun observer =>
-      `(($(mkCIdent observer) : Reglur.AnyObserver $world))
+      `(($(mkCIdent observer) : Reglur.AnyObserver $model))
     let scenarioTerms ← scenarios.mapM fun (scenario, scenarioTitle) =>
       `(($(quote scenarioTitle), $(mkCIdent scenario)))
     let mut all : Array (TSyntax ``Lean.Parser.Term.structInstField) := #[
@@ -116,7 +116,7 @@ elab_rules : command
     elabCommand (← `(
       $[$doc:docComment]?
       def $(mkIdent `rulebook) :
-          Reglur.Rulebook $world $(mkCIdent declared.action) $returnedType $announcedType :=
+          Reglur.Rulebook $model $(mkCIdent declared.action) $returnedType $announcedType :=
         { $all:structInstField,* }))
 
 end Reglur.Sugar

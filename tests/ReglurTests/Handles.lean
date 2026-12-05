@@ -105,7 +105,7 @@ def check (names : Names) (reply : Json) : Except String (Names × Option Mismat
 
 /-! ## In the vocabulary -/
 
-structure World where
+structure Model where
   issued : Nat := 0
 deriving Repr, DecidableEq
 
@@ -113,15 +113,15 @@ inductive Returned where
   | issued (ticket : Ticket)
 deriving Repr, DecidableEq
 
-abbrev Outcome := Reglur.Outcome World Returned Reglur.Silent
+abbrev Outcome := Reglur.Outcome Model Returned Reglur.Silent
 
 @[action "issue a ticket"]
-def World.issue (world : World) : Outcome :=
-  { returned := .issued ⟨world.issued + 1⟩, announced := [], world := { issued := world.issued + 1 } }
+def Model.issue (model : Model) : Outcome :=
+  { returned := .issued ⟨model.issued + 1⟩, announced := [], model := { issued := model.issued + 1 } }
 
 @[action "tear up ticket {ticket}"]
-def World.tearUp (world : World) (ticket : Ticket) : Outcome :=
-  { returned := .issued ticket, announced := [], world := world }
+def Model.tearUp (model : Model) (ticket : Ticket) : Outcome :=
+  { returned := .issued ticket, announced := [], model := model }
 
 declare_actions
 
@@ -129,9 +129,9 @@ structure Desk where
   latest : Option Ticket
 deriving Repr, DecidableEq
 
-@[observer] def desk : Reglur.Observer World Desk where
+@[observer] def desk : Reglur.Observer Model Desk where
   name := "the desk"
-  sees world := { latest := if world.issued == 0 then none else some ⟨world.issued⟩ }
+  sees model := { latest := if model.issued == 0 then none else some ⟨model.issued⟩ }
 
 open Reglur.Scenario
 

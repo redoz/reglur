@@ -12,40 +12,109 @@ namespace Reglur
 
 open Lean
 
+/-- How long the runner is willing to wait, in real time. This is patience,
+not rulebook time: a rulebook's own clock is moved by its actions. -/
+structure Limits where
+  /-- The longest one step may take to answer, in milliseconds. -/
+  step : Nat := 60000
+  /-- The longest one scenario may take, in milliseconds. -/
+  scenario : Nat := 600000
+  /-- When the whole run has to be over, as `IO.monoMsNow` counts, if ever. -/
+  runBy : Option Nat := none
+  /-- How much longer than a limit the driver is given to give up by itself
+  before it is stopped, in milliseconds. -/
+  grace : Nat := 1500
+
+/-- A moment by which something has to have happened, and what to say if it
+has not. -/
+structure Deadline where
+  due : Nat
+  why : String
+
 /-- A running driver: a separate program that carries out actions on the real
-system under test (SUT) and reports what it sees. -/
+system under test (SUT) and reports what it sees.
+
+A driver that is blocked inside the SUT cannot be interrupted, only stopped.
+So each driver has a watcher beside it, which stops the driver's program when
+the answer the runner is waiting for is overdue. The read that was waiting
+then ends, and the runner knows why. -/
 structure Driver where
   toDriver   : IO.FS.Handle
   fromDriver : IO.FS.Handle
   wait       : IO UInt32
+  stop       : IO Unit
+  /-- The answer being waited for now, if any, and when it is overdue. -/
+  awaiting   : IO.Ref (Option Deadline)
+  /-- Why the watcher stopped the driver, if it did. -/
+  gaveUp     : IO.Ref (Option String)
+  /-- Set when the driver is no longer needed, so the watcher can go. -/
+  finished   : IO.Ref Bool
+
+/-- Stop the driver once the answer the runner is waiting for is overdue. -/
+partial def Driver.watch (driver : Driver) : IO Unit := do
+  if ← driver.finished.get then return
+  if let some deadline ← driver.awaiting.get then
+    if (← IO.monoMsNow) > deadline.due then
+      driver.gaveUp.set (some deadline.why)
+      try driver.stop catch _ => pure ()
+      return
+  IO.sleep 20
+  driver.watch
 
 def Driver.launch (command : String) (arguments : Array String) : IO Driver := do
   let child ← IO.Process.spawn
     { cmd := command, args := arguments, stdin := .piped, stdout := .piped, stderr := .inherit }
-  return { toDriver := child.stdin, fromDriver := child.stdout, wait := child.wait }
+  let driver : Driver :=
+    { toDriver := child.stdin, fromDriver := child.stdout, wait := child.wait, stop := child.kill,
+      awaiting := ← IO.mkRef none, gaveUp := ← IO.mkRef none, finished := ← IO.mkRef false }
+  let _ ← IO.asTask (prio := .dedicated) driver.watch
+  return driver
 
 def Driver.tell (driver : Driver) (request : Json) : IO Unit := do
   driver.toDriver.putStrLn request.compress
   driver.toDriver.flush
 
-def Driver.ask (driver : Driver) (request : Json) : IO Json := do
-  driver.tell request
-  let line ← driver.fromDriver.getLine
+/-- Let go of a driver: its watcher stops, and so does its program if it is
+still running. -/
+def Driver.dismiss (driver : Driver) : IO Unit := do
+  driver.finished.set true
+  try driver.stop catch _ => pure ()
+  try discard driver.wait catch _ => pure ()
+
+/-- Ask the driver something and wait for its answer, but not past the
+deadline. Gives the answer, or why there is none: then the driver has stopped
+or been stopped, and cannot be asked anything more. -/
+def Driver.ask (driver : Driver) (request : Json) (deadline : Deadline) :
+    IO (Except String Json) := do
+  driver.awaiting.set (some deadline)
+  let line ← try
+      driver.tell request
+      driver.fromDriver.getLine
+    catch _ => pure ""
+  driver.awaiting.set none
   if line.isEmpty then
-    throw (IO.userError "the driver stopped without answering")
+    match ← driver.gaveUp.get with
+    | some why => return .error why
+    | none => return .error "the driver stopped without answering"
   match Json.parse line with
-  | .ok reply => return reply
+  | .ok reply => return .ok reply
   | .error problem =>
     throw (IO.userError s!"the driver's answer is not JSON ({problem}): {line.trimAscii}")
 
 /-- Greet a driver that has just been launched, and refuse it if it speaks
 another version of the conversation or was built from another vocabulary. -/
-def Driver.greet (driver : Driver) (fingerprint : Option String) : IO Unit := do
+def Driver.greet (driver : Driver) (fingerprint : Option String) (limits : Limits := {}) :
+    IO Unit := do
   let ours := match fingerprint with
     | some fingerprint => Json.str fingerprint
     | none => Json.null
-  let reply ← driver.ask
+  let asked ← driver.ask
     (Json.mkObj [("hello", Json.mkObj [("protocol", protocol), ("fingerprint", ours)])])
+    { due := (← IO.monoMsNow) + limits.step,
+      why := s!"the driver did not greet within {limits.step / 1000} seconds" }
+  let reply ← match asked with
+    | .ok reply => pure reply
+    | .error why => throw (IO.userError why)
   let .ok hello := reply.getObjVal? "hello"
     | throw (IO.userError s!"expected a greeting from the driver, got {reply.compress}")
   let theirProtocol := hello.getObjValD "protocol"
@@ -148,44 +217,48 @@ def checkAnswer (names : Names) (returned announced : Json) (sightings : List (S
         return (names, some mismatch)
   return (names, none)
 
-variable {World Action Returned Announced : Type}
-variable [BEq World] [ToJson Action] [ToJson Returned] [ToJson Announced]
+variable {Model Action Returned Announced : Type}
+variable [BEq Model] [ToJson Action] [ToJson Returned] [ToJson Announced]
 
-/-- One way things may stand, as far as the runner can tell: the world the
+/-- One way things may stand, as far as the runner can tell: the model the
 rules say there is, and the names learned for its handles. After steps taken
 together there can be more than one, until what the SUT shows rules some out. -/
-structure Possibility (World : Type) where
-  world : World
+structure Possibility (Model : Type) where
+  model : Model
   names : Names
 
 /-- What the rules say one step gives, from one possibility, with the actions
 of the step taken in the given order: the request to send, what should be
-handed back and announced, and the world that leaves. -/
-def Rulebook.foresee (book : Rulebook World Action Returned Announced)
-    (possibility : Possibility World) (step : Step Action) (order : List Nat) :
-    Json × Json × Json × World :=
-  match step.actions with
+handed back and announced, and the model that leaves. -/
+def Rulebook.foresee (book : Rulebook Model Action Returned Announced)
+    (possibility : Possibility Model) (step : Step Action) (order : List Nat)
+    (run : String := "") : Json × Json × Json × Model :=
+  -- Own names go out, and are expected back, marked with the run's text.
+  let marked : Json × Json × Json × Model → Json × Json × Json × Model :=
+    fun (request, returned, announced, model) =>
+      (markOwnNames run request, markOwnNames run returned, markOwnNames run announced, model)
+  marked <| match step.actions with
   | [action] =>
-    let outcome := book.perform possibility.world action
+    let outcome := book.perform possibility.model action
     (toJson (Request.perform action step.thorough), toJson outcome.returned,
-     toJson outcome.announced, outcome.world)
+     toJson outcome.announced, outcome.model)
   | actions =>
-    let (world, handedBack, announced) := order.foldl
-      (fun (world, handedBack, announced) place =>
+    let (model, handedBack, announced) := order.foldl
+      (fun (model, handedBack, announced) place =>
         match actions[place]? with
         | some action =>
-          let outcome := book.perform world action
-          (outcome.world, (place, toJson outcome.returned) :: handedBack,
+          let outcome := book.perform model action
+          (outcome.model, (place, toJson outcome.returned) :: handedBack,
            announced ++ outcome.announced.map toJson)
-        | none => (world, handedBack, announced))
-      (possibility.world, [], [])
+        | none => (model, handedBack, announced))
+      (possibility.model, [], [])
     let inListedOrder := (List.range actions.length).map fun place =>
       (handedBack.lookup place).getD Json.null
     (toJson (Request.together actions step.thorough), Json.arr inListedOrder.toArray,
-     Json.arr announced.toArray, world)
+     Json.arr announced.toArray, model)
 
 /-- How a step reads in a report. -/
-def Rulebook.describeStep (book : Rulebook World Action Returned Announced) (step : Step Action) :
+def Rulebook.describeStep (book : Rulebook Model Action Returned Announced) (step : Step Action) :
     String :=
   let each := step.actions.map fun action => (book.title action).getD (shown action)
   match each with
@@ -195,13 +268,13 @@ def Rulebook.describeStep (book : Rulebook World Action Returned Announced) (ste
 /-- Whether two sets of learned names say the same. -/
 def sameNames (a b : Names) : Bool := a.length == b.length && a.all b.contains
 
-def Possibility.same (a b : Possibility World) : Bool :=
-  a.world == b.world && sameNames a.names b.names
+def Possibility.same (a b : Possibility Model) : Bool :=
+  a.model == b.model && sameNames a.names b.names
 
 /-- Part of the way through steps taken together, while looking for the orders
 the rules allow. -/
-structure Partway (World : Type) where
-  world      : World
+structure Partway (Model : Type) where
+  model      : Model
   names      : Names
   /-- The places of the actions still to come. -/
   remaining  : List Nat
@@ -216,23 +289,24 @@ from one possibility, given what the SUT answered.
 The actions are tried one at a time, in every order. An order is dropped at
 the first action whose result under the rules is not what the SUT handed back
 for it, or whose announcements are not the next ones the SUT made. Orders
-that arrive at the same world with the same actions to come are followed
+that arrive at the same model with the same actions to come are followed
 once. So the work grows with how many orders the SUT's answer leaves open,
 not with how many there are. -/
-def Rulebook.waysTogether (book : Rulebook World Action Returned Announced)
-    (possibility : Possibility World) (step : Step Action) (answer : Json)
-    (budget : Nat := 3000) : Except String (List (Possibility World)) := do
+def Rulebook.waysTogether (book : Rulebook Model Action Returned Announced)
+    (possibility : Possibility Model) (step : Step Action) (answer : Json)
+    (run : String := "") (budget : Nat := 3000) : Except String (List (Possibility Model)) := do
+  let written {α : Type} [ToJson α] (value : α) : Json := markOwnNames run (toJson value)
   let performed ← answer.getObjVal? "performedTogether"
   let actualReturned ← (← performed.getObjVal? "returned").getArr?
   if actualReturned.size != step.actions.length then
     throw s!"{actualReturned.size} things handed back for {step.actions.length} actions"
   let actualAnnounced := (performed.getObjValD "announced").getArr?.toOption
   let observers := book.observers.filter fun observer => step.thorough || !observer.slow
-  let mut todo : List (Partway World) :=
-    [{ world := possibility.world, names := possibility.names,
+  let mut todo : List (Partway Model) :=
+    [{ model := possibility.model, names := possibility.names,
        remaining := List.range step.actions.length, handedBack := [], announced := [] }]
-  let mut seen : Array (Partway World) := #[]
-  let mut found : List (Possibility World) := []
+  let mut seen : Array (Partway Model) := #[]
+  let mut found : List (Possibility Model) := []
   let mut looked := 0
   while true do
     let state :: rest := todo | break
@@ -240,35 +314,36 @@ def Rulebook.waysTogether (book : Rulebook World Action Returned Announced)
     if state.remaining.isEmpty then
       let returned := Json.arr ((List.range step.actions.length).map fun place =>
         (state.handedBack.lookup place).getD Json.null).toArray
-      let sightings := observers.map fun observer => (observer.name, observer.sees state.world)
+      let sightings := observers.map fun observer =>
+        (observer.name, markOwnNames run (observer.sees state.model))
       match ← checkAnswer state.names returned (Json.arr state.announced.toArray) sightings answer
           "performedTogether" with
       | (learned, none) =>
-        let arrived : Possibility World := { world := state.world, names := learned }
+        let arrived : Possibility Model := { model := state.model, names := learned }
         if !found.any arrived.same then found := found ++ [arrived]
       | (_, some _) => pure ()
       continue
     if seen.any fun other =>
         other.remaining == state.remaining && other.announced.length == state.announced.length
-          && other.world == state.world && sameNames other.names state.names then
+          && other.model == state.model && sameNames other.names state.names then
       continue
     seen := seen.push state
     looked := looked + 1
     if looked > budget then
       throw (s!"what the SUT answered leaves more than {budget} ways the steps taken together " ++
         "could have gone: take fewer together")
-    -- When nothing still to come changes the world or announces anything, the
+    -- When nothing still to come changes the model or announces anything, the
     -- order no longer matters: each either hands back what the SUT shows or
     -- never will.
     let rest := state.remaining.filterMap fun place =>
-      step.actions[place]?.map fun action => (place, book.perform state.world action)
-    if rest.all fun (_, outcome) => outcome.world == state.world && outcome.announced.isEmpty then
+      step.actions[place]?.map fun action => (place, book.perform state.model action)
+    if rest.all fun (_, outcome) => outcome.model == state.model && outcome.announced.isEmpty then
       let mut names := state.names
       let mut handedBack := state.handedBack
       let mut fits := true
       for (place, outcome) in rest do
         let some actual := actualReturned[place]? | continue
-        let expected := toJson outcome.returned
+        let expected := written outcome.returned
         let (more, settled) := settle names expected actual
         names := more
         handedBack := (place, expected) :: handedBack
@@ -279,8 +354,8 @@ def Rulebook.waysTogether (book : Rulebook World Action Returned Announced)
     for place in state.remaining do
       let some action := step.actions[place]? | continue
       let some actual := actualReturned[place]? | continue
-      let outcome := book.perform state.world action
-      let expected := toJson outcome.returned
+      let outcome := book.perform state.model action
+      let expected := written outcome.returned
       let (learned, settled) := settle state.names expected actual
       if !sameJson settled actual then continue
       -- What it announces has to be what the SUT announced next.
@@ -292,26 +367,86 @@ def Rulebook.waysTogether (book : Rulebook World Action Returned Announced)
           match known[position]? with
           | none => fits := false
           | some actualItem =>
-            let (more, settledItem) := settle names (toJson item) actualItem
+            let (more, settledItem) := settle names (written item) actualItem
             names := more
             if !sameJson settledItem actualItem then fits := false
           position := position + 1
       if !fits then continue
-      todo := { world := outcome.world, names := names,
+      todo := { model := outcome.model, names := names,
                 remaining := state.remaining.erase place,
                 handedBack := (place, expected) :: state.handedBack,
-                announced := state.announced ++ outcome.announced.map toJson } :: todo
+                announced := state.announced ++ outcome.announced.map written } :: todo
   return found
 
+/-- A scenario that could not be finished: not because the SUT did something
+the rules do not allow, but because no answer came in time, or the driver
+stopped. It says nothing about the rules either way. -/
+structure CutShort where
+  script : String
+  run    : String
+  step   : Nat      -- 0 when it never got started
+  steps  : Nat
+  action : String
+  why    : String
+
+def CutShort.describe (cut : CutShort) : String :=
+  let place := if cut.step == 0 then "      at the start"
+    else s!"      step {cut.step} of {cut.steps}: {cut.action}"
+  s!"CUT SHORT  {cut.script}   (run {cut.run})\n{place}\n      {cut.why}"
+
+/-- How one script ended. -/
+inductive Ending where
+  | passed
+  | failed (failure : Failure)
+  | cutShort (cut : CutShort)
+
+/-- The soonest of the limits that apply to an answer asked for now. -/
+def Limits.deadline (limits : Limits) (now scenarioBy : Nat) : Deadline :=
+  let step : Deadline :=
+    { due := now + limits.step,
+      why := s!"no answer within {limits.step / 1000} seconds, so the driver was stopped" }
+  let scenario : Deadline :=
+    { due := scenarioBy,
+      why := s!"the scenario took longer than {limits.scenario / 1000} seconds, so the driver was stopped" }
+  let soonest := if scenario.due < step.due then scenario else step
+  match limits.runBy with
+  | some runBy =>
+    if runBy < soonest.due then
+      { due := runBy, why := "the run took longer than it was given, so the driver was stopped" }
+    else soonest
+  | none => soonest
+
+/-- Tell the driver how long it has, in milliseconds, so that it can pass the
+limit on to the SUT and give up in good order. -/
+def withBudget (request : Json) (milliseconds : Nat) : Json :=
+  match request with
+  | .obj parts =>
+    match parts.toList with
+    | [(name, .obj inside)] =>
+      Json.mkObj [(name, Json.mkObj (inside.toList ++ [("within", toJson milliseconds)]))]
+    | _ => request
+  | _ => request
+
 /-- Run one script from a fresh start. `run` is the text that sets this run
-apart from every other. Returns how many steps were carried out, and the
-failure if there was one. -/
-def Rulebook.runScript (book : Rulebook World Action Returned Announced) (driver : Driver)
-    (script : Script Action) (run : String) : IO (Nat × Option Failure) := do
-  let started ← driver.ask (toJson (Request.start script.name run : Request Action))
+apart from every other. Returns how many steps were carried out, and how it
+ended. -/
+def Rulebook.runScript (book : Rulebook Model Action Returned Announced) (driver : Driver)
+    (script : Script Action) (run : String) (limits : Limits := {}) : IO (Nat × Ending) := do
+  let scenarioBy := (← IO.monoMsNow) + limits.scenario
+  let cut (step : Nat) (action why : String) : Ending :=
+    .cutShort { script := script.name, run := run, step := step, steps := script.steps.length,
+                action := action, why := why }
+  -- Ask, giving the driver its budget and a little longer than that to answer.
+  let ask (request : Json) : IO (Except String Json) := do
+    let now ← IO.monoMsNow
+    let deadline := limits.deadline now scenarioBy
+    driver.ask (withBudget request (deadline.due - now)) { deadline with due := deadline.due + limits.grace }
+  let started ← match ← ask (toJson (Request.start script.name run : Request Action)) with
+    | .ok started => pure started
+    | .error why => return (0, cut 0 "" why)
   if !sameJson started (Json.str "started") then
     throw (IO.userError s!"expected \"started\" from the driver, got {started.compress}")
-  let mut possibilities : List (Possibility World) := [{ world := book.start, names := [] }]
+  let mut possibilities : List (Possibility Model) := [{ model := book.start, names := [] }]
   let mut count := 0
   for step in script.steps do
     count := count + 1
@@ -319,77 +454,118 @@ def Rulebook.runScript (book : Rulebook World Action Returned Announced) (driver
     let asWritten := List.range step.actions.length
     -- What to ask does not depend on the order, only on the names learned.
     let requests := (possibilities.map fun possibility =>
-      (possibility.names.fill Names.neverNamed (book.foresee possibility step asWritten).1).compress).eraseDups
+      (possibility.names.fill Names.neverNamed (book.foresee possibility step asWritten run).1).compress).eraseDups
     let [request] := requests
       | throw (IO.userError (
           s!"\"{script.name}\", step {count}: the step names something whose name depends on " ++
           "which of the steps taken together came first, so there is no one thing to ask of the SUT"))
     let .ok request := Json.parse request
       | throw (IO.userError "the request could not be written")
-    let answer ← driver.ask request
+    let answer ← match ← ask request with
+      | .ok answer => pure answer
+      | .error why => return (count, cut count (book.describeStep step) why)
     let wrongShape (problem : String) : IO.Error :=
       IO.userError s!"the driver's answer has the wrong shape ({problem}): {answer.compress}"
-    let mut standing : List (Possibility World) := []
+    let mut standing : List (Possibility Model) := []
     let mut firstMismatch : Option Mismatch := none
     for possibility in possibilities do
       if several then
-        match book.waysTogether possibility step answer with
+        match book.waysTogether possibility step answer run with
         | .error problem => throw (wrongShape problem)
         | .ok ways =>
           for way in ways do
             if !standing.any way.same then standing := standing ++ [way]
       -- The rules' answer for one action, or for several in the order they
       -- are written: what a failure is reported against.
-      let (_, returned, announced, world) := book.foresee possibility step asWritten
+      let (_, returned, announced, model) := book.foresee possibility step asWritten run
       let sightings := (book.observers.filter fun observer => step.thorough || !observer.slow).map
-        fun observer => (observer.name, observer.sees world)
+        fun observer => (observer.name, markOwnNames run (observer.sees model))
       let key := if several then "performedTogether" else "performed"
       match checkAnswer possibility.names returned announced sightings answer key with
       | .error problem => throw (wrongShape problem)
       | .ok (_, some mismatch) =>
         if firstMismatch.isNone then firstMismatch := some mismatch
       | .ok (learned, none) =>
-        let way : Possibility World := { world := world, names := learned }
+        let way : Possibility Model := { model := model, names := learned }
         if !several && !standing.any way.same then standing := standing ++ [way]
     if standing.isEmpty then
       let some mismatch := firstMismatch
         | throw (IO.userError "there is nothing the rules allow at this step")
-      return (count, some { script := script.name, run := run, step := count,
-                            steps := script.steps.length,
-                            action := book.describeStep step,
-                            mismatch := mismatch, together := several })
+      return (count, .failed { script := script.name, run := run, step := count,
+                               steps := script.steps.length,
+                               action := book.describeStep step,
+                               mismatch := mismatch, together := several })
     if standing.length > 2000 then
       throw (IO.userError (
         s!"\"{script.name}\", step {count}: more than 2000 ways things may stand now, each as " ++
         "good as the others: take fewer steps together"))
     possibilities := standing
-  return (count, none)
+  return (count, .passed)
 /-- What came of running some scripts with one driver. -/
 structure Results where
   passed   : Nat := 0
   steps    : Nat := 0             -- steps actually carried out
   failures : Array Failure := #[]
+  cutShort : Array CutShort := #[]
+  /-- Scenarios that were never started, because the run was out of time or
+  the driver kept stopping. -/
+  notRun   : Nat := 0
 
 def Results.merge (a b : Results) : Results :=
   { passed := a.passed + b.passed, steps := a.steps + b.steps,
-    failures := a.failures ++ b.failures }
+    failures := a.failures ++ b.failures, cutShort := a.cutShort ++ b.cutShort,
+    notRun := a.notRun + b.notRun }
 
-/-- Start one driver and run the given scripts with it, one after another.
-Each script comes with the text that sets its run apart. -/
-def Rulebook.runAll (book : Rulebook World Action Returned Announced)
-    (command : String) (arguments : Array String) (scripts : List (Script Action × String)) :
-    IO Results := do
-  let driver ← Driver.launch command arguments
-  driver.greet book.fingerprint
+/-- Run the given scripts with one driver at a time, one after another. Each
+script comes with the text that sets its run apart.
+
+A scenario that is cut short leaves its driver stopped, so the next scenario
+gets a new one. After three in a row the rest are left: something is wrong
+that more scenarios will not get past. -/
+def Rulebook.runAll (book : Rulebook Model Action Returned Announced)
+    (command : String) (arguments : Array String) (scripts : List (Script Action × String))
+    (limits : Limits := {}) : IO Results := do
   let mut results : Results := {}
+  let mut current : Option Driver := none
+  let mut cutInARow := 0
   for (script, run) in scripts do
-    let (steps, failure?) ← runScript book driver script run
+    let now ← IO.monoMsNow
+    let outOfTime := match limits.runBy with
+      | some runBy => now > runBy
+      | none => false
+    if outOfTime || cutInARow >= 3 then
+      results := { results with notRun := results.notRun + 1 }
+      continue
+    let driver ← match current with
+      | some driver => pure driver
+      | none =>
+        let driver ← Driver.launch command arguments
+        try driver.greet book.fingerprint limits
+        catch problem =>
+          driver.dismiss
+          throw problem
+        pure driver
+    current := some driver
+    let (steps, ending) ← try runScript book driver script run limits
+      catch problem =>
+        driver.dismiss
+        throw problem
     results := { results with steps := results.steps + steps }
-    match failure? with
-    | none => results := { results with passed := results.passed + 1 }
-    | some failure => results := { results with failures := results.failures.push failure }
-  driver.tell (toJson (Request.stop : Request Action))
-  let _ ← driver.wait
+    match ending with
+    | .passed =>
+      results := { results with passed := results.passed + 1 }
+      cutInARow := 0
+    | .failed failure =>
+      results := { results with failures := results.failures.push failure }
+      cutInARow := 0
+    | .cutShort cut =>
+      results := { results with cutShort := results.cutShort.push cut }
+      cutInARow := cutInARow + 1
+      driver.dismiss
+      current := none
+  if let some driver := current then
+    driver.finished.set true
+    try driver.tell (toJson (Request.stop : Request Action)) catch _ => pure ()
+    let _ ← driver.wait
   return results
-
 end Reglur

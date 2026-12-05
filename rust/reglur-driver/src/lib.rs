@@ -37,6 +37,15 @@
 //! `Jane-k7f3q2-014` in one run and `Jane-k7f3q2-015` in the next. The run's
 //! id is also what to search the SUT's logs for afterwards.
 //!
+//! The runner gives each step a time limit. If no answer has come a little
+//! after that time, it stops the driver from outside and reports the
+//! scenario as cut short. The generated `Driver` trait has a method `limit`
+//! that is told the limit before each action is carried out, and that does
+//! nothing unless a driver writes its own. A driver whose calls into the SUT
+//! may block stores the limit there and uses it as their timeout, so that it
+//! can give up in good order: it returns an error or panics when the time is
+//! up, which ends the driver with a message.
+//!
 //! Some values are handles: names that the SUT chooses, such as a booking
 //! number or an order id. A handle is a `String` in the generated code. One
 //! that the SUT never gave out arrives as text beginning with `?`, such as
