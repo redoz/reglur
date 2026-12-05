@@ -32,18 +32,24 @@ const USAGE: &str = "rulebook! takes one thing: the path of a vocabulary file, i
 ///
 /// * A type for every entry under `types` in the file: a `struct` for a
 ///   record, an `enum` for a choice. A `nat` is a `u32`, an `int` an `i32`, a
-///   list a `Vec` and an option an `Option`. Type names are the file's;
+///   list a `Vec` and an option an `Option`. A handle, which is a name that
+///   the system under test chooses, is a `String`. Type names are the file's;
 ///   fields are in `snake_case` and cases in `PascalCase`.
 /// * `trait Driver`, with a required method for every action, a required
 ///   method for every observer, and `announced` if the rulebook's actions
 ///   announce anything. A driver implements this trait by calling the system
 ///   under test.
-/// * `fn serve<D: Driver>(start: impl FnMut() -> D) -> ExitCode`, which holds
-///   the conversation with the runner on standard input and output. `start`
-///   makes a fresh system under test. Return what `serve` returns from `main`.
+/// * `fn serve<D: Driver>(start: impl FnMut(&reglur_driver::Run) -> D) -> ExitCode`,
+///   which holds the conversation with the runner on standard input and
+///   output. `start` makes a fresh system under test for the run it is
+///   given. Return what `serve` returns from `main`.
 /// * `fn session<D: Driver>(driver: D) -> impl reglur_driver::Session` and
 ///   `const FINGERPRINT: &str`, for holding the conversation somewhere else
 ///   with `reglur_driver::converse`.
+///
+/// A handle that the system under test never gave out arrives as text
+/// beginning with `?`, such as `?booking-7`. Ask the system under test about
+/// it as about any name it does not know.
 ///
 /// The build fails, with a message that names the file, if the file is
 /// missing, is not a vocabulary file of version 1, or uses a type or a name

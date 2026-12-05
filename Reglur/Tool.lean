@@ -30,6 +30,23 @@ def dealOut {α : Type} (count : Nat) (items : List α) : List (List α) :=
   (List.range count).map fun hand =>
     (items.zipIdx.filter fun (_, index) => index % count == hand).map (·.1)
 
+/-- A few letters and digits picked at random, to set one run of the tool
+apart from every other. -/
+def randomWord (length : Nat := 6) : IO String := do
+  let letters := "abcdefghijklmnopqrstuvwxyz0123456789".toList
+  let mut word := ""
+  for _ in [0:length] do
+    word := word.push (letters.getD (← IO.rand 0 (letters.length - 1)) 'x')
+  return word
+
+/-- Give each script the text that sets its run apart: the word for this run
+of the tool, then the script's place among all the rulebook's scripts. -/
+def numbered {Action : Type} (word : String) (scripts : List (Script Action)) :
+    List (Script Action × String) :=
+  scripts.zipIdx.map fun (script, index) =>
+    let place := toString (index + 1)
+    (script, s!"{word}-{"".pushn '0' (3 - place.length)}{place}")
+
 /-- Say which scenarios the rules themselves do not meet. True when there are none. -/
 def Rulebook.rulesMeetScenarios (book : Rulebook World Action Returned Announced) : IO Bool := do
   for problem in book.problems do
@@ -46,9 +63,10 @@ def Rulebook.run (book : Rulebook World Action Returned Announced) (options : Ru
   if !(← book.rulesMeetScenarios) then
     IO.eprintln "the rules do not meet the scenarios above, so nothing was run"
     return 2
+  let every := numbered (← randomWord) book.scripts
   let scripts := match options.only with
-    | none => book.scripts
-    | some text => book.scripts.filter fun script => (script.name.splitOn text).length > 1
+    | none => every
+    | some text => every.filter fun (script, _) => (script.name.splitOn text).length > 1
   if scripts.isEmpty then
     IO.eprintln "no scenarios to run"
     return 2

@@ -4,4 +4,4 @@
 using Vending.Driver;
 using Vending.Driver.Rulebook;
 
-return Driver.Serve(() => new MachineDriver());
+return Driver.Serve(_ => new MachineDriver());

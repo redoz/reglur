@@ -87,19 +87,19 @@ deriving Repr, DecidableEq
 
 @[scenario "adding, and what can be expected"]
 def adding : Scenario Unit := do
-  add 2 .small none
-  expect returned = .ok
-  expect announced = ["added 2"]
-  expect screen.count = 2
-  expect screen.count > 1 ∧ screen.log = []
-  expect screen.last.isNone
-  expect !screen.log.contains "x"
-  add 0 .large (some "x")
-  expect returned = .refused "nothing to add"
-  expect announced = []
+  let result ← add 2 .small none
+  expect result = .ok
+  expect (← announced) = ["added 2"]
+  expect (← see screen).count = 2
+  expect (← see screen).count > 1 ∧ (← see screen).log = []
+  expect (← see screen).last.isNone
+  expect !(← see screen).log.contains "x"
+  let result ← add 0 .large (some "x")
+  expect result = .refused "nothing to add"
+  expect (← announced) = []
   add (size := .large) (amount := 1) (note := some "big")
-  expect screen.count = 12 ∧ archive.count = 12
-  expect screen.last = some "big"
+  expect (← see screen).count = 12 ∧ (← see archive).count = 12
+  expect (← see screen).last = some "big"
   -- the plain way still works beside the sugar
   let shown ← see screen
   expect shown.sizes.second = .large
@@ -109,8 +109,8 @@ def adding : Scenario Unit := do
 def resetting : Scenario Unit := do
   quickly (times 3 (add 1 .small none))
   reset
-  expect announced = ["reset"]
-  expect screen.count = 0
+  expect (← announced) = ["reset"]
+  expect (← see screen).count = 0
 
 /-- The rulebook the tests look at. -/
 declare_rulebook "counter" where
@@ -181,34 +181,34 @@ def part (json : Json) (path : List String) : String :=
   @[scenario "a wrong value"]
   def wrongValue : Scenario Unit := do
     add 2 .small none
-    expect screen.count = 3
+    expect (← see screen).count = 3
 #end
 
 #fails_with "expected:       3\n  the rules give: 2"
   @[scenario "a wrong value"]
   def wrongValue : Scenario Unit := do
     add 2 .small none
-    expect screen.count = 3
+    expect (← see screen).count = 3
 #end
 
 #fails_with "after 1 steps: Counter.lean:"
   @[scenario "a wrong value"]
   def wrongValue : Scenario Unit := do
     add 2 .small none
-    expect screen.count = 3
+    expect (← see screen).count = 3
 #end
 
-#fails_with "expect screen.count > 5 ∧ screen.log = []"
+#fails_with "expect (← see screen).count > 5 ∧ (← see screen).log = []"
   @[scenario "a wrong condition"]
   def wrongCondition : Scenario Unit := do
     add 2 .small none
-    expect screen.count > 5 ∧ screen.log = []
+    expect (← see screen).count > 5 ∧ (← see screen).log = []
 #end
 
 #fails_with "nothing has been done yet"
   @[scenario "too early"]
   def tooEarly : Scenario Unit := do
-    expect returned = .ok
+    expect (← returned) = .ok
 #end
 
 #fails_with "it stopped here"
@@ -216,6 +216,37 @@ def part (json : Json) (path : List String) : String :=
   def stopping : Scenario Unit := do
     add 1 .small none
     fail "it stopped here"
+#end
+
+/-! ## What a step gives back -/
+
+-- On a line of its own a step gives back nothing. Asked, it gives back what
+-- the action handed back: as a whole, or taken apart.
+def givingBack : Scenario Unit := do
+  add 1 .small none
+  let result ← add 0 .small none
+  expect result = .refused "nothing to add"
+  let .refused reason ← add 0 .small none | fail "expected a refusal"
+  expect reason = "nothing to add"
+  expect (← add 2 .small none) = .ok
+  times 2 (add 1 .small none)
+  for amount in [1, 2] do
+    add amount .small none
+
+#guard (givingBack.record perform World.fresh).toOption.map (·.length) == some 8
+
+#fails_with "expected a refusal"
+  @[scenario "a result that is not the one wanted"]
+  def notARefusal : Scenario Unit := do
+    let .refused _ ← add 1 .small none | fail "expected a refusal"
+#end
+
+-- `expect` brings nothing into reach: an observer is read with `see`.
+#fails_with "of type `Reglur.Observer World Shown`"
+  @[scenario "an observer that was not read"]
+  def notRead : Scenario Unit := do
+    add 1 .small none
+    expect screen.count = 1
 #end
 
 -- A scenario that fails is not gathered.

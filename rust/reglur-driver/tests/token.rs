@@ -6,6 +6,9 @@ use reglur_driver::{converse, Json};
 
 reglur_driver::rulebook!("tests/vocabularies/token.rulebook.json");
 
+/// The request that starts a run.
+const START: &str = r#"{"start":{"scenario":"a scenario","run":"k7f3q2-014"}}"#;
+
 /// A token that is moved along a line and remembers how.
 #[derive(Default)]
 struct Token {
@@ -78,7 +81,7 @@ fn converse_with_token(requests: &[&str]) -> (Result<(), String>, Vec<String>) {
     let mut answers = Vec::new();
     let ended = converse(
         FINGERPRINT,
-        || session(Token::default()),
+        |_| session(Token::default()),
         requests.as_bytes(),
         &mut answers,
     );
@@ -89,7 +92,7 @@ fn converse_with_token(requests: &[&str]) -> (Result<(), String>, Vec<String>) {
 /// The answers to these actions on a fresh token, each asked for without
 /// the slow observers.
 fn perform(actions: &[&str]) -> Vec<String> {
-    let mut requests = vec!["\"start\"".to_string()];
+    let mut requests = vec![START.to_string()];
     for action in actions {
         requests.push(format!(
             "{{\"perform\":{{\"action\":{action},\"thorough\":false}}}}"
@@ -105,7 +108,7 @@ fn perform(actions: &[&str]) -> Vec<String> {
 /// How the conversation ends when this action is asked of a fresh token.
 fn problem_with(action: &str) -> String {
     let request = format!("{{\"perform\":{{\"action\":{action},\"thorough\":false}}}}");
-    let (ended, answers) = converse_with_token(&["\"start\"", &request]);
+    let (ended, answers) = converse_with_token(&[START, &request]);
     assert_eq!(answers, ["\"started\""]);
     let problem = ended.unwrap_err();
     problem
@@ -122,11 +125,11 @@ fn json(text: &str) -> Json {
 fn the_greeting_carries_the_fingerprint_in_the_file() {
     assert_eq!(FINGERPRINT, "token-1");
     let (ended, answers) =
-        converse_with_token(&[r#"{"hello":{"protocol":1,"fingerprint":"token-1"}}"#]);
+        converse_with_token(&[r#"{"hello":{"protocol":2,"fingerprint":"token-1"}}"#]);
     assert_eq!(ended, Ok(()));
     assert_eq!(
         answers,
-        [r#"{"hello":{"protocol":1,"fingerprint":"token-1"}}"#]
+        [r#"{"hello":{"protocol":2,"fingerprint":"token-1"}}"#]
     );
 }
 
@@ -172,7 +175,7 @@ fn inputs_are_found_by_name_whatever_their_order() {
 #[test]
 fn slow_observers_are_asked_only_at_thorough_steps() {
     let (ended, answers) = converse_with_token(&[
-        r#""start""#,
+        START,
         r#"{"perform":{"action":{"move":{"by":2,"path":["north"]}},"thorough":true}}"#,
         r#"{"perform":{"action":{"move":{"by":0,"path":["southEast"]}},"thorough":false}}"#,
         r#"{"perform":{"action":{"move":{"by":0,"path":[]}},"thorough":false}}"#,
@@ -227,8 +230,7 @@ fn announcements_are_reported_once() {
 #[test]
 fn every_start_makes_a_fresh_token() {
     let moved = r#"{"perform":{"action":{"move":{"by":5,"path":[]}},"thorough":false}}"#;
-    let (ended, answers) =
-        converse_with_token(&[r#""start""#, moved, moved, r#""start""#, moved, r#""stop""#]);
+    let (ended, answers) = converse_with_token(&[START, moved, moved, START, moved, r#""stop""#]);
     assert_eq!(ended, Ok(()));
     assert!(answers[1].contains(r#""position":5,"isHome""#));
     assert!(answers[2].contains(r#""position":10,"isHome""#));

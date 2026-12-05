@@ -11,24 +11,25 @@ A scenario is an ordinary definition with a title:
     def exactPrice : Scenario Unit := do
       restock (slot := 1) (count := 2)
       times 6 (insert dime)
-      select 1
-      expect returned = vended noCoins
-      expect announced = [sold 1]
-      expect display.credit = 0
+      let result ← select 1
+      expect result = vended noCoins
+      expect (← announced) = [sold 1]
+      expect (← see display).credit = 0
 
 The attribute does two things. It runs the scenario against the rules there
 and then, so a wrong expectation is an error on that definition. And it writes
 the scenario down for `declare_rulebook` to gather.
 
-Inside `expect`:
+`expect` checks a condition and stops the scenario when it does not hold. It
+brings nothing into reach: every name in the condition is one the scenario
+already has. `(← announced)` is what the latest action announced, and
+`(← see display)` is what that observer sees right now; both are ordinary
+actions, read with Lean's ordinary `←`.
 
-* `returned` and `announced` are what the latest action handed back and
-  announced.
-* An observer's name stands for what it sees right now: `display.credit`.
-
-`expect a = b` shows both values when they differ, with `a` as what the rules
-give and `b` as what was expected. Any other condition, such as `a ≤ b`, is
-checked as it stands.
+What `expect` adds is the report. A failure names the line and shows the
+condition as it was written. `expect a = b` also shows both values, with `a`
+as what the rules give and `b` as what was expected. Any other condition,
+such as `a ≤ b`, is checked as it stands.
 
 Without the sugar the last line reads
 `expectEqual (← see display).credit 0`; see `Scenario.lean`.
@@ -87,61 +88,22 @@ initialize registerBuiltinAttribute {
 
 /-! ## `expect` -/
 
-/-- Every name written in a piece of syntax. -/
-partial def namesIn : Syntax → Array Name
-  | .ident _ _ name _ => #[name.eraseMacroScopes]
-  | .node _ _ parts => parts.flatMap namesIn
-  | _ => #[]
+syntax (name := expectCheck) "expect_check% " str term : term
 
-/-- If a name written in an expectation begins with an observer, such as
-`display` in `display.credit`, give that beginning and the observer. -/
-def observerIn (written : Name) : TermElabM (Option (Name × Name)) := do
-  for (constant, fields) in ← resolveGlobalName written do
-    let beginning := fields.foldl (fun name _ => name.getPrefix) written
-    if beginning.isAtomic then
-      let type ← whnfR (← getConstInfo constant).type
-      if type.isAppOfArity ``Reglur.Observer 2 then
-        return some (beginning, constant)
-  return none
-
-syntax (name := expectCheck) "expect_check% " term : term
-
+/-- The answer to an expectation, as an `Option String`: nothing when it
+holds, or the line it was written on with what is wrong. -/
 elab_rules : term <= expectedType
-  | `(expect_check% $condition) => do
+  | `(expect_check% $source $condition) => do
     let fileName := (System.FilePath.mk (← getFileName)).fileName.getD (← getFileName)
     let fileMap ← getFileMap
-    let line := match condition.raw.getPos? with
+    let line := match condition.raw.getPos? <|> (← getRef).getPos? with
       | some position => (fileMap.toPosition position).line
       | none => 0
-    let source := (condition.raw.reprint.getD "").trimAscii
-    let what := s!"{fileName}:{line}: expect {source}"
-
-    let localNames := (← getLCtx).foldl (fun names declaration => names.push declaration.userName) #[]
-    let written := (namesIn condition).filter fun name => !localNames.contains name.getRoot
-    let needsLatest := written.any fun name => name.getRoot == `returned || name.getRoot == `announced
-    let mut observers : Array (Name × Name) := #[]
-    for name in written do
-      if let some (beginning, constant) ← observerIn name then
-        if !observers.any (·.1 == beginning) then
-          observers := observers.push (beginning, constant)
-
-    let progress := mkIdent `progress
-    let wrap (verdict : Term) : TermElabM Term := do
-      let mut body := verdict
-      for (beginning, constant) in observers.reverse do
-        body ← `(let $(mkIdent beginning):ident :=
-          Reglur.Observer.sees $(mkCIdent constant) (Reglur.Scenario.Progress.world $progress)
-          $body)
-      if needsLatest then
-        body ← `(match Reglur.Scenario.Progress.latest $progress with
-          | none => some $(quote s!"{what}\n  nothing has been done yet")
-          | some ($(mkIdent `returned), $(mkIdent `announced)) => $body)
-      `(fun $progress => $body)
+    let what := s!"{fileName}:{line}: expect {source.getString}"
     let attempt (verdict : Term) : TermElabM Expr := do
-      let check ← Term.elabTermEnsuringType (← wrap verdict) expectedType
+      let check ← Term.elabTermEnsuringType verdict expectedType
       Term.synthesizeSyntheticMVarsNoPostponing
       instantiateMVars check
-
     let plain ← `(Reglur.Scenario.check $(quote what) (decide ($condition)))
     match condition with
     | `($actual = $expected) =>
@@ -158,6 +120,7 @@ syntax (name := expectStep) "expect " term : doElem
 
 macro_rules
   | `(doElem| expect $condition) =>
-    `(doElem| Reglur.Scenario.expecting (expect_check% $condition))
+    let source := (condition.raw.reprint.getD "").trimAscii.toString
+    `(doElem| Reglur.Scenario.verify (expect_check% $(quote source) $condition))
 
 end Reglur.Sugar

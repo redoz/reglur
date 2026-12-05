@@ -65,6 +65,7 @@ A type is one of:
 | `{"list": T}` | Any number of `T`, in order | an array |
 | `{"option": T}` | A `T`, or nothing | the value, or `null` |
 | `{"ref": "Name"}` | The type of that name under `types` | as that type |
+| `{"handle": "kind"}` | A name the SUT chooses, such as a booking's number | a string |
 
 A type under `types` is one of:
 
@@ -75,6 +76,13 @@ A type under `types` is one of:
 
 An action travels like a case of a choice: `"cancel"`, or
 `{"insert": {"coin": "dime"}}`.
+
+A handle is a name only the SUT can choose, and the text in the file is the
+kind of thing it names. The rules count handles 1, 2, 3. The runner pairs each
+with the SUT's name the first time the SUT shows one, and translates both ways
+from then on, so a driver only ever sees the SUT's own names. A handle the SUT
+never named arrives as text starting with `?`, such as `?booking-7`, and the
+driver asks the SUT about it as about any name it does not know.
 
 Numbers have no upper limit in a rulebook. A driver may use its language's
 ordinary whole-number type, and fails if a value does not fit.
@@ -93,8 +101,8 @@ else it wants to say goes to standard error.
 
 | The runner sends | The driver does | The driver answers |
 | --- | --- | --- |
-| `{"hello": {"protocol": 1, "fingerprint": "..."}}`, once, first | nothing | `{"hello": {"protocol": 1, "fingerprint": "..."}}` with its own fingerprint, the one in the file it was built from |
-| `"start"` | throws away the running SUT, if any, and starts a fresh one | `"started"` |
+| `{"hello": {"protocol": 2, "fingerprint": "..."}}`, once, first | nothing | `{"hello": {"protocol": 2, "fingerprint": "..."}}` with its own fingerprint, the one in the file it was built from |
+| `{"start": {"scenario": "someone else gets there first", "run": "k7f3q2-014"}}` | throws away the running SUT, if any, and starts a fresh one. `scenario` is the scenario's name. `run` is a short text no other run shares: on a SUT that other runs are using at the same time, the driver puts it in the names of what it makes there (a calendar, a user), so that they cannot collide, and it is what to search the SUT's logs for afterwards | `"started"` |
 | `{"perform": {"action": ..., "thorough": true}}` | carries out the action on the running SUT | `{"performed": {"returned": ..., "announced": [...], "sightings": [...]}}` |
 | `"stop"` | exits with code 0 | nothing |
 

@@ -24,15 +24,17 @@ public interface ISession
 public static class DriverHost
 {
     /// <summary>The version of the conversation this host speaks.</summary>
-    public const int Protocol = 1;
+    public const int Protocol = 2;
 
     /// <summary>
     /// Answer the runner until it says stop. Returns the process's exit code: 0 after a stop, and
     /// 1 after a failure, which is described on standard error.
     /// </summary>
     /// <param name="fingerprint">The fingerprint of the vocabulary this driver was built from.</param>
-    /// <param name="start">Starts a fresh SUT. Called once for each scenario.</param>
-    public static int Serve(string? fingerprint, Func<ISession> start)
+    /// <param name="start">
+    /// Starts a fresh SUT. Called once for each run of a scenario, with the run the runner sent.
+    /// </param>
+    public static int Serve(string? fingerprint, Func<Run, ISession> start)
     {
         var utf8 = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
         using var requests = new StreamReader(Console.OpenStandardInput(), utf8);
@@ -42,7 +44,7 @@ public static class DriverHost
 
     /// <summary>The same, over any reader and writers. For tests.</summary>
     public static int Serve(
-        string? fingerprint, Func<ISession> start, TextReader requests, TextWriter answers, TextWriter errors)
+        string? fingerprint, Func<Run, ISession> start, TextReader requests, TextWriter answers, TextWriter errors)
     {
         ArgumentNullException.ThrowIfNull(start);
         ArgumentNullException.ThrowIfNull(requests);
@@ -65,13 +67,6 @@ public static class DriverHost
                         {
                             case "stop":
                                 return 0;
-                            case "start":
-                                (session as IDisposable)?.Dispose();
-                                session = null;
-                                session = start();
-                                performed = 0;
-                                answer = JsonValue.Create("started");
-                                break;
                             case var other:
                                 throw new DriverException($"Unknown request '{other}'.");
                         }
@@ -82,6 +77,17 @@ public static class DriverHost
                         {
                             ["hello"] = new JsonObject { ["protocol"] = Protocol, ["fingerprint"] = fingerprint },
                         };
+                    }
+                    else if (request["start"] is { } begin)
+                    {
+                        var run = new Run(
+                            id: Wire.Text(Wire.Field(begin, "run")),
+                            scenario: Wire.Text(Wire.Field(begin, "scenario")));
+                        (session as IDisposable)?.Dispose();
+                        session = null;
+                        performed = 0;
+                        session = start(run);
+                        answer = JsonValue.Create("started");
                     }
                     else if (request["perform"] is { } perform)
                     {

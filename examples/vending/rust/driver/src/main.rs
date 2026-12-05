@@ -16,7 +16,9 @@ use vending::VendingMachine;
 reglur_driver::rulebook!("../../vending.rulebook.json");
 
 fn main() -> ExitCode {
-    serve(|| Machine(VendingMachine::new()))
+    // Every run gets a machine of its own, so nothing here needs a name
+    // that the run would have to keep apart from other runs.
+    serve(|_run| Machine(VendingMachine::new()))
 }
 
 struct Machine(VendingMachine);

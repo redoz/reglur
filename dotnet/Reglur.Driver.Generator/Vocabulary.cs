@@ -14,6 +14,16 @@ internal sealed class Simple(string name) : TypeRef
     public string Name { get; } = name;
 }
 
+/// <summary>
+/// A name the system under test chooses, such as a booking's number. Travels as text, and is a
+/// <c>string</c> in the code that is written.
+/// </summary>
+internal sealed class Handle(string kind) : TypeRef
+{
+    /// <summary>The kind of thing named, such as "booking".</summary>
+    public string Kind { get; } = kind;
+}
+
 internal sealed class ListOf(TypeRef item) : TypeRef
 {
     public TypeRef Item { get; } = item;
@@ -173,7 +183,13 @@ internal sealed class Vocabulary
         return reached;
     }
 
-    private void CheckNames()
+    /// <summary>Whether a handle appears anywhere in the vocabulary.</summary>
+    public bool HasHandles => Mentioned().Any(type => type is Handle);
+
+    /// <summary>
+    /// Every type written anywhere in the file, with the lists and options around it taken off.
+    /// </summary>
+    private IEnumerable<TypeRef> Mentioned()
     {
         var mentioned = Actions.SelectMany(action => action.Fields).Select(field => field.Type)
             .Concat(Types.Values.SelectMany(type => type switch
@@ -193,6 +209,14 @@ internal sealed class Vocabulary
                 inner = inner is ListOf list ? list.Item : ((OptionOf)inner).Item;
             }
 
+            yield return inner;
+        }
+    }
+
+    private void CheckNames()
+    {
+        foreach (var inner in Mentioned())
+        {
             if (inner is Named named && !Types.ContainsKey(named.Name))
             {
                 throw new VocabularyException($"it mentions a type \"{named.Name}\" that is not under \"types\"");
@@ -242,6 +266,8 @@ internal sealed class Vocabulary
                 return new OptionOf(ReadType(item));
             case Dictionary<string, object?> { Count: 1 } shape when shape.TryGetValue("ref", out var name):
                 return new Named(Text(name, "the name of a type"));
+            case Dictionary<string, object?> { Count: 1 } shape when shape.TryGetValue("handle", out var kind):
+                return new Handle(Text(kind, "the kind of a handle"));
             default:
                 throw new VocabularyException("it uses a kind of type this generator does not know");
         }

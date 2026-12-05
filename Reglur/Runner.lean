@@ -68,6 +68,7 @@ structure Mismatch where
 /-- A script that failed, and where. -/
 structure Failure where
   script   : String
+  run      : String   -- the run's own text, to search the SUT's logs for
   step     : Nat
   steps    : Nat
   action   : String   -- how the action reads: its title, or else its JSON
@@ -77,7 +78,7 @@ def Failure.describe (failure : Failure) : String :=
   let seenBy := match failure.mismatch.observer with
     | some observer => s!", as seen by {observer}"
     | none => ""
-  s!"FAIL  {failure.script}\n" ++
+  s!"FAIL  {failure.script}   (run {failure.run})\n" ++
   s!"      step {failure.step} of {failure.steps}: {failure.action}\n" ++
   s!"      {failure.mismatch.what}{seenBy}\n" ++
   s!"        the rulebook says: {failure.mismatch.expected.compress}\n" ++
@@ -102,19 +103,28 @@ def difference (observer : String) (expected actual : Json) : Option Mismatch :=
       | none => some whole
     | _, _ => some whole
 
+/-- What the rules expect, with every handle replaced by the SUT's name for
+it, after learning whatever names the SUT shows here for the first time. -/
+def settle (names : Names) (expected actual : Json) : Names × Json :=
+  let names := names.learn expected actual
+  (names, names.fill Names.yetToBeNamed expected)
+
 /-- Compare a driver's answer to one step with what the rulebook expects.
-Returns the first disagreement, if any. -/
-def checkAnswer (returned announced : Json) (sightings : List (String × Json)) (answer : Json) :
-    Except String (Option Mismatch) := do
+Returns the names learned on the way, and the first disagreement, if any. -/
+def checkAnswer (names : Names) (returned announced : Json) (sightings : List (String × Json))
+    (answer : Json) : Except String (Names × Option Mismatch) := do
   let performed ← answer.getObjVal? "performed"
   let actualReturned ← performed.getObjVal? "returned"
+  let (names, returned) := settle names returned actualReturned
   if !sameJson actualReturned returned then
-    return some { what := "what it handed back", observer := none,
-                  expected := returned, actual := actualReturned }
+    return (names, some { what := "what it handed back", observer := none,
+                          expected := returned, actual := actualReturned })
   let actualAnnounced := performed.getObjValD "announced"
+  let (names, announced) := settle names announced actualAnnounced
   if !actualAnnounced.isNull && !sameJson actualAnnounced announced then
-    return some { what := "what it announced", observer := none,
-                  expected := announced, actual := actualAnnounced }
+    return (names, some { what := "what it announced", observer := none,
+                          expected := announced, actual := actualAnnounced })
+  let mut names := names
   let mut reported : List (String × Json) := []
   for sighting in ← (← performed.getObjVal? "sightings").getArr? do
     let observer ← (← sighting.getObjVal? "observer").getStr?
@@ -125,37 +135,42 @@ def checkAnswer (returned announced : Json) (sightings : List (String × Json)) 
     match reported.lookup observer with
     | none => throw s!"no sighting from \"{observer}\""
     | some actual =>
+      let (learned, expected) := settle names expected actual
+      names := learned
       if let some mismatch := difference observer expected actual then
-        return some mismatch
-  return none
+        return (names, some mismatch)
+  return (names, none)
 
 variable {World Action Returned Announced : Type}
 variable [ToJson Action] [ToJson Returned] [ToJson Announced]
 
-/-- Run one script on a freshly started SUT. Returns how many steps
-were carried out, and the failure if there was one. -/
+/-- Run one script from a fresh start. `run` is the text that sets this run
+apart from every other. Returns how many steps were carried out, and the
+failure if there was one. -/
 def Rulebook.runScript (book : Rulebook World Action Returned Announced) (driver : Driver)
-    (script : Script Action) : IO (Nat × Option Failure) := do
-  let started ← driver.ask (toJson (Request.start : Request Action))
+    (script : Script Action) (run : String) : IO (Nat × Option Failure) := do
+  let started ← driver.ask (toJson (Request.start script.name run : Request Action))
   if !sameJson started (Json.str "started") then
     throw (IO.userError s!"expected \"started\" from the driver, got {started.compress}")
   let mut world := book.start
+  let mut names : Names := []
   let mut step := 0
   for next in script.steps do
     step := step + 1
     let outcome := book.perform world next.action
     let sightings := (book.observers.filter fun observer => next.thorough || !observer.slow).map
       fun observer => (observer.name, observer.sees outcome.world)
-    let answer ← driver.ask (toJson (Request.perform next.action next.thorough))
-    match checkAnswer (toJson outcome.returned) (toJson outcome.announced) sightings answer with
+    let request := names.fill Names.neverNamed (toJson (Request.perform next.action next.thorough))
+    let answer ← driver.ask request
+    match checkAnswer names (toJson outcome.returned) (toJson outcome.announced) sightings answer with
     | .error problem =>
       throw (IO.userError s!"the driver's answer has the wrong shape ({problem}): {answer.compress}")
-    | .ok (some mismatch) =>
-      return (step, some { script := script.name, step := step,
+    | .ok (_, some mismatch) =>
+      return (step, some { script := script.name, run := run, step := step,
                            steps := script.steps.length,
-                           action := (book.title next.action).getD (toJson next.action).compress,
+                           action := (book.title next.action).getD (shown next.action),
                            mismatch := mismatch })
-    | .ok none => pure ()
+    | .ok (learned, none) => names := learned
     world := outcome.world
   return (step, none)
 
@@ -169,15 +184,16 @@ def Results.merge (a b : Results) : Results :=
   { passed := a.passed + b.passed, steps := a.steps + b.steps,
     failures := a.failures ++ b.failures }
 
-/-- Start one driver and run the given scripts with it, one after another. -/
+/-- Start one driver and run the given scripts with it, one after another.
+Each script comes with the text that sets its run apart. -/
 def Rulebook.runAll (book : Rulebook World Action Returned Announced)
-    (command : String) (arguments : Array String) (scripts : List (Script Action)) :
+    (command : String) (arguments : Array String) (scripts : List (Script Action × String)) :
     IO Results := do
   let driver ← Driver.launch command arguments
   driver.greet book.fingerprint
   let mut results : Results := {}
-  for script in scripts do
-    let (steps, failure?) ← runScript book driver script
+  for (script, run) in scripts do
+    let (steps, failure?) ← runScript book driver script run
     results := { results with steps := results.steps + steps }
     match failure? with
     | none => results := { results with passed := results.passed + 1 }

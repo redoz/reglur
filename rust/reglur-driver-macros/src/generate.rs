@@ -215,13 +215,28 @@ fn driver_trait(vocabulary: &Vocabulary) -> Result<String, String> {
             &format!("    #[doc = {doc:?}]\n    fn announced(&mut self) -> {VEC}<{announced}>;\n");
     }
 
-    let doc = format!(
+    let mut doc = format!(
         "What a driver for the rulebook {:?} must be able to do: carry out every \
          action on the system under test, and report what every observer sees.\n\n\
          Every method is required. When the rulebook gains an action or an \
          observer, a driver stops compiling until it has it too.",
         vocabulary.rulebook
     );
+    let kinds = handle_kinds(vocabulary);
+    if let Some(first) = kinds.first() {
+        let listed = kinds
+            .iter()
+            .map(|kind| format!("`{kind}`"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        doc += &format!(
+            "\n\nSome of the values are handles: names that the system under test \
+             chooses. This rulebook has handles for: {listed}. A handle is a `String`. \
+             One that the system under test never gave out arrives as text beginning \
+             with `?`, such as `?{first}-7`. Ask the system under test about it as \
+             about any name it does not know."
+        );
+    }
     Ok(format!(
         "#[doc = {doc:?}]\npub trait {TRAIT} {{\n{declared}}}\n"
     ))
@@ -301,7 +316,9 @@ fn conversation(vocabulary: &Vocabulary) -> Result<String, String> {
     );
     let serve_doc = "Holds the conversation with the runner on standard input and output, \
                      until the runner says stop. `start` makes a fresh system under test; it is \
-                     called at the start of every scenario.\n\n\
+                     called at the start of every scenario, with the run that is starting. \
+                     On a system under test that other runs are using at the same time, make \
+                     the names it needs with `run.name(..)`, so that they cannot collide.\n\n\
                      Return what this returns from `main`. If the conversation cannot go \
                      on, the reason has been written to standard error.";
     Ok(format!(
@@ -337,8 +354,10 @@ pub fn session<D: {TRAIT}>(driver: D) -> impl ::reglur_driver::Session {{
 
 #[doc = {serve_doc:?}]
 #[allow(dead_code)]
-pub fn serve<D: {TRAIT}>(mut start: impl ::std::ops::FnMut() -> D) -> ::std::process::ExitCode {{
-    ::reglur_driver::serve(FINGERPRINT, move || session(start()))
+pub fn serve<D: {TRAIT}>(
+    mut start: impl ::std::ops::FnMut(&::reglur_driver::Run) -> D,
+) -> ::std::process::ExitCode {{
+    ::reglur_driver::serve(FINGERPRINT, move |run| session(start(run)))
 }}
 "
     ))
@@ -410,7 +429,45 @@ fn rust_type(ty: &Type) -> Result<String, String> {
         Type::List(item) => format!("{VEC}<{}>", rust_type(item)?),
         Type::Option(inner) => format!("{OPTION}<{}>", rust_type(inner)?),
         Type::Ref(name) => names::type_name(name)?,
+        // A handle is the name the system under test gave, as text.
+        Type::Handle(_) => STRING.to_string(),
     })
+}
+
+/// The kinds of thing that the vocabulary's handles name, each once, in the
+/// file's order.
+fn handle_kinds(vocabulary: &Vocabulary) -> Vec<&str> {
+    fn add<'a>(ty: &'a Type, kinds: &mut Vec<&'a str>) {
+        match ty {
+            Type::Handle(kind) if !kinds.contains(&kind.as_str()) => kinds.push(kind),
+            Type::List(inner) | Type::Option(inner) => add(inner, kinds),
+            _ => {}
+        }
+    }
+
+    let mut kinds = Vec::new();
+    let inputs = vocabulary.actions.iter().flat_map(|action| &action.inputs);
+    for input in inputs {
+        add(&input.ty, &mut kinds);
+    }
+    add(&vocabulary.returned, &mut kinds);
+    if let Some(announced) = &vocabulary.announced {
+        add(announced, &mut kinds);
+    }
+    for (_, definition) in &vocabulary.types {
+        for field in definition_fields(definition) {
+            add(&field.ty, &mut kinds);
+        }
+    }
+    kinds
+}
+
+/// Every field of a record, or of every case of a choice.
+fn definition_fields(definition: &Definition) -> Box<dyn Iterator<Item = &Field> + '_> {
+    match definition {
+        Definition::Record(fields) => Box::new(fields.iter()),
+        Definition::Choice(cases) => Box::new(cases.iter().flat_map(|case| &case.fields)),
+    }
 }
 
 /// Whether the Rust type can be `Copy`. `within` holds the named types this
@@ -419,7 +476,7 @@ fn rust_type(ty: &Type) -> Result<String, String> {
 fn is_copy<'a>(vocabulary: &'a Vocabulary, ty: &'a Type, within: &mut Vec<&'a str>) -> bool {
     match ty {
         Type::Nat | Type::Int | Type::Bool => true,
-        Type::String | Type::List(_) => false,
+        Type::String | Type::Handle(_) | Type::List(_) => false,
         Type::Option(inner) => is_copy(vocabulary, inner, within),
         Type::Ref(name) => {
             if within.contains(&name.as_str()) {
@@ -438,11 +495,7 @@ fn definition_is_copy<'a>(
     definition: &'a Definition,
     within: &mut Vec<&'a str>,
 ) -> bool {
-    let mut fields: Box<dyn Iterator<Item = &Field>> = match definition {
-        Definition::Record(fields) => Box::new(fields.iter()),
-        Definition::Choice(cases) => Box::new(cases.iter().flat_map(|case| &case.fields)),
-    };
-    fields.all(|field| is_copy(vocabulary, &field.ty, within))
+    definition_fields(definition).all(|field| is_copy(vocabulary, &field.ty, within))
 }
 
 #[cfg(test)]
@@ -537,6 +590,63 @@ mod tests {
         let none_slow = generated(&SMALL.replace("\"slow\": true", "\"slow\": false")).unwrap();
         assert!(none_slow.contains("_thorough: bool"));
         assert!(!none_slow.contains("if thorough"));
+    }
+
+    /// `SMALL` with handles in it: as an input of `push`, in a case of
+    /// `Item`, and in a list and on its own in `Top`.
+    fn with_handles() -> String {
+        SMALL
+            .replace(
+                "{\"name\": \"howMany\", \"type\": \"nat\"}",
+                "{\"name\": \"shelf\", \"type\": {\"handle\": \"shelf\"}}",
+            )
+            .replace("\"int\"", "{\"handle\": \"order\"}")
+            .replace(
+                "{\"list\": {\"ref\": \"Item\"}}",
+                "{\"list\": {\"handle\": \"shelf\"}}",
+            )
+            .replace(
+                "\"type\": \"string\"",
+                "\"type\": {\"option\": {\"handle\": \"label\"}}",
+            )
+    }
+
+    #[test]
+    fn a_handle_is_a_string_wherever_it_is() {
+        let code = squeezed(&generated(&with_handles()).unwrap());
+        for declared in [
+            "fn push(&mut self, item: Item, shelf: ::std::string::String) -> ::std::option::Option<Item>;",
+            "#[derive(Debug, Clone, PartialEq, Eq)] \
+             pub enum Item { Red, Numbered { number: ::std::string::String, }, }",
+            "pub struct Top { pub items: ::std::vec::Vec<::std::string::String>, \
+             pub label: ::std::option::Option<::std::string::String>, }",
+        ] {
+            assert!(code.contains(declared), "{declared} is not in {code}");
+        }
+        // Read and written with the same code as any other field.
+        assert!(code.contains("field(inputs, \"push\", \"shelf\")"));
+        assert!(code.contains(
+            "number: ::reglur_driver::wire::field(fields, \"Item.numbered\", \"number\")?"
+        ));
+    }
+
+    #[test]
+    fn the_trait_says_what_a_handle_that_was_never_given_out_looks_like() {
+        let code = generated(&with_handles()).unwrap();
+        assert!(code.contains("This rulebook has handles for: `shelf`, `order`, `label`."));
+        assert!(code.contains("arrives as text beginning with `?`, such as `?shelf-7`."));
+
+        assert!(!generated(SMALL).unwrap().contains("handles"));
+    }
+
+    #[test]
+    fn the_start_of_a_scenario_is_given_its_run() {
+        let code = squeezed(&generated(SMALL).unwrap());
+        assert!(code.contains(
+            "pub fn serve<D: Driver>( mut start: impl ::std::ops::FnMut(&::reglur_driver::Run) -> D, ) \
+             -> ::std::process::ExitCode { \
+             ::reglur_driver::serve(FINGERPRINT, move |run| session(start(run))) }"
+        ));
     }
 
     #[test]

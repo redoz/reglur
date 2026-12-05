@@ -5,10 +5,10 @@ use std::io::{self, BufRead, Write};
 use std::panic::{self, AssertUnwindSafe};
 use std::process::ExitCode;
 
-use crate::{wire, Json};
+use crate::{wire, Json, Run};
 
 /// The version of the conversation that this crate holds.
-const PROTOCOL: i64 = 1;
+const PROTOCOL: i64 = 2;
 
 /// A running system under test (SUT), as the conversation sees it.
 ///
@@ -48,12 +48,14 @@ pub struct Sighting {
 ///
 /// `fingerprint` is the one in the vocabulary file the driver was built
 /// from. `start` makes a fresh SUT; it is called at the start of
-/// every scenario.
+/// every scenario, with the [`Run`] that is starting. A driver whose SUT
+/// other runs are using at the same time makes its names with that run, so
+/// that they cannot collide.
 ///
 /// Return what this returns from `main`. If the conversation could not go
 /// on, the reason has been written to standard error and the exit code says
 /// that the driver failed.
-pub fn serve<S: Session>(fingerprint: &str, start: impl FnMut() -> S) -> ExitCode {
+pub fn serve<S: Session>(fingerprint: &str, start: impl FnMut(&Run) -> S) -> ExitCode {
     match converse(fingerprint, start, io::stdin().lock(), io::stdout()) {
         Ok(()) => ExitCode::SUCCESS,
         Err(problem) => {
@@ -73,7 +75,7 @@ pub fn serve<S: Session>(fingerprint: &str, start: impl FnMut() -> S) -> ExitCod
 /// read, or a panic in the SUT or the driver.
 pub fn converse<S: Session>(
     fingerprint: &str,
-    mut start: impl FnMut() -> S,
+    mut start: impl FnMut(&Run) -> S,
     requests: impl BufRead,
     mut answers: impl Write,
 ) -> Result<(), String> {
@@ -101,7 +103,7 @@ pub fn converse<S: Session>(
 fn answer_to<S: Session>(
     line: &str,
     fingerprint: &str,
-    start: &mut impl FnMut() -> S,
+    start: &mut impl FnMut(&Run) -> S,
     session: &mut Option<S>,
 ) -> Result<Option<Json>, String> {
     let request = Json::parse(line).map_err(|problem| format!("it is not JSON: {problem}"))?;
@@ -113,11 +115,14 @@ fn answer_to<S: Session>(
                 ("fingerprint", Json::String(fingerprint.to_string())),
             ],
         ),
-        Some(("start", None)) => {
+        Some(("start", Some(started))) => {
+            let scenario: String = wire::field(started, "start", "scenario")?;
+            let id: String = wire::field(started, "start", "run")?;
+            let run = Run::new(id, scenario);
             // The old SUT goes before the new one is made, in case
             // there can only be one at a time.
             *session = None;
-            *session = Some(guarded(start)?);
+            *session = Some(guarded(|| start(&run))?);
             Json::String("started".to_string())
         }
         Some(("perform", Some(perform))) => {
@@ -171,6 +176,9 @@ mod tests {
 
     use super::*;
 
+    /// The request that starts a run.
+    const START: &str = r#"{"start":{"scenario":"a scenario","run":"k7f3q2-014"}}"#;
+
     /// Hands back the action it was given, announces 1 and 2, and has a
     /// quick observer and a slow one. The actions `"fail"` and `"panic"` do
     /// that.
@@ -201,7 +209,7 @@ mod tests {
     fn converse_with_echo(requests: &[&str]) -> (Result<(), String>, Vec<String>) {
         let requests = requests.join("\n");
         let mut answers = Vec::new();
-        let ended = converse("abc", || Echo, requests.as_bytes(), &mut answers);
+        let ended = converse("abc", |_| Echo, requests.as_bytes(), &mut answers);
         let answers = String::from_utf8(answers).unwrap();
         (ended, answers.lines().map(str::to_string).collect())
     }
@@ -209,8 +217,8 @@ mod tests {
     #[test]
     fn a_whole_conversation() {
         let (ended, answers) = converse_with_echo(&[
-            r#"{"hello":{"protocol":1,"fingerprint":"abc"}}"#,
-            r#""start""#,
+            r#"{"hello":{"protocol":2,"fingerprint":"abc"}}"#,
+            START,
             r#"{"perform":{"action":{"insert":{"coin":"dime"}},"thorough":false}}"#,
             r#"{"perform":{"action":"cancel","thorough":true}}"#,
             r#""stop""#,
@@ -219,7 +227,7 @@ mod tests {
         assert_eq!(
             answers,
             [
-                r#"{"hello":{"protocol":1,"fingerprint":"abc"}}"#,
+                r#"{"hello":{"protocol":2,"fingerprint":"abc"}}"#,
                 r#""started""#,
                 concat!(
                     r#"{"performed":{"returned":{"insert":{"coin":"dime"}},"announced":[1,2],"#,
@@ -239,31 +247,31 @@ mod tests {
         let mut answers = Vec::new();
         let ended = converse(
             "the \"driver's\"",
-            || Echo,
-            r#"{"hello":{"protocol":1,"fingerprint":"the runner's"}}"#.as_bytes(),
+            |_| Echo,
+            r#"{"hello":{"protocol":2,"fingerprint":"the runner's"}}"#.as_bytes(),
             &mut answers,
         );
         assert_eq!(ended, Ok(()));
         assert_eq!(
             String::from_utf8(answers).unwrap(),
-            "{\"hello\":{\"protocol\":1,\"fingerprint\":\"the \\\"driver's\\\"\"}}\n"
+            "{\"hello\":{\"protocol\":2,\"fingerprint\":\"the \\\"driver's\\\"\"}}\n"
         );
 
         let (ended, answers) = converse_with_echo(&[r#"{"hello":{"fingerprint":null}}"#]);
         assert_eq!(ended, Ok(()));
-        assert_eq!(answers, [r#"{"hello":{"protocol":1,"fingerprint":"abc"}}"#]);
+        assert_eq!(answers, [r#"{"hello":{"protocol":2,"fingerprint":"abc"}}"#]);
     }
 
     #[test]
     fn nothing_is_read_after_stop() {
-        let (ended, answers) = converse_with_echo(&[r#""start""#, r#""stop""#, "not a request"]);
+        let (ended, answers) = converse_with_echo(&[START, r#""stop""#, "not a request"]);
         assert_eq!(ended, Ok(()));
         assert_eq!(answers, [r#""started""#]);
     }
 
     #[test]
     fn the_end_of_the_requests_ends_the_conversation() {
-        let (ended, answers) = converse_with_echo(&[r#""start""#]);
+        let (ended, answers) = converse_with_echo(&[START]);
         assert_eq!(ended, Ok(()));
         assert_eq!(answers, [r#""started""#]);
 
@@ -274,14 +282,15 @@ mod tests {
     fn a_request_may_be_spaced_and_ordered_in_any_way() {
         let (ended, answers) = converse_with_echo(&[
             "",
-            "  \"start\"  \r",
+            &format!("  {START}  \r"),
             "   ",
+            "{ \"start\" : { \"run\" : \"k7f3q2-015\" , \"more\" : 1 , \"scenario\" : \"another\" } }\r",
             "{ \"perform\" : { \"thorough\" : false , \"action\" : \"cancel\" } }\r",
         ]);
         assert_eq!(ended, Ok(()));
-        assert_eq!(answers.len(), 2);
-        assert_eq!(answers[0], r#""started""#);
-        assert!(answers[1].starts_with(r#"{"performed":{"returned":"cancel","#));
+        assert_eq!(answers.len(), 3);
+        assert_eq!(answers[..2], [r#""started""#, r#""started""#]);
+        assert!(answers[2].starts_with(r#"{"performed":{"returned":"cancel","#));
     }
 
     #[test]
@@ -310,7 +319,7 @@ mod tests {
 
         let running = Rc::new(Cell::new(0));
         let most_running = Cell::new(0);
-        let start = || {
+        let start = |_: &Run| {
             running.set(running.get() + 1);
             most_running.set(most_running.get().max(running.get()));
             Counted {
@@ -319,15 +328,7 @@ mod tests {
             }
         };
         let perform = r#"{"perform":{"action":"count","thorough":false}}"#;
-        let requests = [
-            r#""start""#,
-            perform,
-            perform,
-            r#""start""#,
-            perform,
-            r#""stop""#,
-        ]
-        .join("\n");
+        let requests = [START, perform, perform, START, perform, r#""stop""#].join("\n");
         let mut answers = Vec::new();
 
         let ended = converse("abc", start, requests.as_bytes(), &mut answers);
@@ -354,6 +355,58 @@ mod tests {
     }
 
     #[test]
+    fn every_start_is_told_which_run_of_which_scenario_it_starts() {
+        let mut started = Vec::new();
+        let start = |run: &Run| {
+            started.push(run.clone());
+            Echo
+        };
+        let requests = [
+            r#"{"start":{"scenario":"someone else gets there first","run":"k7f3q2-014"}}"#,
+            r#"{"perform":{"action":"cancel","thorough":false}}"#,
+            r#"{"start":{"scenario":"a \"quoted\" scenario","run":"k7f3q2-015"}}"#,
+            r#""stop""#,
+        ]
+        .join("\n");
+        let mut answers = Vec::new();
+
+        let ended = converse("abc", start, requests.as_bytes(), &mut answers);
+
+        assert_eq!(ended, Ok(()));
+        assert_eq!(
+            started,
+            [
+                Run::new("k7f3q2-014", "someone else gets there first"),
+                Run::new("k7f3q2-015", "a \"quoted\" scenario"),
+            ]
+        );
+        assert_eq!(started[0].id(), "k7f3q2-014");
+        assert_eq!(started[0].scenario(), "someone else gets there first");
+        assert_eq!(started[0].name("Jane"), "Jane-k7f3q2-014");
+    }
+
+    #[test]
+    fn a_bare_start_is_no_longer_a_request() {
+        let mut starts = 0;
+        let start = |_: &Run| {
+            starts += 1;
+            Echo
+        };
+        let mut answers = Vec::new();
+
+        let ended = converse("abc", start, "\"start\"".as_bytes(), &mut answers);
+
+        assert_eq!(
+            ended,
+            Err("could not handle the request \"start\": \
+                 it is not a request this driver understands"
+                .to_string())
+        );
+        assert!(answers.is_empty());
+        assert_eq!(starts, 0);
+    }
+
+    #[test]
     fn every_answer_is_flushed_as_soon_as_it_is_written() {
         #[derive(Default)]
         struct Pipe {
@@ -375,20 +428,20 @@ mod tests {
         }
 
         let requests = [
-            r#"{"hello":{"protocol":1,"fingerprint":null}}"#,
-            r#""start""#,
+            r#"{"hello":{"protocol":2,"fingerprint":null}}"#,
+            START,
             r#""stop""#,
         ]
         .join("\n");
         let mut pipe = Pipe::default();
 
-        let ended = converse("abc", || Echo, requests.as_bytes(), &mut pipe);
+        let ended = converse("abc", |_| Echo, requests.as_bytes(), &mut pipe);
 
         assert_eq!(ended, Ok(()));
         assert_eq!(
             pipe.sent,
             [
-                "{\"hello\":{\"protocol\":1,\"fingerprint\":\"abc\"}}\n",
+                "{\"hello\":{\"protocol\":2,\"fingerprint\":\"abc\"}}\n",
                 "\"started\"\n"
             ]
         );
@@ -403,9 +456,23 @@ mod tests {
                 "it is not JSON: the text ends where a value should be at line 1, column 12",
             ),
             ("\"restart\"", "it is not a request this driver understands"),
+            ("\"start\"", "it is not a request this driver understands"),
             (
-                "{\"start\":{}}",
+                "{\"stop\":{}}",
                 "it is not a request this driver understands",
+            ),
+            ("{\"start\":{}}", "start.scenario is missing from {}"),
+            (
+                "{\"start\":{\"scenario\":\"a scenario\"}}",
+                "start.run is missing from {\"scenario\":\"a scenario\"}",
+            ),
+            (
+                "{\"start\":{\"scenario\":\"a scenario\",\"run\":14}}",
+                "start.run: expected a string, found 14",
+            ),
+            (
+                "{\"start\":\"k7f3q2-014\"}",
+                "expected the fields of start in an object, found \"k7f3q2-014\"",
             ),
             ("\"hello\"", "it is not a request this driver understands"),
             ("42", "it is not a request this driver understands"),
@@ -422,7 +489,7 @@ mod tests {
                 "perform.thorough: expected true or false, found 1",
             ),
         ] {
-            let (ended, answers) = converse_with_echo(&["\"start\"", request, "\"start\""]);
+            let (ended, answers) = converse_with_echo(&[START, request, START]);
             assert_eq!(
                 ended,
                 Err(format!("could not handle the request {request}: {problem}"))
@@ -448,7 +515,7 @@ mod tests {
     #[test]
     fn an_action_the_session_refuses_ends_the_conversation() {
         let request = r#"{"perform":{"action":"fail","thorough":false}}"#;
-        let (ended, answers) = converse_with_echo(&["\"start\"", request]);
+        let (ended, answers) = converse_with_echo(&[START, request]);
         assert_eq!(
             ended,
             Err(format!(
@@ -461,7 +528,7 @@ mod tests {
     #[test]
     fn a_panic_ends_the_conversation_and_names_the_request() {
         let request = r#"{"perform":{"action":"panic","thorough":false}}"#;
-        let (ended, answers) = converse_with_echo(&["\"start\"", request]);
+        let (ended, answers) = converse_with_echo(&[START, request]);
         assert_eq!(
             ended,
             Err(format!(
@@ -471,13 +538,14 @@ mod tests {
         assert_eq!(answers, ["\"started\""]);
 
         let mut answers = Vec::new();
-        let start = || -> Echo { panic!("no application today: {}", 404) };
-        let ended = converse("abc", start, "\"start\"".as_bytes(), &mut answers);
+        let start = |_: &Run| -> Echo { panic!("no system today: {}", 404) };
+        let ended = converse("abc", start, START.as_bytes(), &mut answers);
         assert_eq!(
             ended,
-            Err("could not handle the request \"start\": \
-                 the driver panicked: no application today: 404"
-                .to_string())
+            Err(format!(
+                "could not handle the request {START}: \
+                 the driver panicked: no system today: 404"
+            ))
         );
         assert!(answers.is_empty());
     }
@@ -485,7 +553,7 @@ mod tests {
     #[test]
     fn requests_that_are_not_text_end_the_conversation() {
         let mut answers = Vec::new();
-        let ended = converse("abc", || Echo, &[0xff, 0xfe, b'\n'][..], &mut answers);
+        let ended = converse("abc", |_| Echo, &[0xff, 0xfe, b'\n'][..], &mut answers);
         assert!(ended.unwrap_err().starts_with("could not read a request: "));
     }
 
@@ -506,10 +574,12 @@ mod tests {
             }
         }
 
-        let ended = converse("abc", || Echo, "\"start\"".as_bytes(), Closed);
+        let ended = converse("abc", |_| Echo, START.as_bytes(), Closed);
         assert_eq!(
             ended,
-            Err("could not answer the request \"start\": the pipe is closed".to_string())
+            Err(format!(
+                "could not answer the request {START}: the pipe is closed"
+            ))
         );
     }
 }

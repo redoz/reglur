@@ -46,6 +46,9 @@ pub enum Type {
     List(Box<Type>),
     Option(Box<Type>),
     Ref(String),
+    /// A name that the system under test chooses. The text is the kind of
+    /// thing named, such as `booking`.
+    Handle(String),
 }
 
 /// What a name under `types` stands for.
@@ -164,6 +167,7 @@ impl Reader<'_> {
             ("ref", Json::String(name)) => Err(format!(
                 "{at}: the type {name:?} is not listed under \"types\""
             )),
+            ("handle", Json::String(kind)) => Ok(Type::Handle(kind.clone())),
             _ => Err(unsupported()),
         }
     }
@@ -312,6 +316,59 @@ mod tests {
         let text = SMALL.replace("\"announced\": null", "\"announced\": \"bool\"");
         let vocabulary = Vocabulary::read(&text).unwrap();
         assert!(matches!(vocabulary.announced, Some(Type::Bool)));
+    }
+
+    #[test]
+    fn reads_a_handle_wherever_a_type_can_be() {
+        let is_handle = |ty: &Type, kind: &str| matches!(ty, Type::Handle(found) if found == kind);
+
+        let text = SMALL
+            .replace("{\"ref\": \"Item\"}}]}", "{\"handle\": \"item\"}}]}")
+            .replace(
+                "\"returned\": {\"option\": {\"ref\": \"Item\"}}",
+                "\"returned\": {\"option\": {\"handle\": \"item\"}}",
+            )
+            .replace(
+                "\"announced\": null",
+                "\"announced\": {\"handle\": \"box\"}",
+            )
+            .replace("\"int\"", "{\"handle\": \"order number\"}")
+            .replace(
+                "{\"list\": {\"ref\": \"Item\"}}",
+                "{\"list\": {\"handle\": \"item\"}}",
+            )
+            .replace("\"type\": \"string\"", "\"type\": {\"handle\": \"\"}");
+        let vocabulary = Vocabulary::read(&text).unwrap();
+
+        assert!(is_handle(&vocabulary.actions[0].inputs[0].ty, "item"));
+        assert!(matches!(&vocabulary.returned, Type::Option(inner) if is_handle(inner, "item")));
+        assert!(matches!(&vocabulary.announced, Some(announced) if is_handle(announced, "box")));
+        let Definition::Choice(cases) = vocabulary.definition("Item") else {
+            panic!("Item is a choice");
+        };
+        assert!(is_handle(&cases[1].fields[0].ty, "order number"));
+        let Definition::Record(fields) = vocabulary.definition("Top") else {
+            panic!("Top is a record");
+        };
+        assert!(matches!(&fields[0].ty, Type::List(item) if is_handle(item, "item")));
+        assert!(is_handle(&fields[1].ty, ""));
+    }
+
+    #[test]
+    fn refuses_a_handle_whose_kind_is_not_text() {
+        assert_eq!(
+            problem_with(&SMALL.replace("\"int\"", "{\"handle\": 7}")),
+            "types.Item.choice[1].fields[0].type: {\"handle\":7} is not a type this macro supports"
+        );
+        assert_eq!(
+            problem_with(&SMALL.replace("\"int\"", "\"handle\"")),
+            "types.Item.choice[1].fields[0].type: \"handle\" is not a type this macro supports"
+        );
+        assert_eq!(
+            problem_with(&SMALL.replace("\"int\"", "{\"handle\": {\"ref\": \"Item\"}}")),
+            "types.Item.choice[1].fields[0].type: {\"handle\":{\"ref\":\"Item\"}} \
+             is not a type this macro supports"
+        );
     }
 
     #[test]

@@ -63,7 +63,7 @@ repetition:
 | --- | --- | --- |
 | `@[action "select slot {slot}"]`, `declare_actions` | Gathers the tagged rules into `Action`, `perform`, `Scenario` and a step for each action. The text is how the action reads in a report | `Reglur/Sugar/Actions.lean` |
 | `@[scenario "..."]` | Checks the scenario against the rules where it is defined, and gathers it | `Reglur/Sugar/Scenarios.lean` |
-| `expect` | States an expectation, with `returned`, `announced` and the observers in reach | `Reglur/Sugar/Scenarios.lean` |
+| `expect` | States an expectation. A failure names the line and shows both values. It brings no names into reach: a step gives back its result, and `(← announced)` and `(← see display)` read the rest | `Reglur/Sugar/Scenarios.lean` |
 | `@[observer]`, `declare_rulebook` | Gathers everything into `rulebook`, and works out the vocabulary | `Reglur/Sugar/Rulebook.lean` |
 
 ## Rulebooks so far
@@ -71,7 +71,7 @@ repetition:
 | Rulebook | Describes | Where | Drivers |
 | --- | --- | --- | --- |
 | Vending machine | A coin-operated vending machine, written twice | `examples/vending/` | C#: `csharp/Vending.Driver/`. Rust: `rust/driver/`. Both pass. |
-| Appointments | Searching for openings, booking one, and someone else getting there first | `examples/appointments/` | None yet. The rulebook, its scenarios and its laws are written. |
+| Appointments | An HTTP API for booking appointments: searching, booking, cancelling your own, time passing, reminders | `examples/appointments/` | C#, over HTTP: `csharp/Appointments.Driver/`. The API in `csharp/Appointments.Api/` was written from a description in prose, without sight of the rulebook. It passes, on one server that every scenario shares. `run.ps1` does it all. |
 | Edit history | SMIRA's undo, redo and history of edits | `examples/history/` | Rust, in `smira/crates/smira-project/examples/edit_history_driver/`. Written by hand for an earlier conversation; it has to be rebuilt on `rust/reglur-driver`. |
 | Contention gate | Raun's admission of scenarios to contended resources | `raun-rulebook/verification/contention-gate/` | C#, `Driver/` in the same folder. Both the rulebook and the driver predate this version of the tool. |
 
@@ -85,6 +85,8 @@ repetition:
 | Picking at random, repeatably | `Reglur/Gen.lean` | built |
 | The rulebook declaration | `Reglur/Definition.lean` | built |
 | The messages between runner and driver | `Reglur/Wire.lean` | built |
+| Handles: names the SUT chooses, such as a booking's number, paired with the rules' own by the runner | `Reglur/Handle.lean` | built |
+| A text of its own for every run of a scenario, for making names on a shared SUT and for finding the run in its logs | `Reglur/Tool.lean` | built |
 | Running scripts against a driver and comparing | `Reglur/Runner.lean` | built |
 | The command line: `list`, `run` and `vocabulary` | `Reglur/Tool.lean` | built |
 | The sugar | `Reglur/Sugar/` | built |

@@ -5,6 +5,9 @@ namespace Reglur.Driver.Tests;
 
 public sealed class DriverHostTests
 {
+    /// <summary>The runner's request to start a run of a scenario.</summary>
+    private const string Start = """{"start":{"scenario":"someone else gets there first","run":"k7f3q2-014"}}""";
+
     /// <summary>A session that hands every action straight back, and counts how often it was asked.</summary>
     private sealed class Echo : ISession
     {
@@ -19,7 +22,7 @@ public sealed class DriverHostTests
 
     private sealed record Conversation(int ExitCode, string[] Answers, string Errors);
 
-    private static Conversation Talk(string? fingerprint, Func<ISession> start, params string[] requests)
+    private static Conversation Talk(string? fingerprint, Func<Run, ISession> start, params string[] requests)
     {
         using var input = new StringReader(string.Join('\n', requests));
         using var output = new StringWriter();
@@ -31,18 +34,24 @@ public sealed class DriverHostTests
     [Fact]
     public void Greets_with_its_protocol_and_its_fingerprint()
     {
-        var talk = Talk("abc", () => new Echo(), """{"hello":{"protocol":1,"fingerprint":"other"}}""", "\"stop\"");
+        var talk = Talk("abc", _ => new Echo(), """{"hello":{"protocol":2,"fingerprint":"other"}}""", "\"stop\"");
 
         Assert.Equal(0, talk.ExitCode);
-        Assert.Equal(["""{"hello":{"protocol":1,"fingerprint":"abc"}}"""], talk.Answers);
+        Assert.Equal(["""{"hello":{"protocol":2,"fingerprint":"abc"}}"""], talk.Answers);
+    }
+
+    [Fact]
+    public void Speaks_protocol_2()
+    {
+        Assert.Equal(2, DriverHost.Protocol);
     }
 
     [Fact]
     public void A_driver_that_knows_no_fingerprint_says_null()
     {
-        var talk = Talk(null, () => new Echo(), """{"hello":{"protocol":1,"fingerprint":"x"}}""");
+        var talk = Talk(null, _ => new Echo(), """{"hello":{"protocol":2,"fingerprint":"x"}}""");
 
-        Assert.Equal(["""{"hello":{"protocol":1,"fingerprint":null}}"""], talk.Answers);
+        Assert.Equal(["""{"hello":{"protocol":2,"fingerprint":null}}"""], talk.Answers);
     }
 
     [Fact]
@@ -51,14 +60,14 @@ public sealed class DriverHostTests
         var sessions = new List<Echo>();
         var talk = Talk(
             "f",
-            () =>
+            _ =>
             {
                 sessions.Add(new Echo());
                 return sessions[^1];
             },
-            "\"start\"",
+            Start,
             """{"perform":{"action":"cancel","thorough":true}}""",
-            "\"start\"",
+            Start,
             """{"perform":{"action":{"select":{"slot":1}},"thorough":false}}""",
             """{"perform":{"action":"cancel","thorough":false}}""",
             "\"stop\"");
@@ -77,9 +86,62 @@ public sealed class DriverHostTests
     }
 
     [Fact]
+    public void A_start_hands_over_the_run_and_its_scenario()
+    {
+        var runs = new List<Run>();
+        var talk = Talk(
+            "f",
+            run =>
+            {
+                runs.Add(run);
+                return new Echo();
+            },
+            Start,
+            """{"start":{"scenario":"a quiet day","run":"k7f3q2-015"}}""",
+            "\"stop\"");
+
+        Assert.Equal(0, talk.ExitCode);
+        Assert.Equal(["\"started\"", "\"started\""], talk.Answers);
+        Assert.Equal(["k7f3q2-014", "k7f3q2-015"], runs.Select(run => run.Id));
+        Assert.Equal(["someone else gets there first", "a quiet day"], runs.Select(run => run.Scenario));
+    }
+
+    [Fact]
+    public void A_bare_start_is_refused()
+    {
+        var started = 0;
+        var talk = Talk(
+            "f",
+            _ =>
+            {
+                started++;
+                return new Echo();
+            },
+            "\"start\"");
+
+        Assert.Equal(1, talk.ExitCode);
+        Assert.Empty(talk.Answers);
+        Assert.Contains("Unknown request 'start'", talk.Errors, StringComparison.Ordinal);
+        Assert.Equal(0, started);
+    }
+
+    [Theory]
+    [InlineData("""{"start":{"scenario":"a quiet day"}}""", "'run'")]
+    [InlineData("""{"start":{"run":"k7f3q2-014"}}""", "'scenario'")]
+    [InlineData("""{"start":{"scenario":"a quiet day","run":14}}""", "Expected text")]
+    public void A_start_without_a_run_or_a_scenario_fails(string request, string why)
+    {
+        var talk = Talk("f", _ => new Echo(), request);
+
+        Assert.Equal(1, talk.ExitCode);
+        Assert.Empty(talk.Answers);
+        Assert.Contains(why, talk.Errors, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Stop_is_not_answered_and_ends_with_0()
     {
-        var talk = Talk("f", () => new Echo(), "\"start\"", "\"stop\"", "\"start\"");
+        var talk = Talk("f", _ => new Echo(), Start, "\"stop\"", Start);
 
         Assert.Equal(0, talk.ExitCode);
         Assert.Equal(["\"started\""], talk.Answers);
@@ -88,13 +150,13 @@ public sealed class DriverHostTests
     [Fact]
     public void The_end_of_the_input_ends_with_0()
     {
-        Assert.Equal(0, Talk("f", () => new Echo(), "\"start\"").ExitCode);
+        Assert.Equal(0, Talk("f", _ => new Echo(), Start).ExitCode);
     }
 
     [Fact]
     public void An_action_before_the_first_start_fails_without_an_answer()
     {
-        var talk = Talk("f", () => new Echo(), """{"perform":{"action":"cancel","thorough":true}}""");
+        var talk = Talk("f", _ => new Echo(), """{"perform":{"action":"cancel","thorough":true}}""");
 
         Assert.Equal(1, talk.ExitCode);
         Assert.Empty(talk.Answers);
@@ -106,8 +168,8 @@ public sealed class DriverHostTests
     {
         var talk = Talk(
             "f",
-            () => new Failing(),
-            "\"start\"",
+            _ => new Failing(),
+            Start,
             """{"perform":{"action":"cancel","thorough":true}}""");
 
         Assert.Equal(1, talk.ExitCode);
@@ -124,7 +186,7 @@ public sealed class DriverHostTests
     [InlineData("null")]
     public void A_request_it_does_not_understand_fails(string request)
     {
-        var talk = Talk("f", () => new Echo(), request);
+        var talk = Talk("f", _ => new Echo(), request);
 
         Assert.Equal(1, talk.ExitCode);
         Assert.Empty(talk.Answers);
@@ -137,13 +199,13 @@ public sealed class DriverHostTests
         var sessions = new List<Disposable>();
         Talk(
             "f",
-            () =>
+            _ =>
             {
                 sessions.Add(new Disposable());
                 return sessions[^1];
             },
-            "\"start\"",
-            "\"start\"",
+            Start,
+            Start,
             "\"stop\"");
 
         Assert.Equal([true, true], sessions.Select(session => session.Disposed));

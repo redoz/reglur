@@ -81,6 +81,14 @@ internal sealed class Emitter(Vocabulary vocabulary, string @namespace)
         Line(0, "/// action on the system under test, and report what each observer sees. One instance drives one freshly");
         Line(0, "/// started system.");
         Line(0, "/// </summary>");
+        if (vocabulary.HasHandles)
+        {
+            Line(0, "/// <remarks>");
+            Line(0, "/// Some of the text here is a handle: a name the system under test chose, such as a booking's number. A");
+            Line(0, "/// handle that the system under test never gave out arrives as text beginning with <c>?</c>, such as");
+            Line(0, "/// <c>?booking-7</c>. Ask the system under test about it as about any name it does not know.");
+            Line(0, "/// </remarks>");
+        }
         Line(0, $"internal abstract class Driver : global::Reglur.Driver.ISession");
         Line(0, "{");
         Line(1, "/// <summary>Names the vocabulary this code was written from. The runner refuses a driver whose fingerprint is not its own.</summary>");
@@ -93,10 +101,11 @@ internal sealed class Emitter(Vocabulary vocabulary, string @namespace)
 
         Line(1, "");
         Line(1, "/// <summary>");
-        Line(1, "/// Answer the runner until it says stop, starting a fresh system under test for each scenario. Returns the");
+        Line(1, "/// Answer the runner until it says stop, starting a fresh system under test for each run of a scenario.");
+        Line(1, "/// <paramref name=\"start\"/> is given the run, whose id makes names no other run will use. Returns the");
         Line(1, "/// program's exit code.");
         Line(1, "/// </summary>");
-        Line(1, "public static int Serve(global::System.Func<Driver> start) =>");
+        Line(1, "public static int Serve(global::System.Func<global::Reglur.Driver.Run, Driver> start) =>");
         Line(2, "global::Reglur.Driver.DriverHost.Serve(Fingerprint, start);");
         if (vocabulary.Announced is { } announced)
         {
@@ -297,7 +306,7 @@ internal sealed class Emitter(Vocabulary vocabulary, string @namespace)
     {
         switch (type)
         {
-            case Simple:
+            case Simple or Handle:
                 return $"{Wire}.Node({value})";
             case ListOf list:
                 return $"{Wire}.Node({value}, item{depth} => {Write(list.Item, $"item{depth}", depth + 1)})";
@@ -320,7 +329,7 @@ internal sealed class Emitter(Vocabulary vocabulary, string @namespace)
                 return $"{Wire}.Nat({node})";
             case Simple { Name: "int" }:
                 return $"{Wire}.Int({node})";
-            case Simple { Name: "string" }:
+            case Simple { Name: "string" } or Handle:
                 return $"{Wire}.Text({node})";
             case Simple { Name: "bool" }:
                 return $"{Wire}.Flag({node})";
@@ -345,7 +354,7 @@ internal sealed class Emitter(Vocabulary vocabulary, string @namespace)
     private string Type(TypeRef type) => type switch
     {
         Simple { Name: "nat" or "int" } => "int",
-        Simple { Name: "string" } => "string",
+        Simple { Name: "string" } or Handle => "string",
         Simple { Name: "bool" } => "bool",
         ListOf list => $"global::System.Collections.Generic.IReadOnlyList<{Type(list.Item)}>",
         OptionOf option => $"{Type(option.Item)}?",

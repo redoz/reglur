@@ -122,14 +122,25 @@ def largestCoinFirstFails : Scenario Unit := do
   sixDimesInTheTubes
   restock (slot := 1) (count := 1)
   times 4 (insert quarter)
-  select 1
-  expect returned = vended { nickels := 0, dimes := 4, quarters := 0 }
-  expect announced = [sold 1, soldOut 1]
+  let result ← select 1
+  expect result = vended { nickels := 0, dimes := 4, quarters := 0 }
+  expect (← announced) = [sold 1, soldOut 1]
 ```
 
-Inside `expect`, `returned` and `announced` are what the latest action handed
-back and announced, and an observer's name stands for what it sees right now:
-`expect display.credit = 0`.
+This is ordinary Lean, and every name in it is one the scenario has:
+
+* A step on a line of its own, such as `restock ...`, is carried out and gives
+  back nothing.
+* A step that is asked gives back what its action handed back:
+  `let result ← select 1`. It can be taken apart on the spot, with what to do
+  if it is something else: `let .vended change ← select 1 | fail "not vended"`.
+* `(← announced)` is what the latest action announced.
+* `(← see display)` is what that observer sees right now, as in
+  `expect (← see display).credit = 0`.
+
+`expect` checks a condition and stops the scenario when it does not hold. It
+is there for the report: a failure names the line, shows the condition as
+written, and for `a = b` shows both values.
 
 Where a step takes more than one input, name them, as in
 `restock (slot := 1) (count := 1)`. The names are the ones the rule gave its
@@ -150,7 +161,7 @@ expectation, the build fails at that scenario:
 
 ```text
 error: the rules do not meet the scenario "a wrong value"
-after 8 steps: Probe.lean:10: expect returned = vended { nickels := 0, dimes := 1, quarters := 0 }
+after 8 steps: Probe.lean:10: expect result = vended { nickels := 0, dimes := 1, quarters := 0 }
   expected:       Vending.Returned.vended { nickels := 0, dimes := 1, quarters := 0 }
   the rules give: Vending.Returned.vended { nickels := 0, dimes := 0, quarters := 0 }
 ```
@@ -227,7 +238,7 @@ internal sealed class MachineDriver : Rulebook.Driver
 ```
 
 ```csharp
-return Driver.Serve(() => new MachineDriver());
+return Driver.Serve(_ => new MachineDriver());
 ```
 
 When the rulebook gains an action or an observer, or an observer gains a
@@ -251,7 +262,7 @@ action and every observer is a required method:
 reglur_driver::rulebook!("../../vending.rulebook.json");
 
 fn main() -> ExitCode {
-    serve(|| Machine(VendingMachine::new()))
+    serve(|_run| Machine(VendingMachine::new()))
 }
 
 struct Machine(VendingMachine);
@@ -310,7 +321,7 @@ With either machine's change-making swapped for "largest coin first", the
 run fails, on the scenario written for it and on two of the random ones:
 
 ```text
-FAIL  change that largest coin first cannot find
+FAIL  change that largest coin first cannot find   (run k7f3q2-004)
       step 14 of 14: select slot 1
       what it handed back
         the rulebook says: {"vended":{"change":{"dimes":4,"nickels":0,"quarters":0}}}
@@ -322,9 +333,113 @@ rulebook "vending machine": 111 scenarios, 108 passed, 3 failed, 2005 steps carr
 With an observer reporting a wrong value:
 
 ```text
-FAIL  change that largest coin first cannot find
+FAIL  change that largest coin first cannot find   (run k7f3q2-004)
       step 14 of 14: select slot 1
       takings, as seen by the service panel
         the rulebook says: 120
         the SUT shows:     121
 ```
+
+## A SUT that others are using
+
+The vending driver makes a new machine for every scenario, inside its own
+process. A service is not like that: there is one of it, it is already
+running, and other runs are using it at the same moment. The appointments
+example in `examples/appointments/` is checked that way: one API server, and
+every scenario at once.
+
+Two things make that work, and neither changes how a scenario reads.
+
+### Every run has a text of its own
+
+Each time a scenario is replayed, the runner gives that run a short text that
+no other run shares, such as `l6s4v4-022`. The driver gets it at the start:
+
+```csharp
+return Driver.Serve(run => new CalendarDriver(server, run));
+```
+
+The driver uses it to claim what the scenario needs for itself. Here that is
+a calendar of its own, made at the start, and customers whose names nobody
+else is using:
+
+```csharp
+request.Headers.Add("X-Customer", _run.Name(customer));   // "Jane" goes out as "Jane-l6s4v4-022"
+```
+
+```csharp
+new Rulebook.Booking(Text(booking, "id"), _run.Plain(Text(booking, "customer")), ...)   // and comes back as "Jane"
+```
+
+The scenario still says `book (as := "Jane")`. A failure report shows the
+run's text, and that is what to search the SUT's logs for.
+
+### Names the SUT chooses
+
+On a shared server the first booking in a calendar is not number 1. The server
+picks the number, and nobody can say in advance what it will be. The rulebook
+says so by making the number a handle:
+
+```lean
+/-- A booking's number. The system picks it, so the rules cannot know what it
+will be. They count instead: the first booking made is 1, the next is 2. The
+runner works out which of the system's numbers goes with which. -/
+abbrev BookingNumber := Reglur.Handle "booking"
+```
+
+A scenario takes the number from the booking, and uses it later:
+
+```lean
+@[scenario "only the customer who made a booking can cancel it"]
+def notYourBooking : Scenario Unit := do
+  let .booked janes ← book (as := "Jane") (slot := halfHourAt 9 0) | fail "not booked"
+  let result ← cancel (as := "Omar") (number := janes)
+  expect result = refused notYours
+```
+
+Where a number is written out, as in `expect result = booked 1`, it says which
+booking of the scenario it is: the first.
+
+The runner does the translating. When the rules hand back booking 1 for the
+first time and the SUT hands back `bk_2c2600faf94a000043`, the runner pairs
+the two. From then on a `cancel` of that booking is sent as that text, and
+wherever the rules expect booking 1 the SUT has to show that text. The driver
+only ever sees the SUT's own names, as text. Two bookings with one name, or a
+booking whose name changes, is a failure like any other.
+
+A handle the SUT never named, such as the number of a booking that was never
+made, is sent as text starting with `?`, like `?booking-7`. The driver asks
+the SUT about it as about any name it does not know.
+
+### What it found
+
+The API was written from a description in prose, by someone who had not seen
+the rulebook. The first run:
+
+```text
+FAIL  a reminder goes out a day before the appointment   (run l6s4v4-022)
+      step 3 of 4: wait 1 minutes
+      what it announced
+        the rulebook says: [{"reminderSent":{"customer":"Jane","number":"bk_2c2600faf94a000043"}}]
+        the SUT shows:     []
+
+rulebook "appointments": 125 scenarios, 123 passed, 2 failed, 2024 steps carried out (5s)
+```
+
+The prose said a reminder goes out "when the clock passes" the moment a day
+before the appointment. The API sent it once the clock had gone beyond that
+moment. The rules send it when the clock reaches it. One of the random
+scenarios found the same thing. After the fix:
+
+```powershell
+cd examples\appointments
+.\run.ps1 -Jobs 32
+```
+
+```text
+rulebook "appointments": 125 scenarios, 125 passed, 0 failed, 2025 steps carried out (7s)
+```
+
+What this does not check: two customers acting on the same calendar at the
+same moment. Every scenario still has its calendar to itself, and does one
+thing at a time.

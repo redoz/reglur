@@ -20,7 +20,7 @@
 //! }
 //!
 //! fn main() -> std::process::ExitCode {
-//!     serve(|| Machine(vending::VendingMachine::new()))
+//!     serve(|_run| Machine(vending::VendingMachine::new()))
 //! }
 //! ```
 //!
@@ -28,12 +28,28 @@
 //! `serve` from the vocabulary file. The rest of this crate is what the
 //! generated code runs on: [`Json`], the conversation in [`converse`] and
 //! [`serve`], and the way values travel in [`wire`].
+//!
+//! The closure given to `serve` makes a fresh SUT at the start of every
+//! scenario, and is told which [`Run`] is starting. A vending machine made
+//! for one run needs nothing from it. On a SUT that other runs are using at
+//! the same time, a driver uses the run to make its own calendar, users and
+//! so on, with names that cannot collide: `run.name("Jane")` is
+//! `Jane-k7f3q2-014` in one run and `Jane-k7f3q2-015` in the next. The run's
+//! id is also what to search the SUT's logs for afterwards.
+//!
+//! Some values are handles: names that the SUT chooses, such as a booking
+//! number or an order id. A handle is a `String` in the generated code. One
+//! that the SUT never gave out arrives as text beginning with `?`, such as
+//! `?booking-7`, and the SUT should be asked about it as about any name it
+//! does not know.
 
 mod conversation;
 #[path = "../../reglur-driver-macros/src/json.rs"]
 mod json;
+mod run;
 pub mod wire;
 
 pub use conversation::{converse, serve, Performed, Session, Sighting};
 pub use json::Json;
 pub use reglur_driver_macros::rulebook;
+pub use run::Run;

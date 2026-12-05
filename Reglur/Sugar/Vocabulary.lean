@@ -1,5 +1,6 @@
 import Lean
 import Reglur.Definition
+import Reglur.Handle
 import Reglur.Sugar.Registry
 
 /-!
@@ -84,6 +85,10 @@ partial def describe (type : Expr) : DescribeM Json := do
   | (``Bool, #[]) => return Json.str "bool"
   | (``List, #[item]) | (``Array, #[item]) => return Json.mkObj [("list", ← describe item)]
   | (``Option, #[item]) => return Json.mkObj [("option", ← describe item)]
+  | (``Reglur.Handle, #[kind]) =>
+    let .lit (.strVal kindText) ← whnf kind
+      | throwError "the kind of a handle must be written out as text, as in `Reglur.Handle \"booking\"`"
+    return Json.mkObj [("handle", kindText)]
   | (name, arguments) =>
     let some (.inductInfo info) := (← getEnv).find? name
       | throwError "a driver cannot be told about `{type}`: it is not made of structures, \

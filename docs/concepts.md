@@ -49,11 +49,12 @@ flowchart LR
 | **View** | What one observer sees | `Display`: credit, available, exactChangeOnly |
 | **Slow observer** | One that costs time, and is skipped during steps taken `quickly` | `afterPowerCut` |
 | **Scenario** | One behavior: steps, and what is expected along the way | "change that largest coin first cannot find" |
-| **Step** | One action carried out in a scenario | `select 1` |
-| **Expectation** | A statement of what the rules should give at that point | `expect returned = vended noCoins` |
+| **Step** | One action carried out in a scenario. Asked, it gives back what the action handed back | `select 1`, `let result ← select 1` |
+| **Expectation** | A statement of what the rules should give at that point | `expect result = vended noCoins` |
 | **Setup** | Steps that several scenarios share: an ordinary definition | `sixDimesInTheTubes` |
 | **Picker** | How to choose the next action of a random scenario, given the world | `pickNextAction` |
 | **Law** | A statement about every world and every action, with a proof | `stays_sound` |
+| **Handle** | A name the SUT chooses, which the rules cannot know in advance. The rules count them: 1, 2, 3 | none here. In appointments: a booking's number |
 | **Sound** | What a world that makes sense looks like. Laws say actions keep it so | `World.Sound`: the money adds up |
 
 ### What the tool makes from that
@@ -86,6 +87,8 @@ flowchart LR
 | **Sighting** | What one observer saw after one step |
 | **Thorough step** | A step after which the slow observers are asked too |
 | **Mismatch** | One place where the SUT and the rules disagree |
+| **Run** | One scenario replayed once. It has a short text of its own, such as `k7f3q2-014`, which the driver puts into the names of what it makes on the SUT, and which the failure report shows |
+| **Shared SUT** | One running SUT that many runs use at once, each on things of its own: its own calendar, its own customers |
 
 ## Ways of sorting things
 
@@ -139,7 +142,8 @@ From `docs/coverage.md`:
 | --- | --- |
 | The same scenario for several inputs | Each case is written out |
 | A statement over any input, without a proof | Not started |
-| More than one right answer: generated names, timestamps | The driver has to hide the difference |
+| Names the SUT makes up | Done: handles |
+| More than one right answer of other kinds: timestamps | The driver has to hide the difference |
 | Things that finish later | Not started |
 | Several actors at once | Not started |
 

@@ -60,8 +60,7 @@ Run time
 | `abbrev Scenario := Reglur.Scenario World Action Returned Notice` | made by `declare_actions` |
 | A scenario's name lives in a list, apart from its body | `@[scenario "..."]` |
 | The build check is a line the author must remember | each scenario is checked where it is defined |
-| `expectEqual (← returned) (vended noCoins)` | `expect returned = vended noCoins` |
-| `(← see display).credit` | `display.credit`, inside `expect` |
+| `expectEqual result (vended noCoins)` says only that it failed, not where | `expect result = vended noCoins` names the line and shows both values |
 | The rulebook lists scenarios and observers by hand | `declare_rulebook` gathers them |
 | A failing step is shown as the JSON that was sent | a title: `@[action "select slot {slot}"]` |
 | `deriving instance Lean.ToJson for` nine types | `declare_rulebook` derives what is missing |
@@ -111,9 +110,10 @@ All five phases are done. What was checked, and how:
 | An observer reporting a wrong value | caught, naming the observer and the value |
 | A driver built from another vocabulary | refused before anything runs |
 | The sugar, fourteen ways of misusing it, and six scenarios the rules do not meet | `tests/` builds |
-| The C# runtime and generator | 37 tests |
-| The Rust runtime and macro | 50 and 38 tests |
+| The C# runtime and generator | 64 tests |
+| The Rust runtime and macro | 66 and 43 tests |
 | The edit history rulebook, moved to the sugar | builds, laws still prove, same 87 scripts as before |
+| An appointments API written from prose alone, against the appointments rulebook, on one shared server | 123 of 125 at first: the reminder went out a minute late. 125 of 125 after the fix, 2025 steps, also with 32 scenarios at once |
 
 ### Not done
 
@@ -127,8 +127,13 @@ All five phases are done. What was checked, and how:
 
 ### Found on the way
 
-* **A `do` line cannot ignore what a step gives back.** So steps give back
-  nothing, and `returned` reads what the latest one handed back.
+* **A `do` line cannot ignore what a step gives back.** So a step gives back
+  nothing on a line of its own, and what its action handed back when asked,
+  as in `let result ← select 1`. One small class, `GivesBack`, lets Lean pick.
+* **`expect` used to bring names into reach:** `returned`, `announced` and
+  every observer, with nothing on the page binding them. That read well and
+  was not Lean. Now every name in a scenario is bound in the scenario, and
+  observers are read with `(← see display)`.
 * **`expect` is a reserved word in a rulebook's files.** Lean's `do` blocks
   need that. The attributes' names are not reserved.
 * **Lean writes a field named `x?` in a way of its own.** Such names are

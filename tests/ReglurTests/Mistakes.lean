@@ -142,10 +142,10 @@ deriving Repr, DecidableEq
 open Reglur.Scenario in
 @[scenario "starts from the world it was told to"]
 def startsAtSeven : Scenario Unit := do
-  expect counter.count = 7
-  bump
-  expect returned = 8
-  expect counter.count = 8
+  expect (← see counter).count = 7
+  let result ← bump
+  expect result = 8
+  expect (← see counter).count = 8
 
 declare_rulebook "silent"
 

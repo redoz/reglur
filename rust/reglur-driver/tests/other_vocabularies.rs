@@ -2,8 +2,11 @@
 //! be, and for one whose names are all taken by something else in Rust or in
 //! the generated code.
 
-use reglur_driver::converse;
 use reglur_driver::wire::{FromJson, ToJson};
+use reglur_driver::{converse, Run};
+
+/// The request that starts a run.
+const START: &str = r#"{"start":{"scenario":"a scenario","run":"k7f3q2-014"}}"#;
 
 mod counter {
     reglur_driver::rulebook!("tests/vocabularies/counter.rulebook.json");
@@ -65,16 +68,13 @@ fn answers_to(requests: &[&str], answer: impl FnOnce(&[u8], &mut Vec<u8>)) -> Ve
 #[test]
 fn the_smallest_vocabulary() {
     let tick = r#"{"perform":{"action":"tick","thorough":true}}"#;
-    let answers = answers_to(
-        &[r#""start""#, tick, tick, r#""stop""#],
-        |requests, answers| {
-            let start = || counter::session(counter::Counter::default());
-            assert_eq!(
-                converse(counter::FINGERPRINT, start, requests, answers),
-                Ok(())
-            );
-        },
-    );
+    let answers = answers_to(&[START, tick, tick, r#""stop""#], |requests, answers| {
+        let start = |_: &Run| counter::session(counter::Counter::default());
+        assert_eq!(
+            converse(counter::FINGERPRINT, start, requests, answers),
+            Ok(())
+        );
+    });
     assert_eq!(
         answers,
         [
@@ -89,13 +89,13 @@ fn the_smallest_vocabulary() {
 fn names_that_are_taken_do_not_get_in_the_way() {
     let answers = answers_to(
         &[
-            r#""start""#,
+            START,
             r#"{"perform":{"action":{"serve":{"self":{"inputs":3},"json":{"fields":"x"}}},"thorough":false}}"#,
             r#"{"perform":{"action":{"session":{"thorough":true,"action":{"json":{"json":-1,"f0":2}}}},"thorough":true}}"#,
             r#"{"perform":{"action":{"session":{"thorough":false,"action":"self"}},"thorough":false}}"#,
         ],
         |requests, answers| {
-            let start = || awkward::session(awkward::Awkward);
+            let start = |_: &Run| awkward::session(awkward::Awkward);
             assert_eq!(
                 converse(awkward::FINGERPRINT, start, requests, answers),
                 Ok(())

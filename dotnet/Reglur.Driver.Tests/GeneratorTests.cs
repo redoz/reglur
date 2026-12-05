@@ -46,6 +46,122 @@ public sealed class GeneratorTests
         }
         """;
 
+    /// <summary>A vocabulary with a handle in every place a type can be.</summary>
+    private const string Booked = """
+        {
+          "reglur": 1,
+          "rulebook": "bookings",
+          "fingerprint": "777",
+          "actions": [
+            { "name": "book", "inputs": [] },
+            { "name": "cancel", "inputs": [ { "name": "booking", "type": { "handle": "booking" } } ] },
+            { "name": "cancelAll", "inputs": [ { "name": "bookings", "type": { "list": { "handle": "booking" } } } ] },
+            { "name": "swap", "inputs": [ { "name": "pair", "type": { "ref": "Pair" } } ] },
+            { "name": "repeat", "inputs": [ { "name": "last", "type": { "ref": "Outcome" } } ] }
+          ],
+          "returned": { "ref": "Outcome" },
+          "announced": { "handle": "booking" },
+          "observers": [
+            { "name": "desk", "shownAs": "the front desk", "slow": false, "view": { "ref": "Desk" } }
+          ],
+          "types": {
+            "Outcome": { "choice": [
+              { "name": "booked", "fields": [ { "name": "number", "type": { "handle": "booking" } } ] },
+              { "name": "gone", "fields": [] } ] },
+            "Pair":    { "record": [
+              { "name": "from", "type": { "handle": "booking" } },
+              { "name": "to", "type": { "option": { "handle": "booking" } } } ] },
+            "Desk":    { "record": [
+              { "name": "latest", "type": { "handle": "booking" } },
+              { "name": "open", "type": { "list": { "handle": "booking" } } },
+              { "name": "held", "type": { "option": { "handle": "booking" } } } ] }
+          }
+        }
+        """;
+
+    [Fact]
+    public void A_handle_as_an_action_input_is_a_string_read_as_text()
+    {
+        var code = Generated(Booked);
+
+        Assert.Contains("protected abstract global::Demo.Driver.Rulebook.Outcome Cancel(string booking);", code, StringComparison.Ordinal);
+        Assert.Contains(
+            "\"cancel\" => Cancel(global::Reglur.Driver.Wire.Text(global::Reglur.Driver.Wire.Field(inputs, \"booking\"))),",
+            code,
+            StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_handle_as_a_record_field_is_a_string_written_as_text()
+    {
+        var code = Generated(Booked);
+
+        Assert.Contains(
+            "internal sealed record Desk(string Latest, global::System.Collections.Generic.IReadOnlyList<string> Open, string? Held);",
+            code,
+            StringComparison.Ordinal);
+        Assert.Contains("[\"latest\"] = global::Reglur.Driver.Wire.Node(value.Latest)", code, StringComparison.Ordinal);
+        Assert.Contains("internal sealed record Pair(string From, string? To);", code, StringComparison.Ordinal);
+        Assert.Contains(
+            "new(global::Reglur.Driver.Wire.Text(global::Reglur.Driver.Wire.Field(node, \"from\")), ",
+            code,
+            StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_handle_inside_a_list_is_a_string_there_too()
+    {
+        var code = Generated(Booked);
+
+        Assert.Contains(
+            "CancelAll(global::System.Collections.Generic.IReadOnlyList<string> bookings);",
+            code,
+            StringComparison.Ordinal);
+        Assert.Contains(
+            "global::Reglur.Driver.Wire.List(global::Reglur.Driver.Wire.Field(inputs, \"bookings\"), item0 => global::Reglur.Driver.Wire.Text(item0))",
+            code,
+            StringComparison.Ordinal);
+        Assert.Contains(
+            "[\"open\"] = global::Reglur.Driver.Wire.Node(value.Open, item0 => global::Reglur.Driver.Wire.Node(item0))",
+            code,
+            StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_handle_in_a_case_of_a_choice_is_a_string_both_ways()
+    {
+        var code = Generated(Booked);
+
+        Assert.Contains("internal sealed record Booked(string Number) : Outcome;", code, StringComparison.Ordinal);
+        Assert.Contains("[\"number\"] = global::Reglur.Driver.Wire.Node(it.Number)", code, StringComparison.Ordinal);
+        Assert.Contains(
+            "\"booked\" => new global::Demo.Driver.Rulebook.Outcome.Booked(global::Reglur.Driver.Wire.Text(global::Reglur.Driver.Wire.Field(fields, \"number\"))),",
+            code,
+            StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_handle_that_is_announced_is_a_string()
+    {
+        Assert.Contains("protected void Announce(string announced)", Generated(Booked), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Only_a_driver_with_handles_is_told_about_the_ones_never_given_out()
+    {
+        Assert.Contains("<c>?booking-7</c>", Generated(Booked), StringComparison.Ordinal);
+        Assert.DoesNotContain("handle", Generated(Small), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Serve_is_given_the_run()
+    {
+        Assert.Contains(
+            "public static int Serve(global::System.Func<global::Reglur.Driver.Run, Driver> start) =>",
+            Generated(Small),
+            StringComparison.Ordinal);
+    }
+
     [Fact]
     public void Writes_each_type_in_the_shape_that_suits_it()
     {
@@ -61,8 +177,10 @@ public sealed class GeneratorTests
             StringComparison.Ordinal);
     }
 
-    [Fact]
-    public void What_it_writes_compiles_without_a_warning()
+    [Theory]
+    [InlineData(Small)]
+    [InlineData(Booked)]
+    public void What_it_writes_compiles_without_a_warning(string vocabulary)
     {
         var references = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!)
             .Split(Path.PathSeparator)
@@ -71,7 +189,7 @@ public sealed class GeneratorTests
             .Select(path => MetadataReference.CreateFromFile(path));
         var compilation = CSharpCompilation.Create(
             "Generated",
-            [CSharpSyntaxTree.ParseText(Generated(Small), new CSharpParseOptions(LanguageVersion.Preview), cancellationToken: TestContext.Current.CancellationToken)],
+            [CSharpSyntaxTree.ParseText(Generated(vocabulary), new CSharpParseOptions(LanguageVersion.Preview), cancellationToken: TestContext.Current.CancellationToken)],
             references,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
 
@@ -156,6 +274,9 @@ public sealed class GeneratorTests
     [InlineData(
         """{ "reglur": 1, "rulebook": "r", "fingerprint": "f", "actions": [], "returned": { "map": "nat" }, "observers": [], "types": {} }""",
         "does not know")]
+    [InlineData(
+        """{ "reglur": 1, "rulebook": "r", "fingerprint": "f", "actions": [], "returned": { "handle": 7 }, "observers": [], "types": {} }""",
+        "the kind of a handle is not text")]
     public void A_file_it_cannot_use_is_an_error_that_says_why(string text, string why)
     {
         var result = Run(text, "Demo.Driver");

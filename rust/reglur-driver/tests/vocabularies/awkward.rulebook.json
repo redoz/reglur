@@ -31,6 +31,7 @@
     "Nothing": {"record": []},
     "Never": {"choice": []},
     "Json": {"record": [{"name": "never", "type": {"option": {"ref": "Never"}}}]},
+    "Run": {"record": [{"name": "run", "type": {"handle": "run"}}]},
     "Running": {"record": [{"name": "d", "type": {"list": {"ref": "D"}}}]},
     "D": {"choice": [{"name": "session", "fields": [{"name": "inside", "type": {"list": {"ref": "D"}}}]}]}
   }

@@ -27,7 +27,9 @@ which makes, in the current namespace:
 * `Action`, a type with one case for each tagged rule: `Action.insert coin`.
 * `perform`, which carries an action out by calling its rule.
 * `Scenario`, the type of a scenario for this world, so `Scenario Unit`.
-* One step for each action, for scenarios to use: `insert coin`.
+* One step for each action, for scenarios to use: `insert coin`. On a line of
+  its own a step gives back nothing. Anywhere else it gives back what the
+  action handed back: `let result ← insert coin`.
 * `World.fresh`, the world every scenario starts from: the world with every
   field at its default value. `declare_actions starting from Gate.empty` uses
   another one.
@@ -127,7 +129,8 @@ elab_rules : command
       let docs ← findDocString? (← getEnv) signature.rule
       let step := mkIdent short
       elabCommand (← `(
-        def $step $binders* : $scenarioType Unit :=
+        def $step {givenBack : Type} [Reglur.Scenario.GivesBack $(first.returned) givenBack]
+            $binders* : $scenarioType givenBack :=
           Reglur.Scenario.act ($(mkIdent (`Action ++ short)) $inputs*)))
       if let some docs := docs then
         liftCoreM <| addDocStringCore (namespaceName ++ short) docs

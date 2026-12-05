@@ -1,0 +1,30 @@
+{
+  "reglur": 1,
+  "rulebook": "bookings",
+  "fingerprint": "bookings-1",
+  "actions": [
+    {"name": "book", "inputs": [{"name": "customer", "type": "string"}]},
+    {"name": "cancel", "inputs": [{"name": "number", "type": {"handle": "booking"}}]},
+    {"name": "cancelAll",
+     "inputs": [{"name": "numbers", "type": {"list": {"handle": "booking"}}},
+                {"name": "onBehalfOf", "type": {"option": {"handle": "customer"}}}]}
+  ],
+  "returned": {"ref": "Returned"},
+  "announced": {"handle": "booking"},
+  "observers": [
+    {"name": "calendar", "shownAs": "the calendar", "slow": false,
+     "view": {"ref": "Calendar"}}
+  ],
+  "types": {
+    "Returned": {"choice": [
+      {"name": "booked", "fields": [{"name": "number", "type": {"handle": "booking"}}]},
+      {"name": "cancelled", "fields": [{"name": "howMany", "type": "nat"}]},
+      {"name": "unknownBooking", "fields": []}
+    ]},
+    "Calendar": {"record": [{"name": "calendar", "type": "string"},
+                            {"name": "bookings", "type": {"list": {"handle": "booking"}}},
+                            {"name": "latest", "type": {"option": {"ref": "Booking"}}}]},
+    "Booking": {"record": [{"name": "number", "type": {"handle": "booking"}},
+                           {"name": "customer", "type": "string"}]}
+  }
+}

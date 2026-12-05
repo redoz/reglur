@@ -11,16 +11,16 @@ expected along the way. It is written as a `do` block:
     def exactPrice : Scenario Unit := do
       restock (slot := 1) (count := 2)
       times 6 (insert .dime)
-      select 1
-      expectEqual (← returned) (.vended noCoins)
+      let result ← select 1
+      expectEqual result (.vended noCoins)
       expectEqual (← see display).credit 0
 
 A scenario runs against the rules alone, with no system under test involved. That
 checks every expectation, and leaves a script: the actions it carried out, in
 order. The runner replays the script against the system under test (SUT).
 
-So what a scenario reads back, with `returned`, `announced` and `see`, is what
-the rules say. A scenario cannot react to what the SUT does.
+So what a scenario reads back, from a step or with `returned`, `announced` and
+`see`, is what the rules say. A scenario cannot react to what the SUT does.
 
 A scenario cannot look at the world directly, only through an observer. What
 no observer sees is not behavior.
@@ -75,16 +75,33 @@ instance : Monad (Scenario World Action Returned Announced) where
 def fail {α : Type} (message : String) : Scenario World Action Returned Announced α :=
   fun _ progress => .error { afterSteps := progress.steps.size, message := message }
 
-/-- Carry out one action. -/
-def act (action : Action) : Scenario World Action Returned Announced Unit :=
+/-- What a step gives back to the scenario: what the action handed back, or
+nothing at all. Lean picks from how the step is written.
+
+    select 1                    -- a line on its own gives back nothing
+    let result ← select 1       -- anywhere else, what the action handed back
+
+A `do` block does not let a line on its own throw a value away, so without
+this every step whose result is not wanted would need `let _ ←` in front. -/
+class GivesBack (Returned : Type) (α : Type) where
+  give : Returned → α
+
+instance {Returned : Type} : GivesBack Returned Unit := ⟨fun _ => ()⟩
+
+@[default_instance]
+instance {Returned : Type} : GivesBack Returned Returned := ⟨id⟩
+
+/-- Carry out one action, and give back what it handed back. -/
+def act {α : Type} [GivesBack Returned α] (action : Action) :
+    Scenario World Action Returned Announced α :=
   fun perform progress =>
     let outcome := perform progress.world action
-    .ok ((), { progress with
+    .ok (GivesBack.give outcome.returned, { progress with
       world := outcome.world,
       steps := progress.steps.push { action := action, thorough := !progress.quick },
       latest := some (outcome.returned, outcome.announced) })
 
-/-- What the latest action handed back. -/
+/-- What the latest action handed back, for when the step itself was not asked. -/
 def returned : Scenario World Action Returned Announced Returned :=
   fun _ progress =>
     match progress.latest with
@@ -115,15 +132,12 @@ def expectEqual {α : Type} [BEq α] [Repr α] (actual expected : α) :
   if actual == expected then pure ()
   else fail s!"expected {repr expected}\nbut the rules give {repr actual}"
 
-/-- Say what must hold here, as a check on where the scenario has got to. The
-check gives `none` when all is well, or what is wrong. `expect` is written in
-terms of this. -/
-def expecting (check : Progress World Action Returned Announced → Option String) :
-    Scenario World Action Returned Announced Unit :=
-  fun _ progress =>
-    match check progress with
-    | none => .ok ((), progress)
-    | some message => .error { afterSteps := progress.steps.size, message := message }
+/-- Stop here if something is wrong: `none` when all is well, or what is
+wrong. `expect` is written in terms of this. -/
+def verify (verdict : Option String) : Scenario World Action Returned Announced Unit :=
+  match verdict with
+  | none => pure ()
+  | some message => fail message
 
 /-- The answer to an expectation: nothing when it holds, or `what` when not. -/
 def check (what : String) (holds : Bool) : Option String :=

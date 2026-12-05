@@ -1,6 +1,7 @@
 import Lean.Data.Json
 import Lean.Elab.Deriving.FromToJson
 import Reglur.Outcome
+import Reglur.Handle
 
 /-!
 # What travels between the runner and a driver
@@ -20,7 +21,7 @@ The driver must write nothing but its answers to standard output. Anything
 else it wants to say goes to standard error.
 
 Before anything else the two greet each other. The runner sends
-`{"hello": {"protocol": 1, "fingerprint": ".."}}` and the driver answers in
+`{"hello": {"protocol": 2, "fingerprint": ".."}}` and the driver answers in
 the same shape. The fingerprint names the vocabulary each side was built from;
 either may send `null` if it does not know. The runner refuses a driver whose
 protocol or fingerprint differs from its own.
@@ -32,8 +33,11 @@ open Lean
 
 /-- What the runner asks of a driver.
 
-* `start`: throw away the running SUT, if any, and start a fresh one.
-  The driver answers `"started"`.
+* `start`: let go of whatever the previous scenario had, and get ready for a
+  new one. `scenario` is the scenario's name. `run` is a short text that no
+  other run of any scenario shares; a driver uses it to make names of its own
+  that cannot collide with anyone else's, and it is what to search the SUT's
+  logs for afterwards. The driver answers `"started"`.
 * `perform`: carry out one action, then report. `thorough` says whether to
   consult the slow observers too. The driver answers with
   `{"performed": {"returned": .., "announced": .., "sightings": [..]}}`, where
@@ -44,7 +48,7 @@ open Lean
   is set, and each holds everything that observer sees.
 * `stop`: the run is over. The driver exits without answering. -/
 inductive Request (Action : Type) where
-  | start
+  | start (scenario : String) (run : String)
   | perform (action : Action) (thorough : Bool)
   | stop
 deriving ToJson
@@ -53,12 +57,13 @@ instance : ToJson Silent where
   toJson nothing := nomatch nothing
 
 /-- The version of the conversation between runner and driver described here. -/
-def protocol : Nat := 1
+def protocol : Nat := 2
 
 /-- A value as it reads in a report: the way it is sent to a driver, without
-the quotes around text. So a coin is `dime` and a slot is `1`. -/
+the quotes around text. So a coin is `dime` and a slot is `1`. A handle reads
+as the rules count it: the first booking is `1`. -/
 def shown {α : Type} [ToJson α] (value : α) : String :=
-  match toJson value with
+  match Names.fill [] (fun _ index => toJson index) (toJson value) with
   | .str text => text
   | other => other.compress
 
