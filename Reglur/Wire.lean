@@ -46,10 +46,16 @@ open Lean
   `{"observer": "its name", "view": {..}}`. There must be one sighting for
   each of the rulebook's observers, leaving out the slow ones unless `thorough`
   is set, and each holds everything that observer sees.
+* `together`: carry out several actions at the same moment, then report. The
+  driver answers with `{"performedTogether": {"returned": [..], "announced":
+  .., "sightings": [..]}}`, where `returned` has what each action handed back,
+  in the order the actions were listed, `announced` is everything announced
+  meanwhile, and the sightings are taken once all of them are done.
 * `stop`: the run is over. The driver exits without answering. -/
 inductive Request (Action : Type) where
   | start (scenario : String) (run : String)
   | perform (action : Action) (thorough : Bool)
+  | together (actions : List Action) (thorough : Bool)
   | stop
 deriving ToJson
 

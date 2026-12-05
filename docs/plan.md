@@ -110,9 +110,10 @@ All five phases are done. What was checked, and how:
 | An observer reporting a wrong value | caught, naming the observer and the value |
 | A driver built from another vocabulary | refused before anything runs |
 | The sugar, fourteen ways of misusing it, and six scenarios the rules do not meet | `tests/` builds |
-| The C# runtime and generator | 64 tests |
+| The C# runtime and generator | 85 tests |
 | The Rust runtime and macro | 66 and 43 tests |
 | The edit history rulebook, moved to the sugar | builds, laws still prove, same 87 scripts as before |
+| Two customers booking one slot at the same moment, with the API's booking made to look first and write later | caught: both were given the slot. The 125 scenarios that do one thing at a time passed |
 | An appointments API written from prose alone, against the appointments rulebook, on one shared server | 123 of 125 at first: the reminder went out a minute late. 125 of 125 after the fix, 2025 steps, also with 32 scenarios at once |
 
 ### Not done

@@ -88,6 +88,7 @@ flowchart LR
 | **Thorough step** | A step after which the slow observers are asked too |
 | **Mismatch** | One place where the SUT and the rules disagree |
 | **Run** | One scenario replayed once. It has a short text of its own, such as `k7f3q2-014`, which the driver puts into the names of what it makes on the SUT, and which the failure report shows |
+| **Together** | Several steps sent to the SUT at the same moment. The rules do not say which comes first, so whatever any order gives is right, and nothing else is |
 | **Shared SUT** | One running SUT that many runs use at once, each on things of its own: its own calendar, its own customers |
 
 ## Ways of sorting things
@@ -145,7 +146,7 @@ From `docs/coverage.md`:
 | Names the SUT makes up | Done: handles |
 | More than one right answer of other kinds: timestamps | The driver has to hide the difference |
 | Things that finish later | Not started |
-| Several actors at once | Not started |
+| Several actors at once | Done for C# drivers: `together`. Rust drivers cannot yet |
 
 ## State charts
 

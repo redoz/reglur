@@ -150,6 +150,15 @@ fn answer_to<S: Session>(
             )
         }
         Some(("stop", None)) => return Ok(None),
+        // Several actions at the same moment. A driver made with this crate
+        // holds its SUT in one place and carries out one action at a time.
+        Some(("together", _)) => {
+            return Err(
+                "it asks for several actions at the same moment, which a Rust driver cannot \
+                 do yet: the scenario says `together`"
+                    .to_string(),
+            );
+        }
         _ => return Err("it is not a request this driver understands".to_string()),
     };
     Ok(Some(answer))
@@ -475,6 +484,11 @@ mod tests {
                 "expected the fields of start in an object, found \"k7f3q2-014\"",
             ),
             ("\"hello\"", "it is not a request this driver understands"),
+            (
+                "{\"together\":{\"actions\":[\"cancel\",\"cancel\"],\"thorough\":true}}",
+                "it asks for several actions at the same moment, which a Rust driver cannot \
+                 do yet: the scenario says `together`",
+            ),
             ("42", "it is not a request this driver understands"),
             (
                 "{\"perform\":{\"thorough\":true}}",

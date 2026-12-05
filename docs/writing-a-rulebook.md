@@ -440,6 +440,85 @@ cd examples\appointments
 rulebook "appointments": 125 scenarios, 125 passed, 0 failed, 2025 steps carried out (7s)
 ```
 
-What this does not check: two customers acting on the same calendar at the
-same moment. Every scenario still has its calendar to itself, and does one
-thing at a time.
+### At the same moment
+
+Everything so far does one thing at a time. `together` does several:
+
+```lean
+/-- One of them gets the slot and the other is refused. Never both, and never
+neither. -/
+@[scenario "two customers want the same slot at the same moment"]
+def sameSlotAtOnce : Scenario Unit := do
+  together do
+    book (as := "Jane") (slot := halfHourAt 9 0)
+    book (as := "Omar") (slot := halfHourAt 9 0)
+  expect (← see calendar).bookings.length = 1
+  expect (← see frontDesk).bookedMinutes = 30
+```
+
+The rules stay as they are: each action still happens on its own. What
+`together` adds is that nobody says which comes first.
+
+* **In the build,** the scenario is checked once for every world the steps
+  could have left, whichever order they happened in, and each expectation
+  after `together` has to hold in all of them. One that holds in only some
+  fails, and the message names an order that breaks it.
+* **In a run,** the driver sends the actions to the SUT at the same moment,
+  each on a thread of its own. The runner then looks for the orders in which
+  the rules give what the SUT shows: what each action handed back, what was
+  announced, and what every observer sees afterwards. There has to be one.
+  From then on the runner goes by the orders it found.
+
+Any number of steps can be taken together:
+
+```lean
+@[scenario "twenty customers want the same slot at the same moment"]
+def twentyAtOnce : Scenario Unit := do
+  together do
+    for place in List.range 20 do
+      book (as := s!"customer {place + 1}") (slot := halfHourAt 9 0)
+  expect (← see calendar).bookings.length = 1
+```
+
+Twenty steps can happen in more orders than anyone could list, and they are
+not listed. What costs is how many different worlds the steps can leave on
+the way. Twenty customers after one slot leave twenty: whoever came first has
+it. Twenty customers after twenty different slots leave a million, since any
+of them may be in already while the others are not, and that is refused with
+a message saying so. The most that can be looked at is about eleven steps
+that all go through. In a run it is six when each of them is given a name by
+the SUT, as a booking is, because every order hands the names out
+differently.
+
+Inside `together`, steps are lines of their own. A step there cannot be asked
+what it handed back, because that depends on who came first.
+
+The API passes these as it was written. To see that they can fail, its
+booking was changed to look whether the slot is free, let go of its lock, and
+only then write the booking down:
+
+```text
+FAIL  two customers want the same slot at the same moment   (run ovvm0d-026)
+      step 1 of 2: together: Jane books {"day":0,"length":30,"start":540} | Omar books {"day":0,"length":30,"start":540}
+      what it handed back
+        the rulebook says: [{"booked":{"number":"bk_30a36357fd01000040"}},{"refused":{"reason":"taken"}}]
+        the SUT shows:     [{"booked":{"number":"bk_30a36357fd01000040"}},{"booked":{"number":"bk_4c5ce29e2a78000042"}}]
+      in no order do the rules give what the SUT shows; the one above is the order as written
+
+rulebook "appointments": 129 scenarios, 127 passed, 2 failed, 2030 steps carried out (6s)
+```
+
+Both customers were given the slot. The 125 scenarios that do one thing at a
+time all passed with that mistake in place.
+
+What this still does not check:
+
+* **Races that are hard to hit.** A run sends the actions together once. The
+  mistake above had a pause of 20 milliseconds between looking and writing,
+  and was caught every time. With the pause taken out and the same mistake
+  left in, twenty customers at once did not catch it in 40 runs: the requests
+  arrive a little apart, and each is done before the next gets there. Sending
+  the same steps many times over is not built.
+* **Rust.** A driver made with the Rust crate carries out one action at a
+  time, and says so when it is sent several.
+* **Random scenarios.** They are made of single steps.

@@ -19,6 +19,10 @@ internal sealed class CalendarDriver : Rulebook.Driver
     private readonly HttpClient _http;
     private readonly Run _run;
     private readonly string _calendar;
+
+    // Steps taken together call the methods below from several threads at once. The requests to
+    // the API go out side by side; only the look at the outbox afterwards is done one at a time.
+    private readonly Lock _outbox = new();
     private int _noticesSeen;
 
     public CalendarDriver(Uri server, Run run)
@@ -90,6 +94,7 @@ internal sealed class CalendarDriver : Rulebook.Driver
     /// <summary>Passes on whatever the API has sent out since the last look, then hands back the result.</summary>
     private Rulebook.Returned Report(Rulebook.Returned returned)
     {
+        using var alone = _outbox.EnterScope();
         var notices = List(Expect(HttpStatusCode.OK, HttpMethod.Get, $"{Calendar_}/outbox"));
         foreach (var notice in notices.Skip(_noticesSeen))
         {

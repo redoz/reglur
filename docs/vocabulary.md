@@ -104,6 +104,7 @@ else it wants to say goes to standard error.
 | `{"hello": {"protocol": 2, "fingerprint": "..."}}`, once, first | nothing | `{"hello": {"protocol": 2, "fingerprint": "..."}}` with its own fingerprint, the one in the file it was built from |
 | `{"start": {"scenario": "someone else gets there first", "run": "k7f3q2-014"}}` | throws away the running SUT, if any, and starts a fresh one. `scenario` is the scenario's name. `run` is a short text no other run shares: on a SUT that other runs are using at the same time, the driver puts it in the names of what it makes there (a calendar, a user), so that they cannot collide, and it is what to search the SUT's logs for afterwards | `"started"` |
 | `{"perform": {"action": ..., "thorough": true}}` | carries out the action on the running SUT | `{"performed": {"returned": ..., "announced": [...], "sightings": [...]}}` |
+| `{"together": {"actions": [..., ...], "thorough": true}}` | carries out all the actions on the running SUT at the same moment, and waits until every one has finished. There are at least two, each written as the `action` of a `perform` | `{"performedTogether": {"returned": [..., ...], "announced": [...], "sightings": [...]}}` |
 | `"stop"` | exits with code 0 | nothing |
 
 In the answer to `perform`:
@@ -115,6 +116,18 @@ In the answer to `perform`:
   `{"observer": "the customer display", "view": {...}}`, where `observer` is
   the observer's `shownAs` and `view` is everything it sees. Slow observers
   are left out unless `thorough` is `true`.
+
+The answer to `together` has the same three entries. `returned` is a list:
+what each action handed back, in the order the request listed the actions,
+not the order they finished in. `announced` is everything announced while
+they ran, in the order it was announced. `sightings` is taken once, after all
+the actions have finished.
+
+A rulebook's scenarios use `together` only where they say `together`, so a
+driver for a rulebook without such scenarios never sees the request. A driver
+that cannot do it, for example one whose SUT is not safe to use from several
+threads at once, fails with a clear message, as for anything else it cannot
+go on from.
 
 The runner refuses a driver whose protocol or fingerprint differs from its own.
 A driver that cannot go on writes why to standard error and exits with a code

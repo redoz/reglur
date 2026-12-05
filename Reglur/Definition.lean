@@ -62,7 +62,9 @@ def Rulebook.randomScript (book : Rulebook World Action Returned Announced)
     let extra ← Gen.below (max 1 (book.longest - book.shortest))
     randomActions book pick (book.shortest + extra) book.start
   { name := s!"random {seed}",
-    steps := actions.map fun action => { action := action, thorough := true } }
+    steps := actions.map fun action => .one action true }
+
+variable [BEq Action]
 
 /-- Each scenario run against the rules: its script, or why it stopped. -/
 def Rulebook.recorded (book : Rulebook World Action Returned Announced) :

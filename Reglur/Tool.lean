@@ -19,7 +19,7 @@ namespace Reglur
 open Lean
 
 variable {World Action Returned Announced : Type}
-variable [ToJson Action] [ToJson Returned] [ToJson Announced]
+variable [BEq World] [BEq Action] [ToJson Action] [ToJson Returned] [ToJson Announced]
 
 structure RunOptions where
   only : Option String := none

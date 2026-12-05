@@ -85,6 +85,7 @@ repetition:
 | Picking at random, repeatably | `Reglur/Gen.lean` | built |
 | The rulebook declaration | `Reglur/Definition.lean` | built |
 | The messages between runner and driver | `Reglur/Wire.lean` | built |
+| `together`: steps sent at the same moment, right if they match any order the rules allow | `Reglur/Scenario.lean`, `Reglur/Runner.lean` | built, for C# drivers |
 | Handles: names the SUT chooses, such as a booking's number, paired with the rules' own by the runner | `Reglur/Handle.lean` | built |
 | A text of its own for every run of a scenario, for making names on a shared SUT and for finding the run in its logs | `Reglur/Tool.lean` | built |
 | Running scripts against a driver and comparing | `Reglur/Runner.lean` | built |

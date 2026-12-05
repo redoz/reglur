@@ -29,7 +29,8 @@ How to read this file, top to bottom:
 4. Who may cancel
 5. Time passing
 6. Reminders
-7. How to pick actions for random scenarios
+7. At the same moment
+8. How to pick actions for random scenarios
 -/
 
 namespace Appointments
@@ -313,7 +314,62 @@ def severalReminders : Scenario Unit := do
   wait (minutes := hours 24)
   expect (← announced) = [reminderSent anas "Ana"]
 
-/-! ## 7. Picked at random
+/-! ## 7. At the same moment
+
+The steps inside `together` reach the system at the same moment. The rules do
+not say who comes first. What is expected afterwards has to hold either way,
+and the system has to end up as if one of them had. -/
+
+/-- One of them gets the slot and the other is refused. Never both, and never
+neither. -/
+@[scenario "two customers want the same slot at the same moment"]
+def sameSlotAtOnce : Scenario Unit := do
+  together do
+    book (as := "Jane") (slot := halfHourAt 9 0)
+    book (as := "Omar") (slot := halfHourAt 9 0)
+  expect (← see calendar).bookings.length = 1
+  expect (← see frontDesk).bookedMinutes = 30
+  let result ← book (as := "Ana") (slot := halfHourAt 9 0)
+  expect result = refused taken
+
+@[scenario "twenty customers want the same slot at the same moment"]
+def twentyAtOnce : Scenario Unit := do
+  together do
+    for place in List.range 20 do
+      book (as := s!"customer {place + 1}") (slot := halfHourAt 9 0)
+  expect (← see calendar).bookings.length = 1
+  expect (← see frontDesk).bookedMinutes = 30
+
+@[scenario "three customers want overlapping slots at the same moment"]
+def overlappingAtOnce : Scenario Unit := do
+  together do
+    book (as := "Jane") (slot := hourAt 9 0)
+    book (as := "Omar") (slot := hourAt 9 30)
+    book (as := "Ana") (slot := hourAt 10 0)
+  -- Either Omar alone got in, or Jane and Ana did.
+  expect (← see frontDesk).bookedMinutes = 60 ∨ (← see frontDesk).bookedMinutes = 120
+
+@[scenario "customers who want different slots at the same moment all get them"]
+def differentSlotsAtOnce : Scenario Unit := do
+  together do
+    book (as := "Jane") (slot := halfHourAt 9 0)
+    book (as := "Omar") (slot := halfHourAt 9 30)
+    book (as := "Ana") (slot := halfHourAt 10 0)
+  expect (← see frontDesk).bookings = 3
+  expect (← see frontDesk).nextOpening = some (time 10 30)
+
+/-- Omar gets the slot if Jane's cancellation came first, and is refused if
+his booking did. Either way one customer holds it, or none: never two. -/
+@[scenario "a slot is cancelled and booked at the same moment"]
+def cancelledAndBookedAtOnce : Scenario Unit := do
+  let .booked janes ← book (as := "Jane") (slot := halfHourAt 9 0) | fail "not booked"
+  together do
+    cancel (as := "Jane") (number := janes)
+    book (as := "Omar") (slot := halfHourAt 9 0)
+  expect (← see calendar).bookings.length ≤ 1
+  expect (← see calendar).bookings.all fun booking => booking.customer = "Omar"
+
+/-! ## 8. Picked at random
 
 How to choose the next action, given where things stand. The numbers are
 weights: of two things, the one with twice the weight is picked twice as often. -/

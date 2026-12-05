@@ -18,6 +18,16 @@ public sealed class DriverHostTests
             Performed++;
             return new JsonObject { ["returned"] = action.DeepClone(), ["thorough"] = thorough };
         }
+
+        public JsonObject PerformTogether(IReadOnlyList<JsonNode> actions, bool thorough)
+        {
+            Performed++;
+            return new JsonObject
+            {
+                ["returned"] = new JsonArray([.. actions.Select(action => action.DeepClone())]),
+                ["thorough"] = thorough,
+            };
+        }
     }
 
     private sealed record Conversation(int ExitCode, string[] Answers, string Errors);
@@ -179,6 +189,97 @@ public sealed class DriverHostTests
         Assert.Contains("the machine is on fire", talk.Errors, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void Actions_to_carry_out_together_are_handed_over_in_the_order_listed()
+    {
+        var talk = Talk(
+            "f",
+            _ => new Echo(),
+            Start,
+            """{"together":{"actions":[{"select":{"slot":1}},"cancel","refill"],"thorough":true}}""",
+            """{"together":{"actions":["cancel","cancel"],"thorough":false}}""",
+            "\"stop\"");
+
+        Assert.Equal(0, talk.ExitCode);
+        Assert.Equal(
+            [
+                "\"started\"",
+                """{"performedTogether":{"returned":[{"select":{"slot":1}},"cancel","refill"],"thorough":true}}""",
+                """{"performedTogether":{"returned":["cancel","cancel"],"thorough":false}}""",
+            ],
+            talk.Answers);
+    }
+
+    [Fact]
+    public void Actions_together_before_the_first_start_fail_without_an_answer()
+    {
+        var talk = Talk("f", _ => new Echo(), """{"together":{"actions":["cancel","cancel"],"thorough":true}}""");
+
+        Assert.Equal(1, talk.ExitCode);
+        Assert.Empty(talk.Answers);
+        Assert.Contains("before the first start", talk.Errors, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("""{"together":{"thorough":true}}""", "lists no actions")]
+    [InlineData("""{"together":{"actions":"cancel","thorough":true}}""", "lists no actions")]
+    [InlineData("""{"together":{"actions":[],"thorough":true}}""", "at least two, and the request lists 0")]
+    [InlineData("""{"together":{"actions":["cancel"],"thorough":true}}""", "at least two, and the request lists 1")]
+    [InlineData("""{"together":{"actions":["cancel",null],"thorough":true}}""", "is null")]
+    [InlineData("""{"together":{"actions":["cancel","cancel"]}}""", "Expected true or false")]
+    public void Actions_together_that_are_not_at_least_two_actions_fail(string request, string why)
+    {
+        var sessions = new List<Echo>();
+        var talk = Talk(
+            "f",
+            _ =>
+            {
+                sessions.Add(new Echo());
+                return sessions[^1];
+            },
+            Start,
+            request);
+
+        Assert.Equal(1, talk.ExitCode);
+        Assert.Equal(["\"started\""], talk.Answers);
+        Assert.Contains(why, talk.Errors, StringComparison.Ordinal);
+        Assert.Equal(0, Assert.Single(sessions).Performed);
+    }
+
+    [Fact]
+    public void Actions_together_count_as_one_more_action_when_a_failure_says_how_far_it_had_got()
+    {
+        var failing = false;
+        var talk = Talk(
+            "f",
+            _ => (failing = !failing) ? new Echo() : new Failing(),
+            Start,
+            """{"together":{"actions":["cancel","cancel"],"thorough":true}}""",
+            Start,
+            """{"together":{"actions":["cancel","cancel"],"thorough":true}}""");
+
+        Assert.Equal(1, talk.ExitCode);
+        Assert.Equal(3, talk.Answers.Length);
+        Assert.Contains("""{"together":{"actions":["cancel","cancel"],"thorough":true}}""", talk.Errors, StringComparison.Ordinal);
+        Assert.Contains("action 1 since the last start", talk.Errors, StringComparison.Ordinal);
+        Assert.Contains("the machine is on fire", talk.Errors, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Actions_alone_and_together_are_counted_in_one_row()
+    {
+        var talk = Talk(
+            "f",
+            _ => new Echo(),
+            Start,
+            """{"perform":{"action":"cancel","thorough":true}}""",
+            """{"together":{"actions":["cancel","cancel"],"thorough":true}}""",
+            """{"together":{"actions":["cancel"],"thorough":true}}""");
+
+        Assert.Equal(1, talk.ExitCode);
+        Assert.Contains("action 3 since the last start", talk.Errors, StringComparison.Ordinal);
+    }
+
     [Theory]
     [InlineData("not json")]
     [InlineData("\"dance\"")]
@@ -215,6 +316,9 @@ public sealed class DriverHostTests
     {
         public JsonObject Perform(JsonNode action, bool thorough) =>
             throw new InvalidOperationException("the machine is on fire");
+
+        public JsonObject PerformTogether(IReadOnlyList<JsonNode> actions, bool thorough) =>
+            throw new InvalidOperationException("the machine is on fire");
     }
 
     private sealed class Disposable : ISession, IDisposable
@@ -222,6 +326,8 @@ public sealed class DriverHostTests
         public bool Disposed { get; private set; }
 
         public JsonObject Perform(JsonNode action, bool thorough) => [];
+
+        public JsonObject PerformTogether(IReadOnlyList<JsonNode> actions, bool thorough) => [];
 
         public void Dispose() => Disposed = true;
     }

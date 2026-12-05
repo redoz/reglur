@@ -237,6 +237,41 @@ public sealed class GeneratorTests
     }
 
     [Fact]
+    public void Announcing_is_guarded_so_that_several_threads_can_do_it_at_once()
+    {
+        var code = Generated(Booked);
+        var announce = code.IndexOf("protected void Announce(string announced)", StringComparison.Ordinal);
+        var guard = code.IndexOf("lock (_announcing)", announce, StringComparison.Ordinal);
+        var add = code.IndexOf("_announced.Add(announced);", announce, StringComparison.Ordinal);
+
+        Assert.True(announce >= 0 && guard > announce && add > guard, "Announce must add to the list inside the lock.");
+    }
+
+    [Theory]
+    [InlineData(Small)]
+    [InlineData(Booked)]
+    public void The_driver_is_told_that_its_actions_may_be_called_from_several_threads(string vocabulary)
+    {
+        var code = Generated(vocabulary);
+
+        Assert.Contains("called from several threads at the", code, StringComparison.Ordinal);
+        Assert.Contains("must guard it", code, StringComparison.Ordinal);
+        Assert.Contains("should not be given such scenarios", code, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Actions_taken_together_go_through_the_same_methods_as_one_alone()
+    {
+        var code = Generated(Small);
+        var together = code.IndexOf("ISession.PerformTogether(", StringComparison.Ordinal);
+
+        Assert.True(together >= 0, "The driver must carry out actions together.");
+        Assert.Contains("returned[mine] = CarryOut(actions[mine]);", code[together..], StringComparison.Ordinal);
+        Assert.Contains("var returned = CarryOut(action);", code[..together], StringComparison.Ordinal);
+        Assert.Single(System.Text.RegularExpressions.Regex.Matches(code, "\"move\" => Move\\("));
+    }
+
+    [Fact]
     public void The_fingerprint_and_the_names_on_the_wire_are_copied_as_they_are()
     {
         var code = Generated(Small);
@@ -298,7 +333,7 @@ public sealed class GeneratorTests
         Assert.Empty(result.GeneratedTrees);
     }
 
-    private static string Generated(string vocabulary, string? rootNamespace = "Demo.Driver")
+    internal static string Generated(string vocabulary, string? rootNamespace = "Demo.Driver")
     {
         var result = Run(vocabulary, rootNamespace);
         Assert.Empty(result.Diagnostics);

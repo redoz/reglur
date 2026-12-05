@@ -81,14 +81,23 @@ internal sealed class Emitter(Vocabulary vocabulary, string @namespace)
         Line(0, "/// action on the system under test, and report what each observer sees. One instance drives one freshly");
         Line(0, "/// started system.");
         Line(0, "/// </summary>");
+        Line(0, "/// <remarks>");
+        Line(0, "/// <para>");
+        Line(0, "/// Where a scenario takes steps together, the methods for its actions are called from several threads at the");
+        Line(0, "/// same time, one thread for each action. A driver that keeps state of its own must guard it. A driver whose");
+        Line(0, "/// system under test cannot be used from several threads at once should not be given such scenarios. The");
+        Line(0, "/// methods for observers are only ever called one at a time, once every action has finished.");
+        Line(0, "/// </para>");
         if (vocabulary.HasHandles)
         {
-            Line(0, "/// <remarks>");
+            Line(0, "/// <para>");
             Line(0, "/// Some of the text here is a handle: a name the system under test chose, such as a booking's number. A");
             Line(0, "/// handle that the system under test never gave out arrives as text beginning with <c>?</c>, such as");
             Line(0, "/// <c>?booking-7</c>. Ask the system under test about it as about any name it does not know.");
-            Line(0, "/// </remarks>");
+            Line(0, "/// </para>");
         }
+
+        Line(0, "/// </remarks>");
         Line(0, $"internal abstract class Driver : global::Reglur.Driver.ISession");
         Line(0, "{");
         Line(1, "/// <summary>Names the vocabulary this code was written from. The runner refuses a driver whose fingerprint is not its own.</summary>");
@@ -96,6 +105,7 @@ internal sealed class Emitter(Vocabulary vocabulary, string @namespace)
         if (vocabulary.Announced is { } announcedType)
         {
             Line(1, "");
+            Line(1, "private readonly global::System.Threading.Lock _announcing = new();");
             Line(1, $"private readonly global::System.Collections.Generic.List<{Type(announcedType)}> _announced = [];");
         }
 
@@ -110,8 +120,17 @@ internal sealed class Emitter(Vocabulary vocabulary, string @namespace)
         if (vocabulary.Announced is { } announced)
         {
             Line(1, "");
-            Line(1, "/// <summary>Pass on something the system under test announced. Call this from its own events.</summary>");
-            Line(1, $"protected void Announce({Type(announced)} announced) => _announced.Add(announced);");
+            Line(1, "/// <summary>");
+            Line(1, "/// Pass on something the system under test announced. Call this from its own events. It may be called from");
+            Line(1, "/// several threads at once, and keeps the order the calls arrived in.");
+            Line(1, "/// </summary>");
+            Line(1, $"protected void Announce({Type(announced)} announced)");
+            Line(1, "{");
+            Line(2, "lock (_announcing)");
+            Line(2, "{");
+            Line(3, "_announced.Add(announced);");
+            Line(2, "}");
+            Line(1, "}");
         }
 
         foreach (var action in vocabulary.Actions)
@@ -132,8 +151,82 @@ internal sealed class Emitter(Vocabulary vocabulary, string @namespace)
         Line(1, "");
         Line(1, $"{Nodes}.JsonObject global::Reglur.Driver.ISession.Perform({Nodes}.JsonNode action, bool thorough)");
         Line(1, "{");
+        Line(2, "var returned = CarryOut(action);");
+        Line(2, $"return new {Nodes}.JsonObject");
+        Line(2, "{");
+        Line(3, $"[\"returned\"] = {Write(vocabulary.Returned, "returned", 0)},");
+        Line(3, "[\"announced\"] = TakeAnnounced(),");
+        Line(3, "[\"sightings\"] = AskObservers(thorough),");
+        Line(2, "};");
+        Line(1, "}");
+        Line(1, "");
+        Line(1, $"{Nodes}.JsonObject global::Reglur.Driver.ISession.PerformTogether(");
+        Line(2, $"global::System.Collections.Generic.IReadOnlyList<{Nodes}.JsonNode> actions, bool thorough)");
+        Line(1, "{");
+        Line(2, "// One thread for each action. Each waits at the gate until all of them are there, so that they set");
+        Line(2, "// off at the same moment and not one after another.");
+        Line(2, $"var returned = new {Type(vocabulary.Returned)}[actions.Count];");
+        Line(2, "var failures = new global::System.Exception?[actions.Count];");
+        Line(2, "var threads = new global::System.Threading.Thread[actions.Count];");
+        Line(2, "using var gate = new global::System.Threading.Barrier(actions.Count);");
+        Line(2, "for (var index = 0; index < threads.Length; index++)");
+        Line(2, "{");
+        Line(3, "var mine = index;");
+        Line(3, "threads[mine] = new global::System.Threading.Thread(() =>");
+        Line(3, "{");
+        Line(4, "try");
+        Line(4, "{");
+        Line(5, "gate.SignalAndWait();");
+        Line(5, "returned[mine] = CarryOut(actions[mine]);");
+        Line(4, "}");
+        Line(4, "catch (global::System.Exception problem)");
+        Line(4, "{");
+        Line(5, "failures[mine] = problem;");
+        Line(4, "}");
+        Line(3, "})");
+        Line(3, "{");
+        Line(4, "IsBackground = true,");
+        Line(3, "};");
+        Line(2, "}");
+        Line(2, "");
+        Line(2, "foreach (var thread in threads)");
+        Line(2, "{");
+        Line(3, "thread.Start();");
+        Line(2, "}");
+        Line(2, "");
+        Line(2, "foreach (var thread in threads)");
+        Line(2, "{");
+        Line(3, "thread.Join();");
+        Line(2, "}");
+        Line(2, "");
+        Line(2, "// The first action that failed, in the order they were listed, fails the step as it would alone.");
+        Line(2, "foreach (var failure in failures)");
+        Line(2, "{");
+        Line(3, "if (failure is not null)");
+        Line(3, "{");
+        Line(4, "global::System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failure).Throw();");
+        Line(3, "}");
+        Line(2, "}");
+        Line(2, "");
+        Line(2, $"var all = new {Nodes}.JsonArray();");
+        Line(2, "foreach (var one in returned)");
+        Line(2, "{");
+        Line(3, $"all.Add({Write(vocabulary.Returned, "one", 0)});");
+        Line(2, "}");
+        Line(2, "");
+        Line(2, $"return new {Nodes}.JsonObject");
+        Line(2, "{");
+        Line(3, "[\"returned\"] = all,");
+        Line(3, "[\"announced\"] = TakeAnnounced(),");
+        Line(3, "[\"sightings\"] = AskObservers(thorough),");
+        Line(2, "};");
+        Line(1, "}");
+        Line(1, "");
+        Line(1, "/// <summary>Carry out one action, whichever it is.</summary>");
+        Line(1, $"private {Type(vocabulary.Returned)} CarryOut({Nodes}.JsonNode action)");
+        Line(1, "{");
         Line(2, $"var (name, inputs) = {Wire}.Case(action);");
-        Line(2, "var returned = name switch");
+        Line(2, "return name switch");
         Line(2, "{");
         foreach (var action in vocabulary.Actions)
         {
@@ -144,19 +237,32 @@ internal sealed class Emitter(Vocabulary vocabulary, string @namespace)
 
         Line(3, "_ => throw new global::Reglur.Driver.DriverException($\"This driver's vocabulary has no action '{name}'.\"),");
         Line(2, "};");
-        Line(2, "");
+        Line(1, "}");
+        Line(1, "");
+        Line(1, "/// <summary>Everything announced since this was last asked, oldest first.</summary>");
+        Line(1, $"private {Nodes}.JsonArray TakeAnnounced()");
+        Line(1, "{");
         Line(2, $"var announced = new {Nodes}.JsonArray();");
         if (vocabulary.Announced is { } announcedItem)
         {
-            Line(2, "foreach (var one in _announced)");
+            Line(2, "lock (_announcing)");
             Line(2, "{");
-            Line(3, $"announced.Add({Write(announcedItem, "one", 0)});");
+            Line(3, "foreach (var one in _announced)");
+            Line(3, "{");
+            Line(4, $"announced.Add({Write(announcedItem, "one", 0)});");
+            Line(3, "}");
+            Line(3, "");
+            Line(3, "_announced.Clear();");
             Line(2, "}");
             Line(2, "");
-            Line(2, "_announced.Clear();");
         }
 
-        Line(2, "");
+        Line(2, "return announced;");
+        Line(1, "}");
+        Line(1, "");
+        Line(1, "/// <summary>What each observer sees right now. Slow observers are asked only at thorough steps.</summary>");
+        Line(1, $"private {Nodes}.JsonArray AskObservers(bool thorough)");
+        Line(1, "{");
         Line(2, $"var sightings = new {Nodes}.JsonArray();");
         foreach (var observer in vocabulary.Observers.Where(one => !one.Slow))
         {
@@ -176,12 +282,7 @@ internal sealed class Emitter(Vocabulary vocabulary, string @namespace)
         }
 
         Line(2, "");
-        Line(2, $"return new {Nodes}.JsonObject");
-        Line(2, "{");
-        Line(3, $"[\"returned\"] = {Write(vocabulary.Returned, "returned", 0)},");
-        Line(3, "[\"announced\"] = announced,");
-        Line(3, "[\"sightings\"] = sightings,");
-        Line(2, "};");
+        Line(2, "return sightings;");
         Line(1, "}");
         Line(0, "}");
     }

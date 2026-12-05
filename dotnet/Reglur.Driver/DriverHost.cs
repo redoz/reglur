@@ -15,6 +15,22 @@ public interface ISession
     /// observer sees. Slow observers are left out unless <paramref name="thorough"/> is set.
     /// </summary>
     JsonObject Perform(JsonNode action, bool thorough);
+
+    /// <summary>
+    /// Carry out several actions at the same moment, wait for all of them, and report: what each
+    /// handed back, in the order the actions are listed here and not the order they finished in,
+    /// what was announced while they ran, and what each observer sees once all have finished. Slow
+    /// observers are left out unless <paramref name="thorough"/> is set.
+    /// </summary>
+    /// <remarks>
+    /// For a driver's author this means that the methods for actions may be called from several
+    /// threads at the same time when a scenario takes steps together. A driver that keeps state of
+    /// its own must guard it. A driver whose SUT cannot be used from several threads at once should
+    /// not be given such scenarios.
+    /// </remarks>
+    /// <param name="actions">At least two actions, each as it would be given to <see cref="Perform"/>.</param>
+    /// <param name="thorough">Whether to ask the slow observers too.</param>
+    JsonObject PerformTogether(IReadOnlyList<JsonNode> actions, bool thorough);
 }
 
 /// <summary>
@@ -97,6 +113,28 @@ public static class DriverHost
                         answer = new JsonObject
                         {
                             ["performed"] = running.Perform(action, Wire.Flag(perform["thorough"])),
+                        };
+                    }
+                    else if (request["together"] is { } together)
+                    {
+                        var running = session ?? throw new DriverException("An action arrived before the first start.");
+                        performed++;
+                        var listed = together["actions"] as JsonArray
+                            ?? throw new DriverException("The request lists no actions to carry out together.");
+                        if (listed.Count < 2)
+                        {
+                            throw new DriverException(
+                                $"Actions carried out together must be at least two, and the request lists {listed.Count}.");
+                        }
+
+                        JsonNode[] actions =
+                        [
+                            .. listed.Select(action =>
+                                action ?? throw new DriverException("One of the actions to carry out together is null.")),
+                        ];
+                        answer = new JsonObject
+                        {
+                            ["performedTogether"] = running.PerformTogether(actions, Wire.Flag(together["thorough"])),
                         };
                     }
                     else
