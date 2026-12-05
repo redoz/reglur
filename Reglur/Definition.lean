@@ -1,6 +1,7 @@
 import Reglur.Outcome
 import Reglur.Gen
 import Reglur.Scenario
+import Reglur.Seen
 
 /-!
 # A rulebook
@@ -42,6 +43,9 @@ structure Rulebook (Model Action Returned Announced : Type) where
   /-- How an action reads in a report, such as "restock slot 1 with 2 items".
   An action without a title is shown as the JSON that is sent to the driver. -/
   title : Action → Option String := fun _ => none
+  /-- Laws stated over what can be seen from outside, to hold the SUT itself
+  to. See `Seen.lean`. -/
+  laws : List Law := []
   /-- The rulebook's vocabulary as JSON, for the tools that write drivers: its
   actions, what they hand back and announce, and what each observer sees.
   `declare_rulebook` fills this in. -/

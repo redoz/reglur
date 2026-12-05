@@ -66,12 +66,34 @@ public static class DriverHost
         var utf8 = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
         using var requests = new StreamReader(Console.OpenStandardInput(), utf8);
         using var answers = new StreamWriter(Console.OpenStandardOutput(), utf8);
-        return Serve(fingerprint, start, requests, answers, Console.Error);
+        using var reached = new Reached();
+        return Serve(fingerprint, start, requests, answers, Console.Error, reached);
     }
 
-    /// <summary>The same, over any reader and writers. For tests.</summary>
+    /// <summary>
+    /// The same, over any reader and writers. For tests. Its answers never have a "reached": that
+    /// would be whatever any code in the test's process reached, and differ from one run of the
+    /// tests to the next.
+    /// </summary>
     public static int Serve(
-        string? fingerprint, Func<Run, ISession> start, TextReader requests, TextWriter answers, TextWriter errors)
+        string? fingerprint, Func<Run, ISession> start, TextReader requests, TextWriter answers, TextWriter errors) =>
+        Serve(fingerprint, start, requests, answers, errors, reached: null);
+
+    /// <summary>
+    /// The same, and with every step's answer goes "reached": the places in the SUT's code that
+    /// <paramref name="reached"/> says were executed for the first time. They are asked for once
+    /// the session has carried out the step, so they cover the action and the observers asked
+    /// after it. What starting the SUT reached is asked for then too, so it goes with the first
+    /// step after the start. Nothing is added when there is nothing new, which is always so for a
+    /// SUT without probes.
+    /// </summary>
+    internal static int Serve(
+        string? fingerprint,
+        Func<Run, ISession> start,
+        TextReader requests,
+        TextWriter answers,
+        TextWriter errors,
+        Reached? reached)
     {
         ArgumentNullException.ThrowIfNull(start);
         ArgumentNullException.ThrowIfNull(requests);
@@ -130,7 +152,8 @@ public static class DriverHost
                         limit = Limit(within);
                         answer = new JsonObject
                         {
-                            ["performed"] = running.Perform(action, thorough, limit?.Token ?? CancellationToken.None),
+                            ["performed"] = WithReached(
+                                running.Perform(action, thorough, limit?.Token ?? CancellationToken.None), reached),
                         };
                     }
                     else if (request["together"] is { } together)
@@ -155,8 +178,8 @@ public static class DriverHost
                         limit = Limit(within);
                         answer = new JsonObject
                         {
-                            ["performedTogether"] =
-                                running.PerformTogether(actions, thorough, limit?.Token ?? CancellationToken.None),
+                            ["performedTogether"] = WithReached(
+                                running.PerformTogether(actions, thorough, limit?.Token ?? CancellationToken.None), reached),
                         };
                     }
                     else
@@ -197,6 +220,17 @@ public static class DriverHost
         {
             (session as IDisposable)?.Dispose();
         }
+    }
+
+    /// <summary>What a step's session reported, with the places newly reached added if there are any.</summary>
+    private static JsonObject WithReached(JsonObject performed, Reached? reached)
+    {
+        if (reached?.Drain() is { } places)
+        {
+            performed["reached"] = places;
+        }
+
+        return performed;
     }
 
     /// <summary>

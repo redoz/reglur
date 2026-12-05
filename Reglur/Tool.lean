@@ -1,4 +1,7 @@
 import Reglur.Runner
+import Reglur.Reach
+import Reglur.Explore
+import Reglur.Hold
 
 /-!
 # The command line every rulebook gets
@@ -6,6 +9,9 @@ import Reglur.Runner
     <rulebook> list
     <rulebook> run [--only TEXT] [--jobs N] [--step-seconds N] [--scenario-seconds N]
                    [--run-seconds N] DRIVER [DRIVER ARGUMENTS...]
+    <rulebook> reach [--everything] [--models N] [--draws N]
+    <rulebook> reach [--tries N] [--places FILE] --with DRIVER [DRIVER ARGUMENTS...]
+    <rulebook> laws [--only TEXT] DRIVER [DRIVER ARGUMENTS...]
     <rulebook> vocabulary [FILE]
     <rulebook> vocabulary --check FILE
 
@@ -150,6 +156,12 @@ def usage : String :=
   "      --step-seconds N       stop waiting for one step after N seconds (60)\n" ++
   "      --scenario-seconds N   stop one scenario after N seconds (600)\n" ++
   "      --run-seconds N        stop the whole run after N seconds (no limit)\n" ++
+  "  reach [--models N] [--draws N]               find scenarios for what the written ones do not reach\n" ++
+  "      --everything           search as if no scenario had been written\n" ++
+  "  reach [--tries N] --with DRIVER [ARGS]       search the SUT for code no scenario has reached\n" ++
+  "                                               (the driver's SUT has to carry probes)\n" ++
+  "      --places FILE          write every place reached to FILE, one to a line\n" ++
+  "  laws [--only TEXT] DRIVER [ARGS]             hold the SUT to the laws alone, without comparing answers\n" ++
   "  vocabulary [FILE]                            write out what a driver needs to know\n" ++
   "  vocabulary --check FILE                      fail if FILE is not what would be written now"
 
@@ -179,6 +191,34 @@ def Rulebook.main (book : Rulebook Model Action Returned Announced) (args : List
     IO UInt32 := do
   match args with
   | ["list"] => list book
+  | "laws" :: "--only" :: text :: command :: arguments =>
+    holdToLaws book command arguments.toArray (← randomWord) (some text)
+  | "laws" :: command :: arguments => holdToLaws book command arguments.toArray (← randomWord)
+  | "reach" :: rest =>
+    -- With a driver it is the SUT that is searched, and not the rules.
+    let rec searchSut (tries : Nat) (places : Option String) (everything : Bool) :
+        List String → Option (Nat × Option String × Bool × String × List String)
+      | "--tries" :: count :: more =>
+        count.toNat?.bind fun tries => searchSut tries places everything more
+      | "--places" :: file :: more => searchSut tries (some file) everything more
+      | "--everything" :: more => searchSut tries places true more
+      | "--with" :: command :: arguments => some (tries, places, everything, command, arguments)
+      | _ => none
+    if let some (tries, places, everything, command, arguments) := searchSut 300 none false rest then
+      return ← explore book command arguments.toArray tries (← randomWord) places everything
+    let rec options (models draws : Nat) (everything : Bool) : List String → Option (Nat × Nat × Bool)
+      | [] => some (models, draws, everything)
+      | "--everything" :: more => options models draws true more
+      | "--models" :: count :: more =>
+        count.toNat?.bind fun models => options models draws everything more
+      | "--draws" :: count :: more =>
+        count.toNat?.bind fun draws => options models draws everything more
+      | _ => none
+    match options 5000 40 false rest with
+    | some (models, draws, everything) => reach book models draws everything
+    | none =>
+      IO.eprintln usage
+      return 2
   | ["vocabulary"] => writeVocabulary book none
   | ["vocabulary", "--check", file] => checkVocabulary book file
   | ["vocabulary", file] => writeVocabulary book (some file)

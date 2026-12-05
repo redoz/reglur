@@ -9,7 +9,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\Vending\Vending.csproj" />
+    <ProjectReference Include="..\Vending\Vending.csproj" ReglurSut="true" />
     <ProjectReference Include="..\..\..\..\dotnet\Reglur.Driver\Reglur.Driver.csproj" />
     <ProjectReference Include="..\..\..\..\dotnet\Reglur.Driver.Generator\Reglur.Driver.Generator.csproj"
                       OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
@@ -19,5 +19,13 @@
     <!-- The rulebook's vocabulary. The generator turns it into the Vending.Driver.Rulebook namespace. -->
     <AdditionalFiles Include="..\..\vending.rulebook.json" />
   </ItemGroup>
+
+  <!--
+    The reference to the machine is marked as the system under test. With
+    "dotnet build -p:ReglurProbes=true" the machine is built with probes, and the driver then tells
+    the runner which places in the machine's code each step reached for the first time. A build
+    without the property gives a driver with the plain machine again.
+  -->
+  <Import Project="..\..\..\..\dotnet\Reglur.Driver.Probes\Reglur.Probes.targets" />
 
 </Project>

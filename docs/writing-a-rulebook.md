@@ -345,6 +345,135 @@ FAIL  change that largest coin first cannot find   (run k7f3q2-004)
         the SUT shows:     121
 ```
 
+## Finding what the scenarios miss
+
+A rulebook can hand back, announce and show a known set of things: each
+refusal, each kind of result, each notice, a light on and off, a list empty
+and not. `reach` says which of them the written scenarios get to, and
+searches for the rest:
+
+```powershell
+lake exe vending reach
+```
+
+```text
+rulebook "vending machine": 33 things to reach
+  29 reached by the written scenarios
+  0 more found by searching 5000 models
+  4 not found
+
+Not found. Either the rules cannot do it, or the search did not go far enough:
+  the customer display: available is empty
+  the service panel: stock is empty
+  after a power cut: display.available is empty
+  after a power cut: servicePanel.stock is empty
+```
+
+Here the four are things the rules cannot do: the machine always has four
+slots, so those lists are never empty.
+
+The search runs against the rules alone, with no SUT. It starts from a fresh
+model and tries the actions the rulebook's own picker suggests, nearest first,
+so what it finds is the shortest way there. Near the start it also tries each
+action many times in a row, which is how it gets to a coin tube that is full after
+ten coins. Each find is written out as a scenario. With
+`--everything` it searches as if no scenario had been written, and for the
+vending machine one of the thirteen it writes is:
+
+```lean
+/-- Found by `reach`. It reaches:
+
+* handed back: refused
+* handed back: refused.reason is tubeFull -/
+@[scenario "reaches handed back: refused"]
+def reachesHandedBackRefused : Scenario Unit := do
+  times 10 (insert .nickel)
+  let result ← insert .nickel
+  expect result = .refused .tubeFull
+
+```
+
+The text is ready to paste into the scenarios file. The expectation at the end
+is what the rules hand back, so it proves nothing about the rules. It is there
+for a person to read and say "yes, that is what I meant", and from then on it
+runs against the SUT like any other scenario.
+
+What `reach` looks at is what comes out: what is handed back, announced and
+shown. It does not look inside a rule, so two branches that hand back the same
+thing count as one.
+
+### Searching the SUT's own code
+
+The code that most needs exercising is the SUT's, and only the SUT can say
+which of it ran. A driver can be built so that its SUT carries probes. Then
+every answer names the places in the SUT's code that ran for the first time,
+and `reach --with` uses that:
+
+```powershell
+dotnet build csharp\Vending.Driver -p:ReglurProbes=true
+lake exe vending reach --with csharp\Vending.Driver\bin\Debug\net11.0\Vending.Driver.exe
+```
+
+```text
+rulebook "vending machine": places reached in the SUT's code
+  135 by the 11 written scenarios
+  0 more by the 100 random scenarios
+  0 more by the 13 lists of actions that the search of the rules suggests
+  0 more by searching further, in 300 tries
+```
+
+It runs four things in turn, so that what each adds can be seen: the written
+scenarios, the random ones, the lists of actions that the search of the rules
+came up with, and then a search of its own, which keeps whatever reached
+something new and adds more actions to it. Every step is checked against the
+rules as in any run. So a list of actions that makes the SUT disagree with
+the rules is found on the way, and is written out as the scenario that
+reproduces it.
+
+The machine has 141 places in the code that people wrote. The six never
+reached are the ones `docs/coverage.md` accounts for: a property nothing
+uses, a refusal that a law proves cannot happen, change for an amount the
+rulebook has no way to ask for, and the two ways of turning away a damaged
+file, which the rulebook says it does not describe.
+
+With `--everything`, as if no scenario had been written:
+
+```text
+rulebook "vending machine": places reached in the SUT's code
+  0 by the 0 written scenarios
+  134 more by the 100 random scenarios
+  1 more by the 13 lists of actions that the search of the rules suggests
+  0 more by searching further, in 100 tries
+```
+
+and the one more comes with its scenario:
+
+```lean
+/-- Found by `reach`. It reaches:
+
+* the SUT's code at VendingMachine.cs:61:13 -/
+@[scenario "reaches the SUT's code at VendingMachine.cs:61:13"]
+def reachesTheSUTSCodeAtVendingMachineCs6113 : Scenario Unit := do
+  times 10 (insert .nickel)
+  let result ← insert .nickel
+  expect result = .refused .tubeFull
+```
+
+So for this SUT the rules were the better guide: the search of its own found
+nothing that the rules' search had not pointed at. `--places FILE` writes
+every place reached, one to a line.
+
+For a C# driver the probes are the compiler's own. The driver's project marks
+which project it refers to is the SUT, and the SUT's project needs no change:
+
+```xml
+<ProjectReference Include="..\Vending\Vending.csproj" ReglurSut="true" />
+<Import Project="..\..\..\..\dotnet\Reglur.Driver.Probes\Reglur.Probes.targets" />
+```
+
+A plain `dotnet build` gives a driver without probes again. Code that a
+generator wrote is left out. Rust drivers cannot do this yet, and neither can
+a SUT that runs in a process of its own, such as the appointments API.
 ## A SUT that others are using
 
 The vending driver makes a new machine for every scenario, inside its own

@@ -122,6 +122,16 @@ In the answer to `perform`:
   the observer's `shownAs` and `view` is everything it sees. Slow observers
   are left out unless `thorough` is `true`.
 
+The answer may carry one more entry, `reached`: the places in the SUT's code
+that were executed for the first time during this step, by the action or by
+the observers asked after it. Each is text, the file's name, the line and the
+column, as in `"reached": ["VendingMachine.cs:142:9", "Coins.cs:41:13"]`, in
+any order. A place is listed once for as long as the driver's program runs,
+not once for each scenario, so what a `start` executed arrives with the first
+step after it. The entry is absent when the step reached nothing new, and
+always absent from a driver whose SUT was not built to note what it executes.
+The answer to `together` may carry it too.
+
 The answer to `together` has the same three entries. `returned` is a list:
 what each action handed back, in the order the request listed the actions,
 not the order they finished in. `announced` is everything announced while

@@ -48,6 +48,13 @@ sees this. -/
 instance {kind : String} : ToJson (OwnName kind) where
   toJson name := Json.mkObj [("$own", Json.mkObj [("kind", kind), ("text", name.text)])]
 
+/-- Reading an own name back from what the SUT shows: the marked text, as it
+is. Two read this way are equal exactly when the SUT's names are. -/
+instance {kind : String} : FromJson (OwnName kind) where
+  fromJson?
+    | .str text => .ok ⟨text⟩
+    | other => .error s!"expected the name of a {kind}, got {other.compress}"
+
 /-- The text, if this piece of JSON is an own name not yet marked. -/
 def ownNameIn (json : Json) : Option String := do
   let .obj parts := json | none

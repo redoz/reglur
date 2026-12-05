@@ -22,4 +22,14 @@
     <ProjectReference Include="..\Reglur.Driver.Generator\Reglur.Driver.Generator.csproj" />
   </ItemGroup>
 
+  <!--
+    What a build with probes compiles into a system under test. The tests compile it into theirs,
+    and build a small project with the real build files.
+  -->
+  <ItemGroup>
+    <None Include="..\Reglur.Driver.Probes\Instrumentation.g.cs" Link="Probes\Instrumentation.g.cs" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\Reglur.Driver.Probes\Reglur.Probes.targets" Link="Probes\Reglur.Probes.targets" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\Reglur.Driver.Probes\Reglur.Probes.Sut.targets" Link="Probes\Reglur.Probes.Sut.targets" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
 </Project>

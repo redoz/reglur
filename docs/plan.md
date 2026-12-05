@@ -111,8 +111,10 @@ All five phases are done. What was checked, and how:
 | An observer reporting a wrong value | caught, naming the observer and the value |
 | A driver built from another vocabulary | refused before anything runs |
 | The sugar, fourteen ways of misusing it, and six scenarios the rules do not meet | `tests/` builds |
-| The C# runtime and generator | 115 tests |
+| The C# runtime and generator | 138 tests |
 | The Rust runtime and macro | 72 and 46 tests |
+| `reach --everything` on the three rulebooks | 13, 15 and 6 scenarios written out, every one of which builds and meets the rules. Vending's full coin tube, which 100 random scenarios never reach, is found |
+| `reach --with` on the C# vending machine, with the compiler's own probes | the 11 written scenarios reach 135 of 141 places, and the 6 left are the ones `coverage.md` explains. From nothing, random scenarios reach 134 and the rules' search the last one |
 | A step that never answers: a driver made to hang, and the appointments API frozen | cut short after the limit, the driver stopped, the next scenario on a fresh one, exit 2 |
 | The edit history rulebook, moved to the sugar | builds, laws still prove, same 87 scripts as before |
 | Two customers booking one slot at the same moment, with the API's booking made to look first and write later | caught: both were given the slot. The 125 scenarios that do one thing at a time passed |

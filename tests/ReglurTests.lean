@@ -5,3 +5,4 @@ import ReglurTests.Handles
 import ReglurTests.Together
 import ReglurTests.Limits
 import ReglurTests.OwnNames
+import ReglurTests.Reach

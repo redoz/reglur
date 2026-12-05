@@ -1,0 +1,53 @@
+<Project>
+
+  <!--
+    What a build with probes adds to a project of the system under test (SUT). No project imports
+    this file by name. Reglur.Probes.targets, in a driver's project, hands it to the SUT's projects
+    as the property CustomBeforeMicrosoftCommonTargets, and MSBuild's own targets import the file
+    that property names, just before they work out where a project's output goes.
+
+    Three things are done:
+
+    1. The C# compiler is told to instrument every method (Instrument=TestCoverage). Each method
+       then keeps an array of flags, one for each statement, and sets a flag when its statement
+       runs. The compiler also puts a table into the assembly that says which stretch of source
+       each flag stands for.
+
+    2. Instrumentation.g.cs is compiled into the project. The compiler needs the class in it:
+       instrumented code asks it for the arrays. It also keeps the record of the arrays that
+       Reglur.Driver reads.
+
+    3. The build's intermediate and output directories get "probes\" at their end, as in
+       obj\Debug\net11.0\probes\ and bin\Debug\net11.0\probes\. A build with probes and a build
+       without therefore never share a file, so neither can take the other's output for its own,
+       in whichever order they run, and the SUT's own output directory is left as it was.
+
+    The projects that this one refers to are not handed the file, so they are built plain. Only
+    the projects a driver marks get probes.
+  -->
+
+  <PropertyGroup Condition="'$(ReglurProbes)' == 'true' and '$(MSBuildProjectExtension)' == '.csproj'">
+    <Instrument>TestCoverage</Instrument>
+    <IntermediateOutputPath Condition="'$(IntermediateOutputPath)' != ''">$([MSBuild]::EnsureTrailingSlash('$(IntermediateOutputPath)'))probes\</IntermediateOutputPath>
+    <OutputPath Condition="'$(OutputPath)' != ''">$([MSBuild]::EnsureTrailingSlash('$(OutputPath)'))probes\</OutputPath>
+    <OutDir Condition="'$(OutDir)' != ''">$([MSBuild]::EnsureTrailingSlash('$(OutDir)'))probes\</OutDir>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(ReglurProbes)' == 'true' and '$(MSBuildProjectExtension)' == '.csproj'">
+    <Compile Include="$(MSBuildThisFileDirectory)Instrumentation.g.cs"
+             Link="Reglur\Instrumentation.g.cs" Visible="false" />
+    <ProjectReference Update="@(ProjectReference)"
+                      GlobalPropertiesToRemove="%(ProjectReference.GlobalPropertiesToRemove);CustomBeforeMicrosoftCommonTargets" />
+  </ItemGroup>
+
+  <!-- The same for the references the SDK adds during the build: the projects that those projects refer to. -->
+  <Target Name="ReglurProbesStayInThisProject" AfterTargets="IncludeTransitiveProjectReferences"
+          Condition="'$(ReglurProbes)' == 'true'">
+    <ItemGroup>
+      <ProjectReference>
+        <GlobalPropertiesToRemove>%(ProjectReference.GlobalPropertiesToRemove);CustomBeforeMicrosoftCommonTargets</GlobalPropertiesToRemove>
+      </ProjectReference>
+    </ItemGroup>
+  </Target>
+
+</Project>

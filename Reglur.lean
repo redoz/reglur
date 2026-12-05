@@ -2,12 +2,16 @@ import Reglur.Outcome
 import Reglur.Gen
 import Reglur.Script
 import Reglur.Observer
+import Reglur.Seen
 import Reglur.Scenario
 import Reglur.Definition
 import Reglur.Handle
 import Reglur.OwnName
 import Reglur.Wire
 import Reglur.Runner
+import Reglur.Reach
+import Reglur.Explore
+import Reglur.Hold
 import Reglur.Tool
 import Reglur.Sugar.Registry
 import Reglur.Sugar.Actions

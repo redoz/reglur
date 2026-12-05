@@ -9,4 +9,9 @@
     <Description>What every Reglur driver needs: the conversation with the runner, and helpers for the code generated from a rulebook's vocabulary.</Description>
   </PropertyGroup>
 
+  <!-- The tests hand the host the places reached. Nothing else needs to. -->
+  <ItemGroup>
+    <InternalsVisibleTo Include="Reglur.Driver.Tests" />
+  </ItemGroup>
+
 </Project>

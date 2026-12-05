@@ -431,7 +431,8 @@ def withBudget (request : Json) (milliseconds : Nat) : Json :=
 apart from every other. Returns how many steps were carried out, and how it
 ended. -/
 def Rulebook.runScript (book : Rulebook Model Action Returned Announced) (driver : Driver)
-    (script : Script Action) (run : String) (limits : Limits := {}) : IO (Nat × Ending) := do
+    (script : Script Action) (run : String) (limits : Limits := {})
+    (reached : Option (IO.Ref (Array (Nat × String))) := none) : IO (Nat × Ending) := do
   let scenarioBy := (← IO.monoMsNow) + limits.scenario
   let cut (step : Nat) (action why : String) : Ending :=
     .cutShort { script := script.name, run := run, step := step, steps := script.steps.length,
@@ -464,6 +465,12 @@ def Rulebook.runScript (book : Rulebook Model Action Returned Announced) (driver
     let answer ← match ← ask request with
       | .ok answer => pure answer
       | .error why => return (count, cut count (book.describeStep step) why)
+    -- A driver whose SUT carries probes says which places in its code were
+    -- reached for the first time. Each is noted with the step that reached it.
+    if let some reached := reached then
+      let performed := answer.getObjValD (if several then "performedTogether" else "performed")
+      for place in (performed.getObjValD "reached").getArr?.toOption.getD #[] do
+        if let .str place := place then reached.modify (·.push (count, place))
     let wrongShape (problem : String) : IO.Error :=
       IO.userError s!"the driver's answer has the wrong shape ({problem}): {answer.compress}"
     let mut standing : List (Possibility Model) := []

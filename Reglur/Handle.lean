@@ -46,6 +46,15 @@ instance {kind : String} : ToJson (Handle kind) where
   toJson handle :=
     Json.mkObj [("$handle", Json.mkObj [("kind", kind), ("index", handle.index)])]
 
+/-- Reading a handle back from what the SUT shows, where it is the SUT's own
+name for the thing. The name is turned into a number that the same name always
+gives, so that two handles read this way are equal exactly when the names are.
+This is for laws held against the SUT; it does not give the rules' count. -/
+instance {kind : String} : FromJson (Handle kind) where
+  fromJson?
+    | .str name => .ok ⟨(hash name).toNat⟩
+    | other => .error s!"expected the SUT's name for a {kind}, got {other.compress}"
+
 /-- The kind and index, if this piece of JSON is a handle not yet translated. -/
 def handleIn (json : Json) : Option (String × Nat) := do
   let .obj parts := json | none

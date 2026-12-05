@@ -2,6 +2,7 @@ import Reglur
 import Appointments.Rules
 import Appointments.Laws
 import Appointments.Scenarios
+import Appointments.Outside
 
 namespace Appointments
 
@@ -10,5 +11,6 @@ gathers the actions, the observers and the scenarios from the other files. -/
 declare_rulebook "appointments" where
   pickAction := pickNextAction
   randomScenarios := 100
+  laws := outsideLaws
 
 end Appointments

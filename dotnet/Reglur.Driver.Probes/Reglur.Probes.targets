@@ -1,0 +1,38 @@
+<Project>
+
+  <!--
+    For a driver's project: builds the system under test (SUT) with probes, so that the driver can
+    tell the runner which places in the SUT's code each step reached for the first time.
+
+    The driver's project marks its references to the SUT's projects, and imports this file after
+    them:
+
+      <ItemGroup>
+        <ProjectReference Include="..\Vending\Vending.csproj" ReglurSut="true" />
+      </ItemGroup>
+      <Import Project="..\..\dotnet\Reglur.Driver.Probes\Reglur.Probes.targets" />
+
+    Nothing happens unless the build is asked for probes:
+
+      dotnet build -p:ReglurProbes=true
+
+    The marked projects are then built by the C# compiler with its own instrumentation switched
+    on. Reglur.Probes.Sut.targets says how. The SUT's project files need no change, and the SUT
+    gains no reference to anything of Reglur's. The driver is built to where it always is, with
+    the SUT's assemblies with probes next to it. A build without the property puts the plain ones
+    there again.
+
+    Only marked projects get probes. A project that a marked one refers to is built plain, unless
+    the driver's project refers to it too and marks it.
+
+    The SUT must be written in C#, and a marked project must not already set the property
+    CustomBeforeMicrosoftCommonTargets, which is how the build reaches into it.
+  -->
+
+  <ItemGroup Condition="'$(ReglurProbes)' == 'true'">
+    <ProjectReference Update="@(ProjectReference)">
+      <AdditionalProperties Condition="'%(ProjectReference.ReglurSut)' == 'true'">%(ProjectReference.AdditionalProperties);ReglurProbes=true;CustomBeforeMicrosoftCommonTargets=$(MSBuildThisFileDirectory)Reglur.Probes.Sut.targets</AdditionalProperties>
+    </ProjectReference>
+  </ItemGroup>
+
+</Project>

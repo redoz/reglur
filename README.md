@@ -96,6 +96,8 @@ repetition:
 | The C# runtime and source generator | `dotnet/` | built |
 | The Rust runtime and macro | `rust/` | built |
 | The same for TypeScript | | not built |
+| Finding scenarios for what the written ones do not reach | `Reglur/Reach.lean` | built, for what is handed back, announced and shown |
+| The same search against the SUT's own code, which says what was reached | `Reglur/Explore.lean`, `dotnet/Reglur.Driver.Probes/` | built for C# drivers whose SUT runs in the driver's process |
 | Finding a shorter scenario when a random one fails | | not built |
 | Reporting what the scenarios cover | | not built. `docs/coverage.md` has one experiment, run by hand |
 
@@ -110,6 +112,8 @@ rulebook's folder:
 ```powershell
 lake build                                    # check the scenarios and every proof
 lake exe <rulebook> list                      # show every scenario
+lake exe <rulebook> reach                     # find scenarios for what the written ones miss
+lake exe <rulebook> reach --with <driver>     # the same, by what code the SUT says it reached
 lake exe <rulebook> vocabulary <file>         # write out what a driver needs to know
 lake exe <rulebook> vocabulary --check <file> # fail if that file is out of date
 lake exe <rulebook> run <driver>              # run every scenario against a driver program
