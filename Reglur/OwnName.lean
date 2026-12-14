@@ -53,7 +53,11 @@ is. Two read this way are equal exactly when the SUT's names are. -/
 instance {kind : String} : FromJson (OwnName kind) where
   fromJson?
     | .str text => .ok ⟨text⟩
-    | other => .error s!"expected the name of a {kind}, got {other.compress}"
+    | other =>
+      -- As the rules write it, when a law is held against the rules themselves.
+      match (other.getObjValD "$own").getObjValAs? String "text" with
+      | .ok text => .ok ⟨text⟩
+      | .error _ => .error s!"expected the name of a {kind}, got {other.compress}"
 
 /-- The text, if this piece of JSON is an own name not yet marked. -/
 def ownNameIn (json : Json) : Option String := do

@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net11.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <!-- Where Raun is checked out. The driver is built against its source, not a package. -->
+    <RaunRoot Condition="'$(RaunRoot)' == ''">..\..\..\..\..\raun-admission</RaunRoot>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="$(RaunRoot)\src\Raun\Raun.csproj" />
+    <ProjectReference Include="..\..\..\..\dotnet\Reglur.Driver\Reglur.Driver.csproj" />
+    <ProjectReference Include="..\..\..\..\dotnet\Reglur.Driver.Generator\Reglur.Driver.Generator.csproj"
+                      OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The rulebook's vocabulary. The generator turns it into the Admission.Driver.Rulebook namespace. -->
+    <AdditionalFiles Include="..\..\admission.rulebook.json" />
+  </ItemGroup>
+
+</Project>

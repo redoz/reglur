@@ -1,0 +1,63 @@
+{"types":
+ {"Why":
+  {"choice":
+   [{"name": "cancelled", "fields": []}, {"name": "stopped", "fields": []}]},
+  "Use":
+  {"record":
+   [{"type": {"ref": "Resource"}, "name": "resource"},
+    {"type": {"ref": "Mode"}, "name": "mode"}]},
+  "Returned":
+  {"choice":
+   [{"name": "done", "fields": []}, {"name": "ignored", "fields": []}]},
+  "Resource":
+  {"choice":
+   [{"name": "database", "fields": []},
+    {"name": "catalog", "fields": []},
+    {"name": "mail", "fields": []},
+    {"name": "desk", "fields": []}]},
+  "Notice":
+  {"choice":
+   [{"name": "started", "fields": [{"type": "string", "name": "name"}]},
+    {"name": "finished", "fields": [{"type": "string", "name": "name"}]},
+    {"name": "notRun",
+     "fields":
+     [{"type": "string", "name": "name"},
+      {"type": {"ref": "Why"}, "name": "why"}]},
+    {"name": "runFinished",
+     "fields": [{"type": {"list": "string"}, "name": "lost"}]}]},
+  "Mode":
+  {"choice":
+   [{"name": "shared", "fields": []}, {"name": "exclusive", "fields": []}]},
+  "Loop":
+  {"record":
+   [{"type": "nat", "name": "limit"},
+    {"type": {"list": {"ref": "Candidate"}}, "name": "running"},
+    {"type": {"list": {"ref": "Candidate"}}, "name": "inLine"},
+    {"type": "nat", "name": "startedSoFar"},
+    {"type": "bool", "name": "cancelRequested"},
+    {"type": "bool", "name": "stopRequested"},
+    {"type": "bool", "name": "ended"}]},
+  "Candidate":
+  {"record":
+   [{"type": "string", "name": "name"},
+    {"type": {"list": {"ref": "Use"}}, "name": "uses"}]}},
+ "rulebook": "admission",
+ "returned": {"ref": "Returned"},
+ "reglur": 1,
+ "observers":
+ [{"view": {"ref": "Loop"},
+   "slow": false,
+   "shownAs": "the run loop",
+   "name": "loop"}],
+ "fingerprint": "1590981410661190307",
+ "announced": {"ref": "Notice"},
+ "actions":
+ [{"name": "run",
+   "inputs":
+   [{"type": "nat", "name": "limit"},
+    {"type": {"list": {"ref": "Candidate"}}, "name": "candidates"}]},
+  {"name": "finish", "inputs": [{"type": "string", "name": "name"}]},
+  {"name": "fault", "inputs": [{"type": "string", "name": "name"}]},
+  {"name": "endsCancelled", "inputs": [{"type": "string", "name": "name"}]},
+  {"name": "cancel", "inputs": []},
+  {"name": "stop", "inputs": []}]}

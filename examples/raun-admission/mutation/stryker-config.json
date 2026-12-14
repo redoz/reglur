@@ -1,0 +1,11 @@
+{
+  "stryker-config": {
+    "project": "Raun.csproj",
+    "target-framework": "net11.0",
+    "test-runner": "vstest",
+    "coverage-analysis": "off",
+    "additional-timeout": 120000,
+    "reporters": ["json", "html", "progress"],
+    "thresholds": { "high": 80, "low": 60, "break": 0 }
+  }
+}

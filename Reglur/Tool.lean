@@ -11,6 +11,7 @@ import Reglur.Hold
                    [--run-seconds N] DRIVER [DRIVER ARGUMENTS...]
     <rulebook> reach [--everything] [--models N] [--draws N]
     <rulebook> reach [--tries N] [--places FILE] --with DRIVER [DRIVER ARGUMENTS...]
+    <rulebook> laws
     <rulebook> laws [--only TEXT] DRIVER [DRIVER ARGUMENTS...]
     <rulebook> vocabulary [FILE]
     <rulebook> vocabulary --check FILE
@@ -161,7 +162,9 @@ def usage : String :=
   "  reach [--tries N] --with DRIVER [ARGS]       search the SUT for code no scenario has reached\n" ++
   "                                               (the driver's SUT has to carry probes)\n" ++
   "      --places FILE          write every place reached to FILE, one to a line\n" ++
-  "  laws [--only TEXT] DRIVER [ARGS]             hold the SUT to the laws alone, without comparing answers\n" ++
+  "  laws                                         hold the rules themselves to the laws\n" ++
+  "  laws [--only TEXT] [--step-seconds N] DRIVER [ARGS]\n" ++
+  "                                               hold the SUT to the laws alone, without comparing answers\n" ++
   "  vocabulary [FILE]                            write out what a driver needs to know\n" ++
   "  vocabulary --check FILE                      fail if FILE is not what would be written now"
 
@@ -191,9 +194,21 @@ def Rulebook.main (book : Rulebook Model Action Returned Announced) (args : List
     IO UInt32 := do
   match args with
   | ["list"] => list book
-  | "laws" :: "--only" :: text :: command :: arguments =>
-    holdToLaws book command arguments.toArray (← randomWord) (some text)
-  | "laws" :: command :: arguments => holdToLaws book command arguments.toArray (← randomWord)
+  | ["laws"] => holdRulesToLaws book
+  | "laws" :: rest =>
+    let rec lawOptions (only : Option String) (stepSeconds : Nat) :
+        List String → Option (Option String × Nat × String × List String)
+      | "--only" :: text :: more => lawOptions (some text) stepSeconds more
+      | "--step-seconds" :: count :: more =>
+        count.toNat?.bind fun seconds => lawOptions only seconds more
+      | command :: arguments => some (only, stepSeconds, command, arguments)
+      | [] => none
+    match lawOptions none 60 rest with
+    | some (only, stepSeconds, command, arguments) =>
+      holdToLaws book command arguments.toArray (← randomWord) only { step := stepSeconds * 1000 }
+    | none =>
+      IO.eprintln usage
+      return 2
   | "reach" :: rest =>
     -- With a driver it is the SUT that is searched, and not the rules.
     let rec searchSut (tries : Nat) (places : Option String) (everything : Bool) :

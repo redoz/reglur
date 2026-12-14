@@ -96,6 +96,53 @@ def Rulebook.holdScript (book : Rulebook Model Action Returned Announced) (drive
     before := after
   return (count, none)
 
+/-- Hold the rules themselves to the laws: every script, with what the rules
+give at each step in place of what a SUT shows. A law the rules break is
+either a mistake in the rules or a law that says too much. Returns one line
+for each script that breaks a law. -/
+def Rulebook.rulesBreakLaws (book : Rulebook Model Action Returned Announced) : List String :=
+  book.scripts.filterMap fun script => Id.run do
+    let mut model := book.start
+    let mut before := book.observers.map fun observer => (observer.name, observer.sees model)
+    let mut count := 0
+    for step in script.steps do
+      count := count + 1
+      let mut announced : List Json := []
+      let mut returned := Json.null
+      for action in step.actions do
+        let outcome := book.perform model action
+        model := outcome.model
+        returned := toJson outcome.returned
+        announced := announced ++ outcome.announced.map toJson
+      let after := book.observers.map fun observer => (observer.name, observer.sees model)
+      let seen : Seen :=
+        { action := match step.actions with
+            | [action] => some (toJson action)
+            | _ => none,
+          returned := returned, announced := Json.arr announced.toArray,
+          before := before, after := after }
+      for (title, law) in book.laws do
+        match law seen with
+        | .ok (some false) =>
+          return some s!"\"{script.name}\", step {count} ({book.describeStep step}): the rules break the law \"{title}\""
+        | .error problem =>
+          return some s!"\"{script.name}\", step {count}: the law \"{title}\" could not read the step: {problem}"
+        | .ok _ => pure ()
+      before := after
+    return none
+
+/-- The `laws` command with no driver: hold the rules to the laws. -/
+def Rulebook.holdRulesToLaws (book : Rulebook Model Action Returned Announced) : IO UInt32 := do
+  if book.laws.isEmpty then
+    IO.eprintln "this rulebook states no laws over what can be seen from outside"
+    return 2
+  let broken := book.rulesBreakLaws
+  for line in broken.take 10 do
+    IO.println line
+  IO.println (s!"rulebook \"{book.name}\": {book.laws.length} laws, {book.scripts.length} scenarios, " ++
+    s!"the rules keep every law in {book.scripts.length - broken.length}, and break one in {broken.length}")
+  return if broken.isEmpty then 0 else 1
+
 /-- The `laws` command: every script, held to the laws alone. `only` keeps the
 laws whose title contains the text. -/
 def Rulebook.holdToLaws (book : Rulebook Model Action Returned Announced)
@@ -107,30 +154,56 @@ def Rulebook.holdToLaws (book : Rulebook Model Action Returned Announced)
   if laws.isEmpty then
     IO.eprintln "this rulebook states no laws over what can be seen from outside"
     return 2
-  let driver ← Driver.launch command arguments
-  driver.greet book.fingerprint limits
+  let mut driver ← Driver.launch command arguments
+  try driver.greet book.fingerprint limits
+  catch problem =>
+    driver.dismiss
+    throw problem
   let mut kept := 0
   let mut steps := 0
   let mut broken : Array Broken := #[]
+  -- Scenarios that could not be finished: the driver stopped, or did not answer in time.
+  let mut cutShort : Array String := #[]
   let mut number := 0
   for script in book.scripts do
     number := number + 1
-    let (carriedOut, found) ← book.holdScript driver laws script s!"{word}-L{number}" limits
-    steps := steps + carriedOut
-    match found with
-    | none => kept := kept + 1
-    | some one => broken := broken.push one
-  driver.finished.set true
-  try driver.tell (toJson (Request.stop : Request Action)) catch _ => pure ()
-  let _ ← driver.wait
+    let attempt ← try
+        pure (Except.ok (← book.holdScript driver laws script s!"{word}-L{number}" limits))
+      catch problem => pure (Except.error (toString problem))
+    match attempt with
+    | .ok (carriedOut, found) =>
+      steps := steps + carriedOut
+      match found with
+      | none => kept := kept + 1
+      | some one => broken := broken.push one
+    | .error why =>
+      -- The driver cannot be asked anything more. The next scenario gets a
+      -- new one, unless this keeps happening.
+      cutShort := cutShort.push s!"CUT SHORT  {script.name}\n      {why}"
+      driver.dismiss
+      if cutShort.size ≥ 3 then break
+      driver ← Driver.launch command arguments
+      try driver.greet book.fingerprint limits
+      catch problem =>
+        driver.dismiss
+        throw problem
+  if cutShort.size < 3 then
+    driver.finished.set true
+    try driver.tell (toJson (Request.stop : Request Action)) catch _ => pure ()
+    let _ ← driver.wait
   for one in broken.toList.take 5 do
     IO.println one.describe
     IO.println ""
+  for one in cutShort do
+    IO.println one
+    IO.println ""
   let which := (broken.toList.map (·.law)).eraseDups
+  let unfinished := if cutShort.isEmpty then "" else s!"{cutShort.size} cut short, "
   IO.println (s!"rulebook \"{book.name}\": {laws.length} laws, {book.scripts.length} scenarios, " ++
-    s!"{kept} kept every law, {broken.size} broke one, {steps} steps carried out")
+    s!"{kept} kept every law, {broken.size} broke one, {unfinished}{steps} steps carried out")
   for law in which do
     IO.println s!"  broken: {law}"
-  return if broken.isEmpty then 0 else 1
+  -- A broken law is a verdict. A scenario that could not be finished is not one.
+  return if !broken.isEmpty then 1 else if !cutShort.isEmpty then 2 else 0
 
 end Reglur

@@ -1,0 +1,35 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    One test: the rulebook check, run against the driver that sits in this project's own output
+    folder. Stryker.NET puts the mutated Raun.dll in that folder, so that is the Raun the driver loads.
+    See ..\README.md.
+  -->
+
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+    <!-- Where Raun is checked out. The same property the driver reads. -->
+    <RaunRoot Condition="'$(RaunRoot)' == ''">..\..\..\..\..\raun-admission</RaunRoot>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- This project is outside Raun's tree, so it names its own versions. VSTest, not
+         Microsoft.Testing.Platform: Stryker's VSTest runner is the one that is not a preview. -->
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.12.0" />
+    <PackageReference Include="MSTest.TestAdapter" Version="4.5.3" />
+    <PackageReference Include="MSTest.TestFramework" Version="4.5.3" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The project under test. Stryker requires the test project to reference it. -->
+    <ProjectReference Include="$(RaunRoot)\src\Raun\Raun.csproj" />
+    <!-- The driver. Referenced so that it is built and copied here, beside Raun.dll. -->
+    <ProjectReference Include="..\..\csharp\Admission.Driver\Admission.Driver.csproj" />
+  </ItemGroup>
+
+</Project>

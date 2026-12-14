@@ -1,0 +1,14 @@
+name = "admission"
+version = "0.1.0"
+defaultTargets = ["Admission"]
+
+[[require]]
+name = "reglur"
+path = "../.."
+
+[[lean_lib]]
+name = "Admission"
+
+[[lean_exe]]
+name = "admission"
+root = "Main"

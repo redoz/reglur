@@ -49,6 +49,13 @@ def partsOf (type : Expr) : MetaM (Option (Name × Array Expr)) := do
 for it and for what it is made of where that is missing. -/
 partial def ensureToJson (type : Expr) : StateT (Array Name) CommandElabM Unit := do
   if ← liftTermElabM (hasToJson type) then return
+  -- A list of things, or an optional thing: see to the things first.
+  let inside ← liftTermElabM do
+    let type ← whnfR type
+    type.getAppArgs.filterM fun argument => return (← inferType argument).isSort
+  for argument in inside do
+    ensureToJson argument
+  if ← liftTermElabM (hasToJson type) then return
   let some (name, parts) ← liftTermElabM (partsOf type) | return
   if (← get).contains name then return
   modify (·.push name)

@@ -5,6 +5,10 @@ implements it, and for checking the real one, the system under test (SUT),
 against that description automatically. The descriptions are called rulebooks and are
 written in [Lean](https://lean-lang.org). *Reglur* is Icelandic for "rules".
 
+[Reglur's own rulebook](rulebook/README.md) reads its own entity and
+relationship declarations and checks them against the requirements it
+sets for a well-formed domain.
+
 ## How it works
 
 A rulebook compiles to a command-line program, the **runner**. The runner
@@ -72,6 +76,7 @@ repetition:
 | --- | --- | --- | --- |
 | Vending machine | A coin-operated vending machine, written twice | `examples/vending/` | C#: `csharp/Vending.Driver/`. Rust: `rust/driver/`. Both pass. |
 | Appointments | An HTTP API for booking appointments: searching, booking, cancelling your own, time passing, reminders | `examples/appointments/` | C#, over HTTP: `csharp/Appointments.Driver/`. The API in `csharp/Appointments.Api/` was written from a description in prose, without sight of the rulebook. It passes, on one server that every scenario shares. `run.ps1` does it all. |
+| Raun's admission of scenarios | Which of a test run's scenarios may start, and when: the limit, shared, exclusive and pooled resources, waiting and being let past, faults, cancelling and stopping. `Admission/Laws.lean` proves that those running never clash, never exceed the limit, that nobody waits who would fit, and that only stopping or cancelling keeps a candidate from running | `examples/raun-admission/` | C#, in-process, against Raun's own `RunLoop`: `csharp/Admission.Driver/`. It needs Raun checked out beside this repository, at `..\raun-admission`, or wherever `-p:RaunRoot=` says. Passes, and keeps all 17 laws. |
 | Edit history | SMIRA's undo, redo and history of edits | `examples/history/` | Rust, in `smira/crates/smira-project/examples/edit_history_driver/`. Written by hand for an earlier conversation; it has to be rebuilt on `rust/reglur-driver`. |
 | Contention gate | Raun's admission of scenarios to contended resources | `raun-rulebook/verification/contention-gate/` | C#, `Driver/` in the same folder. Both the rulebook and the driver predate this version of the tool. |
 
@@ -112,6 +117,8 @@ rulebook's folder:
 ```powershell
 lake build                                    # check the scenarios and every proof
 lake exe <rulebook> list                      # show every scenario
+lake exe <rulebook> laws                      # hold the rules to the laws stated over what can be seen
+lake exe <rulebook> laws <driver>             # hold the SUT to those laws, without comparing answers
 lake exe <rulebook> reach                     # find scenarios for what the written ones miss
 lake exe <rulebook> reach --with <driver>     # the same, by what code the SUT says it reached
 lake exe <rulebook> vocabulary <file>         # write out what a driver needs to know

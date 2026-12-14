@@ -1,4 +1,7 @@
 import Reglur.Outcome
+import Reglur.Domain
+import Reglur.Lifecycle
+import Reglur.DomainLaws
 import Reglur.Gen
 import Reglur.Script
 import Reglur.Observer

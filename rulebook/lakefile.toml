@@ -1,0 +1,31 @@
+name = "reglur-spec"
+defaultTargets = ["spec", "subject", "shop", "shopDriver"]
+
+[[require]]
+name = "reglur"
+path = ".."
+
+[[lean_lib]]
+name = "ReglurSpec"
+
+[[lean_lib]]
+name = "Fixtures"
+
+[[lean_lib]]
+name = "DriverProtocol"
+
+[[lean_exe]]
+name = "spec"
+root = "Main"
+
+[[lean_exe]]
+name = "subject"
+root = "Driver"
+
+[[lean_exe]]
+name = "shop"
+root = "Fixtures.Shop"
+
+[[lean_exe]]
+name = "shopDriver"
+root = "Fixtures.Shop.Driver"

@@ -6,3 +6,7 @@ import ReglurTests.Together
 import ReglurTests.Limits
 import ReglurTests.OwnNames
 import ReglurTests.Reach
+import ReglurTests.Domain
+import ReglurTests.Cardinality
+import ReglurTests.Lifecycle
+import ReglurTests.DomainLaws

@@ -53,7 +53,11 @@ This is for laws held against the SUT; it does not give the rules' count. -/
 instance {kind : String} : FromJson (Handle kind) where
   fromJson?
     | .str name => .ok ⟨(hash name).toNat⟩
-    | other => .error s!"expected the SUT's name for a {kind}, got {other.compress}"
+    | other =>
+      -- As the rules write it, when a law is held against the rules themselves.
+      match (other.getObjValD "$handle").getObjValAs? Nat "index" with
+      | .ok index => .ok ⟨index⟩
+      | .error _ => .error s!"expected the SUT's name for a {kind}, got {other.compress}"
 
 /-- The kind and index, if this piece of JSON is a handle not yet translated. -/
 def handleIn (json : Json) : Option (String × Nat) := do
