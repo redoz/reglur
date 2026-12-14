@@ -1,4 +1,4 @@
-import ReglurSpec.Domain
+import ReglurSpec.Chapters
 
 namespace ReglurSpec
 

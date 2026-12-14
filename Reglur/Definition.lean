@@ -2,6 +2,7 @@ import Reglur.Outcome
 import Reglur.Gen
 import Reglur.Scenario
 import Reglur.Seen
+import Reglur.Chapters
 
 /-!
 # A rulebook
@@ -22,6 +23,8 @@ implements it. The real system is the system under test, or SUT. The author supp
 structure Rulebook (Model Action Returned Announced : Type) where
   /-- Shown in reports, and used to name the files the tool writes. -/
   name : String
+  /-- Organisation only. Chapters do not select or order executable laws. -/
+  chapters : List Chapter := []
   /-- The model every scenario starts from. Each scenario has its own, and
   nothing of it is shared. -/
   start : Model
@@ -52,6 +55,10 @@ structure Rulebook (Model Action Returned Announced : Type) where
   vocabulary : Option String := none
 
 variable {Model Action Returned Announced : Type}
+
+def Rulebook.ownerOf (book : Rulebook Model Action Returned Announced) (decl : Lean.Name) :
+    Option Lean.Name :=
+  Chapter.ownerOf book.chapters decl
 
 def Rulebook.randomActions (book : Rulebook Model Action Returned Announced)
     (pick : Model → Gen Action) : Nat → Model → Gen (List Action)

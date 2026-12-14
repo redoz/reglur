@@ -42,6 +42,10 @@ declare_actions
 
 open Reglur.Scenario
 
+namespace Validation
+chapter "Domain validation" where
+  description := "Which entity and relationship declarations are well formed?"
+
 @[scenario "Reglur's own domain satisfies the requirements it sets for every domain"]
 def selfValidation : Scenario Unit := do
   let accepted ← validate ourDomain
@@ -52,6 +56,9 @@ def missingField : Scenario Unit := do
   let broken := ourDomain.entities.map fun e => { e with identity := "missing" }
   let accepted ← validate { ourDomain with entities := broken }
   expect accepted = false
+
+namespace Relationships
+chapter "Relationships"
 
 @[scenario "a relationship cannot refer to an undeclared entity"]
 def missingTarget : Scenario Unit := do
@@ -68,28 +75,28 @@ def conflictingBounds : Scenario Unit := do
   let inverted ← validate { ourDomain with relationships := change 2 }
   expect inverted = false
 
+end Relationships
+end Validation
+
 @[scenario "declaration order does not matter"]
 def reordered : Scenario Unit := do
   let accepted ← validate { entities := ourDomain.entities.reverse,
                              relationships := ourDomain.relationships.reverse }
   expect accepted = true
 
+namespace Validation
+
 @[scenario "two entity declarations cannot share a name"]
 def repeatedEntity : Scenario Unit := do
   let accepted ← validate { ourDomain with entities := ourDomain.entities ++ ourDomain.entities }
   expect accepted = false
 
+namespace Relationships
+
 @[scenario "two relationship declarations cannot share a name"]
 def repeatedRelationship : Scenario Unit := do
   let accepted ← validate { ourDomain with relationships :=
     ourDomain.relationships ++ ourDomain.relationships }
-  expect accepted = false
-
-@[scenario "a relationship needs its source even if it allows zero matches"]
-def missingSource : Scenario Unit := do
-  let broken := ourDomain.relationships.map fun r =>
-    { r with source := "Unknown", perSource := ⟨0, none⟩ }
-  let accepted ← validate { ourDomain with relationships := broken }
   expect accepted = false
 
 @[scenario "bounds at the target end must be possible too"]
@@ -98,4 +105,6 @@ def conflictingTarget : Scenario Unit := do
   let accepted ← validate { ourDomain with relationships := broken }
   expect accepted = false
 
+end Relationships
+end Validation
 end ReglurSpec

@@ -10,3 +10,5 @@ import ReglurTests.Domain
 import ReglurTests.Cardinality
 import ReglurTests.Lifecycle
 import ReglurTests.DomainLaws
+import ReglurTests.Chapters
+import ReglurTests.Rules

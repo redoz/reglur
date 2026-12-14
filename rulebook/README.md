@@ -27,7 +27,13 @@ one entity. Those references are themselves two Reglur relationships,
    The build also checks that the domain at the end of the book is still
    the one exercised by the scenarios.
 
-This first chapter covers the shape of declarations. It does not prove
+The [composition chapter](ReglurSpec/Chapters.lean) checks that the actual
+table of contents has every declared chapter in scope, with its original
+title and nearest enclosing parent, exactly once. The [decision examples](ReglurSpec/Decisions.lean)
+exercise contradictory and incomplete requirements. The book also checks ownership across files and ordinary
+helper namespaces. Run `lake exe spec chapters` to see the hierarchy.
+
+These checks cover the shape of declarations. They do not prove
 the validator correct for every possible input, or inspect the bodies of
 rules, laws or proofs. The [direct Lean tests](../tests/ReglurTests/) still
 check the compiler's treatment of actual Lean source, including diagnostics.

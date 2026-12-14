@@ -1,4 +1,5 @@
 import ReglurSpec.Validation
+import ReglurSpec.Decisions
 
 namespace ReglurSpec
 
@@ -24,8 +25,40 @@ def laws : List Reglur.Law := [
     !decide book.wellFormed || accepted
 ]
 
+namespace Validation.Relationships.Endpoints
+
+open Reglur.Scenario
+
+@[scenario "a relationship needs its source even if it allows zero matches"]
+def missingSource : Scenario Unit := do
+  let broken := ourDomain.relationships.map fun r =>
+    { r with source := "Unknown", perSource := ⟨0, none⟩ }
+  let accepted ← validate { ourDomain with relationships := broken }
+  expect accepted = false
+
+end Validation.Relationships.Endpoints
+
+def assembly : Composition.Assembly :=
+  ⟨`ReglurSpec, Composition.describe declared_chapters%⟩
+
 declare_rulebook "Reglur" where
   laws := laws
+
+-- A chapter is a place to find a requirement, not a filter on its behaviour.
+#guard rulebook.chapters.map (·.title) ==
+  ["Rulebook composition", "Combining rules", "Domain validation", "Relationships"]
+def contents := Composition.describe rulebook.chapters
+#guard Composition.assemblyRules.permits assembly contents
+#guard Composition.assemblyRules.permits assembly contents.reverse
+#guard !Composition.assemblyRules.permits assembly contents.tail
+#guard !Composition.assemblyRules.permits assembly (contents ++ contents)
+#guard !Composition.assemblyRules.permits assembly (contents.map fun c => { c with parent := none })
+#guard !Composition.assemblyRules.permits assembly (contents.map fun c => { c with title := "Changed" })
+#guard !Composition.assemblyRules.permits assembly (⟨`ReglurSpec.Extra, none, "Extra"⟩ :: contents)
+#guard rulebook.ownerOf ``Validation.missingField == some `ReglurSpec.Validation
+#guard rulebook.ownerOf ``Validation.Relationships.Endpoints.missingSource ==
+  some `ReglurSpec.Validation.Relationships
+#guard rulebook.ownerOf ``reordered == none
 
 -- Check the final namespace, including declarations added after the examples.
 example : (describe_domain% ReglurSpec) = ourDomain := by decide

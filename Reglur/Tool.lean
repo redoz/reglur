@@ -7,6 +7,7 @@ import Reglur.Hold
 # The command line every rulebook gets
 
     <rulebook> list
+    <rulebook> chapters
     <rulebook> run [--only TEXT] [--jobs N] [--step-seconds N] [--scenario-seconds N]
                    [--run-seconds N] DRIVER [DRIVER ARGUMENTS...]
     <rulebook> reach [--everything] [--models N] [--draws N]
@@ -66,6 +67,18 @@ def Rulebook.rulesMeetScenarios (book : Rulebook Model Action Returned Announced
   for problem in book.problems do
     IO.eprintln s!"{problem}\n"
   return book.problems.isEmpty
+
+def Rulebook.showChapters (book : Rulebook Model Action Returned Announced) : IO UInt32 := do
+  IO.println book.name
+  for c in book.chapters do
+    let depth := (book.chapters.filter fun parent =>
+      parent.name != c.name && parent.name.isPrefixOf c.name).length
+    let indent := "".pushn ' ' (2 * (depth + 1))
+    IO.println s!"{indent}{c.title} ({c.name})"
+    unless c.description.isEmpty do IO.println s!"{indent}  {c.description}"
+    unless c.references.isEmpty do
+      IO.println s!"{indent}  references: {String.intercalate ", " (c.references.map toString)}"
+  return 0
 
 def Rulebook.list (book : Rulebook Model Action Returned Announced) : IO UInt32 := do
   for script in book.scripts do
@@ -153,6 +166,7 @@ def Rulebook.checkVocabulary (book : Rulebook Model Action Returned Announced)
 def usage : String :=
   "usage:\n" ++
   "  list                                         show every scenario\n" ++
+  "  chapters                                     show the chapter hierarchy and references\n" ++
   "  run [--only TEXT] [--jobs N] DRIVER [ARGS]   run the scenarios against a driver program\n" ++
   "      --step-seconds N       stop waiting for one step after N seconds (60)\n" ++
   "      --scenario-seconds N   stop one scenario after N seconds (600)\n" ++
@@ -194,6 +208,7 @@ def Rulebook.main (book : Rulebook Model Action Returned Announced) (args : List
     IO UInt32 := do
   match args with
   | ["list"] => list book
+  | ["chapters"] => showChapters book
   | ["laws"] => holdRulesToLaws book
   | "laws" :: rest =>
     let rec lawOptions (only : Option String) (stepSeconds : Nat) :

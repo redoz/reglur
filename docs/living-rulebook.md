@@ -254,10 +254,13 @@ The following work connects those pieces to the living rulebook.
    also describes entity and relationship declarations as data. The book
    reads its own declarations from Lean and checks the same requirements
    against them. Extend this description as the book grows.
-3. **Chapters and subchapters.** Record ownership and applicability across
-   namespaces. Try a global rule and a law owned by one chapter that
-   constrains another.
-4. **Declarative rules and laws.** Write the transfer chapter end to end.
+3. **Chapters and subchapters, first version implemented.** [Chapters](chapters.md)
+   record ownership and direct references across namespaces. Applicability
+   still belongs to the rules and laws themselves. Try a global rule and a
+   law owned by one chapter that constrains another.
+4. **Declarative rules and laws.** [The first implementation](declarative-rules.md)
+   checks the table of contents against requirements on the assembled book.
+   Next, write the transfer chapter end to end.
    Include success, refusal, invariants, changes and promises about histories.
 5. **Readable syntax.** Add shorthand over the annotated definitions once we
    know what they mean. Test whether a reader can challenge a requirement

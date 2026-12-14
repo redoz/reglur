@@ -5,6 +5,10 @@ person who writes the rulebook and then as the person who writes a driver.
 Every snippet is from the files there, and every piece of output was copied
 from a real run.
 
+For organising a larger book across files, see [Chapters](chapters.md).
+For describing which answers an operation may give, see
+[Declarative rules](declarative-rules.md).
+
 ## The author's side, in Lean
 
 ### 1. The model
