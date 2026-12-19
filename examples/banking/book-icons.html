@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Reglur · Book marks</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;color:#172e35;background:#fcfcf8;font:15px/1.5 "Segoe UI",sans-serif}
+header{background:#123a3c;color:white;position:sticky;top:0;z-index:1}
+.bar,main{max-width:970px;margin:auto;padding:0 5%}
+.bar{height:66px;display:flex;align-items:center;gap:11px;font:bold 25px Georgia,serif;letter-spacing:-.7px}
+.bar small{border-left:1px solid #577675;padding-left:16px;margin-left:6px;color:#dcf2eb;font:500 14px "Segoe UI",sans-serif;letter-spacing:.2px}
+svg{fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;color:#93e5c1;width:36px;height:36px}
+h1{font:normal 38px Georgia,serif;letter-spacing:-1px;margin:32px 0 6px}
+p{margin:0 0 24px;color:#51676d}
+section{display:grid;grid-template-columns:repeat(3,1fr);gap:18px}
+button{cursor:pointer;background:white;font:inherit;color:inherit;padding:0;border-radius:12px;border:1px solid #cedbd7;overflow:hidden}
+button:hover{border-color:#086e61}
+button[aria-pressed=true]{outline:3px solid #159475;outline-offset:3px}
+.sample{height:136px;display:flex;align-items:center;justify-content:center;gap:22px;background:#123a3c}
+.sample svg:first-child{width:80px;height:80px}
+.sample svg:last-child{width:24px;height:24px}
+.label{display:flex;align-items:center;gap:10px;padding:12px 15px;text-align:left;font-weight:600}
+.label b{color:#086e61;font-size:13px}
+button[aria-pressed=true] .label:after{content:"✓";margin-left:auto;color:#086e61}
+main{padding-bottom:36px}
+@media(max-width:750px){section{grid-template-columns:repeat(2,1fr)}}
+@media(max-width:470px){section{gap:12px}.sample{gap:8px;height:108px}.sample svg:first-child{width:60px;height:60px}.label{font-size:13px;padding:10px;gap:5px}}
+</style>
+<header><div class="bar"><svg aria-hidden="true"><use id="preview" href="#A"/></svg>Reglur<small>Living rulebook</small></div></header>
+<main>
+<h1>Six book marks</h1>
+<p>Choose a design to preview it in the header. Each is shown enlarged and at 24 pixels.</p>
+<svg style="position:absolute;width:0;height:0" aria-hidden="true">
+  <defs>
+    <path id="rune" d="M-4 7V-7l8 5-8 4 8 5" stroke-width="2.4" stroke-linejoin="miter" stroke-linecap="square"/>
+    <symbol id="A" viewBox="0 0 40 40">
+      <path d="M7 33V7a4 4 0 0 1 4-4h22v26H11a4 4 0 0 0 0 8h22M31 29v8"/>
+      <use href="#rune" x="20" y="16"/>
+    </symbol>
+    <symbol id="B" viewBox="0 0 40 40">
+      <rect x="6" y="3" width="28" height="34" rx="3"/>
+      <path d="M12 4v32"/>
+      <use href="#rune" x="23" y="20"/>
+    </symbol>
+    <symbol id="C" viewBox="0 0 40 40">
+      <path d="M20 10Q12 5 2 7v25q10-2 18 3 8-5 18-3V7q-10-2-18 3v25"/>
+      <use href="#rune" x="11" y="19"/>
+      <path d="m25 15 8-2m-8 8 8-2m-8 8 5-1.3"/>
+    </symbol>
+    <symbol id="D" viewBox="0 0 40 40">
+      <path d="M6 31V10l4-3 23-5v28l-23 6-4-5Zm0 0 23-6 4 5m-4-5V4"/>
+      <use href="#rune" transform="translate(18 17) skewY(-14) scale(.93)"/>
+    </symbol>
+    <symbol id="E" viewBox="0 0 40 40">
+      <path d="M6 33V8q0-4 4-4h23v26H10a3 3 0 0 0 0 6h12m10 0h1"/>
+      <path d="M24 30v8l3.5-2.5L31 38v-8" fill="currentColor" stroke-width="1"/>
+      <use href="#rune" x="19.5" y="17"/>
+    </symbol>
+    <symbol id="F" viewBox="0 0 40 40">
+      <path d="M6 33V8a5 5 0 0 1 5-5h22v26H11a5 5 0 0 0-5 4Z" fill="currentColor"/>
+      <path d="M6 32q0 5 5 5h22m-2-7v6"/>
+      <use href="#rune" x="20" y="16" stroke="#123a3c"/>
+    </symbol>
+  </defs>
+</svg>
+<section aria-label="Book styles"></section>
+</main>
+<script>
+const styles = ['Classic','Clothbound','Open pages','Perspective','Bookmark','Solid cover'];
+const grid = document.querySelector('section');
+styles.forEach((name,index)=>{
+  const id = 'ABCDEF'[index];
+  const icon = `<svg aria-hidden="true"><use href="#${id}"/></svg>`;
+  const button = document.createElement('button');
+  button.innerHTML = `<span class="sample">${icon}${icon}</span><span class="label"><b>${id}</b>${name}</span>`;
+  button.setAttribute('aria-pressed',index===0);
+  button.onclick = ()=>{
+    grid.querySelector('[aria-pressed=true]').setAttribute('aria-pressed',false);
+    button.setAttribute('aria-pressed',true);
+    document.getElementById('preview').setAttribute('href','#'+id);
+  };
+  grid.append(button);
+});
+</script>
+</html>

@@ -1,0 +1,106 @@
+import ReglurTests.Fixtures
+import ReglurTests.Chapters
+
+namespace ReglurTests.Report
+
+open Lean
+
+private def entries (text : String) : Array Json :=
+  ((Json.parse text).bind Json.getArr?).toOption.getD #[]
+
+private def catalog := entries Fixtures.rulebook.catalog
+
+-- A fixture is part of the story, not part of the public action list.
+#guard (catalog.filter (fun x => x.getObjValD "kind" == .str "action")).map
+  (·.getObjValD "title") == #[.str "withdraw"]
+#guard catalog.any fun x => x.getObjValD "kind" == .str "transition" &&
+  x.getObjValD "name" == .str "neverIncreases"
+#guard (entries Book.rulebook.catalog).any fun x =>
+  x.getObjValD "key" == .str "number" && x.getObjValD "chapter" == .str "ReglurTests.Book.Accounts"
+
+private def unsafeTitle := "</script><p>not markup</p>"
+private def report := { Fixtures.rulebook with name := unsafeTitle }.report
+#guard report.toOption.any fun html => !html.contains unsafeTitle &&
+  html.contains "\\u003c/script>" && html.contains "setup: an account with 100"
+#guard !{ Fixtures.rulebook with scenarios := [("mixed", Fixtures.concurrentSetup)] }.report.isOk
+
+-- A second change must prevent the report from claiming that other fields
+-- stayed the same. An extra obligation must not disappear either.
+@[entity code]
+structure Ticket where
+  code : Nat
+  priority : Nat
+  owner : Nat
+
+@[domain]
+structure Queue where
+  tickets : List Ticket
+
+structure Request where
+  before : Queue
+  code : Nat
+  priority : Nat
+  accepted : Bool
+
+def Request.result (r : Request) : Queue :=
+  if r.accepted then
+    { r.before with tickets := r.before.tickets.map fun t =>
+      if t.code = r.code then { t with priority := r.priority } else t }
+  else r.before
+
+def Request.alsoReassign (r : Request) : Queue :=
+  if r.accepted then
+    { r.before with tickets := r.before.tickets.map fun t =>
+      if t.code = r.code then { t with priority := r.priority, owner := 0 } else t }
+  else r.before
+
+@[rule "Update the priority"]
+def reprioritise (r : Request) (effect : Reglur.Effect Queue Bool) := effect.after = r.result
+def reassign (r : Request) (effect : Reglur.Effect Queue Bool) := effect.after = r.alsoReassign
+def extra (r : Request) (effect : Reglur.Effect Queue Bool) := effect.after = r.result ∧ effect.returned = true
+
+def Queue.ticket (q : Queue) (code : Nat) := q.tickets.find? (·.code == code)
+
+structure Merge where
+  before : Queue
+  source : Nat
+  destination : Nat
+
+inductive Reply where
+  | unknown | sameTicket | lowerPriority | merged
+
+def Merge.refusal (r : Merge) : Option Reply :=
+  match r.before.ticket r.source, r.before.ticket r.destination with
+  | some a, some b =>
+    if r.source = r.destination then some .sameTicket
+    else if a.priority < b.priority then some .lowerPriority
+    else none
+  | _, _ => some .unknown
+
+@[rule "Give the first applicable reason"]
+def mergeDecision (r : Merge) (effect : Reglur.Effect Queue Reply) :=
+  effect.returned = r.refusal.getD .merged
+
+run_meta do
+  let data ← Reglur.Sugar.catalogFor `ReglurTests.Report [] #[] #[]
+  let helpers := (data.getArr?.toOption.getD #[]).filter (·.getObjValD "kind" == .str "definition")
+  let ids := helpers.map (·.getObjValD "id")
+  for name in [``Request.result, ``Merge.refusal, ``Queue.ticket] do
+    unless ids.count (.str name.toString) == 1 do throwError "expected one definition of {name}"
+  for name in [``Request.alsoReassign, ``Queue.tickets, ``Ticket.code] do
+    if ids.contains (.str name.toString) then throwError "unexpected helper {name}"
+  let read : Name → MetaM (Option Reglur.Reading.Clauses) := fun name => do
+    Reglur.Reading.describe "rule" (← getConstInfo name).value?.get!
+  let some [yes, no] ← read ``reprioritise | throwError "expected both branches of a ticket update"
+  unless yes.requirements.any (·.contains "requested priority") &&
+      no.requirements == ["The queue must stay the same."] do
+    throwError "the reading lost the changed field or the unchanged branch"
+  for name in [``reassign, ``extra] do
+    unless (← read name).isNone do throwError "partial reading of {name}"
+  let some [table] ← read ``mergeDecision | throwError "missing decision table"
+  unless table.decisions.map (·.response) == ["“Unknown”", "“Same ticket”", "“Lower priority”", "“Merged”"] do
+    throwError "the table lost the refusal priority or the default response"
+  unless table.decisions.any (·.condition == "The source ticket priority is less than the destination ticket priority") do
+    throwError "the table must distinguish the two tickets"
+
+end ReglurTests.Report

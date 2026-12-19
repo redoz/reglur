@@ -2,12 +2,14 @@ import Reglur.Runner
 import Reglur.Reach
 import Reglur.Explore
 import Reglur.Hold
+import Reglur.Report
 
 /-!
 # The command line every rulebook gets
 
     <rulebook> list
     <rulebook> chapters
+    <rulebook> report FILE
     <rulebook> run [--only TEXT] [--jobs N] [--step-seconds N] [--scenario-seconds N]
                    [--run-seconds N] DRIVER [DRIVER ARGUMENTS...]
     <rulebook> reach [--everything] [--models N] [--draws N]
@@ -167,6 +169,7 @@ def usage : String :=
   "usage:\n" ++
   "  list                                         show every scenario\n" ++
   "  chapters                                     show the chapter hierarchy and references\n" ++
+  "  report FILE                                  write a self-contained HTML rulebook\n" ++
   "  run [--only TEXT] [--jobs N] DRIVER [ARGS]   run the scenarios against a driver program\n" ++
   "      --step-seconds N       stop waiting for one step after N seconds (60)\n" ++
   "      --scenario-seconds N   stop one scenario after N seconds (600)\n" ++
@@ -209,6 +212,14 @@ def Rulebook.main (book : Rulebook Model Action Returned Announced) (args : List
   match args with
   | ["list"] => list book
   | ["chapters"] => showChapters book
+  | ["report", file] =>
+    match book.report with
+    | .error problem =>
+      IO.eprintln problem
+      return 1
+    | .ok html =>
+      IO.FS.writeFile file html
+      return 0
   | ["laws"] => holdRulesToLaws book
   | "laws" :: rest =>
     let rec lawOptions (only : Option String) (stepSeconds : Nat) :

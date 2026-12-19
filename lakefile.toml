@@ -1,6 +1,17 @@
 name = "reglur"
-version = "0.1.0"
+version = "0.1.3-dev"
 defaultTargets = ["Reglur"]
+
+[[input_file]]
+name = "reportTemplate"
+path = "Reglur/Report.html"
+text = true
+
+[[input_file]]
+name = "packageMetadata"
+path = "lakefile.toml"
+text = true
 
 [[lean_lib]]
 name = "Reglur"
+needs = ["reportTemplate", "packageMetadata"]
