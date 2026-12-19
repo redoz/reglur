@@ -673,14 +673,17 @@ function clause(c) {
   return heading + lines + table;
 }
 function claim(x) {
+  const sample = x.description?.match(/^([\s\S]*?)\n\n```(lean|json)\n([\s\S]*?)\n```$/);
+  const note = sample ? sample[1] : x.description;
+  const codeSample = sample ? `<pre>${sample[2]==='lean' ? highlightLean(sample[3],[],[]) : highlightJsonText(sample[3])}</pre>` : '';
   const tag = x.kind==='rule' ? '' : `<span class="tag">${x.kind==='invariant'?'At every observation':'Before and after'}</span>`;
   const lean = leanBlock(x,[definitionIndex.get(x.id)]);
   const content = x.reading ? `<div class="reading">${x.reading.map(clause).join('')}</div>
     <details class="formal"><summary>View Lean statement</summary>${lean}</details>` : lean;
   const {code} = requirements.get(x.id);
   return `<details id="${code}" class="claim"><summary>${tag}<span class="serial">${code}</span>
-    <span>${escapeText(x.title)}${x.description ? `<p>${escapeText(x.description)}</p>`:''}</span></summary>
-    <div class="inside">${content}${evidenceFor(x.id)}</div></details>`;
+    <span>${escapeText(x.title)}${note ? `<p>${escapeText(note)}</p>`:''}</span></summary>
+    <div class="inside">${codeSample}${content}${evidenceFor(x.id)}</div></details>`;
 }
 function actionLine(step,index) {
   const input = name => `<em>{${words(name)}}</em>`;
@@ -821,7 +824,10 @@ function tracks(views) {
   return columns;
 }
 function highlightJson(input) {
-  const json = escapeText(JSON.stringify(input,null,2));
+  return highlightJsonText(JSON.stringify(input,null,2));
+}
+function highlightJsonText(source) {
+  const json = escapeText(source);
   return json.replace(/"(?:\\.|[^"\\])*"|-?\d+(?:\.\d+)?(?:e[+-]?\d+)?|true|false|null/g,
     (token,index)=>{
       const kind = token.startsWith('"') ? (json[index+token.length]===':' ? 'field' : 'literal')

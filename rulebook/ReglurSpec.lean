@@ -4,6 +4,14 @@ import ReglurSpec.Laws
 import ReglurSpec.Evidence
 import ReglurSpec.Edition
 import ReglurSpec.Behaviour
+import ReglurSpec.Vocabulary
+import ReglurSpec.Snapshots
+import ReglurSpec.Commands
+import ReglurSpec.Search
+import ReglurSpec.Language
+import ReglurSpec.Concurrency
+import ReglurSpec.Lockers
+import ReglurSpec.Worked
 
 namespace ReglurSpec
 
@@ -78,10 +86,11 @@ private def published (catalog : Array Json) (name : Name) : Evidence.Links :=
 
 -- A chapter is a place to find a requirement, not a filter on its behaviour.
 #guard rulebook.chapters.map (·.title) ==
-  ["Writing a rulebook", "Actions, rules and laws", "Rulebook composition", "Combining rules", "Evidence",
-   "Running a script", "Exploring behaviour", "The reading edition and the driver", "From scenario to script",
-   "Domain validation", "Taking actions together", "Names and identities",
-   "What counts as agreement", "Relationships"]
+  ["Writing a rulebook", "Actions, rules and laws", "Using a rulebook", "Rulebook composition", "Combining rules", "Evidence",
+   "Running a script", "Exploring behaviour", "Talking to a driver", "The reading edition and the driver", "From scenario to script",
+   "Domain validation", "A complete example", "Taking actions together", "Names and identities",
+    "What counts as agreement", "Generating a driver", "Reading checked statements",
+    "Lifecycles", "Relationships", "Laws derived from a domain"]
 def contents := Composition.describe rulebook.chapters
 #guard (Composition.checkAssembly assembly.inScope contents).toOption == some []
 #guard (Composition.checkAssembly assembly.inScope (contents ++ contents)).toOption ==

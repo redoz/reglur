@@ -3,7 +3,7 @@ import ReglurSpec.Domain
 namespace ReglurSpec.Composition
 
 chapter "Rulebook composition" where
-  description := "A chapter belongs to the book that contains its namespace. Its parent is the closest enclosing chapter."
+  description := "Write chapter \"Title\" inside a namespace, optionally followed by where description := \"...\". Declare it once. Reopen its namespace in other files to add material. Lean imports determine what is available. The qualified namespace identifies the chapter, not its title or source file."
 
 @[entity name]
 structure ChapterDefinition where
@@ -35,6 +35,19 @@ abbrev Contents := List ChapterDefinition
 
 def Assembly.inScope (input : Assembly) : Contents :=
   input.declared.filter fun c => input.root != c.name && input.root.isPrefixOf c.name
+
+/-- A declaration at book level is shared. A helper namespace does not create a chapter. Ownership affects where an item appears, never whether a requirement applies. -/
+@[rule "Assign each declaration to its nearest enclosing chapter, or to the whole book if there is none"]
+def ownership (input : Contents × Lean.Name) (owner : Option Lean.Name) : Prop :=
+  let candidates := (input.1.map (·.name)).filter fun n => n != input.2 && n.isPrefixOf input.2
+  match owner with
+  | none => candidates = []
+  | some name => name ∈ candidates ∧ ∀ ancestor ∈ candidates, ancestor.isPrefixOf name
+
+/-- Inspect the direct Lean references of actions, observers, scenarios, domain declarations (including constructors), rules and laws. Map the referenced declarations to their owners. Do not follow references transitively. -/
+@[rule "List distinct references to other chapters in Lean name order. Omit shared and same-chapter references."]
+def references (input : Lean.Name × List (Option Lean.Name)) (listed : List Lean.Name) : Prop :=
+  listed = ((input.2.filterMap id).filter (· != input.1)).eraseDups.mergeSort Lean.Name.lt
 
 @[transition "Assembly preserves every declared chapter title"]
 def preservesTitles (before after : Contents) : Prop :=

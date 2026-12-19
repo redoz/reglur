@@ -112,8 +112,9 @@ def responses (prediction : Prediction) (report : Report) : Prop :=
 def announcements (prediction : Prediction) (report : Report) : Prop :=
   ∀ supplied ∈ report.announcements.toList, supplied = prediction.announcements
 
-@[rule "Every requested observer must report the predicted value. Do not accept an unrequested observer."]
+@[rule "Require exactly one sighting per requested observer, with its predicted value. Reject other observers."]
 def observations (prediction : Prediction) (report : Report) : Prop :=
+  (report.observations.map (·.observer)).Nodup ∧
   (∀ view ∈ prediction.observations, view ∈ report.observations) ∧
   (∀ view ∈ report.observations, view ∈ prediction.observations)
 
@@ -171,7 +172,7 @@ deriving DecidableEq
 def distinct (bindings : List Binding) : Prop :=
   ∀ a ∈ bindings, ∀ b ∈ bindings, a.kind = b.kind → (a.handle = b.handle ↔ a.name = b.name)
 
-@[transition "Once the system names a handle, keep that binding for the rest of the run"]
+@[transition "Once the system names a handle, keep that binding for the rest of the script"]
 def retained (before after : List Binding) : Prop :=
   ∀ binding ∈ before, binding ∈ after
 

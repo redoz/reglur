@@ -60,7 +60,9 @@ def Rulebook.holdScript (book : Rulebook Model Action Returned Announced) (drive
         { deadline with due := deadline.due + limits.grace } with
     | .ok answer => pure answer
     | .error why => throw (IO.userError why)
-  let _ ← ask (toJson (Request.start script.name run : Request Action))
+  let started ← ask (toJson (Request.start script.name run : Request Action))
+  unless sameJson started (.str "started") do
+    throw (IO.userError s!"expected \"started\" from the driver, got {started.compress}")
   let mut possibility : Possibility Model := { model := book.start, names := [] }
   -- A scenario starts from nothing, so what the observers show at the start
   -- is what they show of a fresh model.
@@ -75,28 +77,24 @@ def Rulebook.holdScript (book : Rulebook Model Action Returned Announced) (drive
     let sent := possibility.names.fill Names.neverNamed request
     let answer ← ask sent
     let key := if several then "performedTogether" else "performed"
-    let performed := answer.getObjValD key
-    let after := ((performed.getObjValD "sightings").getArr?.toOption.getD #[]).toList.filterMap
-      fun sighting => do
-        let observer ← (sighting.getObjValAs? String "observer").toOption
-        return (observer, sighting.getObjValD "view")
     -- The rules are followed along only to know the SUT's names for things.
     let sightings := (book.observers.filter fun o => step.thorough || !o.slow).map fun observer =>
       (observer.name, markOwnNames run (observer.sees model))
     let setup := step.actions.any book.isFixture
-    let checked := checkAnswer possibility.names returned announced sightings answer key
+    let groupSize := if several then some step.actions.length else none
+    let report ← IO.ofExcept (readReport (sightings.map Prod.fst) answer key groupSize)
+    let after := report.sightings
+    let checked := compareReport possibility.names returned announced sightings report
     if setup then checkSetup (book.describeStep step) checked
-    let names := match checked with
-      | .ok (learned, _) => learned
-      | .error _ => possibility.names
+    let (names, _) ← IO.ofExcept checked
     possibility := { model := model, names := names }
     if setup then
       before := after
       continue
     let seen : Seen :=
       { action := if several then none else (sent.getObjValD "perform").getObjVal? "action" |>.toOption,
-        returned := performed.getObjValD "returned",
-        announced := performed.getObjValD "announced",
+        returned := report.returned,
+        announced := report.announced,
         before := before, after := after }
     for ⟨title, law, _⟩ in laws do
       match law seen with
@@ -122,11 +120,11 @@ def Rulebook.rulesBreakLaws (book : Rulebook Model Action Returned Announced) : 
     for step in script.steps do
       count := count + 1
       let mut announced : List Json := []
-      let mut returned := Json.null
+      let mut responses := #[]
       for action in step.actions do
         let outcome := book.perform model action
         model := outcome.model
-        returned := toJson outcome.returned
+        responses := responses.push (toJson outcome.returned)
         announced := announced ++ outcome.announced.map toJson
       let after := book.observers.map fun observer => (observer.name, observer.sees model)
       if step.actions.any book.isFixture then
@@ -136,7 +134,8 @@ def Rulebook.rulesBreakLaws (book : Rulebook Model Action Returned Announced) : 
         { action := match step.actions with
             | [action] => some (toJson action)
             | _ => none,
-          returned := returned, announced := Json.arr announced.toArray,
+          returned := if let #[single] := responses then single else Json.arr responses,
+          announced := Json.arr announced.toArray,
           before := before, after := after }
       for ⟨title, law, _⟩ in book.laws do
         match law seen with

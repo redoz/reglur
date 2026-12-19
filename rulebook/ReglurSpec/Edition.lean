@@ -1,4 +1,6 @@
 import ReglurSpec.Validation
+import ReglurSpec.Vocabulary
+import ReglurSpec.Reading
 
 /-! Read back what Reglur made. The definitions of a book, a recording
 and a publication live in Rulebooks.lean and know nothing about JSON. -/
@@ -9,6 +11,7 @@ open Lean Authoring
 variable [ToJson Action]
 
 private def request (action : Action) : Except String Recording.Request := do
+  if let .str name := toJson action then return ⟨name, []⟩
   let [(name, fields)] := (← (toJson action).getObj?).toList | throw "expected one request"
   return ⟨name, (← fields.getObj?).toList.map fun (k, v) => (k, v.compress)⟩
 
@@ -46,15 +49,29 @@ private def readEdition (catalog : Array Json) (vocabulary : Json) (examples : L
 def inspectEdition (actual : Reglur.Rulebook Model Action Response Reglur.Silent) :
     Except String Unit := do
   let catalog ← (← Json.parse actual.catalog).getArr?
+  Publication.English.verify catalog
   let book ← readBook actual.chapters catalog
   unless decide (domain_valid% book []) do throw "duplicate declaration"
-  unless decide (namedInputs book) do throw "duplicate input"
+  unless decide (namedInputs book) do throw "invalid input name"
   unless decide (knownRequirements book) do throw "unknown requirement"
   unless decide (knownChapters book) do throw "unknown chapter"
+  for requirement in book.requirements do
+    let input := (book.chapters, requirement.name.toName)
+    letI : Decidable (Composition.ownership input requirement.owner) := by
+      unfold Composition.ownership
+      cases requirement.owner <;> infer_instance
+    unless decide (Composition.ownership input requirement.owner) do
+      throw s!"incorrect owner for {requirement.name}"
   let some vocabulary := actual.vocabulary | throw "no vocabulary"
-  let edition ← readEdition catalog (← Json.parse vocabulary) (← actual.examples)
+  let file ← Json.parse vocabulary
+  let edition ← readEdition catalog file (← actual.examples)
   unless Publication.rules.permits book edition do throw "publication disagrees with declarations"
+  Protocol.Vocabulary.validate file
   unless actual.scenarios.length == book.scenarios.length do throw "scenario count differs"
+  let titles := actual.scripts.map (·.name)
+  letI : Decidable (Recording.scriptTitles book.scenarios titles) := by
+    unfold Recording.scriptTitles; infer_instance
+  unless decide (Recording.scriptTitles book.scenarios titles) do throw "script titles differ"
   let mut scripts := []
   for scenario in book.scenarios, (title, body) in actual.scenarios, (_, result) in actual.recorded do
     let .ok script := result | throw s!"could not record {title}"

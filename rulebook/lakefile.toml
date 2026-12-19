@@ -1,5 +1,5 @@
 name = "reglur-spec"
-defaultTargets = ["spec", "subject", "shop", "shopDriver"]
+defaultTargets = ["spec", "subject", "shop", "shopDriver", "compatibility", "tally"]
 
 [[require]]
 name = "reglur"
@@ -17,6 +17,14 @@ name = "DriverProtocol"
 [[lean_exe]]
 name = "spec"
 root = "Main"
+
+[[lean_exe]]
+name = "compatibility"
+root = "Compatibility"
+
+[[lean_exe]]
+name = "tally"
+root = "TallyMain"
 
 [[lean_exe]]
 name = "subject"

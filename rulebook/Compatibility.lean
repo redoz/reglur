@@ -1,0 +1,118 @@
+import ReglurSpec
+
+/-! Run this chapter's checks against a separately built rulebook executable.
+The executable may be produced by another implementation of Reglur. -/
+
+open Lean ReglurSpec ReglurSpec.Commands
+
+private def invoke (program : String) (args : Array String) (expected : Nat) : IO String := do
+  let result ← IO.Process.output { cmd := program, args }
+  unless result.exitCode.toNat == expected do
+    throw (IO.userError s!"{args}: expected exit {expected}, got {result.exitCode}\n{result.stderr}\n{result.stdout}")
+  return result.stdout.replace "\r\n" "\n"
+
+private def verifyFile (path : String) : IO Unit := do
+  let file ← IO.ofExcept (Json.parse (← IO.FS.readFile path))
+  if let .error why := Protocol.Vocabulary.validate file then
+    throw (IO.userError s!"{path}: {why}")
+  IO.println s!"Vocabulary accepted: {path}"
+
+private def commands (program driver : String) : IO Unit := do
+  let listed ← invoke program #["list"] 0
+  let expected := rulebook.scripts.map fun s => Script.mk s.name s.steps.length
+  let lines := (listed.trimAsciiEnd.toString.splitOn "\n")
+  letI : Decidable (listing expected lines) := by unfold listing; infer_instance
+  unless decide (listing expected lines) do
+    throw (IO.userError "list disagrees with the recorded scripts")
+  let chapters ← invoke program #["chapters"] 0
+  let names := rulebook.chapters.map (·.name.toString)
+  let shown := (chapters.splitOn "\n").filterMap fun line =>
+    names.find? fun name => line.endsWith s!"({name})"
+  letI : Decidable (Commands.contents names shown) := by unfold Commands.contents; infer_instance
+  unless decide (Commands.contents names shown) do
+    throw (IO.userError "chapters omitted or duplicated a declaration")
+  let vocabulary ← IO.ofExcept (Json.parse (← invoke program #["vocabulary"] 0))
+  IO.ofExcept (Protocol.Vocabulary.validate vocabulary)
+  let some reference := rulebook.vocabulary | throw (IO.userError "missing reference vocabulary")
+  unless Reglur.sameJson vocabulary (← IO.ofExcept (Json.parse reference)) do
+    throw (IO.userError "the generated driver contract differs")
+  IO.FS.withTempFile fun handle path => do
+    handle.putStrLn vocabulary.compress
+    handle.flush
+    discard <| invoke program #["vocabulary","--check",path.toString] 0
+    handle.putStrLn "not JSON"
+    handle.flush
+    discard <| invoke program #["vocabulary","--check",path.toString] 1
+  discard <| invoke program #["run","--only","no such scenario",driver] 2
+  discard <| invoke program #["run","--jobs","-1",driver] 2
+  discard <| invoke program #["laws","--only","no such law",driver] 2
+  discard <| invoke program #["reach"] 2
+  let filter : Selection := ⟨expected.map (·.name),some "Reversing"⟩
+  let chosen := ["Reversing the requirements cannot resolve a conflict",
+    "Reversing the declaration order leaves the domain valid"]
+  letI : Decidable (selected filter chosen) := by unfold selected; infer_instance
+  unless decide (selected filter chosen) do throw (IO.userError "unexpected reference selection")
+  let summary ← invoke program #["run","--only","Reversing","--jobs","2",driver] 0
+  unless summary.contains s!"{chosen.length} scenarios, {chosen.length} passed" do
+    throw (IO.userError s!"incorrect selection: {summary}")
+  discard <| invoke program #["run","--only","Reversing the requirements",driver,"--first-only"] 1
+  IO.println s!"Command checks passed: {expected.length} scripts, {names.length} chapters, vocabulary, selection, parallel replay and exit codes 0/1/2"
+
+-- Play the other end of the published exchange. Do not call Tally.perform:
+-- the driver controls the last response independently of the model.
+private def serveTally (mode : String) : IO Unit := do
+  let input ← IO.getStdin
+  let output ← IO.getStdout
+  let read := do IO.ofExcept (Json.parse (← input.getLine))
+  let send (j : Json) := do
+    output.putStrLn j.compress
+    output.flush
+  let hello ← read
+  let greeting ← IO.ofExcept (hello.getObjVal? "hello")
+  unless greeting.getObjValD "protocol" == toJson (2 : Nat) &&
+      greeting.getObjValD "fingerprint" == toJson Tally.rulebook.fingerprint do
+    throw (IO.userError "unexpected Tally greeting")
+  send (Json.mkObj [("hello",Json.mkObj [("protocol",toJson (2 : Nat)),("fingerprint",.null)])])
+  let start := (← read).getObjValD "start"
+  unless start.getObjValD "scenario" == .str "Add twice" &&
+      (start.getObjValAs? String "run").isOk && (start.getObjValAs? Nat "within").isOk do
+    throw (IO.userError "expected start")
+  send (.str (if mode == "bad-start" then "ready" else "started"))
+  for amount in [2,3] do
+    let request := (← read).getObjValD "perform"
+    let add := (request.getObjValD "action").getObjValD "add"
+    unless add.getObjValD "amount" == toJson amount && request.getObjValD "thorough" == .bool true &&
+        (request.getObjValAs? Nat "within").isOk do throw (IO.userError "expected thorough addition")
+    let total := if amount == 2 then 2 else mode.toNat?.getD 5
+    let view := Json.mkObj [("observer","display"),("view",Json.mkObj [("total",toJson total)])]
+    let sightings := if mode == "duplicate" then [view,view] else [view]
+    let notices := if mode == "bad-notices" then Json.str "added" else toJson ["added"]
+    send (Json.mkObj [("performed",Json.mkObj [("announced",notices),
+      ("returned",toJson total),("sightings",toJson sightings)])])
+  unless (← read) == .str "stop" do throw (IO.userError "expected stop")
+
+private def tally (program : String) : IO Unit := do
+  let driver := (← IO.appPath).toString
+  let actual ← IO.ofExcept (Json.parse (← invoke program #["vocabulary"] 0))
+  let some reference := Tally.rulebook.vocabulary | throw (IO.userError "no Tally vocabulary")
+  unless Reglur.sameJson actual (← IO.ofExcept (Json.parse reference)) do
+    throw (IO.userError "Tally vocabulary differs")
+  for total in [5,4,1] do
+    let run ← invoke program #["run",driver,"--reply",toString total] (if total == 5 then 0 else 1)
+    let laws ← invoke program #["laws",driver,"--reply",toString total] (if total < 2 then 1 else 0)
+    let passes := (run.contains "1 passed", laws.contains "1 kept every law")
+    letI : Decidable (Authoring.Worked.verdicts total passes) := by unfold Authoring.Worked.verdicts; infer_instance
+    unless decide (Authoring.Worked.verdicts total passes) do throw (IO.userError s!"{run}\n{laws}")
+    IO.println s!"Tally final total {total}: model agrees = {passes.1}, law holds = {passes.2}"
+  for mode in ["duplicate","bad-start","bad-notices"] do
+    for command in ["run","laws"] do
+      discard <| invoke program #[command,driver,"--reply",mode] 2
+  IO.println "Both commands rejected duplicate sightings, invalid start acknowledgements and malformed announcements."
+
+def main (args : List String) : IO Unit := do
+  if let ["--reply", mode] := args then return ← serveTally mode
+  if let ["--tally", program] := args then return ← tally program
+  let program :: driver :: files := args |
+    throw (IO.userError "usage: compatibility RULEBOOK DRIVER [VOCABULARY ...]")
+  commands program driver
+  files.forM verifyFile

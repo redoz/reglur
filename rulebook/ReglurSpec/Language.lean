@@ -1,0 +1,222 @@
+import ReglurSpec.Execution
+
+namespace ReglurSpec.Authoring
+
+/-- Take the last component of the declaration name. For a request structure lowercase only the first character: URLLine becomes uRLLine. For a function keep the spelling of the last component. The handler name and the words in the title do not name a step. -/
+@[rule "Use the same short name for the scenario call, action case and vocabulary entry"]
+def stepName (declaration : Lean.Name × Bool) (name : String) : Prop :=
+  let short := declaration.1.getString!
+  name = if declaration.2 then short.decapitalize else short
+
+structure Signature where
+  requestStructure : Bool
+  fixture : Bool
+  handlers : Nat
+  inputs : List String
+  placeholders : List String
+
+/-- Write @[action "deposit {cents}"] on a parameterless structure Deposit. Its fields become inputs to deposit. Bind it to exactly one @[handler] function taking the model and request. Alternatively tag a function Model.deposit taking the model then its inputs. @[fixture] requires a function. Do not tag a handler as a step. -/
+@[invariant "Each step has one implementation. Each title placeholder names an input. Reject nested, unmatched and empty braces."]
+def implementation (signature : Signature) : Prop :=
+  (signature.requestStructure → signature.fixture = false) ∧
+    signature.handlers = (if signature.requestStructure then 1 else 0) ∧
+    ∀ name ∈ signature.placeholders, name ≠ "" ∧ name ∈ signature.inputs
+
+structure Declarations where
+  model : String
+  steps : List String
+  observers : List (String × String)
+  scenarios : List (String × String)
+
+/-- declare_actions gathers the visible steps for models not yet assembled. Require one model, common response and announcement types, and at least one step. Generate Action with a case per step, perform, Scenario, one callable step per case and Model.fresh. Use the model's field defaults unless declare_actions starting from specifies another value. Write calls with several inputs using named arguments. Lean also accepts positional arguments in declaration order. -/
+@[rule "Keep step names unique and preserve declaration order in Action"]
+def actionCases (input : Declarations) (cases : List String) : Prop :=
+  cases.Nodup ∧ cases = input.steps
+
+/-- declare_rulebook "Title" selects the actions declared in the current namespace, otherwise the only declared set. Reject ambiguity. Derive missing ToJson instances at the boundary. The optional where block supplies laws, pickAction, randomScenarios, shortest and longest. Later declarations do not enter an assembled book. -/
+@[rule "Gather the visible observers and scenarios for this model in declaration order"]
+def gather (input : Declarations) (members : List String × List String) : Prop :=
+  members.1 = (input.observers.filter (·.2 == input.model)).map Prod.fst ∧
+  members.2 = (input.scenarios.filter (·.2 == input.model)).map Prod.fst
+
+/-- @[rule "Title"] takes an input and possible answer and returns Prop. @[invariant "Title"] takes one view. @[transition "Title"] takes two views of the same type. Use fixed types and nonempty titles. rules_for% [names] and laws_for% observer [names] require decidable bodies. -/
+@[invariant "Select declarations by name, never twice in one selection. Sharing a title does not make two declarations identical."]
+def selection (names : List Lean.Name) : Prop := names.Nodup
+
+end ReglurSpec.Authoring
+
+namespace ReglurSpec.Behaviour
+
+inductive Resolution where
+  | conflict | unique (answer : String) | ambiguous
+deriving DecidableEq
+
+/-- Rules.resolve takes a finite list supplied by the caller. With no requirements, every alternative qualifies. A conflict says nothing about unoffered alternatives. Duplicate equal answers count once. -/
+@[rule "No permitted answer means conflict. Exactly one determines the answer. More than one means ambiguity."]
+def resolution (permitted : List String) (result : Resolution) : Prop :=
+  result = match permitted.eraseDups with
+    | [] => .conflict
+    | [a] => .unique a
+    | _ => .ambiguous
+
+#guard [[], ["a"], ["a","a"], ["a","b","a"]].all fun offered =>
+  let actual : Resolution := match (Reglur.Rules.empty : Reglur.Rules Unit String).resolve () offered with
+    | .conflict => .conflict
+    | .unique a => .unique a
+    | .ambiguous => .ambiguous
+  letI : Decidable (resolution offered actual) := by unfold resolution; infer_instance
+  decide (resolution offered actual)
+
+structure OutsideStep where
+  actions : List Lean.Json
+  responses : List Lean.Json
+  notices : Lean.Json
+  before : List (String × Lean.Json)
+  after : List (String × Lean.Json)
+
+/-- A Law checks Seen and returns some true, some false, none for not applicable, or an error if it cannot read the step. Initialise before from the fresh model's observers and then use the preceding after-view, including setup. For model-only laws replay concurrent actions in written order. A driver may actually finish them in another order. -/
+@[rule "Expose a single action and its response, or no single action and all concurrent responses in request order"]
+def outside (step : OutsideStep) (seen : Reglur.Seen) : Prop :=
+  step.actions.length = step.responses.length ∧
+  (seen.before == step.before) ∧ (seen.after == step.after) ∧ (seen.announced == step.notices) ∧
+  (if step.actions.length = 1 then
+    (seen.action == step.actions.head?) ∧ (some seen.returned == step.responses.head?)
+  else step.actions.length ≥ 2 ∧ seen.action.isNone ∧ (seen.returned == Lean.toJson step.responses))
+
+instance (step : OutsideStep) (seen : Reglur.Seen) : Decidable (outside step seen) := by
+  unfold outside; infer_instance
+
+/-- Rules.onAction reads the single action and preceding observer view to select an input. An unselected action or concurrent group has no check for that input. A selected action supplies an Effect with the actual response and resulting view. A missing required view is a read error. -/
+@[rule "Check every selected requirement against the same input and proposed effect"]
+def allSelected (requirements : List Bool) (permitted : Bool) : Prop :=
+  permitted = true ↔ ∀ result ∈ requirements, result = true
+
+structure Completion where
+  Model : Type
+  Response : Type
+  Notice : Type
+  before : Model
+  current : Model
+  returned : Response
+  notices : List Notice
+  wheneverNotices : List Notice
+  refused : Bool
+  result : Reglur.Outcome Model Response Notice
+
+/-- Open with rules for m : Model, handing back Response, announcing Notice. Write action name (input : Type) followed by indented steps. Close with end rules to generate Action and perform. Within the block, let binds a value and m.field := value changes what later lines see. before denotes the entry model. Evaluate guards top to bottom. A failed let pattern with else refuse behaves like refuse reason if condition. Finish with an unconditional hand back or refuse. These rollback rules apply to block syntax, not arbitrary Lean functions. -/
+@[invariant "The first applicable refusal returns its reason, restores the entry model and discards all announcements"]
+def rollback (action : Completion) : Prop :=
+  action.refused → action.result.model = action.before ∧ action.result.announced = [] ∧
+    action.result.returned = action.returned
+
+/-- announce adds a notice only when its optional condition holds. Evaluate whenever clauses declared before the actions on successful completion, comparing the original and final models. -/
+@[invariant "The first applicable hand back keeps the changes and appends whenever notices after action notices"]
+def success (action : Completion) : Prop :=
+  action.refused = false → action.result.model = action.current ∧
+    action.result.returned = action.returned ∧
+    action.result.announced = action.notices ++ action.wheneverNotices
+
+end ReglurSpec.Behaviour
+
+namespace ReglurSpec.Recording
+
+structure Expectation where
+  source : String
+  line : Nat
+  holds : Bool
+  equalityValues : Option (String × String)
+
+/-- Check @[scenario "Title"] against the model at declaration time, after declare_actions. Report failure on that definition. expect introduces no names. For expect actual = expected show the left value as the model result and the right value as the expectation. Check other conditions as written. -/
+@[rule "A failed expectation identifies the source condition and line, and both values for an equality"]
+def diagnostic (input : Expectation) (error : Option (String × Nat × Option (String × String))) : Prop :=
+  error = if input.holds then none else some (input.source,input.line,input.equalityValues)
+
+structure Context where
+  steps : List Step
+  quick : Bool
+  gathering : Bool
+
+/-- @[scenario "Title"] defines a Scenario Unit. A step alone discards its response. Bind it with let result ← step to use it. returned and announced read the most recent single step. see observer reads the current model even before the first step. Reads and expect do not add steps. -/
+@[rule "Before the first step or immediately after together there is no single response or announcement to read"]
+def latest (context : Context) (available : Bool) : Prop :=
+  available = context.steps.getLast?.any (fun step => step.requests.length == 1)
+
+/-- times n repeats a block sequentially exactly n times, ignoring its result. quickly temporarily skips slow driver observations, restoring the enclosing mode on exit. A failing expect stops recording with the completed step count and any concurrent order that led to the failure. -/
+@[rule "Record each single action immediately except while collecting a concurrent group"]
+def append (input : Context × Request) (recorded : List Step) : Prop :=
+  recorded = if input.1.gathering then input.1.steps
+    else input.1.steps ++ [⟨[input.2], !input.1.quick⟩]
+
+end ReglurSpec.Recording
+
+namespace ReglurSpec.Execution.Concurrency
+
+structure Group where
+  actions : Nat
+  nested : Bool
+  asksForResponse : Bool
+  containsSetup : Bool
+
+/-- Gather actions without executing them until the group closes. Inside, see, returned and announced still read the state on entry. An action must discard its own response. For repetition write times 12 (readDigit : Scenario Unit) so Lean does not infer a response that times would later discard. The enclosing quickly mode at entry determines whether the whole group is thorough. -/
+@[rule "A together block needs at least two actions. Do not nest blocks, ask an action for its result inside the block or include setup."]
+def admissible (group : Group) (allowed : Bool) : Prop :=
+  allowed = (group.actions ≥ 2 && !group.nested && !group.asksForResponse && !group.containsSetup)
+
+/-- During recording count each distinct pair of model and remaining request positions once, including the initial and completed pairs. If every remaining action would leave the current model unchanged, finish that branch here without counting any more pairs. Twelve reads of an unchanged board need one pair. Twelve increments need 4096, one for each subset of positions, even though the requests are identical. -/
+@[rule "Reject a group if recording from one starting model needs more than 3000 configurations"]
+def recordable (configurations : Nat) (withinLimit : Bool) : Prop :=
+  withinLimit = decide (configurations ≤ 3000)
+
+/-- In replay count only unfinished configurations that still match the response and announcement prefix. Distinguish model, remaining positions, handle bindings and number of announcements so far. If every remaining action preserves the model and announces nothing, check their responses in request order without further branching. Start a separate count for each incoming possibility. Merge the final possibilities by model and bindings across all searches. Exceeding a limit interrupts the run; it is not evidence of a wrong response. -/
+@[rule "Allow up to 3000 configurations per replay search and 2000 distinct possibilities after a step"]
+def replayable (counts : List Nat × Nat) (withinLimit : Bool) : Prop :=
+  withinLimit = true ↔ (∀ n ∈ counts.1, n ≤ 3000) ∧ counts.2 ≤ 2000
+
+/-- Keep distinct handle bindings even if the underlying models are equal. A later observation may distinguish them. If a request would differ, send nothing for that step and end run with status 2. A readable report that leaves no possible order is instead a disagreement, status 1. -/
+@[rule "All surviving alternatives must agree on one translated request before asking the driver"]
+def unambiguous (requests : List String) (request : String) : Prop :=
+  requests ≠ [] ∧ ∀ candidate ∈ requests, candidate = request
+
+end ReglurSpec.Execution.Concurrency
+
+namespace ReglurSpec.Execution.Identity
+open Lean Reglur
+
+structure Allocation where
+  known : List Binding
+  offered : Binding
+
+/-- Write Reglur.Handle "locker" for a key the system allocates. Use a natural number such as 1 in the model. The number never goes to the driver as a key. Match each occurrence against a JSON string, even when nested in a list or record. A name conflict rules out this particular order, not necessarily every order. A different kind may use the same text. -/
+@[rule "Accept a name if it preserves existing bindings and keeps handles of the same kind distinct"]
+def allocation (input : Allocation) (allowed : Bool) : Prop :=
+  allowed = true ↔ distinct (input.offered :: input.known)
+
+/-- Write Reglur.OwnName "member" for text chosen by the author. With run abc123-002, ⟨"Jo"⟩ becomes Jo-abc123-002. Reset all handle bindings at start, even when reusing the driver process. -/
+@[rule "Begin each script with no bindings, regardless of how the preceding script ended"]
+def reset (_previous : List Binding) (initial : List Binding) : Prop :=
+  initial = []
+
+/-- Look for the first string at the position of each unbound handle, descending by object key and array position through responses, then notices and observer views. Never reassign a binding or reuse another handle's name within a kind. Start a fresh binding set for each script. -/
+@[rule "Translate a handle to the system's name. If unknown, send ?kind-index as an ordinary unknown name."]
+def translated (input : Names × String × Nat) (sent : String) : Prop :=
+  sent = (input.1.lookup input.2).getD s!"?{input.2.1}-{input.2.2}"
+
+/-- Apply the same substitution recursively to requests and predictions. Do not add a suffix to ordinary String fields. Reports without a run identifier show the author's original text. -/
+@[rule "Mark an own name with a hyphen and the run identifier"]
+def own (input : String × String) (sent : String) : Prop :=
+  sent = if input.2.isEmpty then input.1 else s!"{input.1}-{input.2}"
+
+#guard ["","k7f3q2-014"].all fun run =>
+  let actual := markOwnNames run (toJson (⟨"Jane"⟩ : OwnName "customer"))
+  let sent := actual.getStr?.toOption.getD ""
+  letI : Decidable (own ("Jane",run) sent) := by unfold own; infer_instance
+  decide (own ("Jane",run) sent)
+
+#guard [1,2].all fun index =>
+  let expected := toJson (⟨index⟩ : Handle "booking")
+  let names := Names.learn [] (toJson (1 : Handle "booking")) (.str "b-17")
+  let sent := (names.fill Names.neverNamed expected).getStr?.toOption.getD ""
+  letI : Decidable (translated (names,"booking",index) sent) := by unfold translated; infer_instance
+  decide (translated (names,"booking",index) sent)
+
+end ReglurSpec.Execution.Identity

@@ -20,6 +20,11 @@ try {
     & "$bin/spec$ext" report reglur.html
     if ($LASTEXITCODE) { throw 'Could not publish the HTML rulebook.' }
     Check-Book "$bin/spec$ext" "$bin/subject$ext"
+    $files = Get-ChildItem ../examples/*/*.rulebook.json -File
+    & "$bin/compatibility$ext" "$bin/spec$ext" "$bin/subject$ext" @($files.FullName)
+    if ($LASTEXITCODE) { throw 'Compatibility checks failed.' }
+    & "$bin/compatibility$ext" --tally "$bin/tally$ext"
+    if ($LASTEXITCODE) { throw 'Tally interoperability failed.' }
     $conflict = & "$bin/spec$ext" laws --only 'Report a conflict' "$bin/subject$ext" --first-only
     if ($LASTEXITCODE -ne 1 -or !($conflict -match 'the law: Report a conflict')) {
         throw "Expected a conflict when the driver ignored the second requirement. Got: $conflict"

@@ -3,7 +3,9 @@
 A driver never learns a rulebook's rules. It learns the vocabulary, from a
 JSON file, and then answers the runner's requests one line at a time. This
 page describes both. `Reglur/Wire.lean` and `Reglur/Runner.lean` are the
-runner's side of it.
+runner's side of it. The [driver chapter](../rulebook/reglur.html#chapter-ReglurSpec.Protocol)
+defines the contract. [Tally](../rulebook/reglur.html#chapter-ReglurSpec.Authoring.Worked)
+shows the compiled source, vocabulary and a complete exchange.
 
 ## Writing the file
 
@@ -116,8 +118,8 @@ In the answer to `perform`:
 
 * `returned` is what the action handed back.
 * `announced` is everything announced since the previous action, oldest
-  first. `[]` if nothing was.
-* `sightings` has one entry for each observer, in any order:
+  first. `[]` if nothing was. Omit it or use `null` when the driver cannot tell.
+* `sightings` has exactly one entry for each requested observer, in any order:
   `{"observer": "the customer display", "view": {...}}`, where `observer` is
   the observer's `shownAs` and `view` is everything it sees. Slow observers
   are left out unless `thorough` is `true`.

@@ -63,9 +63,10 @@ def knownChapters (book : Rulebook) : Prop :=
   ∀ requirement ∈ book.requirements, ∀ name ∈ requirement.owner.toList,
     name ∈ book.chapters.map (·.name)
 
-@[invariant "Each input of a step has a distinct name"]
+/-- Use the field names of the request or the parameter names after the model. A trailing question mark changes Lean's JSON encoding. Reject it when assembling the vocabulary, including on an action or fixture input. -/
+@[invariant "Each input of a step has a distinct, nonempty name without a trailing question mark"]
 def namedInputs (book : Rulebook) : Prop :=
-  ∀ step ∈ book.steps, step.inputs.Nodup
+  ∀ step ∈ book.steps, step.inputs.Nodup ∧ ∀ name ∈ step.inputs, name ≠ "" ∧ name.endsWith "?" = false
 
 instance (book : Rulebook) : Decidable (namedInputs book) := by
   unfold namedInputs; infer_instance
@@ -97,6 +98,11 @@ structure Script where
   scenario : String
   steps : List Step
 deriving DecidableEq
+
+/-- A declaration's qualified name identifies the scenario in the catalog. The title appears in list and start. If two declarations have the same title, record and number both. Never combine scripts by title. -/
+@[rule "Give each recorded script its scenario title in declaration order, keeping repeated titles"]
+def scriptTitles (scenarios : List ScenarioDefinition) (titles : List String) : Prop :=
+  titles = scenarios.map (·.title)
 
 /-- Recording a written scenario gives one script, even when the actions in a step can happen in several orders. -/
 @[relationship (per script := .exactly 1) (per scenario := .exactly 1)]

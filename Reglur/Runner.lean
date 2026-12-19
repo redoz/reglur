@@ -101,6 +101,17 @@ def Driver.ask (driver : Driver) (request : Json) (deadline : Deadline) :
   | .error problem =>
     throw (IO.userError s!"the driver's answer is not JSON ({problem}): {line.trimAscii}")
 
+def checkGreeting (fingerprint : Option String) (reply : Json) : Except String Unit := do
+  let hello ← reply.getObjVal? "hello" |>.mapError fun _ =>
+    s!"expected a greeting from the driver, got {reply.compress}"
+  let theirProtocol := hello.getObjValD "protocol"
+  if !sameJson theirProtocol (toJson protocol) then
+    throw s!"the driver speaks version {theirProtocol.compress} of the protocol, and this runner version {protocol}"
+  let theirs := hello.getObjValD "fingerprint"
+  if fingerprint.isSome && !theirs.isNull && !sameJson (toJson fingerprint) theirs then
+    throw (s!"the driver was built from another vocabulary (its fingerprint is {theirs.compress}, " ++
+      s!"the rulebook's is {(toJson fingerprint).compress}): write the vocabulary out again and rebuild the driver")
+
 /-- Greet a driver that has just been launched, and refuse it if it speaks
 another version of the conversation or was built from another vocabulary. -/
 def Driver.greet (driver : Driver) (fingerprint : Option String) (limits : Limits := {}) :
@@ -115,17 +126,7 @@ def Driver.greet (driver : Driver) (fingerprint : Option String) (limits : Limit
   let reply ← match asked with
     | .ok reply => pure reply
     | .error why => throw (IO.userError why)
-  let .ok hello := reply.getObjVal? "hello"
-    | throw (IO.userError s!"expected a greeting from the driver, got {reply.compress}")
-  let theirProtocol := hello.getObjValD "protocol"
-  if !sameJson theirProtocol (toJson protocol) then
-    throw (IO.userError
-      s!"the driver speaks version {theirProtocol.compress} of the protocol, and this runner version {protocol}")
-  let theirs := hello.getObjValD "fingerprint"
-  if !ours.isNull && !theirs.isNull && !sameJson ours theirs then
-    throw (IO.userError (
-      s!"the driver was built from another vocabulary (its fingerprint is {theirs.compress}, " ++
-      s!"the rulebook's is {ours.compress}): write the vocabulary out again and rebuild the driver"))
+  if let .error why := checkGreeting fingerprint reply then throw (IO.userError why)
 
 /-- One place where the SUT and the rulebook disagree. -/
 structure Mismatch where
@@ -185,28 +186,44 @@ def settle (names : Names) (expected actual : Json) : Names × Json :=
   let names := names.learn expected actual
   (names, names.fill Names.yetToBeNamed expected)
 
-/-- Compare a driver's answer to one step with what the rulebook expects.
-Returns the names learned on the way, and the first disagreement, if any. -/
-def checkAnswer (names : Names) (returned announced : Json) (sightings : List (String × Json))
-    (answer : Json) (key : String := "performed") : Except String (Names × Option Mismatch) := do
+structure DriverReport where
+  returned : Json
+  announced : Json
+  sightings : List (String × Json)
+
+/-- Validate the envelope before comparing values or applying outside laws. -/
+def readReport (expected : List String) (answer : Json) (key : String)
+    (groupSize : Option Nat := none) : Except String DriverReport := do
   let performed ← answer.getObjVal? key
-  let actualReturned ← performed.getObjVal? "returned"
+  let returned ← performed.getObjVal? "returned"
+  if let some count := groupSize then
+    let responses ← returned.getArr?
+    if responses.size != count then throw s!"{responses.size} things handed back for {count} actions"
+  let announced := performed.getObjValD "announced"
+  unless announced.isNull || announced.getArr?.isOk do throw "expected an array or null for announced"
+  let mut reported : List (String × Json) := []
+  for sighting in ← (← performed.getObjVal? "sightings").getArr? do
+    let observer ← sighting.getObjValAs? String "observer"
+    unless expected.contains observer do
+      throw s!"a sighting from \"{observer}\", which is not one of the observers expected here"
+    if reported.any (·.1 == observer) then throw s!"duplicate sighting from \"{observer}\""
+    reported := (observer, ← sighting.getObjVal? "view") :: reported
+  for observer in expected do
+    unless reported.any (·.1 == observer) do throw s!"no sighting from \"{observer}\""
+  return ⟨returned, announced, reported.reverse⟩
+
+def compareReport (names : Names) (returned announced : Json) (sightings : List (String × Json))
+    (report : DriverReport) : Except String (Names × Option Mismatch) := do
+  let ⟨actualReturned, actualAnnounced, reported⟩ := report
   let (names, returned) := settle names returned actualReturned
   if !sameJson actualReturned returned then
     return (names, some { what := "what it handed back", observer := none,
                           expected := returned, actual := actualReturned })
-  let actualAnnounced := performed.getObjValD "announced"
   let (names, announced) := settle names announced actualAnnounced
   if !actualAnnounced.isNull && !sameJson actualAnnounced announced then
     return (names, some { what := "what it announced", observer := none,
                           expected := announced, actual := actualAnnounced })
   let mut names := names
-  let mut reported : List (String × Json) := []
-  for sighting in ← (← performed.getObjVal? "sightings").getArr? do
-    let observer ← (← sighting.getObjVal? "observer").getStr?
-    if !sightings.any (·.1 == observer) then
-      throw s!"a sighting from \"{observer}\", which is not one of the observers expected here"
-    reported := (observer, ← sighting.getObjVal? "view") :: reported
   for (observer, expected) in sightings do
     match reported.lookup observer with
     | none => throw s!"no sighting from \"{observer}\""
@@ -216,6 +233,12 @@ def checkAnswer (names : Names) (returned announced : Json) (sightings : List (S
       if let some mismatch := difference observer expected actual then
         return (names, some mismatch)
   return (names, none)
+
+/-- Return the names learned on the way and the first disagreement, if any. -/
+def checkAnswer (names : Names) (returned announced : Json) (sightings : List (String × Json))
+    (answer : Json) (key : String := "performed") : Except String (Names × Option Mismatch) := do
+  let groupSize := if key == "performedTogether" then returned.getArr?.toOption.map (·.size) else none
+  compareReport names returned announced sightings (← readReport (sightings.map Prod.fst) answer key groupSize)
 
 variable {Model Action Returned Announced : Type}
 variable [BEq Model] [ToJson Action] [ToJson Returned] [ToJson Announced]

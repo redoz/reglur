@@ -16,6 +16,7 @@ structure Links where
   check : Bool
   proof : Bool
 
+/-- Place illustrates [names] after scenario "Title" in the attribute list. Each target must be a declared rule or law. Executing a relevant step alone does not establish an illustration link. -/
 @[rule "An example illustrates the requirements its author names"]
 def illustration (sources : Sources) (links : Links) : Prop :=
   links.illustration = true ↔ sources.requirement ∈ sources.illustrated
@@ -24,7 +25,7 @@ def illustration (sources : Sources) (links : Links) : Prop :=
 def selection (sources : Sources) (links : Links) : Prop :=
   links.check = true ↔ sources.requirement ∈ sources.checked
 
-/-- Read the theorem for its assumptions and the cases it covers. -/
+/-- Put @[evidence "Title"] on a theorem before assembling the book. Follow universal conclusions, local let bindings and both sides of conjunctions. Do not follow hypotheses, negations, disjunctions or proof terms. Permit only propext, Classical.choice and Quot.sound as axioms. Read the statement for its assumptions. -/
 @[rule "A proof must conclude the requirement. Using it as an assumption is not enough."]
 def conclusion (sources : Sources) (links : Links) : Prop :=
   links.proof = true ↔ sources.requirement ∈ sources.concluded
