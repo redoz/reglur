@@ -50,10 +50,46 @@ Multiple answers can also be deliberate. See the [decision examples](../rulebook
 
 ## Checking the system under test
 
+The [withdrawal example](../tests/ReglurTests/Fixtures.lean) asks whether
+the system paid the requested amount and debited the account correctly.
+`Reglur.Effect Model Returned` pairs the reply with the account observed
+afterwards. The rule says how the amounts must add up:
+
+```lean
+@[rule "Pay an affordable withdrawal and deduct exactly the amount requested"]
+def payWithdrawal (request : Withdrawal) (effect : Effect) : Prop :=
+  request.amount ≤ request.balance →
+    effect.returned = .paid ∧ effect.after.balance + request.amount = request.balance
+```
+
+Connect the rules to the action and the observer:
+
+```lean
+def withdrawals := rules_for% [refuseOverdraft, payWithdrawal]
+
+def withdrawalChecks := withdrawals.onAction account fun (action : Action) before =>
+  match action with
+  | .withdraw amount => some { balance := before.balance, amount }
+  | _ => none
+```
+
+Add `withdrawalChecks` to the book's `laws`. The observer's view, action
+and reply need `Lean.FromJson` instances. The checks use the observed
+balance, including after setup. They skip `together` groups because there
+is no separate balance after each action. An unreadable reply to a selected
+action is an error.
+
+The example proves `withdrawal_follows_rules` for every starting balance
+and amount. It also checks two faulty replies: taking a fee on refusal and
+deducting too little on success. Both would pass a law saying only that
+the balance cannot increase.
+
+### Custom observations
+
 `rules.laws observe` produces one outside law per rule, using the rule's
 title in reports. `observe` reads the input and answer from a `Reglur.Seen`
 step. Return `none` for an unrelated step and an error for an unreadable
 one. See the [deposit example](../tests/ReglurTests/Rules.lean).
 
 These rules constrain outcomes. A scenario that needs to predict a specific
-next model still uses an `@[action]` definition.
+next model uses the [action's handler](writing-a-rulebook.md#3-the-actions).

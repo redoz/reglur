@@ -30,6 +30,8 @@ structure Rulebook (Model Action Returned Announced : Type) where
   start : Model
   /-- What each action does. -/
   perform : Model → Action → Outcome Model Returned Announced
+  /-- Setup is replayed, but does not exercise business behaviour. -/
+  isFixture : Action → Bool := fun _ => false
   /-- Who can see what, from outside. -/
   observers : List (AnyObserver Model) := []
   /-- The scenarios, each with its name. -/
@@ -82,8 +84,12 @@ variable [BEq Action]
 def Rulebook.recorded (book : Rulebook Model Action Returned Announced) :
     List (String × Except Scenario.Failure (Script Action)) :=
   book.scenarios.map fun (name, scenario) =>
-    (name, (scenario.record book.perform book.start).map fun steps =>
-      { name := name, steps := steps })
+    (name, do
+      let steps ← scenario.record book.perform book.start
+      for step in steps, index in [:steps.length] do
+        if step.actions.length > 1 && step.actions.any book.isFixture then
+          throw { afterSteps := index, message := "run fixtures separately, outside `together`" }
+      return { name, steps })
 
 /-- One entry for each scenario whose expectations the rules do not meet. -/
 def Rulebook.problems (book : Rulebook Model Action Returned Announced) : List String :=

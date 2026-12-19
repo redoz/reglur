@@ -3,9 +3,9 @@ import Lean
 /-!
 # What the sugar remembers
 
-The attributes `@[action]` and `@[observer]` only write a name down. The
-commands that come later read the names back: `declare_actions` gathers the
-actions, and `declare_rulebook` gathers the observers and the scenarios.
+`declare_actions` pairs request structures with their model handlers and
+gathers combined actions and fixtures. `declare_rulebook` adds observers
+and scenarios.
 -/
 
 namespace Reglur.Sugar
@@ -43,14 +43,25 @@ def titlePieces (title : String) : Except String (Array TitlePiece) := do
   unless words.isEmpty do pieces := pieces.push (.words words)
   return pieces
 
-/-- A rule tagged `@[action]`, with the title it was given, if any. -/
+/-- One scenario step, either behaviour or setup. -/
 structure TaggedAction where
-  rule  : Name
+  declaration : Name
+  short : Name
+  inputs : List Name
+  requestCtor : Option Name
   title : Option String
+  isFixture : Bool
 deriving Inhabited
 
-/-- The rules tagged `@[action]`, in the order they were written. -/
+/-- Actions and fixtures in declaration order. -/
 initialize actionExt : SimplePersistentEnvExtension TaggedAction (Array TaggedAction) ←
+  registerSimplePersistentEnvExtension {
+    addEntryFn := Array.push
+    addImportedFn := fun imported => imported.flatten
+  }
+
+-- Keep all bindings so conflicting handlers in separate imports are visible.
+initialize handlerExt : SimplePersistentEnvExtension (Name × Name) (Array (Name × Name)) ←
   registerSimplePersistentEnvExtension {
     addEntryFn := Array.push
     addImportedFn := fun imported => imported.flatten
@@ -73,6 +84,7 @@ initialize scenarioExt : SimplePersistentEnvExtension (Name × String) (Array (N
 
 /-- What `declare_actions` made for one model. -/
 structure Declared where
+  steps   : Array TaggedAction
   model   : Name   -- the type of the model
   action  : Name   -- the type with one case for each action
   perform : Name   -- the function that carries an action out
@@ -94,19 +106,32 @@ def inputNames : Expr → List Name
 /-- `@[action]`, or `@[action "restock slot {slot} with {count} items"]` to say
 how the action reads in a report. Each `{...}` names one of the rule's inputs. -/
 syntax (name := action) "action" (ppSpace str)? : attr
+syntax (name := fixture) &"fixture" (ppSpace str)? : attr
 
-initialize registerBuiltinAttribute {
-  name := `action
-  descr := "a rule that says what one action does to the model, with how it reads in a report; \
-    `declare_actions` gathers them"
-  add := fun rule stx kind => do
+private def registerStep (isFixture : Bool) (rule : Name) (stx : Syntax)
+    (kind : AttributeKind) : CoreM Unit := do
     unless kind == .global do
-      throwError "`@[action]` cannot be local or scoped"
+      throwError "scenario steps cannot be local or scoped"
+    if (handlerExt.getState (← getEnv)).any (·.2 == rule) then
+      throwError "a handler cannot also be a scenario step"
+    if let some previous := (actionExt.getState (← getEnv)).find? (·.declaration == rule) then
+      if previous.isFixture != isFixture then
+        throwError "`{rule}` cannot be both an action and a fixture"
+      throwError "`{rule}` is already registered as a step"
     let title := match stx with
       | `(attr| action $title:str) => some title.getString
+      | `(attr| fixture $title:str) => some title.getString
       | _ => none
+    let info ← getConstInfo rule
+    let (short, inputs, requestCtor) ← match info with
+      | .inductInfo ind => do
+        if isFixture then throwError "a fixture needs a setup function"
+        unless isStructure (← getEnv) rule && ind.numParams == 0 && ind.levelParams.isEmpty do
+          throwError "an action declaration needs a structure without parameters"
+        let ctor := ind.ctors.head!
+        pure (rule.getString!.decapitalize.toName, inputNames (← getConstInfo ctor).type, some ctor)
+      | _ => pure (rule.getString!.toName, (inputNames info.type).drop 1, none)
     if let some title := title then
-      let inputs := (inputNames (← getConstInfo rule).type).drop 1
       match titlePieces title with
       | .error problem => throwError "the title {repr title} has {problem}"
       | .ok pieces =>
@@ -115,7 +140,38 @@ initialize registerBuiltinAttribute {
             unless inputs.contains name do
               throwError "the title mentions `{name}`, which is not an input of this rule: \
                 its inputs are {inputs}"
-    modifyEnv (actionExt.addEntry · { rule := rule, title := title })
+    modifyEnv (actionExt.addEntry · { declaration := rule, short, inputs, requestCtor, title, isFixture })
+
+initialize registerBuiltinAttribute {
+  name := `action
+  descr := "an action's request structure, or its model function in the combined form"
+  applicationTime := .afterCompilation
+  add := registerStep false
+}
+
+initialize registerBuiltinAttribute {
+  name := `handler
+  descr := "the model function for an action's request structure"
+  applicationTime := .afterCompilation
+  add := fun handler _ kind => do
+    unless kind == .global do throwError "`@[handler]` cannot be local or scoped"
+    let .defnInfo info ← getConstInfo handler | throwError "a handler must be a definition"
+    let .forallE _ _ (.forallE _ (.const request _) _ .default) .default := info.type
+      | throwError "a handler takes the model and an `@[action]` request"
+    let steps := actionExt.getState (← getEnv)
+    unless steps.any (fun s => s.declaration == request && s.requestCtor.isSome) do
+      throwError "`{request}` must be a structure tagged `@[action]`"
+    if steps.any (·.declaration == handler) then
+      throwError "a handler cannot also be a scenario step"
+    if let some (_, other) := (handlerExt.getState (← getEnv)).find? (·.1 == request) then
+      throwError "`{request}` already has a handler: `{other}`"
+    modifyEnv (handlerExt.addEntry · (request, handler))
+}
+
+initialize registerBuiltinAttribute {
+  name := `fixture
+  descr := "scenario setup implemented in the model and by the driver"
+  add := registerStep true
 }
 
 initialize registerBuiltinAttribute {

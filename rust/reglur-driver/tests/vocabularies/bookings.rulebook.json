@@ -3,7 +3,7 @@
   "rulebook": "bookings",
   "fingerprint": "bookings-1",
   "actions": [
-    {"name": "book", "inputs": [{"name": "customer", "type": "string"}]},
+    {"name": "book", "fixture": true, "inputs": [{"name": "customer", "type": "string"}]},
     {"name": "cancel", "inputs": [{"name": "number", "type": {"handle": "booking"}}]},
     {"name": "cancelAll",
      "inputs": [{"name": "numbers", "type": {"list": {"handle": "booking"}}},

@@ -8,6 +8,8 @@ from a real run.
 For organising a larger book across files, see [Chapters](chapters.md).
 For describing which answers an operation may give, see
 [Declarative rules](declarative-rules.md).
+For using one claim in a proof and against a driver, see
+[Declarative laws](declarative-laws.md).
 
 ## The author's side, in Lean
 
@@ -54,10 +56,41 @@ abbrev Outcome := Reglur.Outcome Model Returned Notice
 
 ### 3. The actions
 
-An action's rule is a function from the model, and the action's inputs, to an
-outcome. `@[action]` marks it as one. The text is how the action reads in a
-report, and each `{...}` names one of the rule's inputs. The text can be left
-out: `@[action]`.
+An action says what we can ask the system to do. Declare its inputs as a
+Lean structure. In the [withdrawal example](../tests/ReglurTests/Fixtures.lean),
+the customer supplies the amount. The balance comes from the account.
+
+```lean
+@[action "withdraw {amount}"]
+structure Withdraw where
+  amount : Nat
+```
+
+The name `Withdraw` gives the scenario step `withdraw` (lowercase first
+letter). The fields become named inputs for scenarios and drivers. The
+optional title uses those names in reports.
+
+Write the [rules](declarative-rules.md) against that request. When you need
+to execute scenarios, supply the model's prediction separately:
+
+```lean
+@[handler]
+def Model.pay (model : Model) (request : Withdraw) : Outcome :=
+  if request.amount > model.balance then
+    { model, returned := .insufficientFunds, announced := [] }
+  else
+    { model := { balance := model.balance - request.amount }, returned := .paid, announced := [] }
+```
+
+`declare_actions` finds the handler by its second argument's type. Each
+request needs exactly one handler by then. It can live in another file
+that imports the request. The driver implements `withdraw`, independently
+of what the Lean handler is called.
+
+#### Declaring both together
+
+The vending machine uses the shorter form. On a function, `@[action]`
+declares the action and supplies its model implementation together:
 
 ```lean
 /-- Buy one item from a slot. All of the credit is used up: whatever is left
@@ -89,9 +122,36 @@ After the last action comes one line:
 declare_actions
 ```
 
-It makes the type `Action` with one case for each rule, the function `perform`
+It makes the type `Action` with one case for each step, the function `perform`
 that carries one out, the type `Scenario`, and one step for each action, for
 scenarios to use.
+
+#### Setting up a scenario
+
+Use `@[fixture]` when a scenario needs a situation without exercising the
+behaviour that usually creates it. In the [withdrawal example](../tests/ReglurTests/Fixtures.lean):
+
+```lean
+@[fixture "an account with {balance}"]
+def Model.givenAccount (_ : Model) (balance : Nat) : Outcome :=
+  { model := { balance }, returned := .ready, announced := [] }
+```
+
+Declare it before `declare_actions`. It uses the same outcome type as the
+actions. The driver implements the generated method to establish the same
+situation in the SUT. Call it like any other step, outside `together`:
+
+```lean
+givenAccount (balance := 100)
+let result ← withdraw (amount := 150)
+expect result = .insufficientFunds
+```
+
+The runner checks setup against the model even in `laws DRIVER`. The
+fixture's observations become the starting point for the next action.
+The fixture itself earns no behaviour coverage and is skipped by outside
+laws: setting the balance to 100 is not evidence that a withdrawal can
+increase the balance.
 
 ### 4. Who can see what
 

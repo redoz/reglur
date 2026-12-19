@@ -7,6 +7,7 @@ import Reglur.Sugar.Scenarios
 import Reglur.Sugar.Vocabulary
 import Reglur.Domain
 import Reglur.Rules
+import Reglur.Laws
 
 /-!
 # `declare_rulebook`
@@ -71,16 +72,18 @@ elab_rules : command
 
     -- How each action reads in a report: its title with its inputs filled in.
     let environment ← getEnv
-    let tagged := (actionExt.getState environment).filter fun tagged =>
-      environment.contains (declared.action ++ tagged.rule.getString!.toName)
+    let tagged := declared.steps
+    let kinds ← tagged.mapM fun step => do
+      let ctor := mkCIdent (declared.action ++ step.short)
+      `(Lean.Parser.Term.matchAltExpr| | $ctor .. => $(quote step.isFixture))
+    let isFixture ← `(fun $kinds:matchAlt*)
     let titles ← tagged.mapM fun tagged => do
-      let signature ← liftTermElabM <| signatureOf tagged.rule
-      let case := mkCIdent (declared.action ++ tagged.rule.getString!.toName)
-      let inputs := signature.inputs.map (·.1)
+      let case := mkCIdent (declared.action ++ tagged.short)
+      let inputs := tagged.inputs.toArray.map mkIdent
       let pieces ← match tagged.title.map titlePieces with
         | none => pure none
         | some (.ok pieces) => pure (some pieces)
-        | some (.error problem) => throwError "the title of `{tagged.rule}` has {problem}"
+        | some (.error problem) => throwError "the title of `{tagged.declaration}` has {problem}"
       match pieces with
       | none =>
         let blanks ← inputs.mapM fun _ => `(_)
@@ -101,10 +104,12 @@ elab_rules : command
       `(($(mkCIdent observer) : Reglur.AnyObserver $model))
     let scenarioTerms ← scenarios.mapM fun (scenario, scenarioTitle) =>
       `(($(quote scenarioTitle), $(mkCIdent scenario)))
-    let mut members := tagged.map (·.rule) ++ observers ++ scenarios.map Prod.fst
+    let mut members := tagged.map (·.declaration) ++ observers ++ scenarios.map Prod.fst
     for (name, _) in Domain.registry.getState environment do
       if namespaceName.isPrefixOf name then members := members.push name
     for (name, _) in ruleExt.getState environment do
+      if namespaceName.isPrefixOf name then members := members.push name
+    for (name, _) in lawExt.getState environment do
       if namespaceName.isPrefixOf name then members := members.push name
     let chapters ← chaptersFor environment namespaceName members
     let chapterTerm ← liftTermElabM <| typeAsWritten (toExpr chapters)
@@ -113,6 +118,7 @@ elab_rules : command
       ← `(Lean.Parser.Term.structInstField| chapters := $chapterTerm),
       ← `(Lean.Parser.Term.structInstField| start := $(mkCIdent declared.start)),
       ← `(Lean.Parser.Term.structInstField| perform := $(mkCIdent declared.perform)),
+      ← `(Lean.Parser.Term.structInstField| isFixture := $isFixture),
       ← `(Lean.Parser.Term.structInstField| observers := [$observerTerms,*]),
       ← `(Lean.Parser.Term.structInstField| scenarios := [$scenarioTerms,*]),
       ← `(Lean.Parser.Term.structInstField| vocabulary := some $(quote vocabulary.compress)),

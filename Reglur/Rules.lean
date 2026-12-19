@@ -1,5 +1,6 @@
 import Lean
 import Reglur.Seen
+import Reglur.Observer
 
 /-!
 # Rules as requirements on an answer
@@ -9,6 +10,11 @@ the state afterwards. A rule need only constrain the part it cares about.
 -/
 
 namespace Reglur
+
+/-- What a single action handed back and what the observer saw afterwards. -/
+structure Effect (View Returned : Type) where
+  returned : Returned
+  after : View
 
 structure Rule (Input Answer : Type) where
   name : Lean.Name
@@ -49,6 +55,18 @@ def laws (rules : Rules Input Answer)
   rules.requirements.map fun r => (r.title, fun seen => do
     let some (input, answer) ← observe seen | return none
     return some (r.permits input answer))
+
+/-- Select an action and build the rule input from it and the preceding
+observation. A group has no separate after-view for each action. -/
+def onAction {Model View Action Returned : Type}
+    [Lean.FromJson View] [Lean.FromJson Action] [Lean.FromJson Returned]
+    (rules : Rules Input (Effect View Returned)) (observer : Observer Model View)
+    (select : Action → View → Option Input) : List Law :=
+  rules.laws fun seen => do
+    let some json := seen.action | return none
+    let action ← Lean.fromJson? json
+    let some input := select action (← observer.readView seen.before) | return none
+    return some (input, ⟨← Lean.fromJson? seen.returned, ← observer.readView seen.after⟩)
 
 end Rules
 

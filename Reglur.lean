@@ -1,5 +1,6 @@
 import Reglur.Outcome
 import Reglur.Rules
+import Reglur.Laws
 import Reglur.Domain
 import Reglur.Lifecycle
 import Reglur.DomainLaws

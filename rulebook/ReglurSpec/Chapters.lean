@@ -10,7 +10,7 @@ structure ChapterDefinition where
   name : Lean.Name
   parent : Option Lean.Name
   title : String
-deriving DecidableEq
+deriving DecidableEq, Lean.ToJson, Lean.FromJson
 
 /-- Read the actual table of contents rather than describing it twice. -/
 def describe (chapters : List Reglur.Chapter) : List ChapterDefinition :=
@@ -36,9 +36,17 @@ abbrev Contents := List ChapterDefinition
 def Assembly.inScope (input : Assembly) : Contents :=
   input.declared.filter fun c => input.root != c.name && input.root.isPrefixOf c.name
 
+@[transition "Assembly preserves every declared chapter title"]
+def preservesTitles (before after : Contents) : Prop :=
+  ∀ c ∈ before, ∃ entry ∈ after, entry.name = c.name ∧ entry.title = c.title
+
+instance (before after : Contents) : Decidable (preservesTitles before after) := by
+  unfold preservesTitles
+  infer_instance
+
 @[rule "Every chapter in scope appears under its declared title"]
 def includeChapters (input : Assembly) (contents : Contents) : Prop :=
-  ∀ c ∈ input.inScope, ∃ entry ∈ contents, entry.name = c.name ∧ entry.title = c.title
+  preservesTitles input.inScope contents
 
 @[rule "Every entry comes from a chapter in scope"]
 def onlyDeclared (input : Assembly) (contents : Contents) : Prop :=

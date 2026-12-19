@@ -1,6 +1,6 @@
 # The rulebook as a living specification
 
-Design notes, updated 14 December 2026. For what you can write today, see
+Design notes, updated 19 December 2026. For what you can write today, see
 [Writing a rulebook](writing-a-rulebook.md) and [Describing a domain](domain.md).
 
 **The rulebook is the product. The test suite is a consequence.**
@@ -26,6 +26,7 @@ sits empty.”
 | --- | --- |
 | Domain | What things exist, what do they mean and how do they relate? |
 | Chapter | Where do I look for a particular capability? |
+| Action | What can we ask the system to do? |
 | Rule | In these circumstances, what should happen? |
 | Law | What must hold in every case it applies to? |
 | Scenario | Can you show me an example? |
@@ -35,6 +36,37 @@ A **driver** connects the rulebook to a system under test (SUT). It lives
 outside the book. Routes, status codes and other details of how to talk to
 that system belong there. **Vocabulary** keeps its existing meaning: the
 [description used to generate drivers](vocabulary.md).
+
+## Actions and fixtures
+
+An **action** exercises behaviour. A **fixture** establishes a situation.
+Both are typed steps in a scenario. We use “action” for the capability
+itself; there is no separate “operation” to declare.
+
+An `@[action]` structure names the request and its inputs. Rules can use
+that type before there is an executable model. A separate `@[handler]`
+function predicts the outcome for the model. Its name is private to the
+model's design: changing it does not rename the step or the driver method.
+The [combined form](writing-a-rulebook.md#3-the-actions) remains useful for
+small examples.
+
+```lean
+givenAccount (balance := 100)
+let result ← withdraw (amount := 150)
+expect result = .insufficientFunds
+```
+
+In this [example](../tests/ReglurTests/Fixtures.lean), `givenAccount` is setup. The Lean fixture puts the account
+in the model. The driver fixture establishes it in the SUT however it can.
+`withdraw` is the action whose behaviour the rules describe. If we wanted
+to check how accounts are opened, we would call the `openAccount` action
+instead. Successfully setting up an account tells us nothing about whether
+opening one works.
+
+Reglur generates typed driver signatures for both kinds of step from the
+same vocabulary. The driver author implements them. The runner records steps
+in Lean and replays them against the driver. Fixtures appear in stories as
+setup, outside the list of business capabilities.
 
 ## Organisation and scope
 
@@ -236,8 +268,8 @@ Keep two kinds of evidence distinct:
 - **Observed in the SUT:** the driver exposed enough to check the claim on
   the runs tried. Passing those checks does not prove the SUT correct.
 
-Today a Lean theorem and an executable outside law can be separate statements.
-We want to write the promise once wherever possible. Some claims cannot be
+For [invariants and transitions](declarative-laws.md), a Lean proof and an
+executable check can now use the same proposition. Some claims cannot be
 decided from a finite run. A reader needs to know what was actually checked.
 
 ## Roadmap
@@ -292,7 +324,7 @@ existing ownership example.
 
 ### Open questions for the transfer chapter
 
-1. How does a rule name the operation it governs and bind its inputs, result
+1. How does a rule name the action it governs and bind its inputs, result
    and before and after states? `given` above names the accounts but does not
    yet connect them to a particular transfer.
 2. If an account is closed and short of funds, which rejection reasons are

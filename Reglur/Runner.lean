@@ -260,7 +260,9 @@ def Rulebook.foresee (book : Rulebook Model Action Returned Announced)
 /-- How a step reads in a report. -/
 def Rulebook.describeStep (book : Rulebook Model Action Returned Announced) (step : Step Action) :
     String :=
-  let each := step.actions.map fun action => (book.title action).getD (shown action)
+  let each := step.actions.map fun action =>
+    let text := (book.title action).getD (shown action)
+    if book.isFixture action then "setup: " ++ text else text
   match each with
   | [one] => one
   | several => "together: " ++ " | ".intercalate several
@@ -467,7 +469,7 @@ def Rulebook.runScript (book : Rulebook Model Action Returned Announced) (driver
       | .error why => return (count, cut count (book.describeStep step) why)
     -- A driver whose SUT carries probes says which places in its code were
     -- reached for the first time. Each is noted with the step that reached it.
-    if let some reached := reached then
+    if let some reached := reached.filter (fun _ => !step.actions.any book.isFixture) then
       let performed := answer.getObjValD (if several then "performedTogether" else "performed")
       for place in (performed.getObjValD "reached").getArr?.toOption.getD #[] do
         if let .str place := place then reached.modify (·.push (count, place))

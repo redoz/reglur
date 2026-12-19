@@ -4,7 +4,8 @@ import Reglur.Runner
 # Holding the system under test to the laws
 
 The usual run asks the rules what each step should give and compares. This
-one does not compare. It carries out the same steps, and at each one asks
+one compares only setup, so failed fixtures cannot masquerade as evidence.
+It carries out the same steps, and at each action asks
 only whether what the system under test (SUT) showed keeps every law that the
 rulebook states over what can be seen from outside.
 
@@ -39,7 +40,14 @@ def Broken.describe (broken : Broken) : String :=
   s!"      it handed back: {broken.returned.compress}\n" ++
   s!"      afterwards the SUT shows:{String.join shown}"
 
-/-- Carry out one script and hold every step to the laws. Returns how many
+private def checkSetup (description : String) (checked : Except String (Names × Option Mismatch)) :
+    IO Unit :=
+  match checked with
+  | .ok (_, some mismatch) => throw (IO.userError s!"{description} disagreed on {mismatch.what}")
+  | .error problem => throw (IO.userError s!"{description}: {problem}")
+  | .ok (_, none) => pure ()
+
+/-- Carry out one script and hold every action to the laws. Returns how many
 steps were carried out, and the first law broken, if any. -/
 def Rulebook.holdScript (book : Rulebook Model Action Returned Announced) (driver : Driver)
     (laws : List Law) (script : Script Action) (run : String) (limits : Limits := {}) :
@@ -73,12 +81,18 @@ def Rulebook.holdScript (book : Rulebook Model Action Returned Announced) (drive
         let observer ← (sighting.getObjValAs? String "observer").toOption
         return (observer, sighting.getObjValD "view")
     -- The rules are followed along only to know the SUT's names for things.
-    let sightings := book.observers.map fun observer =>
+    let sightings := (book.observers.filter fun o => step.thorough || !o.slow).map fun observer =>
       (observer.name, markOwnNames run (observer.sees model))
-    let names := match checkAnswer possibility.names returned announced sightings answer key with
+    let setup := step.actions.any book.isFixture
+    let checked := checkAnswer possibility.names returned announced sightings answer key
+    if setup then checkSetup (book.describeStep step) checked
+    let names := match checked with
       | .ok (learned, _) => learned
       | .error _ => possibility.names
     possibility := { model := model, names := names }
+    if setup then
+      before := after
+      continue
     let seen : Seen :=
       { action := if several then none else (sent.getObjValD "perform").getObjVal? "action" |>.toOption,
         returned := performed.getObjValD "returned",
@@ -115,6 +129,9 @@ def Rulebook.rulesBreakLaws (book : Rulebook Model Action Returned Announced) : 
         returned := toJson outcome.returned
         announced := announced ++ outcome.announced.map toJson
       let after := book.observers.map fun observer => (observer.name, observer.sees model)
+      if step.actions.any book.isFixture then
+        before := after
+        continue
       let seen : Seen :=
         { action := match step.actions with
             | [action] => some (toJson action)

@@ -236,6 +236,7 @@ def Rulebook.reachedByAction (book : Rulebook Model Action Returned Announced) (
   let vocabulary := book.vocabularyJson
   let types := vocabulary.getObjValD "types"
   let outcome := book.perform model action
+  if book.isFixture action then ([], outcome.model) else
   (Reach.reached types "handed back" "" (vocabulary.getObjValD "returned") (toJson outcome.returned)
     ++ outcome.announced.flatMap (fun notice =>
         Reach.reached types "announced" "" (vocabulary.getObjValD "announced") (toJson notice))

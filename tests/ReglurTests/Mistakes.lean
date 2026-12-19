@@ -22,6 +22,32 @@ def unchanged (model : Model) : Outcome := { returned := model.count, announced 
   declare_actions
 #end
 
+#fails_with "needs a model function tagged `@[handler]`"
+  @[action] structure Reset where
+  declare_actions
+#end
+
+#fails_with "already has a handler"
+  @[action] structure Reset where
+  @[handler] def Model.clear (m : Model) (_ : Reset) := unchanged m
+  @[handler] def Model.reset (m : Model) (_ : Reset) := unchanged m
+#end
+
+#fails_with "must be a structure tagged `@[action]`"
+  @[handler] def Model.unrelated (m : Model) (_ : Nat) := unchanged m
+#end
+
+#fails_with "the title mentions `amount`"
+  @[action "raise by {amount}"] structure Raise where
+    count : Nat
+#end
+
+#fails_with "a handler takes only the model and the action request"
+  @[action] structure Reset where
+  @[handler] def Model.clear (m : Model) (_ : Reset) (_ : Nat) := unchanged m
+  declare_actions
+#end
+
 #fails_with "must give back a `Reglur.Outcome`"
   @[action] def Model.count' (model : Model) : Nat := model.count
   declare_actions

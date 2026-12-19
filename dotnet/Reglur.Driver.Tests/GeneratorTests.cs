@@ -24,7 +24,7 @@ public sealed class GeneratorTests
               { "name": "class", "type": "int" },
               { "name": "labels", "type": { "list": { "option": "string" } } },
               { "name": "towards", "type": { "option": { "ref": "Side" } } } ] },
-            { "name": "rest", "inputs": [] }
+            { "name": "rest", "fixture": true, "inputs": [] }
           ],
           "returned": { "ref": "Moved" },
           "announced": null,

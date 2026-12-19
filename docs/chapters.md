@@ -37,7 +37,7 @@ chapter; `none` means there is no enclosing chapter in this book.
 
 If a transfer receipt contains an account defined in Accounts, the Transfers
 chapter references Accounts. Reglur looks for direct Lean references in the
-types and bodies of registered rules, actions, observers, scenarios and domain
+types and bodies of registered rules, laws, actions, observers, scenarios and domain
 declarations, including constructors. You don't need a second list of
 imports. It does not follow chains of helper definitions or infer business
 dependencies from prose.

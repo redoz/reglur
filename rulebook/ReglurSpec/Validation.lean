@@ -34,9 +34,9 @@ theorem our_domain_is_well_formed : ourDomain.wellFormed := by decide
 structure Model where
 deriving DecidableEq
 
-@[action "check the domain {book}"]
-def Model.validate (model : Model) (book : DomainDefinition) : Reglur.Outcome Model Bool Reglur.Silent :=
-  { model, returned := decide book.wellFormed, announced := [] }
+@[handler]
+def Model.checkDomain (model : Model) (request : Validate) : Reglur.Outcome Model Bool Reglur.Silent :=
+  { model, returned := decide request.book.wellFormed, announced := [] }
 
 declare_actions
 

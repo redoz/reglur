@@ -48,7 +48,7 @@ lake exe vending vocabulary --check vending.rulebook.json
 | `reglur` | The version of this file's shape. Now 1. |
 | `rulebook` | The rulebook's name, as shown in reports. |
 | `fingerprint` | Changes whenever anything else in the file does. Copied, never worked out again. |
-| `actions` | Everything that can be done, each with its named inputs, in the rulebook's order. |
+| `actions` | All scenario steps with their named inputs, in declaration order. Entries marked `"fixture": true` are setup; omit them when listing business capabilities. Both kinds use `perform` and generate typed driver methods. |
 | `returned` | The type of what an action hands back. |
 | `announced` | The type of one announcement, or `null` if the rulebook's actions announce nothing. |
 | `observers` | Who sees what. `name` is for code, `shownAs` is the name used in the conversation and in reports. A `slow` observer is asked only at thorough steps. `view` always names a record under `types`. |

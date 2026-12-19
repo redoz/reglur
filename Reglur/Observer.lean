@@ -27,6 +27,11 @@ structure Observer (Model View : Type) where
   slow : Bool := false
   sees : Model → View
 
+def Observer.readView {Model View : Type} [FromJson View] (observer : Observer Model View)
+    (views : List (String × Json)) : Except String View := do
+  let some json := views.lookup observer.name | throw s!"missing observation: {observer.name}"
+  fromJson? json
+
 /-- An observer as the runner uses it, with what it sees written as JSON, so
 that observers with different views fit in one list. -/
 structure AnyObserver (Model : Type) where

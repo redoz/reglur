@@ -163,7 +163,11 @@ def describeRulebook (title : String) (declared : Declared) (observers : Array N
     let .ok (.arr actionCases) := actionDescription.getObjVal? "choice"
       | throwError "`{declared.action}` is not a choice between actions"
     let actions := actionCases.map fun (entry : Json) =>
-      Json.mkObj [("name", entry.getObjValD "name"), ("inputs", entry.getObjValD "fields")]
+      let name := entry.getObjValD "name"
+      let step := Json.mkObj [("name", name), ("inputs", entry.getObjValD "fields")]
+      if declared.steps.any (fun t => t.isFixture && name == .str t.short.getString!) then
+        step.setObjVal! "fixture" true
+      else step
     let returnedType ← describe returned
     let announcedType ← if (← whnfR announced).isConstOf ``Reglur.Silent then pure Json.null
       else describe announced

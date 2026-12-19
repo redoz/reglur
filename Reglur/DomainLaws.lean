@@ -24,21 +24,16 @@ def follows {Entity Key State : Type} [DecidableEq Key] [DecidableEq State]
     | none => decide (state current = life.initial)
     | some old => decide (state old = state current ∨ life.Allows (state old) (state current))
 
-private def readView {View : Type} [FromJson View] (name : String)
-    (views : List (String × Json)) : Except String View := do
-  let some json := views.lookup name | throw s!"missing observation: {name}"
-  fromJson? json
-
 def snapshotLaw {Model View : Type} [FromJson View] (observer : Observer Model View)
     (title : String) (holds : View → Bool) : Law :=
   (s!"{observer.name}: {title}", fun seen => do
-    return some (holds (← readView observer.name seen.after)))
+    return some (holds (← observer.readView seen.after)))
 
 def transitionLaw {Model View : Type} [FromJson View] (observer : Observer Model View)
     (title : String) (holds : View → View → Bool) : Law :=
   (s!"{observer.name}: {title}", fun seen => do
-    let before ← readView observer.name seen.before
-    return some (holds before (← readView observer.name seen.after)))
+    let before ← observer.readView seen.before
+    return some (holds before (← observer.readView seen.after)))
 
 open Elab Term Meta
 

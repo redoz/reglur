@@ -11,15 +11,26 @@ namespace Admission
 def InEveryRun (claim : Model → Prop) : Prop :=
   ∀ steps, claim (Reglur.after perform Model.fresh steps)
 
-/-- Those running may share the resources they need. -/
+@[invariant "those running may run together"]
+def compatible (run : Loop) : Prop :=
+  mayRunTogether run.running
+
 theorem running_together :
-    InEveryRun fun run => mayRunTogether run.running :=
+    InEveryRun fun run => compatible (loop.sees run) :=
   fun steps => (always_sound steps).together
 
-/-- No more run at once than the limit. -/
+@[invariant "no more candidates run at once than the limit"]
+def withinLimit (run : Loop) : Prop :=
+  run.running.length ≤ run.limit
+
 theorem within_limit :
-    InEveryRun fun run => run.running.length ≤ run.limit :=
+    InEveryRun fun run => withinLimit (loop.sees run) :=
   fun steps => (always_sound steps).room
+
+@[transition "a request to cancel or stop is never taken back"]
+def requestsPersist (before after : Loop) : Prop :=
+  (before.cancelRequested → after.cancelRequested) ∧
+  (before.stopRequested → after.stopRequested)
 
 def Model.endedNormally (run : Model) : Prop :=
   run.phase = .ended ∧ !run.stopped ∧ !run.cancelled

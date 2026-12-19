@@ -55,4 +55,8 @@ structure DomainDefinition where
   relationships : List RelationshipDefinition
 deriving Repr, DecidableEq, Inhabited, ToJson, FromJson, ToExpr
 
+@[action "check the domain {book}"]
+structure Validate where
+  book : DomainDefinition
+
 end ReglurSpec

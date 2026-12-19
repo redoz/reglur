@@ -1,5 +1,6 @@
 import ReglurSpec.Validation
 import ReglurSpec.Decisions
+import ReglurSpec.Laws
 
 namespace ReglurSpec
 
@@ -48,6 +49,11 @@ declare_rulebook "Reglur" where
 #guard rulebook.chapters.map (·.title) ==
   ["Rulebook composition", "Combining rules", "Domain validation", "Relationships"]
 def contents := Composition.describe rulebook.chapters
+#guard (Composition.checkAssembly assembly.inScope contents).toOption == some []
+#guard (Composition.checkAssembly assembly.inScope (contents ++ contents)).toOption ==
+  some ["table of contents: Chapter names are unique"]
+#guard (Composition.checkAssembly assembly.inScope contents.tail).toOption ==
+  some ["table of contents: Assembly preserves every declared chapter title"]
 #guard Composition.assemblyRules.permits assembly contents
 #guard Composition.assemblyRules.permits assembly contents.reverse
 #guard !Composition.assemblyRules.permits assembly contents.tail

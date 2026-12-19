@@ -1,5 +1,5 @@
 import Reglur
-import Admission.Rules
+import Admission.Laws
 
 /-!
 # The laws of admission, as seen from outside
@@ -113,15 +113,9 @@ go. -/
 def Loop.letsIn (loop : Loop) : Bool :=
   !loop.stopRequested && !(loop.cancelRequested && loop.startedSoFar > 0)
 
-def outsideLaws : List Reglur.Law := [
-
-  -- 2. Running together
-
-  stateLaw "those running may run together" fun loop =>
-    mayRunTogether loop.running,
-
-  stateLaw "no more candidates run at once than the limit" fun loop =>
-    loop.running.length ≤ loop.limit,
+-- 2. Running together and remembering requests, as stated in Laws.lean.
+def outsideLaws : List Reglur.Law :=
+  laws_for% loop [compatible, withinLimit, requestsPersist] ++ [
 
   -- 3. Who is let in
 
@@ -189,10 +183,8 @@ def outsideLaws : List Reglur.Law := [
       || (step.announced.isEmpty && step.after.running.isEmpty
             && step.after.inLine == step.before.inLine),
 
-  stepLaw "asking to cancel or stop is remembered, and never taken back" fun step =>
-    (!step.before.cancelRequested || step.after.cancelRequested)
-      && (!step.before.stopRequested || step.after.stopRequested)
-      && (step.action != .cancel || step.after.cancelRequested)
+  stepLaw "asking to cancel or stop is remembered" fun step =>
+    (step.action != .cancel || step.after.cancelRequested)
       && (step.action != .stop || step.after.stopRequested),
 
   stepLaw "those named as lost when the run ends are named once, and were let in" fun step =>

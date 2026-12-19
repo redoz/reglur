@@ -12,3 +12,5 @@ import ReglurTests.Lifecycle
 import ReglurTests.DomainLaws
 import ReglurTests.Chapters
 import ReglurTests.Rules
+import ReglurTests.Laws
+import ReglurTests.Fixtures
