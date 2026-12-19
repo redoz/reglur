@@ -55,6 +55,8 @@ structure Rulebook (Model Action Returned Announced : Type) where
   actions, what they hand back and announce, and what each observer sees.
   `declare_rulebook` fills this in. -/
   vocabulary : Option String := none
+  /-- Reader-facing metadata captured while the Lean environment is available. -/
+  catalog : String := "[]"
 
 variable {Model Action Returned Announced : Type}
 

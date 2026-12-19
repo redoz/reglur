@@ -8,6 +8,7 @@ import Reglur.Sugar.Vocabulary
 import Reglur.Domain
 import Reglur.Rules
 import Reglur.Laws
+import Reglur.Sugar.Catalog
 
 /-!
 # `declare_rulebook`
@@ -112,10 +113,12 @@ elab_rules : command
     for (name, _) in lawExt.getState environment do
       if namespaceName.isPrefixOf name then members := members.push name
     let chapters ← chaptersFor environment namespaceName members
+    let catalog ← liftTermElabM <| catalogFor namespaceName chapters tagged scenarios
     let chapterTerm ← liftTermElabM <| typeAsWritten (toExpr chapters)
     let mut all : Array (TSyntax ``Lean.Parser.Term.structInstField) := #[
       ← `(Lean.Parser.Term.structInstField| name := $title),
       ← `(Lean.Parser.Term.structInstField| chapters := $chapterTerm),
+      ← `(Lean.Parser.Term.structInstField| catalog := $(quote catalog.compress)),
       ← `(Lean.Parser.Term.structInstField| start := $(mkCIdent declared.start)),
       ← `(Lean.Parser.Term.structInstField| perform := $(mkCIdent declared.perform)),
       ← `(Lean.Parser.Term.structInstField| isFixture := $isFixture),

@@ -57,7 +57,7 @@ private def readList (xs : Expr) : MetaM (Array Expr) := do
     rest := node.appArg!
   return items
 
-private def checkGraph (name state : Name) : MetaM Unit := do
+def checkedGraph (name state : Name) : MetaM (Lifecycle Name) := do
   let .inductInfo info ← getConstInfo state
     | throwError "`{state}` must be an enumeration"
   for ctor in info.ctors do
@@ -92,6 +92,7 @@ private def checkGraph (name state : Name) : MetaM Unit := do
       throwError "`{ctor}` is unreachable from `{initial}`"
     unless terminal.contains ctor || edges.any (·.1 == ctor) do
       throwError "`{ctor}` needs an outgoing transition or must be marked terminal"
+  return ⟨initial, terminal.toList, edges.toList⟩
 
 initialize registerBuiltinAttribute {
   name := `lifecycle
@@ -110,7 +111,7 @@ initialize registerBuiltinAttribute {
       | throwError "`{name}` must have type `Reglur.Lifecycle` of an enumeration"
     unless (← getConstInfo field).type.bindingBody! == mkConst state do
       throwError "`{field}` must have type `{state}` for this lifecycle"
-    discard <| (checkGraph name state).run'
+    discard <| (checkedGraph name state).run'
     record name kind (.lifecycle field)
 }
 

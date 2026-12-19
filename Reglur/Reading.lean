@@ -1,0 +1,474 @@
+import Reglur.Domain
+import Reglur.Rules
+
+/-!
+Controlled English for the reading edition. Recognise whole expressions, not
+fragments of pretty-printed text. An unsupported obligation cancels the reading.
+-/
+namespace Reglur.Reading
+
+open Lean Meta
+
+structure Decision where
+  condition : String
+  response : String
+deriving ToJson, Inhabited
+
+structure Clause where
+  when : String
+  requirements : List String
+  decisions : List Decision := []
+deriving ToJson, Inhabited
+
+abbrev Clauses := List Clause
+
+private def words (name : Name) : String :=
+  name.getString!.toList.foldl (fun s c =>
+    if c == '_' then s ++ " "
+    else if c.isUpper && !s.isEmpty then (s ++ " ").push c.toLower
+    else s.push c.toLower) ""
+
+/-- Use the same key terminology in requirements, entity diagrams and action inputs. -/
+def fieldLabel (env : Environment) (field : Name) : String := Id.run do
+  let label := words field
+  let some (.entity key) := Domain.lookup env field.getPrefix | return label
+  if field != key then return label
+  match label with
+  | "number" => return words field.getPrefix ++ " number"
+  | "id" => return words field.getPrefix ++ " ID"
+  | _ => return label
+
+private def fieldOf (env : Environment) (base e : Expr) : Option Name := do
+  let .app (.const field _) obj := e | none
+  guard (obj == base && (env.getProjectionFnInfo? field).isSome)
+  return field
+
+private def enumValue (env : Environment) (e : Expr) : Option String := do
+  let .const name _ := e | none
+  let some (.ctorInfo _) := env.find? name | none
+  return "“" ++ (words name).capitalize ++ "”"
+
+private def collection (env : Environment) (base e : Expr) : Option Domain.Collection := do
+  let field ← fieldOf env base e
+  let .domain fields ← Domain.lookup env field.getPrefix | none
+  fields.find? (·.field == field)
+
+private def beforeOf (env : Environment) (request e : Expr) : Option Name := do
+  let field ← fieldOf env request e
+  guard (field.getString! == "before")
+  let .forallE _ _ (.const type _) _ := (← env.find? field).type | none
+  return type
+
+-- Check every constructor argument. A second changed field makes this
+-- pattern inapplicable, even when the first change looks familiar.
+private def oneChange (env : Environment) (type : Name) (old new : Expr) :
+    Option (Name × Expr) := do
+  let some (.ctorInfo ctor) := env.find? (← new.getAppFn.constName?) | none
+  let fields := getStructureFields env type
+  guard (ctor.induct == type && fields.size == new.getAppNumArgs)
+  let mut changes := #[]
+  for field in fields, arg in new.getAppArgs do
+    let proj := type ++ field
+    unless fieldOf env old arg == some proj do changes := changes.push (proj, arg)
+  let #[(field, value)] := changes | none
+  return (field, value)
+
+private def update (env : Environment) (request : Expr) (type : Name) (result : Expr) :
+    Option Clauses := do
+  let_expr ite _ condition _ changed before := result | none
+  guard ((← beforeOf env request before) == type)
+  let_expr Eq _ decision truth := condition | none
+  guard (truth.isConstOf ``Bool.true)
+  let .app (.const predicate _) arg := decision | none
+  guard (arg == request && predicate.getString! == "accepted")
+  let changed := match changed with
+    | .letE _ _ value body _ => body.instantiate1 value
+    | other => other
+  let (field, mapped) ← oneChange env type before changed
+  let_expr List.map _ _ f rows := mapped | none
+  let col ← collection env before rows
+  guard (field == col.field)
+  let .lam _ _ body _ := f | none
+  let_expr ite _ test _ replacement original := body | none
+  guard (original == mkBVar 0)
+  let_expr Eq _ key requested := test | none
+  guard (fieldOf env original key == some col.key)
+  guard ((← fieldOf env request requested).getString! == col.key.getString!)
+  let (property, newValue) ← oneChange env col.entity original replacement
+  let input ← fieldOf env request newValue
+  guard (input.getString! == "target" || input.getString! == property.getString!)
+  let item := words col.entity
+  let list := words field
+  let retained := (getStructureFields env col.entity).filter fun f => col.entity ++ f != property
+  let mut changes := [
+    s!"Each {item} with the specified {fieldLabel env col.key} must have the requested {words property}.",
+    s!"These fields must stay the same for every {item}: {String.intercalate ", " (retained.toList.map fun f => fieldLabel env (col.entity ++ f))}.",
+    s!"All other {list} must stay the same.",
+    s!"The number and order of {list} must stay the same."]
+  for other in getStructureFields env type do
+    if type ++ other != field then
+      changes := changes ++ [s!"The list of {words other} must stay the same."]
+  return [⟨"If the request is accepted", changes, []⟩,
+          ⟨"Otherwise", [s!"The {words type} must stay the same."], []⟩]
+
+private def memberOf (test item : Expr) : Option Expr := do
+  let_expr Membership.mem _ _ inst rows x := test | none
+  guard (x == item && inst.isAppOf ``List.instMembership)
+  return rows
+
+private def implication (e : Expr) : Option (Expr × Expr) := do
+  let .forallE _ premise body _ := e | none
+  guard (!body.hasLooseBVar 0)
+  return (premise, body.lowerLooseBVars 1 1)
+
+private def invariant (env : Environment) (book body : Expr) : Option Clauses := do
+  let .forallE _ _ p _ := body | none
+  let (mem, rest) ← implication p
+  let a := mkBVar 0
+  let col ← collection env book (← memberOf mem a)
+  let (test, claim) ← implication rest
+  let_expr Eq _ property value := test | none
+  let_expr Eq _ field amount := claim | none
+  let_expr OfNat.ofNat _ n inst := amount | none
+  guard (inst.isAppOf ``instOfNatNat)
+  let label ← enumValue env value
+  let condition := s!"For each {words col.entity} with {words (← fieldOf env a property)} {label}"
+  return [⟨condition, [s!"The {words (← fieldOf env a field)} must be {← n.rawNatLit?}."], []⟩]
+
+private def transition (env : Environment) (before after body : Expr) : Option Clauses := do
+  let fieldName (x y : Expr) : Option String := do
+    let .app (.const name _) base := x | none
+    guard (base == after && y == mkApp x.appFn! before)
+    let .forallE _ (.const type _) _ _ := (← env.find? name).type | none
+    guard (name.getPrefix == type)
+    return words name
+  match_expr (meta := false) body with
+  | Eq _ x y => return [⟨"", [s!"The {← fieldName x y} must stay the same."], []⟩]
+  | LE.le _ inst x y =>
+    guard (inst.isConstOf ``instLENat)
+    return [⟨"", [s!"The {← fieldName x y} must not increase."], []⟩]
+  | _ => none
+
+private partial def selectedFields (env : Environment) (e : Expr) : Option (List Name) := do
+  if e.isAppOfArity ``Prod.mk 4 then
+    let_expr Prod.mk _ _ a b := e | none
+    return (← selectedFields env a) ++ (← selectedFields env b)
+  return [← fieldOf env (mkBVar 0) e]
+
+private def enumerate (labels : List String) : String :=
+  match labels.reverse with
+  | [] => ""
+  | [only] => only
+  | last :: rest => String.intercalate ", " rest.reverse ++ " and " ++ last
+
+private partial def unchanged (env : Environment) (request effect body : Expr) :
+    Option (List String) := do
+  if body.isAppOf ``And then
+    let_expr And a b := body | none
+    return (← unchanged env request effect a) ++ (← unchanged env request effect b)
+  let_expr Eq _ lhs rhs := body | none
+  let (left, right, fields) ← if lhs.isAppOf ``List.map then do
+      let_expr List.map _ _ f rows := lhs | none
+      let_expr List.map _ _ g old := rhs | none
+      guard (f == g)
+      let .lam _ _ tuple _ := f | none
+      pure (rows, old, ← selectedFields env tuple)
+    else pure (lhs, rhs, [])
+  let .app _ after := left | none
+  let_expr Reglur.Effect.after _ _ arg := after | none
+  guard (arg == effect)
+  let .app _ before := right | none
+  let _ ← beforeOf env request before
+  let col ← collection env before right
+  guard (fieldOf env after left == some col.field)
+  let list := words col.field
+  if fields.isEmpty then return [s!"The list of {list} must stay the same."]
+  if fields.contains col.key then
+    let remaining := (fields.filter (· != col.key)).map (fieldLabel env)
+    if col.key.getString! == "number" || col.key.getString! == "id" then
+      let order := s!"The same {fieldLabel env col.key}s must appear in the same order."
+      if remaining.isEmpty then return [order]
+      return [order, s!"Each {words col.entity} must keep its {enumerate remaining}."]
+    let order := s!"The same {list} must appear in the same order."
+    let properties := enumerate (words col.key :: remaining)
+    return [order, s!"Each {words col.entity} must keep its {properties}."]
+  return [s!"The number of {list} must stay the same.",
+          s!"At each position in the list, the {enumerate (fields.map (fieldLabel env))} must stay the same."]
+
+-- Recognise the same field of a request or of one of its parent structures.
+private def requestField (env : Environment) (request e : Expr) : Option String := do
+  let .app _ obj := e | none
+  if obj != request then
+    let parent ← fieldOf env request obj
+    guard (parent.getString!.startsWith "to")
+  return words (← fieldOf env obj e)
+
+private def adjustment (env : Environment) (request old new e : Expr) : Option (Name × String) := do
+  let_expr Eq _ lhs rhs := e | none
+  let debit := lhs.isAppOf ``HAdd.hAdd
+  let_expr HAdd.hAdd _ _ _ inst field amount := (if debit then lhs else rhs) | none
+  let_expr instHAdd _ add := inst | none
+  guard (add.isConstOf ``instAddNat)
+  let property ← fieldOf env (if debit then new else old) field
+  guard (fieldOf env (if debit then old else new) (if debit then rhs else lhs) == some property)
+  let change := if debit then "decrease" else "increase"
+  return (property, s!"the {words property} must {change} by the requested {← requestField env request amount}.")
+
+-- A bounded universal followed by a bounded existential. Preserve the direction:
+-- this does not assert uniqueness or prohibit additional records afterwards.
+private def paired (env : Environment) (request effect body : Expr) : Option (List String) := do
+  let .forallE _ _ p _ := body | none
+  let (mem, rest) ← implication p
+  let rows ← memberOf mem (mkBVar 0)
+  let .app _ before := rows | none
+  let type ← beforeOf env request before
+  let col ← collection env before rows
+  let_expr Exists _ pred := rest | none
+  let .lam _ _ pair _ := pred | none
+  let_expr And mem' constraints := pair | none
+  let old := mkBVar 1
+  let new := mkBVar 0
+  let afterRows ← memberOf mem' new
+  let .app _ after := afterRows | none
+  let_expr Reglur.Effect.after _ _ arg := after | none
+  guard (arg == effect && fieldOf env after afterRows == some col.field)
+  let_expr And same cases := constraints | none
+  let_expr Eq _ key key' := same | none
+  guard (fieldOf env old key == some col.key && fieldOf env new key' == some col.key)
+  let_expr ite _ first _ debit more := cases | none
+  let_expr ite _ second _ credit other := more | none
+  let_expr Eq _ a source := first | none
+  let_expr Eq _ b destination := second | none
+  guard (a == key && b == key)
+  let (field, line) ← adjustment env request old new debit
+  let (field', line') ← adjustment env request old new credit
+  let_expr Eq _ x y := other | none
+  guard (field == field' && fieldOf env new x == some field && fieldOf env old y == some field)
+  let item := words col.entity
+  let id := fieldLabel env col.key
+  let book := words type
+  return [s!"For each {item} in the original {book}, the new {book} must contain a matching {item} with the same {id}.",
+    s!"If the {id} is the {← requestField env request source}, {line}",
+    s!"Otherwise, if the {id} is the {← requestField env request destination}, {line'}",
+    s!"In all other cases, the {words field} must stay the same."]
+
+-- Recognise an append-only history: one fresh, consecutively numbered row,
+-- with every other field copied from the corresponding request input.
+private def appendRecord (env : Environment) (request effect body : Expr) : Option (List String) := do
+  let_expr Eq _ result history := body | none
+  let_expr HAppend.hAppend _ _ _ inst before extra := history | none
+  let_expr instHAppendOfAppend _ append := inst | none
+  guard (append.isAppOf ``List.instAppend)
+  let .app _ book := before | none
+  let _ ← beforeOf env request book
+  let col ← collection env book before
+  let .app _ next := result | none
+  let_expr Reglur.Effect.after _ _ arg := next | none
+  guard (arg == effect && fieldOf env next result == some col.field)
+  let_expr List.cons _ record tail := extra | none
+  guard (tail.isAppOf ``List.nil)
+  let some (.ctorInfo ctor) := env.find? (← record.getAppFn.constName?) | none
+  let fields := getStructureFields env col.entity
+  guard (ctor.induct == col.entity && fields.size == record.getAppNumArgs)
+  let mut inputs := []
+  for field in fields, value in record.getAppArgs do
+    if col.entity ++ field == col.key then
+      let_expr HAdd.hAdd _ _ _ plus length one := value | none
+      let_expr instHAdd _ add := plus | none
+      let_expr List.length _ rows := length | none
+      let_expr OfNat.ofNat _ n nat := one | none
+      guard (add.isConstOf ``instAddNat && rows == before && nat.isAppOf ``instOfNatNat && n.rawNatLit? == some 1)
+    else
+      let input ← requestField env request value
+      guard (input == words field)
+      inputs := inputs ++ [input]
+  guard (!inputs.isEmpty)
+  let item := words col.entity
+  let list := words col.field
+  return [s!"The list of {list} must keep all previous entries in their original order.",
+    s!"Exactly one new {item} must appear at the end of the list.",
+    s!"The {fieldLabel env col.key} must be one more than the previous number of {list}.",
+    s!"The {enumerate inputs} must match the request."]
+
+private def rule (env : Environment) (request effect body : Expr) : Option Clauses := do
+  if let some lines := unchanged env request effect body then return [⟨"", lines, []⟩]
+  if body.isAppOf ``Eq then
+    let_expr Eq _ lhs rhs := body | none
+    let_expr Reglur.Effect.after type _ arg := lhs | none
+    guard (arg == effect)
+    let .app (.const name []) input := rhs | none
+    guard (input == request)
+    let some (.defnInfo helper) := env.find? name | none
+    let .lam _ _ result _ := helper.value | none
+    return ← update env request (← type.constName?) (result.instantiate1 request)
+  let (test, claim) ← implication body
+  if test.isAppOf ``Eq then
+    let_expr Eq _ response value := test | none
+    let_expr Reglur.Effect.returned _ _ arg := response | none
+    guard (arg == effect)
+    let lines ← paired env request effect claim <|> appendRecord env request effect claim
+    return [⟨s!"If the response is {← enumValue env value}", lines, []⟩]
+  let_expr Ne _ response value := test | none
+  let_expr Reglur.Effect.returned _ _ arg := response | none
+  guard (arg == effect)
+  let heading := s!"If the response is not {← enumValue env value}"
+  if let some lines := unchanged env request effect claim then
+    return [⟨heading, lines, []⟩]
+  let_expr Eq _ after before := claim | none
+  let_expr Reglur.Effect.after _ _ result := after | none
+  guard (result == effect)
+  let type ← beforeOf env request before
+  return [⟨heading, [s!"The {words type} must stay the same."], []⟩]
+
+/- Decision tables. Specialise the actual match expression at each constructor.
+   Never assume that the written order of the alternatives is constructor order. -/
+private abbrev ReadM := OptionT MetaM
+
+private def requireSome (value : Option α) : ReadM α :=
+  OptionT.mk (pure value)
+
+private def specialise (matcher : MatcherApp) (args : Array Expr) : ReadM Expr := do
+  guard (args.size == matcher.discrs.size)
+  let .reduced value ← reduceMatcher? {matcher with discrs := args}.toExpr | failure
+  return value
+
+private def lookupKey (env : Environment) (request e : Expr) : Option (Domain.Collection × String) := do
+  let .app (.app (.const lookup []) before) input := e | none
+  let _ ← beforeOf env request before
+  let some (.defnInfo d) := env.find? lookup | none
+  let_expr List.find? _ pred rows := (mkApp2 d.value before input).headBeta | none
+  let col ← collection env before rows
+  let .lam _ _ body _ := pred | none
+  let_expr BEq.beq _ inst key value := body | none
+  guard (inst.isAppOf ``instBEqOfDecidableEq && fieldOf env (mkBVar 0) key == some col.key && value == input)
+  return (col, ← requestField env request input)
+
+private def compareTerm (env : Environment) (request : Expr) (objects : List (Expr × String))
+    (e : Expr) : Option String := do
+  if let some v := enumValue env e then return v
+  if let some name := requestField env request e then return "the " ++ name
+  for (obj, label) in objects do
+    if let some field := fieldOf env obj e then return s!"the {label} {words field}"
+  let_expr OfNat.ofNat _ n inst := e | none
+  guard (inst.isAppOf ``instOfNatNat)
+  return toString (← n.rawNatLit?)
+
+private partial def condition (term : Expr → Option String) (test : Expr) : Option String := do
+  match_expr (meta := false) test with
+  | Eq _ a b => return s!"{← term a} is {← term b}"
+  | LT.lt _ inst a b =>
+    guard (inst.isConstOf ``instLTNat)
+    return s!"{← term a} is less than {← term b}"
+  | Or a b => return s!"{← condition term a} or {← condition term b}"
+  | _ => none
+
+private def responseName (env : Environment) (fallback : Option Expr) (e : Expr) : Option String := do
+  if let some other := fallback then
+    if e.isAppOf ``Option.none then return ← enumValue env other
+    let_expr Option.some _ answer := e | none
+    return ← enumValue env answer
+  enumValue env e
+
+private partial def branches (term response : Expr → Option String) (e : Expr) : Option (List Decision) := do
+  if e.isAppOf ``ite then
+    let_expr ite _ test _ yes no := e | none
+    return ⟨(← condition term test).capitalize, ← response yes⟩ :: (← branches term response no)
+  return [⟨"Otherwise", ← response e⟩]
+
+private def table (heading : String) (rows : List Decision) : Clauses :=
+  [⟨heading, ["The response must match the first condition that applies."], rows⟩]
+
+-- A lookup by key, then a match on the current and requested values of an
+-- enumeration. The outer rule can restrict the requested value by = or ≠.
+private def statusTable (env : Environment) (request test : Expr) (outer : MatcherApp)
+    (col : Domain.Collection) (key : String) (item : Expr) : ReadM Clauses := do
+  let .app (.app _ target) excluded := test | failure
+  guard (test.isAppOf ``Eq || test.isAppOf ``Ne)
+  let targetField ← requireSome (fieldOf env request target)
+  let some (.inductInfo enum) := env.find? (← requireSome excluded.constName?).getPrefix | failure
+  guard (enum.numParams == 0 && enum.numIndices == 0 && enum.levelParams.isEmpty &&
+    enum.ctors.length ≤ 8 && enum.ctors.contains (← requireSome excluded.constName?))
+  let missing ← specialise outer #[mkApp (mkConst ``Option.none [.zero]) (mkConst col.entity)]
+  let found ← specialise outer #[← mkAppM ``Option.some #[item]]
+  let some inner ← matchMatcherApp? found | failure
+  let #[current, wanted] := inner.discrs | failure
+  guard (wanted == target && (← inferType current).isConstOf enum.name)
+  let property := words (← requireSome (fieldOf env item current))
+  guard (words targetField == "target" || words targetField == property)
+  let label := enumValue env
+  let mode := if test.isAppOf ``Eq then "is" else "is not"
+  let heading := s!"If the requested {property} {mode} {← requireSome (label excluded)}"
+  let missingKey := if key == words col.key then fieldLabel env col.key else key
+  let mut rows := [Decision.mk s!"No {words col.entity} has the specified {missingKey}" (← requireSome (label missing))]
+  for name in enum.ctors do
+    let some (.ctorInfo ctor) := env.find? name | failure
+    guard (ctor.numFields == 0)
+  let targets := enum.ctors.filter fun name => (mkConst name == excluded) == test.isAppOf ``Eq
+  for name in enum.ctors do
+    let value := mkConst name
+    let start := s!"The current {property} is {← requireSome (label value)}"
+    for next in targets do
+      let endValue := mkConst next
+      let text ← if targets.length == 1 then pure start else
+        pure s!"{start} and the requested {property} is {← requireSome (label endValue)}"
+      let result ← specialise inner #[value, endValue]
+      let cases ← requireSome (branches (compareTerm env request [(item, words col.entity)]) label result)
+      for c in cases do
+        let suffix := if c.condition == "Otherwise" then "" else " and " ++ c.condition.decapitalize
+        rows := rows ++ [⟨text ++ suffix, c.response⟩]
+  return table heading rows
+
+-- Two lookups followed by an ordered chain of refusal conditions.
+private def pairTable (env : Environment) (request fallback : Expr) (outer : MatcherApp)
+    (col : Domain.Collection) (left right : String) (a b : Expr) : ReadM Clauses := do
+  let absent := mkApp (mkConst ``Option.none [.zero]) (mkConst col.entity)
+  let first ← mkAppM ``Option.some #[a]
+  let second ← mkAppM ``Option.some #[b]
+  let missing ← specialise outer #[absent, absent]
+  guard ((← specialise outer #[absent, second]) == missing && (← specialise outer #[first, absent]) == missing)
+  let result ← specialise outer #[first, second]
+  let item := words col.entity
+  let response := responseName env (some fallback)
+  let term := compareTerm env request [(a, left ++ " " ++ item), (b, right ++ " " ++ item)]
+  let rows ← requireSome (branches term response result)
+  let reason := s!"The {left} {item} or the {right} {item} does not exist"
+  return table "" (⟨reason, ← requireSome (response missing)⟩ :: rows)
+
+private def decisionTable (env : Environment) (request effect body : Expr) : ReadM Clauses := do
+  let (test, claim) := (implication body).getD (mkConst ``True, body)
+  let_expr Eq _ actual expected := claim | failure
+  let_expr Reglur.Effect.returned _ _ arg := actual | failure
+  guard (arg == effect)
+  let (helper, fallback) := match_expr expected with
+    | Option.getD _ x y => (x, some y)
+    | _ => (expected, none)
+  let .app (.const name []) input := helper | failure
+  guard (input == request)
+  let some (.defnInfo d) := env.find? name | failure
+  let some outer ← matchMatcherApp? (mkApp d.value request).headBeta | failure
+  let some lookup := outer.discrs[0]? | failure
+  let (col, key) ← requireSome (lookupKey env request lookup)
+  let type := mkConst col.entity
+  match outer.discrs, fallback with
+  | #[_], none => OptionT.mk <| withLocalDeclD `item type fun item =>
+    (statusTable env request test outer col key item).run
+  | #[_, other], some defaultResponse =>
+    guard (test.isConstOf ``True)
+    let (second, key') ← requireSome (lookupKey env request other)
+    guard (col.field == second.field)
+    OptionT.mk <| withLocalDeclD `first type fun a => withLocalDeclD `second type fun b =>
+      (pairTable env request defaultResponse outer col key key' a b).run
+  | _, _ => failure
+
+def describe (kind : String) (value : Expr) : MetaM (Option Clauses) := do
+  let env ← getEnv
+  lambdaTelescope value fun args body => do
+    match kind, args with
+    | "invariant", #[book] => return invariant env book body
+    | "transition", #[before, after] => return transition env before after body
+    | "rule", #[request, effect] =>
+      if let some reading := rule env request effect body then return some reading
+      (decisionTable env request effect body).run
+    | _, _ => return none
+
+end Reglur.Reading
