@@ -206,8 +206,8 @@ a guard, attempt forbidden changes and find journeys to particular states.
 
 ## Banking sketch: transfers
 
-The [annotated domain](domain.md) is the first working part of this design.
-The chapter, rule and law syntax below is still a sketch. Assume distinct
+The [banking rulebook](../examples/banking/README.md) now implements this
+example in Lean. The shorthand below is still a sketch. Assume distinct
 accounts, a positive amount, one currency and no fees. Start with ordinary
 Lean definitions for domain concepts:
 
@@ -292,15 +292,39 @@ The following work connects those pieces to the living rulebook.
    law owned by one chapter that constrains another.
 4. **Declarative rules and laws.** [The first implementation](declarative-rules.md)
    checks the table of contents against requirements on the assembled book.
-   Next, write the transfer chapter end to end.
-   Include success, refusal, invariants, changes and promises about histories.
+    The [transfer chapter](../examples/banking/Banking/Rules.lean) covers
+    success, refusal, invariants and changes. History laws remain to explore.
 5. **Readable syntax.** Add shorthand over the annotated definitions once we
    know what they mean. Test whether a reader can challenge a requirement
    without reading its proof.
-6. **Living documentation.** Generate a navigable book, domain and lifecycle
-   diagrams, and links from requirements to examples, proofs and observed
-   results. A reader changing a cancellation deadline should be able to find
-   which other promises might be affected.
+6. **Living documentation.** [The reading edition](../examples/banking/banking.html)
+   shows the domain, lifecycles, rules, laws and model examples. Next,
+   link requirements to proofs and observed results. A reader changing a
+   cancellation deadline should be able to find which other promises might
+   be affected.
+
+### Reading a checked requirement
+
+The title records the author's intent. [The English renderer](../Reglur/Reading.lean)
+reads the elaborated Lean expression independently of the title. It uses
+short sentences, consistent domain terms and one requirement per sentence,
+inspired by ASD-STE100. This is a controlled subset of English, not a claim
+of conformity to the standard.
+
+For example, the account status rule equates the next ledger with the
+request's result. The renderer follows that definition, checks which fields
+the constructor copies and identifies the account by its registered key.
+It can then name the fields that must stay the same. For decisions, it
+specialises Lean's pattern matches and keeps the order of the conditions.
+Equality of lists includes order. A requirement for a matching record does
+not by itself guarantee uniqueness.
+
+The renderer recognises specific forms of record updates, list comparisons,
+bounded quantifiers, conditional responses and comparisons across snapshots.
+It uses the names of fields and predicates as domain vocabulary. If part
+of a requirement is unsupported, the reader gets the Lean statement rather
+than a partial explanation. The English is a reading aid, not a second
+specification or a proof of equivalence.
 
 ### Cardinality examples
 
@@ -322,15 +346,18 @@ an order with no lines must fail even though there are no matching pairs to
 inspect. A customer with no accounts must pass. Preserve the meaning of the
 existing ownership example.
 
-### Open questions for the transfer chapter
+### What the transfer chapter taught us
 
-1. How does a rule name the action it governs and bind its inputs, result
-   and before and after states? `given` above names the accounts but does not
-   yet connect them to a particular transfer.
-2. If an account is closed and short of funds, which rejection reasons are
-   allowed? What makes two rules contradictory rather than complementary?
-3. Can one readable law serve both as a proposition to prove and as a check
-   against what the driver observes? What must the driver show us?
+1. The action supplies the requested amount; the ledger supplies the balances.
+   The [book](../examples/banking/Banking.lean) still has to unpack each
+   action and put its fields into a request alongside the preceding view.
+   Can we derive that binding from the action structure?
+2. The bank gives one reason for refusal. Its priority is a business decision
+   in `Request.refusal`, independent of the order of the rules.
+3. `conservesMoney` works in both a proof and a driver check. It requires a
+   view of the whole ledger. The negative control moves too little between
+   accounts without changing the total, so only checking that law would
+   miss the error.
 
 ## How to judge a proposed feature
 

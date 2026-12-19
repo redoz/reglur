@@ -74,6 +74,7 @@ repetition:
 
 | Rulebook | Describes | Where | Drivers |
 | --- | --- | --- | --- |
+| [Bank transfers](examples/banking/README.md) | Euro transfers, competing refusal reasons, account closure and a proof that money is conserved | [HTML rulebook](examples/banking/banking.html) · `examples/banking/` | C# in-memory bank. `run.ps1` also checks that transferring too little is caught. |
 | Vending machine | A coin-operated vending machine, written twice | `examples/vending/` | C#: `csharp/Vending.Driver/`. Rust: `rust/driver/`. Both pass. |
 | Appointments | An HTTP API for booking appointments: searching, booking, cancelling your own, time passing, reminders | `examples/appointments/` | C#, over HTTP: `csharp/Appointments.Driver/`. The API in `csharp/Appointments.Api/` was written from a description in prose, without sight of the rulebook. It passes, on one server that every scenario shares. `run.ps1` does it all. |
 | Raun's admission of scenarios | Which of a test run's scenarios may start, and when: the limit, shared, exclusive and pooled resources, waiting and being let past, faults, cancelling and stopping. `Admission/Laws.lean` proves that those running never clash, never exceed the limit, that nobody waits who would fit, and that only stopping or cancelling keeps a candidate from running | `examples/raun-admission/` | C#, in-process, against Raun's own `RunLoop`: `csharp/Admission.Driver/`. It needs Raun checked out beside this repository, at `..\raun-admission`, or wherever `-p:RaunRoot=` says. Passes, and keeps all 18 laws. |

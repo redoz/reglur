@@ -11,6 +11,32 @@ For describing which answers an operation may give, see
 For using one claim in a proof and against a driver, see
 [Declarative laws](declarative-laws.md).
 
+## Sharing a rulebook
+
+Run `lake exe vending report vending.html` in the vending example, or
+`lake exe banking report banking.html` in [banking](../examples/banking/README.md)
+to see a domain diagram and declarative rules. Open the file in a browser
+with JavaScript enabled. The file works offline. Print it to share on paper.
+
+The report uses the book's annotated entities, relationships, lifecycles,
+chapter titles, action inputs, rules and laws. Expand a rule or law to
+read its requirements. For supported expressions, Reglur derives short
+English sentences or a decision table from the Lean definition. Read the
+table from the top. The first matching condition determines the response.
+Select **View Lean statement** to inspect the checked expression. Select a
+name with a dotted underline to expand its definition below the statement.
+You can follow further definitions there. A solid underline links to the
+domain model. If the renderer cannot translate the whole statement, it
+shows Lean directly.
+The separate checks list shows the checks
+actually selected for execution. Declaring a rule alone doesn't select it.
+
+Written scenarios supply the examples. Their responses and before/after
+observations come from the model. After a `together` group the report shows
+the steps without predicting a particular ordering. Review the example
+values before sharing the file: it contains the observations, including
+those in collapsed sections. Generating a report doesn't run the SUT.
+
 ## The author's side, in Lean
 
 ### 1. The model
