@@ -17,5 +17,34 @@ def validateDefinition (book : DomainDefinition) : Bool :=
   book.entities.all (fun e => hasIdentityField e.fields.toArray e.identity) &&
   book.relationships.all (fun r => checkBounds r.perSource && checkBounds r.perTarget)
 
-def main : IO Unit :=
-  DriverProtocol.serve "book" fun book => Except.ok (validateDefinition book)
+-- These two rules are inputs to the resolver, not requirements on Reglur.
+@[rule "Include the chapter"]
+def includeIt (_ : Unit) (included : Bool) : Prop := included = true
+
+@[rule "Omit the chapter"]
+def omitIt (_ : Unit) (included : Bool) : Prop := included = false
+
+def resolveChapter (requirements : List Decisions.Requirement) : Response :=
+  let selected : Reglur.Rules Unit Bool := ⟨requirements.flatMap fun
+    | .includeChapter => (rules_for% [includeIt]).requirements
+    | .omitChapter => (rules_for% [omitIt]).requirements⟩
+  match selected.resolve () [true, false] with
+  | .unique true => .includeChapter
+  | .unique false => .omitChapter
+  | .ambiguous => .ambiguous
+  | .conflict => .conflict
+
+example : resolveChapter [] = .ambiguous := by decide
+example : resolveChapter [.includeChapter] = .includeChapter := by decide
+example : resolveChapter [.omitChapter] = .omitChapter := by decide
+example : resolveChapter [.includeChapter, .omitChapter] = .conflict := by decide
+example : resolveChapter [.omitChapter, .includeChapter] = .conflict := by decide
+
+def main (args : List String) : IO Unit :=
+  DriverProtocol.serveAction fun action => do
+    if let .ok request := action.getObjVal? "validate" then
+      let valid := validateDefinition (← request.getObjValAs? DomainDefinition "book")
+      return if valid then Response.accepted else .rejected
+    let request ← action.getObjVal? "resolve"
+    let requirements ← request.getObjValAs? (List Decisions.Requirement) "requirements"
+    return resolveChapter (if args.contains "--first-only" then requirements.take 1 else requirements)

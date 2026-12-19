@@ -5,8 +5,8 @@ open Lean
 namespace DriverProtocol
 
 /-- Both validation drivers answer one stateless question per step. -/
-def serve {Input Output : Type} [FromJson Input] [ToJson Output]
-    (argument : String) (validate : Input → Except String Output) : IO Unit := do
+def serveAction {Output : Type} [ToJson Output]
+    (perform : Json → Except String Output) : IO Unit := do
   let input ← IO.getStdin
   let output ← IO.getStdout
   let send (reply : Json) := do
@@ -25,8 +25,13 @@ def serve {Input Output : Type} [FromJson Input] [ToJson Output]
     else
       let answer ← IO.ofExcept do
         let action ← (← request.getObjVal? "perform").getObjVal? "action"
-        validate (← (← action.getObjVal? "validate").getObjValAs? Input argument)
+        perform action
       send (Json.mkObj [("performed", Json.mkObj [
         ("returned", toJson answer), ("announced", .arr #[]), ("sightings", .arr #[])])])
+
+def serve {Input Output : Type} [FromJson Input] [ToJson Output]
+    (argument : String) (validate : Input → Except String Output) : IO Unit :=
+  serveAction fun action => do
+    validate (← (← action.getObjVal? "validate").getObjValAs? Input argument)
 
 end DriverProtocol

@@ -5,9 +5,9 @@ implements it, and for checking the real one, the system under test (SUT),
 against that description automatically. The descriptions are called rulebooks and are
 written in [Lean](https://lean-lang.org). *Reglur* is Icelandic for "rules".
 
-[Reglur's own rulebook](rulebook/README.md) reads its own entity and
-relationship declarations and checks them against the requirements it
-sets for a well-formed domain.
+[Read Reglur's own rulebook](rulebook/reglur.html). It checks its own
+declarations, assembles its chapters and asks what happens when rules
+disagree. [Run the checks](rulebook/README.md) against Reglur itself.
 
 ## How it works
 
@@ -67,6 +67,7 @@ repetition:
 | --- | --- | --- |
 | `@[action "select slot {slot}"]`, `declare_actions` | Gathers the tagged rules into `Action`, `perform`, `Scenario` and a step for each action. The text is how the action reads in a report | `Reglur/Sugar/Actions.lean` |
 | `@[scenario "..."]` | Checks the scenario against the rules where it is defined, and gathers it | `Reglur/Sugar/Scenarios.lean` |
+| `@[scenario "...", illustrates [replay]]`, `@[evidence "..."]` | Links examples and Lean theorems to the requirements they illustrate or prove. Selected checks link automatically. | [Evidence](docs/declarative-laws.md#following-the-evidence) |
 | `expect` | States an expectation. A failure names the line and shows both values. It brings no names into reach: a step gives back its result, and `(← announced)` and `(← see display)` read the rest | `Reglur/Sugar/Scenarios.lean` |
 | `@[observer]`, `declare_rulebook` | Gathers everything into `rulebook`, and works out the vocabulary | `Reglur/Sugar/Rulebook.lean` |
 

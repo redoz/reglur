@@ -1,4 +1,4 @@
-import ReglurSpec.Chapters
+import ReglurSpec.Execution
 
 namespace ReglurSpec
 
@@ -24,5 +24,14 @@ def inspectDomain (env : Environment) (root : Name) : DomainDefinition := Id.run
 
 elab "describe_domain% " root:ident : term =>
   return toExpr (inspectDomain (← getEnv) root.getId)
+
+/-- Read the step declarations before rendering the book or generating a vocabulary. -/
+elab "declared_steps% " type:ident : term => do
+  let model ← Elab.realizeGlobalConstNoOverloadWithInfo type
+  let some declared := (Reglur.Sugar.declaredExt.getState (← getEnv)).find? (·.model == model)
+    | throwError "no actions declared for {model}"
+  let steps : List Authoring.StepDefinition := declared.steps.toList.map fun step =>
+    ⟨step.short.toString, step.inputs.map Name.toString, if step.isFixture then .fixture else .action⟩
+  return toExpr steps
 
 end ReglurSpec

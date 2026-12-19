@@ -9,24 +9,45 @@ leaves alternatives open. A contradictory one leaves no answer at all.
 
 namespace ReglurSpec.Decisions
 
-chapter "Combining rules"
+@[rule "With no requirements, either answer is possible"]
+def ambiguous (request : Resolve) (response : Response) : Prop :=
+  request.requirements = [] → response = .ambiguous
 
--- Two deliberately incompatible requirements for the same question.
-@[rule "Include the chapter"]
-def includeIt (_ : Unit) (included : Bool) : Prop := included = true
+@[rule "Include the chapter when at least one requirement calls for it and none opposes it"]
+def inclusion (request : Resolve) (response : Response) : Prop :=
+  .includeChapter ∈ request.requirements ∧ .omitChapter ∉ request.requirements →
+    response = .includeChapter
 
-@[rule "Omit the chapter"]
-def omitIt (_ : Unit) (included : Bool) : Prop := included = false
+@[rule "Omit the chapter when at least one requirement calls for omission and none opposes it"]
+def omission (request : Resolve) (response : Response) : Prop :=
+  .omitChapter ∈ request.requirements ∧ .includeChapter ∉ request.requirements →
+    response = .omitChapter
 
-def answers := [true, false]
+@[rule "Report a conflict when one requirement says to include the chapter and another says to omit it"]
+def conflict (request : Resolve) (response : Response) : Prop :=
+  .includeChapter ∈ request.requirements ∧ .omitChapter ∈ request.requirements →
+    response = .conflict
 
-example : (rules_for% [includeIt]).resolve () answers = .unique true := by decide
-example : (rules_for% [omitIt]).resolve () answers = .unique false := by decide
-example : (rules_for% [includeIt, omitIt]).resolve () answers =
-    .conflict := by decide
-example : (rules_for% [omitIt, includeIt]).resolve () answers =
-    .conflict := by decide
-example : (Reglur.Rules.empty : Reglur.Rules Unit Bool).resolve () answers =
-    .ambiguous := by decide
+def rules := rules_for% [ambiguous, inclusion, omission, conflict]
+
+/-- Predict the answer without calling the resolver under test. -/
+def Resolve.answer (request : Resolve) : Response :=
+  match request.requirements with
+  | [] => .ambiguous
+  | .includeChapter :: rest => if .omitChapter ∈ rest then .conflict else .includeChapter
+  | .omitChapter :: rest => if .includeChapter ∈ rest then .conflict else .omitChapter
+
+theorem answer_is_forced (request : Resolve) (response : Response) :
+    (ambiguous request response ∧ inclusion request response ∧
+      omission request response ∧ conflict request response) ↔ response = request.answer := by
+  rcases request with ⟨_ | ⟨_ | _, rest⟩⟩ <;>
+    simp [ambiguous, inclusion, omission, conflict, Resolve.answer]
+  all_goals split <;> simp_all
+
+@[evidence "The predicted decision satisfies all four requirements for any list"]
+theorem prediction (request : Resolve) :
+    ambiguous request request.answer ∧ inclusion request request.answer ∧
+    omission request request.answer ∧ conflict request request.answer :=
+  (answer_is_forced request _).mpr rfl
 
 end ReglurSpec.Decisions

@@ -34,10 +34,12 @@ structure RelationshipDefinition where
   perTarget : Cardinality
 deriving Repr, DecidableEq, Inhabited, ToJson, FromJson, ToExpr
 
+/-- Each relationship names one source entity. -/
 @[relationship .manyToOne]
 def sourceEntity (relationship : RelationshipDefinition) (entity : EntityDefinition) : Prop :=
   relationship.source = entity.name
 
+/-- It also names one target entity. The two ends may name the same entity. -/
 @[relationship .manyToOne]
 def targetEntity (relationship : RelationshipDefinition) (entity : EntityDefinition) : Prop :=
   relationship.target = entity.name
@@ -55,8 +57,36 @@ structure DomainDefinition where
   relationships : List RelationshipDefinition
 deriving Repr, DecidableEq, Inhabited, ToJson, FromJson, ToExpr
 
-@[action "check the domain {book}"]
+inductive Response where
+  | accepted | rejected
+  | includeChapter | omitChapter | conflict | ambiguous
+deriving Repr, DecidableEq, ToJson, FromJson
+
+namespace Validation
+chapter "Domain validation" where
+  description := "Reglur checks the declarations themselves before checking any records."
+
+@[action "validate the domain"]
 structure Validate where
   book : DomainDefinition
+
+namespace Relationships
+chapter "Relationships" where
+  description := "A minimum of zero allows an entity to have no matches. It does not make the entity declaration optional."
+end Relationships
+end Validation
+
+namespace Decisions
+chapter "Combining rules" where
+  description := "Should a chapter appear in a book? Consider both answers. Each selected requirement must hold, regardless of its position."
+
+inductive Requirement where
+  | includeChapter | omitChapter
+deriving Repr, DecidableEq, Inhabited, ToJson, FromJson
+
+@[action "combine the chapter requirements"]
+structure Resolve where
+  requirements : List Requirement
+end Decisions
 
 end ReglurSpec

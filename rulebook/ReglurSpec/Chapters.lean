@@ -3,7 +3,7 @@ import ReglurSpec.Domain
 namespace ReglurSpec.Composition
 
 chapter "Rulebook composition" where
-  description := "How declarations belong to a book and its chapters."
+  description := "A chapter belongs to the book that contains its namespace. Its parent is the closest enclosing chapter."
 
 @[entity name]
 structure ChapterDefinition where
@@ -52,6 +52,7 @@ def includeChapters (input : Assembly) (contents : Contents) : Prop :=
 def onlyDeclared (input : Assembly) (contents : Contents) : Prop :=
   ∀ entry ∈ contents, entry.name ∈ input.inScope.map (·.name)
 
+/-- A chapter needs a nonblank title. A chapter with no enclosing chapter belongs directly to the book. -/
 @[rule "Each chapter appears once, under its nearest enclosing chapter"]
 def placeChapters (input : Assembly) (contents : Contents) : Prop :=
   wellFormed input.root contents

@@ -1,41 +1,36 @@
 import ReglurSpec.Validation
 import ReglurSpec.Decisions
 import ReglurSpec.Laws
+import ReglurSpec.Evidence
+import ReglurSpec.Edition
+import ReglurSpec.Behaviour
 
 namespace ReglurSpec
 
 open Lean
 
-/-- Check the answer against the declaration supplied to the validator. -/
-def law (title : String) (holds : DomainDefinition → Bool → Bool) : Reglur.Law :=
-  (title, fun seen => do
-    let some action := seen.action | return none
-    let book ← (← action.getObjVal? "validate").getObjValAs? DomainDefinition "book"
-    return some (holds book (← fromJson? seen.returned)))
+deriving instance Lean.FromJson for Action
 
-def laws : List Reglur.Law := [
-  law "an accepted entity names an existing identity field" fun book accepted =>
-    !accepted || book.entities.all fun entity => entity.fields.contains entity.identity,
-  law "both ends of an accepted relationship name entities" fun book accepted =>
-    let names := book.entities.map (·.name)
-    !accepted || book.relationships.all fun r => names.contains r.source && names.contains r.target,
-  law "a minimum cannot exceed its maximum at either end" fun book accepted =>
-    !accepted || book.relationships.all fun r =>
-      decide (r.perSource.possible ∧ r.perTarget.possible),
-  law "a well-formed domain is accepted" fun book accepted =>
-    !decide book.wellFormed || accepted
-]
+def validationChecks := Validation.rules.laws fun seen => do
+  let some json := seen.action | return none
+  let Action.validate book ← fromJson? json | return none
+  return some (book, ← fromJson? seen.returned)
+
+def decisionChecks := Decisions.rules.laws fun seen => do
+  let some json := seen.action | return none
+  let Action.resolve requirements ← fromJson? json | return none
+  return some (⟨requirements⟩, ← fromJson? seen.returned)
 
 namespace Validation.Relationships.Endpoints
 
 open Reglur.Scenario
 
-@[scenario "a relationship needs its source even if it allows zero matches"]
+@[scenario "An optional relationship still needs a declared source", illustrates [endpoints]]
 def missingSource : Scenario Unit := do
   let broken := ourDomain.relationships.map fun r =>
     { r with source := "Unknown", perSource := ⟨0, none⟩ }
-  let accepted ← validate { ourDomain with relationships := broken }
-  expect accepted = false
+  let response ← validate { ourDomain with relationships := broken }
+  expect response = .rejected
 
 end Validation.Relationships.Endpoints
 
@@ -43,11 +38,50 @@ def assembly : Composition.Assembly :=
   ⟨`ReglurSpec, Composition.describe declared_chapters%⟩
 
 declare_rulebook "Reglur" where
-  laws := laws
+  laws := validationChecks ++ decisionChecks
+
+#eval rulebook.check
+#guard rulebook.rulesBreakLaws.isEmpty
+#eval show IO Unit from do
+  if let .error reason := inspectEdition rulebook then throw (IO.userError reason)
+  let missingSteps := { rulebook with vocabulary := some "{\"actions\":[]}" }
+  let .error "publication disagrees with declarations" := inspectEdition missingSteps |
+    throw (IO.userError "the driver vocabulary lost its actions without breaking the publication rules")
+
+-- A driver check must have a readable counterpart in our own published book.
+-- Match by declaration, so reusing a title cannot hide a missing rule.
+private def hasReading (catalog : Array Json) (name : Name) : Bool :=
+  catalog.any fun entry =>
+    entry.getObjValD "id" == .str name.toString &&
+    entry.getObjValD "kind" == .str "rule" &&
+    (entry.getObjValD "reading").getArr?.toOption.any (!·.isEmpty)
+
+private def checkedRules := Validation.rules.requirements.map (·.name) ++
+  Decisions.rules.requirements.map (·.name)
+
+#guard ((Json.parse rulebook.catalog).bind Json.getArr?).toOption.any fun catalog =>
+  checkedRules.all (hasReading catalog)
+
+-- Check the published links themselves. Placement is an assumption of the
+-- uniqueness proof; neither it nor the build-only law is a driver check.
+private def published (catalog : Array Json) (name : Name) : Evidence.Links :=
+  let linked := fun kind => catalog.any fun entry =>
+    entry.getObjValD "kind" == .str kind &&
+    (entry.getObjValD "targets").getArr?.toOption.any (·.contains (.str name.toString))
+  ⟨linked "scenario", rulebook.laws.any (·.source == some name), linked "proof"⟩
+
+#guard ((Json.parse rulebook.catalog).bind Json.getArr?).toOption.any fun catalog =>
+  let sources := fun name => Evidence.Sources.mk name [``Decisions.conflict] [``Decisions.conflict]
+    [``Decisions.conflict, ``Composition.uniqueNames]
+  [``Decisions.conflict, ``Composition.uniqueNames, ``Composition.placeChapters].all fun name =>
+    Evidence.rules.permits (sources name) (published catalog name)
 
 -- A chapter is a place to find a requirement, not a filter on its behaviour.
 #guard rulebook.chapters.map (·.title) ==
-  ["Rulebook composition", "Combining rules", "Domain validation", "Relationships"]
+  ["Writing a rulebook", "Actions, rules and laws", "Rulebook composition", "Combining rules", "Evidence",
+   "Running a script", "Exploring behaviour", "The reading edition and the driver", "From scenario to script",
+   "Domain validation", "Taking actions together", "Names and identities",
+   "What counts as agreement", "Relationships"]
 def contents := Composition.describe rulebook.chapters
 #guard (Composition.checkAssembly assembly.inScope contents).toOption == some []
 #guard (Composition.checkAssembly assembly.inScope (contents ++ contents)).toOption ==

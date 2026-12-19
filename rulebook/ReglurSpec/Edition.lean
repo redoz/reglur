@@ -1,0 +1,73 @@
+import ReglurSpec.Validation
+
+/-! Read back what Reglur made. The definitions of a book, a recording
+and a publication live in Rulebooks.lean and know nothing about JSON. -/
+
+namespace ReglurSpec
+open Lean Authoring
+
+variable [ToJson Action]
+
+private def request (action : Action) : Except String Recording.Request := do
+  let [(name, fields)] := (← (toJson action).getObj?).toList | throw "expected one request"
+  return ⟨name, (← fields.getObj?).toList.map fun (k, v) => (k, v.compress)⟩
+
+private def steps (script : List (Reglur.Step Action)) : Except String (List Recording.Step) :=
+  script.mapM fun step => return ⟨← step.actions.mapM request, step.thorough⟩
+
+private def readBook (chapters : List Reglur.Chapter) (catalog : Array Json) :
+    Except String Authoring.Rulebook := do
+  let mut requirements := []
+  let mut scenarios := []
+  for item in catalog do
+    let kind ← item.getObjValAs? String "kind"
+    let name ← item.getObjValAs? String "id"
+    if kind == "scenario" then
+      scenarios := scenarios ++ [ScenarioDefinition.mk name (← item.getObjValAs? String "title")
+        (← item.getObjValAs? (List String) "targets")]
+    if ["rule", "invariant", "transition"].contains kind then
+      let owner ← item.getObjValAs? (Option String) "chapter"
+      let category := if kind == "rule" then Kind.rule else if kind == "invariant" then .invariant else .transition
+      requirements := Requirement.mk name (← item.getObjValAs? String "title") category
+        (owner.map String.toName) :: requirements
+  return ⟨Composition.describe chapters, declared_steps% Model, requirements, scenarios⟩
+
+private def readEdition (catalog : Array Json) (vocabulary : Json) (examples : List Json) :
+    Except String Publication.Edition := do
+  let actions ← (catalog.toList.filter (·.getObjValD "kind" == .str "action")).mapM fun item => do
+    return StepDefinition.mk (← item.getObjValAs? String "title")
+      (← item.getObjValAs? (List String) "inputs") .action
+  let driver ← (← vocabulary.getObjValAs? (List Json) "actions").mapM fun item => do
+    let inputs ← (← item.getObjValAs? (List Json) "inputs").mapM (·.getObjValAs? String "name")
+    return StepDefinition.mk (← item.getObjValAs? String "name") inputs
+      (if item.getObjValD "fixture" == .bool true then .fixture else .action)
+  return ⟨actions, driver, ← examples.mapM (·.getObjValAs? String "title")⟩
+
+def inspectEdition (actual : Reglur.Rulebook Model Action Response Reglur.Silent) :
+    Except String Unit := do
+  let catalog ← (← Json.parse actual.catalog).getArr?
+  let book ← readBook actual.chapters catalog
+  unless decide (domain_valid% book []) do throw "duplicate declaration"
+  unless decide (namedInputs book) do throw "duplicate input"
+  unless decide (knownRequirements book) do throw "unknown requirement"
+  unless decide (knownChapters book) do throw "unknown chapter"
+  let some vocabulary := actual.vocabulary | throw "no vocabulary"
+  let edition ← readEdition catalog (← Json.parse vocabulary) (← actual.examples)
+  unless Publication.rules.permits book edition do throw "publication disagrees with declarations"
+  unless actual.scenarios.length == book.scenarios.length do throw "scenario count differs"
+  let mut scripts := []
+  for scenario in book.scenarios, (title, body) in actual.scenarios, (_, result) in actual.recorded do
+    let .ok script := result | throw s!"could not record {title}"
+    unless title == scenario.title && title == script.name do throw "scenario order differs"
+    let recorded : Recording.Script := ⟨scenario.name, ← steps script.steps⟩
+    unless Recording.scriptRules.permits book recorded do throw s!"invalid requests in {title}"
+    let .ok paths := body actual.perform { model := actual.start } | throw s!"failed expectation in {title}"
+    let paths ← paths.mapM fun (_, path) => do
+      return Recording.Path.mk (← steps path.steps.toList) true
+    unless !paths.isEmpty && Recording.recordingRules.permits paths recorded do
+      throw s!"no common script for {title}"
+    scripts := recorded :: scripts
+  let published : Recording.Edition := ⟨book.scenarios, scripts⟩
+  unless decide (Recording.correspondence published) do throw "script correspondence failed"
+
+end ReglurSpec

@@ -17,7 +17,14 @@ try {
 
     $bin = Join-Path $PSScriptRoot '.lake/build/bin'
     $ext = if ($IsWindows) { '.exe' } else { '' }
+    & "$bin/spec$ext" report reglur.html
+    if ($LASTEXITCODE) { throw 'Could not publish the HTML rulebook.' }
     Check-Book "$bin/spec$ext" "$bin/subject$ext"
+    $conflict = & "$bin/spec$ext" laws --only 'Report a conflict' "$bin/subject$ext" --first-only
+    if ($LASTEXITCODE -ne 1 -or !($conflict -match 'the law: Report a conflict')) {
+        throw "Expected a conflict when the driver ignored the second requirement. Got: $conflict"
+    }
+    Write-Host 'Negative check passed: Reglur caught a resolver that ignores later requirements.'
     Check-Book "$bin/shop$ext" "$bin/shopDriver$ext"
 
     # A broken driver must give a specific counterexample, not just a nonzero exit.
