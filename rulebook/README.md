@@ -1,9 +1,88 @@
 # Reglur's own rulebook
 
-Open the [HTML edition](reglur.html) in a browser. Choose **Writing a
-rulebook**, **From scenario to script** or **Running a script** in the
-contents. A chapter includes its children. **Whole book** restores all
-sections with the same item numbers.
+The [HTML edition](reglur.html) publishes the checked declarations under
+`ReglurSpec`. Use those statements to settle questions of behaviour. Titles,
+notes and generated English explain them. A driver run is evidence for its
+particular scripts; a theorem covers the cases in its statement.
+
+## Implementing a compatible alternative
+
+Start with [A complete example](reglur.html#chapter-ReglurSpec.Authoring.Worked).
+It includes the [compiled Tally source](Fixtures/Tally.lean), its generated
+vocabulary and a line-by-line exchange. In the second response try changing
+both totals from 5 to 4. The model comparison must fail but the law must pass:
+the total still increased from 2.
+
+| What to implement | Where to read |
+|---|---|
+| Declarations and names | [Writing a rulebook](reglur.html#chapter-ReglurSpec.Authoring), [composition](reglur.html#chapter-ReglurSpec.Composition) |
+| Identity, bounds, histories and derived checks | [Domain validation](reglur.html#chapter-ReglurSpec.Validation) |
+| Requirements, resolution, recording and replay | [Behaviour](reglur.html#chapter-ReglurSpec.Behaviour), [decisions](reglur.html#chapter-ReglurSpec.Decisions), [recording](reglur.html#chapter-ReglurSpec.Recording), [execution](reglur.html#chapter-ReglurSpec.Execution) |
+| Driver integration | [Protocol 2](reglur.html#chapter-ReglurSpec.Protocol), [vocabulary 1](reglur.html#chapter-ReglurSpec.Protocol.Vocabulary) |
+| Repeatable generation and coverage | [Exploration](reglur.html#chapter-ReglurSpec.Exploration) |
+| Reader, checks and proofs | [Publication](reglur.html#chapter-ReglurSpec.Publication), [evidence](reglur.html#chapter-ReglurSpec.Evidence) |
+| CLI options, selection and exit status | [Using a rulebook](reglur.html#chapter-ReglurSpec.Commands) |
+
+Start by compiling `Fixtures/Tally.lean` with the candidate implementation.
+Expose its command line as in `TallyMain.lean`. From `rulebook/`, run the
+reference checker with that executable. Once the candidate supports the
+full self-specification, run the second check against its build of this book:
+
+```sh
+lake build compatibility subject
+lake exe compatibility --tally /path/to/candidate-tally
+lake exe compatibility /path/to/candidate-spec .lake/build/bin/subject
+```
+
+The [checker](Compatibility.lean) starts a separate process. For Tally it
+acts as a driver, returning totals of 5, 4 and 1 and injecting malformed
+replies. For the full book it compares
+listing, chapter membership and vocabulary with the reference declarations,
+checks stale input and invalid options, selects two scripts for parallel
+execution and supplies a faulty resolver. Extra arguments are vocabulary
+files to validate. Passing these checks establishes interoperability for
+these cases, not equivalence for every possible Lean program.
+
+### Can another compiler produce the same scripts?
+
+After `lake build`, run `./independent/compare.ps1` in PowerShell from
+`rulebook/`. [Second](independent/Second.lean) imports only Lean. The harness
+changes the import in each source and runs the compilers in separate Lean
+processes. It compares compact JSON for the complete vocabulary, fingerprint,
+scripts, setup flags, responses, announcements, requested views and whether
+any model law broke. Neither compiler reads the other's output.
+
+The comparison covers one model per file, sequential and concurrent steps, primitive
+types, lists, options, records and choices. [Stock](independent/Stock.lean)
+branches on a response and checks that each scenario starts fresh.
+[Journal](independent/Journal.lean) uses a slow observer and deliberately
+breaks an invariant before clearing the page.
+
+In [Shared board](Fixtures/Board.lean), two writes can leave different
+digits. The [replay cases](independent/BoardChecks.lean.inc) give each
+implementation the same reports and check the complete set of possible
+digits after every step. They also check that a scenario cannot choose
+different requests or observation modes depending on the winning writer.
+These checks use JSON replies in memory.
+
+### Can another runner talk to the same driver?
+
+From `rulebook/`, run `python independent/transport.py` with Python 3.10+
+after `lake build`. The [second runner](independent/Transport.lean) and
+the reference runner each compile [Locker keys](Fixtures/Lockers.lean)
+and launch a separate [driver](independent/locker_driver.py). The harness
+compares exit statuses and every outgoing JSON message, normalising the
+random run prefix and checking time budgets separately. The logs are in
+`.lake/independent/transport/`.
+
+Two concurrent reservations can leave the same count but assign different
+names to key 1. With no announcements or ledger, asking for the first key
+is safe; opening it would require guessing. See [Names and identities](reglur.html#chapter-ReglurSpec.Execution.Identity).
+The driver also returns malformed replies, closes its pipe and deliberately
+misses deadlines. The comparison covers one worker running `run`, including
+replacement processes, not parallel workers or `laws` mode.
+
+## Reading the evidence
 
 Try **Reversing the
 requirements cannot resolve a conflict**. Neither order gives one rule
