@@ -21,7 +21,7 @@ variable [BEq Action] [ToJson Action] [ToJson Returned]
 
 /-- Only written examples belong in the reading edition. Once a concurrent
 group has several possible histories, don't display one as the prediction. -/
-private def Rulebook.examples (book : Rulebook Model Action Returned Announced) :
+def Rulebook.examples (book : Rulebook Model Action Returned Announced) :
     Except String (List Json) :=
   book.recorded.mapM fun (title, result) => do
     let .ok script := result | throw s!"cannot publish a failing scenario: {title}"
@@ -36,6 +36,15 @@ private def Rulebook.examples (book : Rulebook Model Action Returned Announced) 
         model := some out.model
         data := data.setObjVal! "response" (toJson out.returned)
         if !book.isFixture action then
+          -- Keep structured inputs available even when the action's title
+          -- omits them. Scalar inputs normally appear in the sentence itself.
+          if let .obj cases := toJson action then
+            if let [(_, .obj args)] := cases.toList then
+              let structured := args.toList.filter fun (_, input) =>
+                (input.getArr?.isOk || input.getObj?.isOk) &&
+                  !(book.title action).any (·.contains input.compress)
+              unless structured.isEmpty do
+                data := data.setObjVal! "inputs" (Json.mkObj structured)
           let views := book.observers.filterMap fun observer =>
             if observer.slow && !step.thorough then none else
               some (Json.mkObj [("name", observer.name), ("before", observer.sees before),
@@ -48,9 +57,11 @@ private def Rulebook.examples (book : Rulebook Model Action Returned Announced) 
 /-- All author-supplied data travels as JSON, never as HTML or JavaScript. -/
 def Rulebook.report (book : Rulebook Model Action Returned Announced) : Except String String := do
   let chapters := book.chapters.map fun c =>
-    Json.mkObj [("id", c.name.toString), ("title", c.title), ("description", c.description)]
+    Json.mkObj [("id", c.name.toString), ("title", c.title), ("description", c.description),
+      ("parent", toJson (c.parent.map Name.toString))]
   let data := Json.mkObj [("name", book.name), ("generatorVersion", generatorVersion), ("chapters", toJson chapters),
-    ("catalog", ← Json.parse book.catalog), ("checks", toJson (book.laws.map Prod.fst)),
+    ("catalog", ← Json.parse book.catalog), ("checks", toJson (book.laws.map (·.title))),
+    ("checkSources", toJson (book.laws.map fun law => law.source.map Name.toString)),
     ("examples", toJson (← book.examples))]
   let template := include_str "Report.html"
   return template.replace "<!--RULEBOOK-->" (data.compress.replace "<" "\\u003c")

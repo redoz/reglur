@@ -34,7 +34,7 @@ def observations (after : Store) : Reglur.Seen :=
     before := [("inventory", toJson before)], after := [("inventory", toJson after)] }
 
 def results (laws : List Reglur.Law) (seen : Reglur.Seen) : Except String (List (Option Bool)) :=
-  laws.mapM fun (_, check) => check seen
+  laws.mapM fun law => law.check seen
 
 #guard (results derived (observations reordered)).toOption == some [some true, some true]
 #guard (results derived (observations wrongStart)).toOption == some [some true, some false]

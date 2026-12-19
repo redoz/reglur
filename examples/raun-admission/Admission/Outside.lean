@@ -43,11 +43,11 @@ def readLoop (views : List (String × Json)) : Except String Loop :=
 
 /-- A law about what can be seen after any step. -/
 def stateLaw (title : String) (holds : Loop → Bool) : Reglur.Law :=
-  (title, fun seen => do return some (holds (← readLoop seen.after)))
+  Reglur.Law.ofCheck title fun seen => do return some (holds (← readLoop seen.after))
 
 /-- A law about one step. -/
 def stepLaw (title : String) (holds : Step → Bool) : Reglur.Law :=
-  (title, fun seen => do
+  (Reglur.Law.ofCheck title fun seen => do
     let some action := seen.action | return none
     let announced ← if seen.announced.isNull then pure [] else fromJson? seen.announced
     return some (holds

@@ -72,7 +72,11 @@ def withdrawalChecks := withdrawals.onAction account fun (action : Action) befor
 
 open Reglur.Scenario
 
-@[scenario "A refused withdrawal leaves the money available"]
+@[evidence "An empty account has no more money than any starting balance"]
+theorem emptyAccount (before : Model) : neverIncreases before ⟨0⟩ :=
+  Nat.zero_le _
+
+@[scenario "A refused withdrawal leaves the money available", illustrates [refuseOverdraft]]
 def refusal : Scenario Unit := do
   givenAccount (balance := 100)
   let result ← withdraw (amount := 150)
@@ -95,7 +99,7 @@ def observed (amount balance : Nat) (result : Returned) : Reglur.Seen :=
     after := [("account", Lean.toJson (Model.mk balance))] }
 
 def verdicts (step : Reglur.Seen) :=
-  rulebook.laws.mapM fun (_, check) => check step
+  rulebook.laws.mapM fun law => law.check step
 
 #guard (verdicts (observed 150 99 .insufficientFunds)).toOption ==
   some [some false, some true, some true]

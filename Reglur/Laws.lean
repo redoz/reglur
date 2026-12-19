@@ -89,7 +89,8 @@ elab "laws_for% " observer:term:max " [" ids:ident,+ "]" : term => do
     let adapter := match law.kind with
       | .invariant => ``Domain.snapshotLaw
       | .transition => ``Domain.transitionLaw
-    checks := checks.push (← mkAppM adapter #[obs, toExpr law.title, check])
+    let executable ← mkAppM adapter #[obs, toExpr law.title, check]
+    checks := checks.push (← mkAppM ``Law.fromDeclaration #[toExpr name, executable])
   mkListLit (mkConst ``Law) checks.toList
 
 end Reglur.Sugar

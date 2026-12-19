@@ -19,12 +19,28 @@ theorem increment_never_decreases (n : Nat) : neverLess n (n + 1) :=
 
 def checks := laws_for% counter [belowTen, neverLess]
 
+@[invariant "The counter stays below ten"]
+def sameTitle (n : Nat) : Prop := n < 10
+
+#guard (laws_for% counter [sameTitle, belowTen]).map (·.source) ==
+  [some ``sameTitle, some ``belowTen]
+
+#fails_with "must conclude a rule or law"
+  @[evidence "Only a hypothesis"]
+  theorem assumptionOnly (n : Nat) (h : belowTen n) : n < 10 := h
+#end
+
+#fails_with "must conclude a rule or law"
+  @[evidence "Only one alternative"]
+  theorem alternative (n : Nat) : belowTen n ∨ True := .inr trivial
+#end
+
 def seen (before after : Nat) : Reglur.Seen :=
   { action := none, returned := .null, announced := .null,
     before := [("counter", Lean.toJson before)], after := [("counter", Lean.toJson after)] }
 
 def results (step : Reglur.Seen) : Except String (List (Option Bool)) :=
-  checks.mapM fun (_, check) => check step
+  checks.mapM fun law => law.check step
 
 #guard (results (seen 8 9)).toOption == some [some true, some true]
 #guard (results (seen 9 10)).toOption == some [some false, some true]

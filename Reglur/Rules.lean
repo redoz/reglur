@@ -52,7 +52,7 @@ def resolve [DecidableEq Answer] (rules : Rules Input Answer) (input : Input)
 actual input and answer. Each requirement gets its own failure report. -/
 def laws (rules : Rules Input Answer)
     (observe : Seen → Except String (Option (Input × Answer))) : List Law :=
-  rules.requirements.map fun r => (r.title, fun seen => do
+  rules.requirements.map fun r => Law.fromDeclaration r.name (Law.ofCheck r.title fun seen => do
     let some (input, answer) ← observe seen | return none
     return some (r.permits input answer))
 

@@ -6,7 +6,7 @@ open Lean
 
 /-- These checks use the answers we observed, never the rulebook's prediction. -/
 def law (title : String) (holds : Snapshot → Verdicts → Bool) : Reglur.Law :=
-  (title, fun seen => do
+  (Reglur.Law.ofCheck title fun seen => do
     let some action := seen.action | return none
     let shop ← (← action.getObjVal? "validate").getObjValAs? Snapshot "shop"
     return some (holds shop (← fromJson? seen.returned)))

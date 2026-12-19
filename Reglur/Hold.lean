@@ -98,7 +98,7 @@ def Rulebook.holdScript (book : Rulebook Model Action Returned Announced) (drive
         returned := performed.getObjValD "returned",
         announced := performed.getObjValD "announced",
         before := before, after := after }
-    for (title, law) in laws do
+    for ⟨title, law, _⟩ in laws do
       match law seen with
       | .error problem =>
         throw (IO.userError s!"the law \"{title}\" could not read step {count} of \"{script.name}\": {problem}")
@@ -138,7 +138,7 @@ def Rulebook.rulesBreakLaws (book : Rulebook Model Action Returned Announced) : 
             | _ => none,
           returned := returned, announced := Json.arr announced.toArray,
           before := before, after := after }
-      for (title, law) in book.laws do
+      for ⟨title, law, _⟩ in book.laws do
         match law seen with
         | .ok (some false) =>
           return some s!"\"{script.name}\", step {count} ({book.describeStep step}): the rules break the law \"{title}\""
@@ -166,7 +166,7 @@ def Rulebook.holdToLaws (book : Rulebook Model Action Returned Announced)
     (command : String) (arguments : Array String) (word : String) (only : Option String := none)
     (limits : Limits := {}) : IO UInt32 := do
   let laws := match only with
-    | some text => book.laws.filter fun (title, _) => (title.splitOn text).length > 1
+    | some text => book.laws.filter fun law => law.title.contains text
     | none => book.laws
   if laws.isEmpty then
     IO.eprintln "this rulebook states no laws over what can be seen from outside"

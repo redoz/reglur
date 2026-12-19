@@ -61,3 +61,28 @@ For a promise that also needs the action, return value or announcements,
 use a `Reglur.Law` over `Reglur.Seen` directly. For example, “a stop
 request is remembered **when made**” needs the action. “A stop request
 never disappears” only needs the two views.
+
+## Following the evidence
+
+Expand a rule or law in an HTML rulebook. Its links answer three different
+questions. Each link also leads back to the requirement.
+
+* **Illustrated by**: the author chose an example. Add `illustrates [replay]`
+  after `scenario "..."` in the same attribute. List several declarations
+  separated by commas if the example shows several things. Merely performing
+  the action does not make the example an illustration of every related rule.
+* **Checked by**: the book selects this declaration through `laws_for%`,
+  `Rules.laws` or `Rules.onAction`. Reglur follows the declaration name even
+  when two titles coincide. Run `laws DRIVER` for actual observations.
+  Handwritten checks use `Reglur.Law.ofCheck title check` and have no inferred
+  source. Use `law.title` and `law.check` in place of the old pair fields.
+* **Proved by**: a theorem tagged `@[evidence "..."]` concludes the named
+  proposition. Read its statement for the precise inputs and assumptions.
+  The catalog follows universal quantifiers, implications to their conclusion,
+  local `let` bindings and conjunctions. It does not infer a proof from a
+  mention in a hypothesis, a disjunction or a proof script. Published proofs
+  may use Lean's standard `propext`, `Classical.choice` and `Quot.sound` axioms.
+
+Declare the examples and proofs before `declare_rulebook`. For a worked
+example see the [banking scenarios](../examples/banking/Banking/Scenarios.lean)
+and [proofs](../examples/banking/Banking/Proofs.lean).

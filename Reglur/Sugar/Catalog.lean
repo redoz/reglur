@@ -10,6 +10,68 @@ namespace Reglur.Sugar
 
 open Lean Meta
 
+private def requirement (env : Environment) (name : Name) : Bool :=
+  (ruleExt.getState env).contains name || (lawExt.getState env).contains name
+
+initialize illustrations : SimplePersistentEnvExtension (Name × Array Name) (NameMap (Array Name)) ←
+  registerSimplePersistentEnvExtension {
+    addEntryFn := fun m (n, targets) => m.insert n targets
+    addImportedFn := fun groups => groups.flatten.foldl (fun m (n, targets) => m.insert n targets) {}
+  }
+
+syntax (name := illustrates) &"illustrates" "[" ident,+ "]" : attr
+
+initialize registerBuiltinAttribute {
+  name := `illustrates
+  descr := "requirements illustrated by this scenario"
+  applicationTime := .afterCompilation
+  add := fun name stx scope => do
+    let `(attr| illustrates [$ids:ident,*]) := stx | throwError "expected requirements"
+    let env ← getEnv
+    unless scope == .global && (scenarioExt.getState env).any (·.1 == name) do
+      throwError "put `illustrates` after `scenario` on a scenario definition"
+    if (illustrations.getState env).contains name then throwError "already annotated `{name}`"
+    let targets ← ids.getElems.mapM fun id => do
+      let target ← Elab.realizeGlobalConstNoOverloadWithInfo id
+      unless requirement env target do throwErrorAt id "expected a rule or law"
+      return target
+    modifyEnv (illustrations.addEntry · (name, targets))
+}
+
+-- Only positive conclusions. In particular, never search the proof term,
+-- hypotheses, negations or disjunctions for occurrences of a requirement.
+private partial def conclusions (env : Environment) (type : Expr) : Array Name :=
+  match type.consumeMData with
+  | .forallE _ _ body _ => conclusions env body
+  | .letE _ _ val body _ => conclusions env (body.instantiate1 val)
+  | e => Id.run do
+    if e.isAppOfArity ``And 2 then return conclusions env e.appFn!.appArg! ++ conclusions env e.appArg!
+    if let some name := e.getAppFn.constName? then
+      if requirement env name then return #[name]
+    return #[]
+
+initialize proofs : SimplePersistentEnvExtension (Name × String) (Array (Name × String)) ←
+  registerSimplePersistentEnvExtension { addEntryFn := Array.push, addImportedFn := Array.flatten }
+
+syntax (name := evidence) &"evidence" str : attr
+
+initialize registerBuiltinAttribute {
+  name := `evidence
+  descr := "publish a theorem under the requirements it concludes"
+  applicationTime := .afterCompilation
+  add := fun name stx scope => do
+    let `(attr| evidence $title:str) := stx | throwError "expected a proof title"
+    let .thmInfo info ← getConstInfo name | throwError "evidence must be a theorem"
+    unless scope == .global && !title.getString.trimAscii.isEmpty do
+      throwError "give the proof a global title"
+    if (conclusions (← getEnv) info.type).isEmpty then
+      throwError "the theorem must conclude a rule or law"
+    for axiomName in ← collectAxioms name do
+      unless [``propext, ``Classical.choice, ``Quot.sound].contains axiomName do
+        throwError "proof depends on `{axiomName}`"
+    modifyEnv (proofs.addEntry · (name, title.getString))
+}
+
 private def bounds (b : Domain.Bounds) : Json :=
   Json.mkObj [("min", toJson b.lower), ("max", toJson b.upper)]
 
@@ -106,6 +168,15 @@ def catalogFor (root : Name) (chapters : List Chapter) (steps : Array TaggedActi
       items := items.push (← entry name data)
       pending := pending ++ refs
       seen := seen.insert name
+  for (name, title) in proofs.getState env do
+    if root.isPrefixOf name then
+      let type := (← getConstInfo name).type
+      let targets := (conclusions env type).filter (root.isPrefixOf ·)
+      if targets.isEmpty then continue
+      let (data, refs) ← statement root type
+      items := items.push (← entry name (((data.setObjVal! "kind" "proof").setObjVal!
+        "title" title).setObjVal! "targets" (toJson (targets.map Name.toString))))
+      pending := pending ++ refs
   -- Follow only references in the printed terms. Shared and recursive
   -- definitions need a single entry, even when several rules use them.
   while let some name := pending.back? do
@@ -119,7 +190,11 @@ def catalogFor (root : Name) (chapters : List Chapter) (steps : Array TaggedActi
     items := items.push ((data.setObjVal! "kind" "definition").setObjVal! "id" name.toString)
     pending := pending ++ refs
   for (name, title) in scenarios do
-    items := items.push (← entry name (Json.mkObj [("kind", "scenario"), ("title", title)]))
+    let targets := ((illustrations.getState env).find? name).getD #[]
+    for target in targets do
+      unless root.isPrefixOf target do throwError "`{name}` illustrates `{target}` outside the book"
+    items := items.push (← entry name (Json.mkObj [("kind", "scenario"), ("title", title),
+      ("targets", toJson (targets.map Name.toString))]))
   return .arr items
 
 end Reglur.Sugar

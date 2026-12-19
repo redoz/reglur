@@ -23,7 +23,7 @@ def observed (seen : Reglur.Seen) : Except String (Option (Change × Nat)) := do
   return some (⟨10, ← Lean.fromJson? amount⟩, ← Lean.fromJson? seen.returned)
 
 def results (amount : Option Lean.Json) : Except String (List (Option Bool)) :=
-  (deposit.laws observed).mapM fun (_, check) =>
+  (deposit.laws observed).mapM fun ⟨_, check, _⟩ =>
     check { action := amount, returned := Lean.toJson 12, announced := .null, before := [], after := [] }
 
 #guard (results (some (Lean.toJson 5))).toOption == some [some false, some true]

@@ -67,7 +67,7 @@ def violations (shop : Shop) : Except String (List String) := do
     { action := none, returned := .null, announced := .null, before := [],
       after := [(orders.name, toJson shop)] }
   let mut broken := []
-  for (title, check) in derived do
+  for ⟨title, check, _⟩ in derived do
     match ← check seen with
     | some true => pure ()
     | some false => broken := title :: broken

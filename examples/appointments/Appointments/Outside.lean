@@ -71,11 +71,11 @@ end Seen
 
 /-- A law about what the observers show after any step, single or together. -/
 def stateLaw (title : String) (holds : Seen → Bool) : Reglur.Law :=
-  (title, fun seen => do return some (holds (← Seen.read seen.after)))
+  Reglur.Law.ofCheck title fun seen => do return some (holds (← Seen.read seen.after))
 
 /-- A law about one step. It has nothing to say about steps taken together. -/
 def stepLaw (title : String) (holds : Step → Bool) : Reglur.Law :=
-  (title, fun seen => do
+  (Reglur.Law.ofCheck title fun seen => do
     let some action := seen.action | return none
     let announced ← if seen.announced.isNull then pure [] else fromJson? seen.announced
     let step : Step :=

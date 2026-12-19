@@ -13,7 +13,8 @@ def twoAccounts : Scenario Unit := do
 
 namespace Transfers
 
-@[scenario "Jane sends John €0.30; her savings are untouched"]
+@[scenario "Jane sends John €0.30; her savings are untouched",
+  illustrates [decision, exactAmount, recordTransfer, conservesMoney]]
 def payment : Scenario Unit := do
   twoAccounts
   givenAccount (number := savings) (owner := "Jane") (balance := 400)
@@ -25,7 +26,7 @@ def payment : Scenario Unit := do
   expect (book.account savings).map (·.balance) = some 400
   expect book.transactions = [⟨1, jane, john, 30, 1⟩]
 
-@[scenario "Retrying a payment never pays twice, even after a hold"]
+@[scenario "Retrying a payment never pays twice, even after a hold", illustrates [replay]]
 def retryPayment : Scenario Unit := do
   twoAccounts
   let paid ← transfer (source := jane) (destination := john) (amount := 30) (reference := 7)
@@ -40,7 +41,7 @@ def retryPayment : Scenario Unit := do
   expect late = paid
   expect (← see ledger) = held
 
-@[scenario "A used reference cannot pay a different amount or name a different account"]
+@[scenario "A used reference cannot pay a different amount or name a different account", illustrates [replay]]
 def conflict : Scenario Unit := do
   twoAccounts
   transfer (source := jane) (destination := john) (amount := 10) (reference := 7)
@@ -53,7 +54,8 @@ def conflict : Scenario Unit := do
   expect recipient = .referenceConflict
   expect (← see ledger) = before
 
-@[scenario "Two identical payments with distinct references have different transaction numbers. A refusal adds no transaction."]
+@[scenario "Two identical payments with distinct references have different transaction numbers. A refusal adds no transaction.",
+  illustrates [recordTransfer, refusalIsHarmless]]
 def transactionHistory : Scenario Unit := do
   twoAccounts
   transfer (source := jane) (destination := john) (amount := 50) (reference := 1)
@@ -65,7 +67,8 @@ def transactionHistory : Scenario Unit := do
   expect closure = .closed
   expect (← see ledger).transactions = [⟨1, jane, john, 50, 1⟩, ⟨2, jane, john, 50, 3⟩]
 
-@[scenario "With €1.00 available, €1.01 is refused and the full €1.00 is still available"]
+@[scenario "With €1.00 available, €1.01 is refused and the full €1.00 is still available",
+  illustrates [decision, refusalIsHarmless]]
 def boundary : Scenario Unit := do
   twoAccounts
   let before ← see ledger
@@ -77,7 +80,7 @@ def boundary : Scenario Unit := do
   let back ← transfer (source := john) (destination := jane) (amount := 150) (reference := 3)
   expect back = .transferred
 
-@[scenario "A transfer needs two distinct existing accounts and a positive amount"]
+@[scenario "A transfer needs two distinct existing accounts and a positive amount", illustrates [decision]]
 def invalidRequests : Scenario Unit := do
   twoAccounts
   let missing ← transfer (source := jane) (destination := 999) (amount := 1) (reference := 1)
@@ -89,7 +92,8 @@ def invalidRequests : Scenario Unit := do
   let zero ← transfer (source := jane) (destination := john) (amount := 0) (reference := 4)
   expect zero = .zeroAmount
 
-@[scenario "Closed takes precedence over insufficient funds, and a closed account cannot receive money"]
+@[scenario "Closed takes precedence over insufficient funds, and a closed account cannot receive money",
+  illustrates [decision, closedAccountsAreEmpty]]
 def closedAtEitherEnd : Scenario Unit := do
   givenAccount (number := jane) (owner := "Jane") (balance := 0)
   givenAccount (number := john) (owner := "John") (balance := 50)
@@ -104,7 +108,8 @@ end Transfers
 
 namespace Accounts
 
-@[scenario "Jane can receive €0.20 on hold, but can only spend it after release"]
+@[scenario "Jane can receive €0.20 on hold, but can only spend it after release",
+  illustrates [holds, Transfers.decision]]
 def incomingDuringHold : Scenario Unit := do
   twoAccounts
   let placed ← placeHold jane
@@ -123,7 +128,7 @@ def incomingDuringHold : Scenario Unit := do
   let sent ← transfer (source := jane) (destination := john) (amount := 120) (reference := 3)
   expect sent = .transferred
 
-@[scenario "Even an empty account must be released before it can close"]
+@[scenario "Even an empty account must be released before it can close", illustrates [holds, decision]]
 def releaseBeforeClosing : Scenario Unit := do
   givenAccount (number := jane) (owner := "Jane") (balance := 0)
   let early ← releaseHold jane
@@ -141,7 +146,7 @@ def releaseBeforeClosing : Scenario Unit := do
   let reopen ← releaseHold jane
   expect reopen = .accountClosed
 
-@[scenario "An account can be closed once its last cent has gone"]
+@[scenario "An account can be closed once its last cent has gone", illustrates [decision, closedAccountsAreEmpty]]
 def emptyFirst : Scenario Unit := do
   twoAccounts
   let refused ← closeAccount jane

@@ -26,12 +26,12 @@ def follows {Entity Key State : Type} [DecidableEq Key] [DecidableEq State]
 
 def snapshotLaw {Model View : Type} [FromJson View] (observer : Observer Model View)
     (title : String) (holds : View → Bool) : Law :=
-  (s!"{observer.name}: {title}", fun seen => do
+  (Law.ofCheck s!"{observer.name}: {title}" fun seen => do
     return some (holds (← observer.readView seen.after)))
 
 def transitionLaw {Model View : Type} [FromJson View] (observer : Observer Model View)
     (title : String) (holds : View → View → Bool) : Law :=
-  (s!"{observer.name}: {title}", fun seen => do
+  (Law.ofCheck s!"{observer.name}: {title}" fun seen => do
     let before ← observer.readView seen.before
     return some (holds before (← observer.readView seen.after)))
 

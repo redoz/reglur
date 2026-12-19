@@ -35,6 +35,15 @@ structure Seen where
 /-- A law with its title. It answers whether the step keeps it: yes, no, or
 that it has nothing to say about this step. A step it cannot read is an
 error. -/
-abbrev Law := String × (Seen → Except String (Option Bool))
+structure Law where
+  title : String
+  check : Seen → Except String (Option Bool)
+  source : Option Name := none
+
+def Law.ofCheck (title : String) (check : Seen → Except String (Option Bool)) : Law :=
+  { title, check }
+
+def Law.fromDeclaration (name : Name) (law : Law) : Law :=
+  { law with source := some name }
 
 end Reglur
