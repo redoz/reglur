@@ -10,6 +10,15 @@ private def entries (text : String) : Array Json :=
 
 private def catalog := entries Fixtures.rulebook.catalog
 
+-- The same scenario also makes an affordable withdrawal. That is not an
+-- illustration unless the author says so.
+private def targets (kind : String) := (catalog.filter fun entry =>
+  entry.getObjValD "kind" == .str kind).map (·.getObjValD "targets")
+#guard targets "scenario" == #[toJson [( ``Fixtures.refuseOverdraft).toString]]
+#guard targets "proof" == #[toJson [( ``Fixtures.neverIncreases).toString]]
+#guard Fixtures.rulebook.laws.map (·.source) ==
+  [some ``Fixtures.refuseOverdraft, some ``Fixtures.payWithdrawal, some ``Fixtures.neverIncreases]
+
 -- A fixture is part of the story, not part of the public action list.
 #guard (catalog.filter (fun x => x.getObjValD "kind" == .str "action")).map
   (·.getObjValD "title") == #[.str "withdraw"]
@@ -28,6 +37,7 @@ private def report := { Fixtures.rulebook with name := unsafeTitle }.report
 -- stayed the same. An extra obligation must not disappear either.
 inductive Status where
   | openTicket | allocated
+deriving DecidableEq
 
 @[entity code]
 structure Ticket where
@@ -147,5 +157,51 @@ run_meta do
     throwError "lost a direction of the equivalence or a field comparison"
   for name in [``mismatched, ``oneWay] do
     if (← read name).isSome then throwError "misleading reading of {name}"
+
+structure Selection where
+  choices : List Status
+
+def selected (input : Selection) (response : Reply) : Prop :=
+  .allocated ∈ input.choices ∧ .openTicket ∉ input.choices → response = .merged
+
+def differentLists (input : Selection) (response : Reply) : Prop :=
+  .allocated ∈ input.choices ∧ .openTicket ∉ input.choices.reverse → response = .merged
+
+def rejectDuplicates (board : Board) (response : Reply) : Prop :=
+  response ≠ .unknown → (board.tickets.map (·.code)).Nodup
+
+def extraConstraint (board : Board) (response : Reply) : Prop :=
+  response ≠ .unknown → (board.tickets.map (·.code)).Nodup ∧ board.assignments ≠ []
+
+def directDecision (ticket : Ticket) (response : Reply) : Prop :=
+  response = if ticket.status = .allocated then .merged else .unknown
+
+def constrainedDecision (ticket : Ticket) (response : Reply) : Prop :=
+  ticket.priority = 1 → response = if ticket.status = .allocated then .merged else .unknown
+
+def kept (before after : List Nat) : Prop := ∀ n ∈ before, n ∈ after
+def subset (before after : List Nat) : Prop := ∀ n ∈ after, n ∈ before
+
+run_meta do
+  let read := fun name => do
+    Reglur.Reading.describe "transition" (← getConstInfo name).value?.get!
+  unless (← read ``kept).isSome && (← read ``subset).isNone do
+    throwError "preservation must distinguish the old list from the new list"
+
+run_meta do
+  let read : Name → MetaM (Option Reglur.Reading.Clauses) := fun name => do
+    Reglur.Reading.describe "rule" (← getConstInfo name).value?.get!
+  let some [choice] ← read ``selected | throwError "expected a membership reading"
+  let some [direct] ← read ``directDecision | throwError "expected a direct decision table"
+  unless direct.decisions.map (·.response) == ["“Merged”", "“Unknown”"] do
+    throwError "lost the default response"
+  if (← read ``constrainedDecision).isSome then throwError "dropped the outer condition"
+  unless choice.when == "If the list of choices includes “Allocated” but not “Open ticket”" do
+    throwError "lost a negative membership condition"
+  let some [reject] ← read ``rejectDuplicates | throwError "expected a uniqueness reading"
+  unless reject.when.contains "fails" && reject.requirements == ["No two tickets have the same code."] do
+    throwError "the response is required on a violation, not on success"
+  for name in [``differentLists, ``extraConstraint] do
+    if (← read name).isSome then throwError "partial reading of {name}"
 
 end ReglurTests.Report

@@ -17,16 +17,29 @@ systemDark.addEventListener('change',applyTheme);
 :root{--ink:#172e35;--soft:#51676d;--teal:#086e61;--line:#d6e0de;--pale:#e1f3eb;--paper:#fcfcf8;--blue:#305da3;--serif:Georgia,'Times New Roman',serif}
 *{box-sizing:border-box}
 html{scroll-padding-top:22px;font-size:93.75%}
+@media screen{html{overflow-y:scroll;scrollbar-gutter:stable}}
 body{margin:0;color:var(--ink);background:var(--paper);font:1rem/1.55 'Segoe UI',system-ui,sans-serif;overflow-wrap:anywhere}
 body{display:grid;grid-template-columns:clamp(222px,23vw,260px) minmax(0,1fr);max-width:1180px;margin-inline:auto}
 aside{position:sticky;top:0;display:flex;flex-direction:column;height:100dvh;overflow:auto;background:#eaf0e9;color:#204743;padding:44px 24px 24px}
-@media(min-width:841px){aside{box-shadow:9px 0 24px -8px rgb(23 46 53 / 8%)}}
+#resize{display:none}
+@media screen and (min-width:841px){
+  aside{box-shadow:9px 0 24px -8px rgb(23 46 53 / 8%)}
+  body{max-width:var(--spread,1180px)}
+  body main{grid-area:1/2;max-width:none}
+  #resize{grid-area:1/2;display:grid;place-items:center;justify-self:end;position:sticky;top:0;
+    height:100dvh;width:18px;cursor:ew-resize;touch-action:none;user-select:none;z-index:1}
+  #resize::before{content:'';height:42px;width:3px;border-inline:1px solid var(--soft);opacity:.5}
+  #resize:is(:hover,:focus-visible,:active)::before{border-color:var(--teal);opacity:1}
+  body:has(#resize:active){user-select:none}
+}
 .brand,button,summary,.row,.node h4,.section-title{display:flex;align-items:center}
 .brand{gap:10px;font:bold clamp(31px,3vw,35px) var(--serif);letter-spacing:-.7px;text-decoration:none;color:inherit;white-space:nowrap;padding-left:4px}
 .brand svg{width:1.25em;height:1.25em;color:var(--teal);stroke-width:2}
 svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round;flex-shrink:0}
 button{cursor:pointer;color:#465f5a;background:transparent;gap:10px;font:inherit;font-size:14px;border:0;padding:10px 6px}
-button:hover,nav a:hover{color:var(--teal)}
+button:hover,nav a[href]:hover{color:var(--teal)}
+nav a.wider:not(:hover,:focus-visible){filter:grayscale(1);opacity:.48}
+nav .chapters a.destination .title{text-decoration:underline dashed 1px #76a998;text-underline-offset:5px}
 #contents{display:none}
 .tools{border-top:1px solid #cad8ce;margin-top:auto;padding-top:10px;display:flex;align-items:center;justify-content:space-between}
 #theme{padding:10px}
@@ -36,6 +49,15 @@ nav{margin:29px 0 42px;padding-top:16px;border-top:1px solid #cad8ce}
 nav a{display:flex;align-items:baseline;gap:13px;padding:12px 6px;color:#3e5652;text-decoration:none;font:1.067rem/1.35 var(--serif)}
 nav a.active{color:var(--teal)}
 nav a.active .title{text-decoration:underline 1px #76a998;text-underline-offset:5px}
+nav .chapters{margin-top:16px;border-top:1px solid #76a99866;padding-top:12px}
+nav .chapters a{font-size:1rem;padding:6px}
+nav .chapters .nested{padding-left:22px}
+nav .chapters .label{display:block;color:var(--soft);margin:6px}
+nav:has(.chapters)>a{padding-block:7px}
+[hidden]:not(.expanded){display:none!important}
+#chapter-heading{margin-top:30px}
+#chapter-heading p{margin-top:10px}
+.chapter.current>:is(h3,p){display:none}
 .label,.tag,.serial,.num,.key{font:600 11px/1.4 'Segoe UI',sans-serif;letter-spacing:1.4px;text-transform:uppercase}
 .serial,.num,nav .label{white-space:nowrap;flex-shrink:0}
 nav .label{font-variant-numeric:tabular-nums;letter-spacing:.3px;opacity:.8}
@@ -52,6 +74,7 @@ section>p{font-size:.9375rem;font-style:italic}
 .section-title{gap:13px;margin-bottom:6px}
 .num{color:var(--teal);font-size:13px;letter-spacing:.7px;border-bottom:2px solid #76bda7;padding-bottom:2px}
 .graph{margin:24px 0 0;padding:28px 5%;background:radial-gradient(#d2e0dc .8px,transparent 1px) 0 0/14px 14px,#f1f6f3}
+.graph>.node:only-child{max-width:22rem;margin-inline:auto}
 .pair{display:grid;align-items:center;grid-template-columns:minmax(0,1fr) 25% minmax(0,1fr)}
 .edges{display:grid;gap:85px}
 .chain{padding-inline:2%}
@@ -91,9 +114,23 @@ section>p{font-size:.9375rem;font-style:italic}
 .edge small{position:absolute;top:9px;left:8px;right:8px;display:flex;justify-content:space-between;font-size:12px}
 .caption{font-size:.9375rem;margin-top:22px;text-align:center;color:#355c59}
 .box{margin-top:16px}
-.life{width:100%;margin-top:28px;border-collapse:collapse;text-align:left;font-size:.9375rem}
-.life caption{text-align:left;font:1.4375rem var(--serif);margin-bottom:10px}
-.life small{display:inline-block;margin-left:16px;color:var(--soft);font:italic 1rem var(--serif)}
+.life{margin-top:28px;font-size:.9375rem;container-type:inline-size}
+.life table{width:100%;border-collapse:collapse;text-align:left}
+.life h3{font:1.4375rem var(--serif);margin-bottom:10px}
+.life .diagram{display:block;width:100%;height:auto;margin:14px auto 10px;color:var(--teal);stroke-width:1.3}
+.diagram rect{fill:var(--paper);stroke:var(--line)}
+.diagram .start{fill:var(--pale);stroke:var(--teal)}
+.diagram .end{stroke:var(--teal)}
+.diagram text{fill:var(--ink);stroke:none;font:14px 'Segoe UI',system-ui,sans-serif;text-anchor:middle}
+.diagram .start+text,.diagram .end+text{font-weight:600}
+.life .formal{font-size:.875rem}
+@supports selector(details::details-content){
+  @container (max-width:440px){
+    .life .diagram,.life .formal>summary{display:none}
+    .life .formal::details-content{content-visibility:visible;height:auto;opacity:1;transition:none}
+  }
+}
+.life sup{margin-left:4px;color:var(--teal);font:600 .65rem/0 'Segoe UI',sans-serif;letter-spacing:.04em;text-transform:uppercase}
 .life th,.life td{padding:9px 10px 9px 0}
 .life th{color:var(--soft)}
 .life td{border-top:1px solid var(--line)}
@@ -101,10 +138,10 @@ section>p{font-size:.9375rem;font-style:italic}
 .life .arrow{position:absolute;right:clamp(12px,1.5vw,20px);top:50%;transform:translateY(-50%);width:clamp(22px,3vw,40px);height:auto;color:#618e81;stroke-width:1.3}
 .life a{color:var(--teal);text-underline-offset:4px;text-decoration-color:#8cb4a6}
 .life a:hover{text-decoration-color:currentColor}
-.step:target{background:var(--pale);scroll-margin-top:12vh}
+.step:target{scroll-margin-top:12vh}
 .chapter{margin-top:24px}
 section>p+.chapter:has(>.box:first-child),.chapter>.box:first-child{margin-top:8px}
-#rules .chapter+.chapter{border-top:1px solid var(--line);padding-top:24px}
+#rules .chapter:not([hidden])~.chapter{border-top:1px solid var(--line);padding-top:24px}
 .chapter p{margin-top:7px}
 .chapter h4.label{margin:16px 0 8px;color:var(--teal);font-size:13px}
 .actions+h4.label{border-top:1px solid var(--line);padding-top:16px}
@@ -137,13 +174,21 @@ summary:hover{color:var(--teal)}
    transition:height .22s ease,opacity .18s ease,content-visibility .22s allow-discrete
   }
   :is(.claim,.example,.formal)[open]::details-content{height:auto;opacity:1}
-  .example:has(.step:target)::details-content{transition:none}
+  .example:has(.step:target)::details-content,.example.revealing::details-content{transition:none}
  }
 }
 .example[open]>summary{padding-bottom:8px}
 .inside code{display:block;color:var(--soft);margin-bottom:6px}
 .claim[open]>summary:has(+ .inside .reading){padding-bottom:10px}
 .claim>.inside{padding-left:42px}
+.evidence{margin:10px 0 0;display:grid;grid-template-columns:max-content 1fr;gap:5px 16px;line-height:1.55}
+.evidence dt{color:var(--soft);font-style:italic}
+.evidence dd{margin:0}
+.evidence a{display:flex;gap:9px;color:var(--ink);text-decoration:none}
+.evidence a:hover,.checks a:hover{text-decoration:underline}
+.evidence .serial{line-height:inherit}
+.checks a{color:inherit;text-decoration:none}
+:is(.claim,.example,.checks li):target{scroll-margin-top:12vh}
 .reading{line-height:1.5;color:color-mix(in srgb,var(--ink) 65%,var(--soft));margin:0 0 10px}
 .reading h5{font:inherit;font-weight:600;color:var(--ink);margin:12px 0 4px}
 .reading h5:first-child{margin-top:0}
@@ -172,7 +217,7 @@ pre button[aria-expanded=true]:after,.formal[open]>summary:after{content:'';tran
 .definition{margin:12px 0 0 14px}
 .definition pre{border-left-color:#b3cbc2}
 pre [data-tip]:is(:hover,:focus-visible){background:#d6e8df}
-#domain :target{outline:2px solid #589a85;scroll-margin-top:15vh}
+#domain :target{scroll-margin-top:15vh}
 #lean-tip{position:fixed;z-index:2;width:max-content;max-width:min(440px,90vw);padding:3px 7px;background:var(--ink);color:var(--paper);font-size:13px;line-height:1.4;pointer-events:none}
 .journal{overflow-x:auto;margin-left:40px}
 .journal table{width:100%;border-collapse:collapse;text-align:left;font-size:inherit;line-height:1.45}
@@ -196,6 +241,16 @@ pre [data-tip]:is(:hover,:focus-visible){background:#d6e8df}
 .expanded td{padding:0}
 .view{background:#f4f7f6;border-left:2px solid #8cb4a6;padding:6px 0;font-size:13px}
 .view header{padding:4px 12px;font-weight:600;color:var(--soft)}
+.inputs{padding:10px 14px;overflow-x:auto}
+.inputs p{margin:0 0 8px;color:var(--ink)}
+.inputs caption{text-align:left;font-weight:600;color:var(--teal)}
+.inputs table+table{margin-top:16px}
+.inputs :is(th,td){padding:5px 8px;vertical-align:top}
+.inputs :is(th,td):first-child{padding-left:0}
+.inputs th{font-weight:500;white-space:nowrap}
+.inputs td{overflow-wrap:normal}
+.inputs .repeat{font-weight:600;text-decoration:underline;text-decoration-color:var(--teal);text-underline-offset:3px}
+.inputs .formal{margin-top:4px}
 .change{padding:7px 12px;display:flex;gap:10px;flex-wrap:wrap;justify-content:space-between}
 .change strong{font-variant-numeric:tabular-nums}
 footer{margin-top:32px;border-top:1px solid var(--line);padding-top:16px;color:var(--soft);font:italic .9375rem var(--serif);text-align:center}
@@ -207,7 +262,8 @@ footer{margin-top:32px;border-top:1px solid var(--line);padding-top:16px;color:v
  aside.expanded nav{display:block}
  aside.expanded .tools{display:flex}nav{margin:12px 0;padding-top:8px}nav a{padding:9px 6px}
 }
-@media(max-width:710px),(min-width:841px) and (max-width:1050px){
+article{container-type:inline-size}
+@container (max-width:710px){
  .graph{padding:18px}
  .graph:not(.joined){
   .pair{display:flex;flex-direction:column}.node{width:100%}
@@ -225,13 +281,13 @@ footer{margin-top:32px;border-top:1px solid var(--line);padding-top:16px;color:v
 @media(max-width:620px){
  .journal{margin-left:33px;padding-left:0}
  .claim>.inside{padding-left:33px}
- .life small{display:block;margin:6px 0 0}.life td{vertical-align:top}summary,.numbered li{padding:8px 0;gap:9px}
+  .life td{vertical-align:top}summary,.numbered li{padding:8px 0;gap:9px}
 }
 @media screen{
  :root[data-theme=dark]{color-scheme:dark;--paper:#070f0b;--ink:#f0ede1;--soft:#b1c6b9;--teal:#89dab0;--line:#253b30;--pale:#103823;--blue:#a6caff}
  [data-theme=dark] aside{background:#021e12;color:#f1eddb;box-shadow:9px 0 24px -8px #0003}
  [data-theme=dark] :is(nav,.tools){border-color:#36634b}
- [data-theme=dark] :is(nav a:not(.active),aside button):not(:hover){color:#d0dfd2}
+  [data-theme=dark] :is(nav a:not(.active),aside button):not(:hover){color:#d0dfd2}
  [data-theme=dark] .graph{background:radial-gradient(#20382b .8px,transparent 1px) 0 0/14px 14px,#091910}
  [data-theme=dark] .joined .down .edge :is(b,small span){background:#091910}
  [data-theme=dark] .node{border-color:#336548;border-top-color:#76c497}
@@ -249,10 +305,10 @@ footer{margin-top:32px;border-top:1px solid var(--line);padding-top:16px;color:v
 }
 @media print{
  .journal{overflow:visible}.journal table,.step button{font-size:9pt}.journal .track,.step td:first-child,.response{min-width:0}
- .journal .expanded[hidden]{display:table-row}.step button:before{display:none}
+  .journal .expanded[hidden]{display:table-row}.step button:before{display:none}
  aside,summary:after,#lean-tip{display:none}main{padding:0}body{display:block;font-size:11pt;background:white}
  .graph,.node,.life,.claim,.step{break-inside:avoid}h2,h3,summary{break-after:avoid}.box{border:none}
- .formal{display:none}section{margin-top:18px;padding-top:18px}*{print-color-adjust:exact}
+  .formal{display:none}.life .diagram{display:block}section{margin-top:18px;padding-top:18px}*{print-color-adjust:exact}
 }
 </style>
 <body>
@@ -275,15 +331,48 @@ footer{margin-top:32px;border-top:1px solid var(--line);padding-top:16px;color:v
 </button>
 </div>
 </aside>
-<main><article></article></main>
+<main id="reading"><article></article></main>
+<div id="resize" role="separator" aria-orientation="vertical" aria-label="Reading pane width"
+  aria-controls="reading" tabindex="0" title="Drag or use arrow keys to resize. Double-click to reset."></div>
 <div id="lean-tip" role="tooltip" hidden></div>
 <noscript>Open this file in a browser with JavaScript enabled to read the rulebook.</noscript>
 <script type="application/json" id="book"><!--RULEBOOK--></script>
 <script>
 'use strict';
 const book = JSON.parse(document.getElementById('book').textContent);
-document.title = `${book.name} · Reglur`;
+document.title = book.name==='Reglur' ? 'Reglur' : `${book.name} · Reglur`;
 const article = document.querySelector('article'), nav = document.querySelector('nav');
+const grip = document.getElementById('resize');
+const reading = document.getElementById('reading');
+function resizeBook(width) {
+  const max = document.documentElement.clientWidth;
+  document.body.style.setProperty('--spread',Math.min(max,Math.max(840,width))+'px');
+}
+const paneSize = new ResizeObserver(()=>{
+  if (!grip.offsetWidth) return;
+  const sidebar = document.querySelector('aside').offsetWidth;
+  grip.setAttribute('aria-valuemin',840-sidebar);
+  grip.setAttribute('aria-valuemax',document.documentElement.clientWidth-sidebar);
+  grip.setAttribute('aria-valuenow',reading.offsetWidth);
+});
+paneSize.observe(reading);
+paneSize.observe(document.documentElement);
+grip.onpointerdown = event=>{
+  if (event.button!==0 || !event.isPrimary) return;
+  grip.setPointerCapture(event.pointerId);
+  const width = document.body.offsetWidth;
+  // Both edges move equally because the spread stays centred.
+  grip.onpointermove = move=>resizeBook(width+2*(move.clientX-event.clientX));
+};
+grip.onlostpointercapture = ()=>{ grip.onpointermove=null; };
+grip.ondblclick = ()=>document.body.style.removeProperty('--spread');
+grip.onkeydown = event=>{
+  if (event.key==='Enter') grip.ondblclick();
+  else if (event.key==='ArrowLeft' || event.key==='ArrowRight')
+    resizeBook(document.body.offsetWidth+(event.key==='ArrowLeft'?-32:32));
+  else return;
+  event.preventDefault();
+};
 const items = kind => book.catalog.filter(x => x.kind === kind);
 const entities = items('entity'), relations = items('relationship'), lives = items('lifecycle');
 const rules = items('rule'), actions = items('action'), laws = [...items('invariant'), ...items('transition')];
@@ -292,7 +381,32 @@ const words = text => escapeText(String(text).replace(/([a-z])([A-Z])/g,'$1 $2')
 const label = text => words(text).replace(/^./, c => c.toUpperCase());
 const number = n => String(n).padStart(2,'0');
 const endName = name => name.split('.').pop();
-const chapters = [{id:null,title:'Across the book'}, ...book.chapters];
+function descendants(parent) {
+  return book.chapters.filter(c=>c.parent===parent).flatMap(c=>[c,...descendants(c.id)]);
+}
+const chapters = [{id:null,title:'Across the book'}, ...descendants(null)];
+const proofs = items('proof'), scenarios = items('scenario');
+const requirements = new Map();
+for (const [prefix,list] of [['R',rules],['L',laws]]) {
+  const ordered = chapters.flatMap(c=>list.filter(x=>x.chapter===c.id));
+  ordered.forEach((x,i)=>requirements.set(x.id,{code:prefix+number(i+1),title:x.title}));
+}
+function links(groups) {
+  const lines = groups.filter(([,refs])=>refs.length).map(([label,refs])=>
+    `<dt>${label}</dt><dd>${refs.map(({code,title})=>
+      `<a href="#${code}"><span class="serial">${code}</span><span>${escapeText(title)}</span></a>`).join('')}</dd>`);
+  return lines.length ? `<dl class="evidence">${lines.join('')}</dl>` : '';
+}
+function evidenceFor(id) {
+  const related = (list,prefix)=>list.flatMap((x,i)=>x.targets.includes(id) ?
+    [{code:prefix+number(i+1),title:x.title}] : []);
+  const checks = book.checkSources.flatMap((source,i)=>source===id ?
+    [{code:'C'+number(i+1),title:book.checks[i]}] : []);
+  return links([['Illustrated by',related(scenarios,'E')],['Checked by',checks],['Proved by',related(proofs,'P')]]);
+}
+function backLinks(label,entry) {
+  return links([[label,entry.targets.map(id=>requirements.get(id)).filter(Boolean)]]);
+}
 const add = (element, html) => element.insertAdjacentHTML('beforeend',html);
 const icon = path => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${path}"/></svg>`;
 add(article,`<h1>${escapeText(book.name)}</h1>`);
@@ -316,7 +430,7 @@ function entity(id, alt = false) {
   const e = entities.find(x => x.id === id);
   const symbol = alt ? 'M12 3 2 8l10 5 10-5zM2 12l10 5 10-5M2 16l10 5 10-5' :
     'M3 5h18v14H3zM3 10h18M9 10v9';
-  return `<div${anchor(id)} class="node ${alt?'alt':''}"><h4>${icon(symbol)}${label(endName(id))}</h4>` +
+  return `<div${anchor(id)} data-owner="${chapters.findIndex(c=>c.id===e?.chapter)}" class="node ${alt?'alt':''}"><h4>${icon(symbol)}${label(endName(id))}</h4>` +
     (e?.fields || []).map(field => {
       const type = new Map([['String','Text'],['Nat','Whole number'],['Bool','Yes / no'],['Int','Integer']]).get(field.type);
       const key = field.name===e.key;
@@ -341,7 +455,7 @@ function relationships() {
   }
   for (const pair of pairs) pair.links.sort((a,b)=>a.sourceOrder-b.sourceOrder);
   function edges(pair,down=false,reverse=false) {
-    return `<div class="edges${down?' down':''}">${pair.links.map(r=>`<div${anchor(r.id)} class="edge">
+    return `<div class="edges${down?' down':''}">${pair.links.map(r=>`<div${anchor(r.id)} data-owner="${chapters.findIndex(c=>c.id===r.chapter)}" class="edge">
       <b>${label(r.name)}</b><div></div><small><span>${range(reverse?r.perTarget:r.perSource)}</span>
       <span>${range(reverse?r.perSource:r.perTarget)}</span></small></div>`).join('')}</div>`;
   }
@@ -374,25 +488,97 @@ function relationships() {
 // Index the first worked example of each transition while comparing the model views.
 const illustrations = new Map();
 const examples = book.examples.map(example).join('');
+// A chain fits on one line. For a branching tree, give each leaf a row
+// and centre its parent over its children. Keep the table for other graphs.
+function stateDiagram(life) {
+  const states = [...new Set([life.initial,...life.edges.flat(),...life.terminal])];
+  if (states.length<2 || states.length>8 || states.some(s=>label(s).length>12)) return '';
+  const neighbours = new Map(states.map(s=>[s,new Set()]));
+  for (const [a,b] of life.edges) {
+    if (a===b) return '';
+    neighbours.get(a).add(b);
+    neighbours.get(b).add(a);
+  }
+  const chain = states.every(s=>neighbours.get(s).size<=2);
+  // Keep terminal states on outward-facing leaves. If both ends are
+  // terminal, branch from the initial state instead of flattening the chain.
+  const root = chain && neighbours.get(life.initial).size===2 ?
+    states.find(s=>neighbours.get(s).size===1 && !life.terminal.includes(s)) ?? life.initial : life.initial;
+  const points = new Map();
+  let rows=0, depth=0;
+  function place(state,parent,column) {
+    if (points.has(state)) return false;
+    points.set(state,{});
+    depth=Math.max(depth,column);
+    const children=[...neighbours.get(state)].filter(s=>s!==parent);
+    for (const child of children) if (!place(child,state,column+1)) return false;
+    const row=children.length ? (points.get(children[0]).row+points.get(children.at(-1)).row)/2 : rows++;
+    points.set(state,{row,x:60+column*192,y:22+row*44});
+    return true;
+  }
+  if (!place(root,null,0) || points.size!==states.length || depth>2 || rows>4) return '';
+  const edges=life.edges.map(([a,b])=>{
+    const p=points.get(a), q=points.get(b);
+    const direction=Math.sign(q.x-p.x);
+    const offset=life.edges.some(([u,v])=>u===b && v===a) ? direction*5 : 0;
+    const x=p.x+direction*56, y=p.y+offset, end=q.x-direction*56, to=q.y+offset;
+    const mid=(x+end)/2;
+    return `<path d="M${x} ${y}H${mid}V${to}H${end}m${-6*direction} -4l${6*direction} 4 ${-6*direction} 4"/>`;
+  }).join('');
+  const nodes=states.map(state=>{
+    const {x,y}=points.get(state);
+    const kind=state===life.initial?'start':life.terminal.includes(state)?'end':'';
+    return `<g transform="translate(${x} ${y})"><rect class="${kind}" x="-55" y="-16" width="110" height="32"/><text y="5">${label(state)}</text></g>`;
+  }).join('');
+  // Enter from above when the initial state has neighbours on both sides.
+  const start=points.get(life.initial);
+  const above=root!==life.initial;
+  const entry=above ? `translate(${start.x} ${start.y-17}) rotate(90)` :
+    `translate(${start.x-56} ${start.y})`;
+  const initial=`<g transform="${entry}"><circle cx="-31" r="5" fill="currentColor"/>
+    <path d="M-25 0H0m-6 -4l6 4 -6 4"/></g>`;
+  // Join terminal leaves beyond the last column, even when some paths
+  // finish earlier. The shared end is a drawing convention, not a state.
+  const terminals=life.terminal.map(state=>points.get(state));
+  const graphWidth=120+depth*192;
+  const join=graphWidth+(terminals.length>1 ? 36 : -4);
+  let end='';
+  if (terminals.length) {
+    const ys=terminals.map(p=>p.y);
+    const low=Math.min(...ys), high=Math.max(...ys);
+    const branches=terminals.map(p=>`M${p.x+56} ${p.y}H${join}`).join('');
+    end=`<path d="${branches}M${join} ${low}V${high}"/>
+      <g transform="translate(${join} ${(low+high)/2})">
+        <path d="M0 0H24m-6 -4l6 4 -6 4"/><circle cx="33" r="8"/>
+        <circle cx="33" r="4.5" fill="currentColor" stroke="none"/></g>`;
+  }
+  const description=[`Start: ${label(life.initial)}`,...life.edges.map(([a,b])=>`${label(a)} to ${label(b)}`),
+    ...life.terminal.map(s=>`End: ${label(s)}`)].join('; ');
+  const left=above?0:42, top=above?36:0;
+  const width=left+(terminals.length ? join+47 : graphWidth);
+  return `<svg class="diagram" style="max-width:${width}px" viewBox="${-left} ${-top} ${width} ${rows*44+top}" role="img"><title>${description}</title>${initial}${edges}${nodes}${end}</svg>`;
+}
 function lifecycle(life) {
-  const bold = name => `<strong>${label(name)}</strong>`;
-  const firstStart = life.edges.findIndex(([from]) => from===life.initial);
-  const final = life.terminal.length ? ` · Final: ${life.terminal.map(bold).join(', ')}` : '';
+  const marked = (name,role) => `<strong>${label(name)}</strong><sup>${role}</sup>`;
   const links = life.edges.map(edge => illustrations.get(edge));
   const illustrated = links.some(Boolean);
   const arrow = '<svg class="arrow" viewBox="0 0 40 14" aria-hidden="true"><path d="M1 7h37m-6-5 6 5-6 5"/></svg>';
-  const rows = life.edges.map(([from,to],i) => `<tr><td>${i===firstStart ? bold(from) : label(from)}${arrow}</td>
-    <td>${life.terminal.includes(to) ? bold(to) : label(to)}</td>
+  const rows = life.edges.map(([from,to],i) => `<tr><td>${from===life.initial ? marked(from,'Start') : label(from)}${arrow}</td>
+    <td>${life.terminal.includes(to) ? marked(to,'Final') : label(to)}</td>
     ${illustrated ? `<td>${links[i] || '—'}</td>` : ''}</tr>`);
   const target = anchor(life.id);
   if (lives.filter(l=>l.stateType===life.stateType).length===1) {
     for (const name of [life.initial,...life.terminal,...life.edges.flat()])
       destinations.set(`${life.stateType}.${name}`,destinations.get(life.id));
   }
-  return `<table${target} class="life"><caption>${label(endName(life.entity))} ${words(life.field)}
-    <small>Start: ${bold(life.initial)}${final}</small></caption>
+  const heading=`<h3>${label(endName(life.entity))} ${words(life.field)}</h3>`;
+  if (!rows.length) return `<div${target} class="life">${heading}${marked(life.initial,'Start · Final')}</div>`;
+  const diagram=stateDiagram(life);
+  const table=`<table>
     <thead><tr><th class="label">From</th><th class="label">To</th>${illustrated?'<th class="label">Example</th>':''}</tr></thead>
     <tbody>${rows.join('')}</tbody></table>`;
+  return `<div${target} class="life">${heading}${diagram}
+    ${diagram?`<details class="formal"><summary>View transitions${illustrated?' and examples':''}</summary>${table}</details>`:table}</div>`;
 }
 const single = entities.filter(e => !relations.some(r => r.source===e.id || r.target===e.id));
 if (entities.length || relations.length || lives.length) {
@@ -485,14 +671,15 @@ function clause(c) {
     <tbody>${c.decisions.map(d=>`<tr><td>${escapeText(d.condition)}</td><td>${escapeText(d.response)}</td></tr>`).join('')}</tbody></table>` : '';
   return heading + lines + table;
 }
-function claim(x, index) {
+function claim(x) {
   const tag = x.kind==='rule' ? '' : `<span class="tag">${x.kind==='invariant'?'At every observation':'Before and after'}</span>`;
   const lean = leanBlock(x,[definitionIndex.get(x.id)]);
   const content = x.reading ? `<div class="reading">${x.reading.map(clause).join('')}</div>
     <details class="formal"><summary>View Lean statement</summary>${lean}</details>` : lean;
-  return `<details class="claim"><summary>${tag}<span class="serial">${x.kind==='rule'?'R':'L'}${number(index+1)}</span>
+  const {code} = requirements.get(x.id);
+  return `<details id="${code}" class="claim"><summary>${tag}<span class="serial">${code}</span>
     <span>${escapeText(x.title)}${x.description ? `<p>${escapeText(x.description)}</p>`:''}</span></summary>
-    <div class="inside">${content}</div></details>`;
+    <div class="inside">${content}${evidenceFor(x.id)}</div></details>`;
 }
 function actionLine(step,index) {
   const input = name => `<em>{${words(name)}}</em>`;
@@ -512,20 +699,20 @@ function actionLine(step,index) {
     i%2 ? input(part) : escapeText(i===0 ? part.replace(/^./,c=>c.toUpperCase()) : part)
   ).join('') : label(step.title);
   const extra = step.inputs.filter(name => !step.template?.includes(`{${name}}`));
-  return `<li><span class="serial">A${number(index+1)}</span><span>${phrase}${extra.length ? ' — '+extra.map(input).join(', ') : ''}</span></li>`;
+  return `<li><span class="serial">A${number(index+1)}</span><span>${phrase}${extra.length ? ': '+extra.map(input).join(', ') : ''}</span></li>`;
 }
 function grouped(list, includeActions) {
-  let index = 0, actionIndex = 0;
+  let actionIndex = 0;
   return chapters.map(chapter => {
     const claims = list.filter(x => x.chapter===chapter.id);
     const steps = includeActions ? actions.filter(x => x.chapter===chapter.id) : [];
     if (!claims.length && !steps.length) return '';
     const heading = chapter.id || chapters.length>1 && includeActions ?
       `<h3>${escapeText(chapter.title)}</h3>${chapter.description?`<p>${escapeText(chapter.description)}</p>`:''}` : '';
-    return `<div class="chapter">${heading}` +
+    return `<div class="chapter" data-owner="${chapters.indexOf(chapter)}">${heading}` +
       (steps.length ? `<h4 class="label">Actions</h4><ol class="box numbered actions">${steps.map(s=>actionLine(s,actionIndex++)).join('')}</ol>` : '') +
-      (steps.length && claims.length ? '<h4 class="label">Rules</h4>' : '') +
-      (claims.length ? `<div class="box">${claims.map(x => claim(x,index++)).join('')}</div>` : '') + `</div>`;
+      (includeActions && claims.length ? '<h4 class="label">Rules</h4>' : '') +
+      (claims.length ? `<div class="box">${claims.map(claim).join('')}</div>` : '') + `</div>`;
   }).join('');
 }
 if (actions.length || rules.length) section('rules','Actions &amp; rules',
@@ -632,6 +819,68 @@ function tracks(views) {
   }
   return columns;
 }
+function highlightJson(input) {
+  const json = escapeText(JSON.stringify(input,null,2));
+  return json.replace(/"(?:\\.|[^"\\])*"|-?\d+(?:\.\d+)?(?:e[+-]?\d+)?|true|false|null/g,
+    (token,index)=>{
+      const kind = token.startsWith('"') ? (json[index+token.length]===':' ? 'field' : 'literal')
+        : /^(true|false|null)$/.test(token) ? 'keyword' : 'operator';
+      return `<span class="${kind}">${token}</span>`;
+    });
+}
+function inputDetails(name,input) {
+  const names = new Map();
+  for (const item of [...entities,...relations]) {
+    const short = label(item.name);
+    if (book.catalog.filter(x=>x.name===item.name).length===1) names.set(item.id,short);
+  }
+  const display = v=>{
+    if (Array.isArray(v)) return v.length ? v.map(display).join(', ') : 'None';
+    if (v && typeof v==='object' && Object.keys(v).length===2 &&
+        Number.isInteger(v.minimum) && (v.maximum===null || Number.isInteger(v.maximum))) {
+      if (v.maximum!==null && v.minimum>v.maximum) return `Minimum ${v.minimum} exceeds maximum ${v.maximum}`;
+      return range({min:v.minimum,max:v.maximum});
+    }
+    if (v && typeof v==='object') return Object.entries(v).map(([k,x])=>`${label(k)}: ${display(x)}`).join(' · ');
+    return v==null ? 'None' : names.get(v) ?? escapeText(v);
+  };
+  const notes = [];
+  function group(title,rows) {
+    if (!rows.length) return `<p>${label(title)}: None</p>`;
+    const keys = [...new Set(rows.flatMap(row=>Object.keys(row)))];
+    const matches = entities.filter(e=>e.fields.length===keys.length &&
+      e.fields.every(f=>rows.every(row=>Object.hasOwn(row,f.name))));
+    const entity = matches.length===1 ? matches[0] : null;
+    const fields = entity ? [entity.key,...entity.fields.map(f=>f.name).filter(k=>k!==entity.key)] : keys;
+    const positions = new Map();
+    if (entity) {
+      rows.forEach((row,i)=>{
+        const key = JSON.stringify(row[entity.key]);
+        if (!positions.has(key)) positions.set(key,[]);
+        positions.get(key).push(i+1);
+      });
+      for (const indices of positions.values()) {
+        if (indices.length<2) continue;
+        const key = rows[indices[0]-1][entity.key];
+        const numbers = `${indices.slice(0,-1).join(', ')} and ${indices.at(-1)}`;
+        notes.push(`<p>Rows ${numbers} in ${label(title)} share the same ${words(entity.key)}: <strong>${display(key)}</strong>.</p>`);
+      }
+    }
+    const cells = (row,i)=>`<tr><td>${i+1}</td>${fields.map(k=>{
+      const repeated = entity?.key===k && positions.get(JSON.stringify(row[k])).length>1;
+      return `<td${repeated?' class="repeat"':''}>${Object.hasOwn(row,k)?display(row[k]):'—'}</td>`;
+    }).join('')}</tr>`;
+    return `<table><caption>${label(title)}</caption><thead><tr><th>#</th>${fields.map(k=>`<th>${label(k)}</th>`).join('')}</tr></thead>
+      <tbody>${rows.map(cells).join('')}</tbody></table>`;
+  }
+  const entries = Object.entries(input);
+  const records = rows=>Array.isArray(rows) && rows.every(row=>row && typeof row==='object' && !Array.isArray(row));
+  const tables = records(input) ? group(name,input) :
+    !Array.isArray(input) && entries.length && entries.every(([,rows])=>records(rows)) ?
+      entries.map(([k,rows])=>group(k,rows)).join('') : group('Input',[{[name]:input}]);
+  return `<div class="view inputs">${notes.join('')}${tables}
+    <details class="formal"><summary>View original input</summary><pre>${highlightJson(input)}</pre></details></div>`;
+}
 function example(ex,i) {
   const columns = tracks(ex.steps.find(s=>!s.setup)?.views || []);
   const cells = render=>columns.map(c=>`<td class="track">${render(c)}</td>`).join('');
@@ -649,7 +898,12 @@ function example(ex,i) {
       details = ex.steps.slice(start,j+1).map(s=>`<div class="view"><div class="change">${escapeText(s.text.replace(/^setup: /i,''))}</div></div>`).join('');
       values = cells(c=>start===0?c.opening:'');
     } else {
-      details = (step.views||[]).map(view=>viewChanges(view,link)).join('');
+      for (const [name,input] of Object.entries(step.inputs||{})) {
+        if (Array.isArray(input) && input.every(v=>typeof v==='string')) {
+          action += `: ${input.length ? input.map(v=>`“${label(v)}”`).join(', ') : 'None'}`;
+        } else details += inputDetails(name,input);
+      }
+      details += (step.views||[]).map(view=>viewChanges(view,link)).join('');
       values = cells(c=>c.changes(step));
     }
     const control = details ? `<button aria-controls="${id}-detail" aria-expanded="false">${action}</button>` : action;
@@ -657,11 +911,11 @@ function example(ex,i) {
       <td>${control}</td><td class="response">${!step.setup && step.response!=null?value(step.response):''}</td>${values}</tr>`);
     if (details) rows.push(`<tr class="expanded" id="${id}-detail" hidden><td colspan="${columns.length+2}">${details}</td></tr>`);
   }
-  return `<details class="example" ${i===0?'open':''}><summary><span class="serial">E${number(i+1)}</span>
+  return `<details id="E${number(i+1)}" class="example" ${i===0?'open':''}><summary><span class="serial">E${number(i+1)}</span>
     ${escapeText(ex.title)}</summary><div class="inside journal"><table>
     <thead><tr><th class="label">Action</th><th class="label">Response</th>
     ${columns.map(c=>`<th class="track">${c.header}</th>`).join('')}</tr></thead>
-    <tbody>${rows.join('')}</tbody></table></div></details>`;
+    <tbody>${rows.join('')}</tbody></table>${scenarios[i]?backLinks('Illustrates',scenarios[i]):''}</div></details>`;
 }
 function expandRow(row,open) {
   const button = row.querySelector('button');
@@ -678,7 +932,16 @@ if (book.examples.length) section('examples','Examples',
   `<div class="box">${examples}</div>`);
 if (book.checks.length) section('checks','Checks',
   'These checks are selected for execution. The list includes checks derived from the domain. It is not a test result.',
-  `<ol class="box numbered checks">${book.checks.map((x,i) => `<li><span class="serial">C${number(i+1)}</span><span>${escapeText(x)}</span></li>`).join('')}</ol>`);
+  `<ol class="box numbered checks">${book.checks.map((x,i) => {
+    const ref = requirements.get(book.checkSources[i]);
+    const title = ref ? `<a href="#${ref.code}">${escapeText(x)} <span class="serial">${ref.code}</span></a>` : escapeText(x);
+    return `<li id="C${number(i+1)}"><span class="serial">C${number(i+1)}</span><span>${title}</span></li>`;
+  }).join('')}</ol>`);
+if (proofs.length) section('proofs','Proofs',
+  'Lean checks these theorems about the model. Expand a proof to see its assumptions and conclusion.',
+  `<div class="box">${proofs.map((p,i)=>`<details class="claim" id="P${number(i+1)}">
+    <summary><span class="serial">P${number(i+1)}</span><span>${escapeText(p.title)}</span></summary>
+    <div class="inside">${leanBlock(p,[definitionIndex.get(p.id)])}${backLinks('Proves',p)}</div></details>`).join('')}</div>`);
 add(article,`<footer>Generated by Reglur v${escapeText(book.generatorVersion)}</footer>`);
 const tooltip = document.getElementById('lean-tip');
 let tipOwner;
@@ -709,20 +972,138 @@ article.addEventListener('focusout',hideTip);
 addEventListener('keydown',event=>{if (event.key==='Escape') hideTip()});
 addEventListener('scroll',hideTip,{passive:true});
 addEventListener('resize',hideTip);
-function revealStep() {
-  const step = document.getElementById(location.hash.slice(1));
-  if (!step?.classList.contains('step')) return;
-  step.closest('.example').open = true;
-  expandRow(step,true);
-  step.scrollIntoView();
+// Keep a single set of anchors and item numbers in both reading modes.
+const sections = [...article.querySelectorAll('section')];
+const sectionLinks = [...nav.querySelectorAll('a')];
+const owner = id=>book.catalog.find(x=>x.id===id)?.chapter;
+const parts = new Map();
+function registerPart(element,owners) {
+  parts.set(element,new Set(owners.filter(Boolean)));
 }
-addEventListener('hashchange',revealStep);
-revealStep();
+for (const el of article.querySelectorAll('.chapter,.graph')) {
+  const nodes = el.matches('.graph') ? el.querySelectorAll('[data-owner]') : [el];
+  registerPart(el,[...nodes].map(node=>chapters[node.dataset.owner]?.id));
+}
+article.querySelectorAll('.life').forEach((el,i)=>registerPart(el,[lives[i].chapter,owner(lives[i].entity)]));
+article.querySelectorAll('.example').forEach((el,i)=>registerPart(el,[scenarios[i]?.chapter]));
+article.querySelectorAll('.checks li').forEach((el,i)=>registerPart(el,[owner(book.checkSources[i])]));
+article.querySelectorAll('#proofs .claim').forEach((el,i)=>registerPart(el,[proofs[i].chapter,...proofs[i].targets.map(owner)]));
+const scopes = new Map(chapters.slice(1).map(c=>[c,new Set([c.id,...descendants(c.id).map(x=>x.id)])]));
+const includes = (c,id)=>scopes.get(c).has(id);
+function hasSection(chapter,section) {
+  return !chapter || [...parts].some(([el,ids])=>
+    section.contains(el) && [...ids].some(id=>includes(chapter,id)));
+}
+const available = chapters.slice(1).filter(c=>[...parts.values()].some(ids=>[...ids].some(id=>includes(c,id))));
+const chapterHash = c=>'chapter-'+encodeURIComponent(c.id);
+if (available.length) {
+  add(nav,`<div class="chapters"><span class="label">Chapters</span>
+    <a href="#whole"><span class="title">Whole book</span></a>${available.map(c=>
+      `<a href="#${chapterHash(c)}" class="${c.parent?'nested':''}"><span class="title">${escapeText(c.title)}</span></a>`).join('')}</div>`);
+}
+const heading = document.createElement('header');
+heading.id='chapter-heading';
+article.querySelector('h1').after(heading);
+function previewDestination() {
+  const link = nav.querySelector('a.wider:hover') || nav.querySelector('a.wider:focus-visible');
+  const page = link?.hash.split('/')[0];
+  const destination = page?.startsWith('#chapter-') ? page : '#whole';
+  for (const chapter of nav.querySelectorAll('.chapters a')) {
+    chapter.classList.toggle('destination',!!link && chapter.hash===destination);
+  }
+}
+for (const link of sectionLinks) {
+  for (const event of ['pointerenter','pointerleave','focus','blur']) {
+    link.addEventListener(event,previewDestination);
+  }
+}
+function showChapter(chapter) {
+  heading.hidden = !chapter;
+  heading.innerHTML = chapter ? `<h2>${escapeText(chapter.title)}</h2><p>${escapeText(chapter.description)}</p>` : '';
+  for (const [el,ids] of parts) {
+    el.hidden = !!chapter && ![...ids].some(id=>includes(chapter,id));
+    el.classList.toggle('current',!!chapter && ids.has(chapter.id));
+  }
+  sections.forEach((section,i)=>{
+    let destination = chapter;
+    while (!hasSection(destination,section)) {
+      destination = book.chapters.find(c=>c.id===destination.parent);
+    }
+    section.hidden = destination!==chapter;
+    const link = sectionLinks[i];
+    link.href = '#'+(destination?chapterHash(destination)+'/':'')+section.id;
+    link.classList.toggle('wider',section.hidden);
+    if (section.hidden) {
+      link.title = `View ${link.querySelector('.title').textContent} in ${destination?.title || 'Whole book'}`;
+      link.setAttribute('aria-label',link.title);
+    } else {
+      link.removeAttribute('title');
+      link.removeAttribute('aria-label');
+    }
+  });
+  for (const link of nav.querySelectorAll('.chapters a')) {
+    const active = link.hash==='#'+(chapter?chapterHash(chapter):'whole');
+    link.classList.toggle('active',active);
+    if (active) link.setAttribute('aria-current','page'); else link.removeAttribute('aria-current');
+  }
+  previewDestination();
+  for (const link of article.querySelectorAll('a[href^="#"]')) {
+    const id = link.hash.split('/').at(-1).replace(/^#/,'');
+    const target = document.getElementById(id);
+    const part = target?.closest('.chapter,.graph,.life,.example,.checks li,#proofs .claim');
+    const destination = chapter && part ? (part.hidden ? available.find(c=>parts.get(part)?.has(c.id)) : chapter) : null;
+    link.href='#'+(destination?chapterHash(destination)+'/':'')+id;
+  }
+}
+let destinationFlash;
+function revealTarget() {
+  destinationFlash?.cancel();
+  const [page,fragment] = location.hash.slice(1).split('/');
+  const chapter = available.find(c=>chapterHash(c)===page);
+  showChapter(chapter);
+  highlight();
+  const target = chapter && !fragment ? heading : page==='whole' ? article.querySelector('h1') :
+    document.getElementById(fragment || page);
+  if (Number.isFinite(history.state?.readingPosition)) {
+    scrollTo(0,history.state.readingPosition);
+    highlight();
+    return;
+  }
+  if (!target) return;
+  if (target.matches('details.claim,details.example')) target.open = true;
+  if (target.matches('.step')) {
+    const example = target.closest('.example');
+    example.classList.add('revealing');
+    example.open = true;
+    expandRow(target,true);
+    requestAnimationFrame(()=>example.classList.remove('revealing'));
+  }
+  if (target===heading || page==='whole') scrollTo(0,0);
+  else target.scrollIntoView({block:target.matches('section,details')?'start':'center'});
+  const focus = target.querySelector(':scope > summary,:scope > .section-title,:scope > h2') || target;
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const color = 'color-mix(in srgb,var(--teal) 24%,var(--paper))';
+  destinationFlash = focus.animate([
+    {backgroundColor:color,offset:0},
+    {backgroundColor:color,offset:reduced ? 1 : .25}
+  ],reduced ? 900 : 1900);
+}
+addEventListener('hashchange',revealTarget);
+document.addEventListener('click',event=>{
+  if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || event.defaultPrevented) return;
+  const link = event.target.closest('a[href^="#"]');
+  if (!link) return;
+  if (location.hash && link.hash === location.hash) {
+    history.replaceState(null,'');
+    revealTarget();
+  } else history.replaceState({readingPosition:scrollY},'');
+});
+revealTarget();
 function highlight() {
-  const links = [...nav.querySelectorAll('a')];
+  const links = sectionLinks.filter((_,i)=>!sections[i].hidden);
   const atEnd = scrollY > 0 && scrollY + innerHeight >= document.documentElement.scrollHeight - 2;
-  const current = atEnd ? links.at(-1) : links.filter(a => document.querySelector(a.hash).getBoundingClientRect().top<=75).pop() || links[0];
-  for (const a of links) {
+  const current = atEnd ? links.at(-1) : links.filter(a => sections[sectionLinks.indexOf(a)].getBoundingClientRect().top<=75).pop() || links[0];
+  for (const a of sectionLinks) {
     a.classList.toggle('active',a===current);
     if (a===current) a.setAttribute('aria-current','location');
     else a.removeAttribute('aria-current');
@@ -736,7 +1117,9 @@ function toggleContents(open) {
   contents.setAttribute('aria-expanded',String(open));
 }
 contents.onclick = () => toggleContents(contents.getAttribute('aria-expanded')!=='true');
-nav.onclick = () => toggleContents(false);
+nav.onclick = event => {
+  if (event.target.closest('a[href]')) toggleContents(false);
+};
 document.getElementById('print').onclick = () => window.print();
 const themeButton = document.getElementById('theme');
 function syncThemeButton() {

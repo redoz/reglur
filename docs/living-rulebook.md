@@ -98,12 +98,25 @@ in several files. Moving a declaration between files should not change what
 it means. Reglur supplies the meaning of chapters and scope.
 
 - Laws accumulate. A chapter cannot weaken a law that applies to it.
-- Compose rules explicitly. File order should never settle a disagreement
-  between requirements. We still need to decide how to express applicability
-  and how to expose conflicts.
+- Compose rules explicitly. Every selected rule must permit the answer.
+  If none of the offered answers qualifies, the requirements conflict for
+  these alternatives. If several qualify, the answer is ambiguous.
 - A reader should be able to find the rules and laws that apply to a
   capability, including those owned elsewhere, then follow them to examples,
   proofs and evidence from the SUT.
+
+## Reading one chapter
+
+The HTML edition is one offline file. **Whole book** shows all sections.
+Choosing a chapter narrows those sections to the chapter and its children.
+Related entities stay together in their diagram. A link can cross a chapter
+boundary: the chapter that owns an example need not own the rule it
+illustrates. Item numbers refer to the whole edition in either view.
+
+Try [Running a script](../rulebook/reglur.html#chapter-ReglurSpec.Execution)
+in Reglur's own book. The same script can be run many times. The lifecycle
+shows how a run can finish, the rules distinguish the possible verdicts,
+and the proofs state precisely what was established.
 
 ## Writing the specification
 
