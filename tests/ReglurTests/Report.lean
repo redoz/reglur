@@ -26,11 +26,15 @@ private def report := { Fixtures.rulebook with name := unsafeTitle }.report
 
 -- A second change must prevent the report from claiming that other fields
 -- stayed the same. An extra obligation must not disappear either.
+inductive Status where
+  | openTicket | allocated
+
 @[entity code]
 structure Ticket where
   code : Nat
   priority : Nat
   owner : Nat
+  status : Status
 
 @[domain]
 structure Queue where
@@ -102,5 +106,46 @@ run_meta do
     throwError "the table lost the refusal priority or the default response"
   unless table.decisions.any (·.condition == "The source ticket priority is less than the destination ticket priority") do
     throwError "the table must distinguish the two tickets"
+
+@[entity code]
+structure Assignment where
+  code : Nat
+  owner : Nat
+  priority : Nat
+
+@[relationship .manyToOne]
+def assigned (a : Assignment) (t : Ticket) : Prop := a.code = t.code
+
+@[domain]
+structure Board where
+  tickets : List Ticket
+  assignments : List Assignment
+
+def consistent (board : Board) : Prop :=
+  ∀ t ∈ board.tickets,
+    (t.status = .allocated ↔ ∃ a ∈ board.assignments, assigned a t) ∧
+    ∀ a ∈ board.assignments, assigned a t → a.owner = t.owner ∧ a.priority = t.priority
+
+def mismatched (board : Board) : Prop :=
+  ∀ t ∈ board.tickets,
+    (t.status = .allocated ↔ ∃ a ∈ board.assignments, assigned a t) ∧
+    ∀ a ∈ board.assignments, assigned a t → a.owner = t.owner ∧ a.priority = t.owner
+
+def oneWay (board : Board) : Prop :=
+  ∀ t ∈ board.tickets,
+    (t.status = .allocated → ∃ a ∈ board.assignments, assigned a t) ∧
+    ∀ a ∈ board.assignments, assigned a t → a.owner = t.owner
+
+run_meta do
+  let read : Name → MetaM (Option Reglur.Reading.Clauses) := fun name => do
+    Reglur.Reading.describe "invariant" (← getConstInfo name).value?.get!
+  let some [clause] ← read ``consistent | throwError "expected a reading of related records"
+  unless clause.when == "For each ticket" && clause.requirements == [
+      "If the status is “Allocated”, at least one assignment must have the same code as the ticket.",
+      "For any other status, no assignment may have that code.",
+      "Every assignment with that code must match the ticket’s owner and priority."] do
+    throwError "lost a direction of the equivalence or a field comparison"
+  for name in [``mismatched, ``oneWay] do
+    if (← read name).isSome then throwError "misleading reading of {name}"
 
 end ReglurTests.Report

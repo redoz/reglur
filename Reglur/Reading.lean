@@ -121,11 +121,64 @@ private def implication (e : Expr) : Option (Expr × Expr) := do
   guard (!body.hasLooseBVar 0)
   return (premise, body.lowerLooseBVars 1 1)
 
+private def enumerate (labels : List String) : String :=
+  match labels.reverse with
+  | [] => ""
+  | [only] => only
+  | last :: rest => String.intercalate ", " rest.reverse ++ " and " ++ last
+
+-- Under both inner binders, #0 is the related record and #1 the outer record.
+private def sharedField (env : Environment) (claim : Expr) : Option String := do
+  let_expr Eq _ lhs rhs := claim | none
+  let left ← fieldOf env (mkBVar 0) lhs
+  let right ← fieldOf env (mkBVar 1) rhs
+  guard (left.getString! == right.getString!)
+  return words left
+
+private partial def sharedFields (env : Environment) (claim : Expr) : Option (List String) := do
+  if claim.isAppOf ``And then
+    let_expr And first rest := claim | none
+    return (← sharedFields env first) ++ (← sharedFields env rest)
+  return [← sharedField env claim]
+
+-- An equivalence determines existence, not uniqueness. The universal clause
+-- must cover the very same collection and relationship as the existential.
+private def relatedRecords (env : Environment) (book : Expr) (outer : Domain.Collection)
+    (body : Expr) : Option Clauses := do
+  let_expr And existence agreement := body | none
+  let_expr Iff test witness := existence | none
+  let_expr Eq _ property value := test | none
+  let condition := words (← fieldOf env (mkBVar 0) property)
+  let label ← enumValue env value
+  let_expr Exists _ predicate := witness | none
+  let .lam _ _ pair _ := predicate | none
+  let_expr And membership link := pair | none
+  let inner ← collection env book (← memberOf membership (mkBVar 0))
+  let .app (.app (.const relation _) source) target := link | none
+  guard (source == mkBVar 0 && target == mkBVar 1)
+  let some (.relationship fromType toType _ _) := Domain.lookup env relation | none
+  guard (fromType == inner.entity && toType == outer.entity)
+  let some (.defnInfo info) := env.find? relation | none
+  let .lam _ _ (.lam _ _ definition _) _ := info.value | none
+  let key ← sharedField env (definition.instantiateRev #[source, target])
+  let .forallE _ _ rest _ := agreement | none
+  let (rows, rest) ← implication rest
+  let (matchTest, fields) ← implication rest
+  guard (rows == membership && matchTest == link)
+  let names := enumerate (← sharedFields env fields)
+  let item := words outer.entity
+  let other := words inner.entity
+  return [⟨s!"For each {item}", [
+    s!"If the {condition} is {label}, at least one {other} must have the same {key} as the {item}.",
+    s!"For any other {condition}, no {other} may have that {key}.",
+    s!"Every {other} with that {key} must match the {item}’s {names}."], []⟩]
+
 private def invariant (env : Environment) (book body : Expr) : Option Clauses := do
   let .forallE _ _ p _ := body | none
   let (mem, rest) ← implication p
   let a := mkBVar 0
   let col ← collection env book (← memberOf mem a)
+  if rest.isAppOf ``And then return ← relatedRecords env book col rest
   let (test, claim) ← implication rest
   let_expr Eq _ property value := test | none
   let_expr Eq _ field amount := claim | none
@@ -154,12 +207,6 @@ private partial def selectedFields (env : Environment) (e : Expr) : Option (List
     let_expr Prod.mk _ _ a b := e | none
     return (← selectedFields env a) ++ (← selectedFields env b)
   return [← fieldOf env (mkBVar 0) e]
-
-private def enumerate (labels : List String) : String :=
-  match labels.reverse with
-  | [] => ""
-  | [only] => only
-  | last :: rest => String.intercalate ", " rest.reverse ++ " and " ++ last
 
 private partial def unchanged (env : Environment) (request effect body : Expr) :
     Option (List String) := do

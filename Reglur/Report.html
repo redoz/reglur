@@ -112,7 +112,8 @@ section>p+.chapter:has(>.box:first-child),.chapter>.box:first-child{margin-top:8
 .numbered{list-style:none;padding:0;margin-bottom:0}
 .numbered li{display:flex;align-items:center}
 .actions em{color:var(--teal);font:italic .9375rem Consolas,monospace}
-.tag{color:var(--teal);letter-spacing:1px;display:inline-block;margin-bottom:6px}
+.claim>summary:has(.tag){display:grid;grid-template-columns:auto 1fr auto;row-gap:0}
+.tag{grid-column:2/-1;color:var(--teal);letter-spacing:1px}
 summary,.numbered li{gap:16px;padding:5px 2px;font-size:1rem;font-weight:400;line-height:1.45}
 summary{list-style:none;cursor:pointer;user-select:none}
 summary::-webkit-details-marker{display:none}
@@ -121,7 +122,7 @@ summary:after{content:'+';font:22px/1 system-ui;margin-left:auto;color:var(--tea
 details[open]>summary:after{content:'−'}
 summary:hover{color:var(--teal)}
 .serial{min-width:24px;font-variant-numeric:tabular-nums;font-size:12px;letter-spacing:.5px;align-self:flex-start;line-height:1.45rem;color:var(--teal)}
-.claim p{font-size:.875rem;font-style:italic;margin:4px 0 0}
+.claim p{font-size:.875rem;font-style:italic;margin:0}
 .inside{padding:0 2px 16px;font-size:.875rem;border-bottom:1px solid var(--line)}
 :is(section,.chapter:last-child,#rules .chapter)>.box:last-child>details:last-child>.inside{border-bottom:0}
 .claim[open]>summary,.example[open]>summary{color:var(--teal)}
@@ -485,12 +486,12 @@ function clause(c) {
   return heading + lines + table;
 }
 function claim(x, index) {
-  const tag = x.kind==='rule' ? '' : `<span class="tag">${x.kind==='invariant'?'At every observation':'Before and after'}</span><br>`;
+  const tag = x.kind==='rule' ? '' : `<span class="tag">${x.kind==='invariant'?'At every observation':'Before and after'}</span>`;
   const lean = leanBlock(x,[definitionIndex.get(x.id)]);
   const content = x.reading ? `<div class="reading">${x.reading.map(clause).join('')}</div>
     <details class="formal"><summary>View Lean statement</summary>${lean}</details>` : lean;
-  return `<details class="claim"><summary><span class="serial">${x.kind==='rule'?'R':'L'}${number(index+1)}</span>
-    <span>${tag}${escapeText(x.title)}${x.description ? `<p>${escapeText(x.description)}</p>`:''}</span></summary>
+  return `<details class="claim"><summary>${tag}<span class="serial">${x.kind==='rule'?'R':'L'}${number(index+1)}</span>
+    <span>${escapeText(x.title)}${x.description ? `<p>${escapeText(x.description)}</p>`:''}</span></summary>
     <div class="inside">${content}</div></details>`;
 }
 function actionLine(step,index) {
