@@ -1,0 +1,75 @@
+{"types":
+ {"Transaction":
+  {"record":
+   [{"type": "nat", "name": "number"},
+    {"type": "nat", "name": "source"},
+    {"type": "nat", "name": "destination"},
+    {"type": "nat", "name": "amount"},
+    {"type": "nat", "name": "reference"}]},
+  "Status":
+  {"choice":
+   [{"name": "active", "fields": []},
+    {"name": "hold", "fields": []},
+    {"name": "closed", "fields": []}]},
+  "Response":
+  {"choice":
+   [{"name": "ready", "fields": []},
+    {"name": "transferred", "fields": []},
+    {"name": "closed", "fields": []},
+    {"name": "referenceConflict", "fields": []},
+    {"name": "unknownAccount", "fields": []},
+    {"name": "sameAccount", "fields": []},
+    {"name": "zeroAmount", "fields": []},
+    {"name": "accountClosed", "fields": []},
+    {"name": "insufficientFunds", "fields": []},
+    {"name": "balanceRemaining", "fields": []},
+    {"name": "holdPlaced", "fields": []},
+    {"name": "holdReleased", "fields": []},
+    {"name": "accountOnHold", "fields": []},
+    {"name": "notOnHold", "fields": []}]},
+  "Receipt":
+  {"record":
+   [{"type": "nat", "name": "reference"},
+    {"type": "nat", "name": "source"},
+    {"type": "nat", "name": "destination"},
+    {"type": "nat", "name": "amount"},
+    {"type": {"ref": "Response"}, "name": "response"}]},
+  "Ledger":
+  {"record":
+   [{"type": {"list": {"ref": "Customer"}}, "name": "customers"},
+    {"type": {"list": {"ref": "Account"}}, "name": "accounts"},
+    {"type": {"list": {"ref": "Transaction"}}, "name": "transactions"},
+    {"type": {"list": {"ref": "Receipt"}}, "name": "receipts"}]},
+  "Customer": {"record": [{"type": "string", "name": "name"}]},
+  "Account":
+  {"record":
+   [{"type": "nat", "name": "number"},
+    {"type": "string", "name": "owner"},
+    {"type": "nat", "name": "balance"},
+    {"type": {"ref": "Status"}, "name": "status"}]}},
+ "rulebook": "Bank transfers",
+ "returned": {"ref": "Response"},
+ "reglur": 1,
+ "observers":
+ [{"view": {"ref": "Ledger"},
+   "slow": false,
+   "shownAs": "ledger",
+   "name": "ledger"}],
+ "fingerprint": "10869759999398913001",
+ "announced": null,
+ "actions":
+ [{"name": "placeHold", "inputs": [{"type": "nat", "name": "number"}]},
+  {"name": "releaseHold", "inputs": [{"type": "nat", "name": "number"}]},
+  {"name": "closeAccount", "inputs": [{"type": "nat", "name": "number"}]},
+  {"name": "transfer",
+   "inputs":
+   [{"type": "nat", "name": "source"},
+    {"type": "nat", "name": "destination"},
+    {"type": "nat", "name": "amount"},
+    {"type": "nat", "name": "reference"}]},
+  {"name": "givenAccount",
+   "inputs":
+   [{"type": "nat", "name": "number"},
+    {"type": "string", "name": "owner"},
+    {"type": "nat", "name": "balance"}],
+   "fixture": true}]}

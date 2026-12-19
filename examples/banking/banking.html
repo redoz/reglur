@@ -1,0 +1,762 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Reglur · Rulebook</title>
+<script>
+const systemDark = matchMedia('(prefers-color-scheme: dark)');
+let themeChoice;
+try { themeChoice = localStorage.getItem('reglur.theme'); } catch {}
+function applyTheme() {
+  document.documentElement.dataset.theme = themeChoice || (systemDark.matches ? 'dark' : 'light');
+}
+applyTheme();
+systemDark.addEventListener('change',applyTheme);
+</script>
+<style>
+:root{--ink:#172e35;--soft:#51676d;--teal:#086e61;--line:#d6e0de;--pale:#e1f3eb;--paper:#fcfcf8;--blue:#305da3;--serif:Georgia,'Times New Roman',serif}
+*{box-sizing:border-box}
+html{scroll-padding-top:22px;font-size:93.75%}
+body{margin:0;color:var(--ink);background:var(--paper);font:1rem/1.55 'Segoe UI',system-ui,sans-serif;overflow-wrap:anywhere}
+body{display:grid;grid-template-columns:clamp(222px,23vw,260px) minmax(0,1fr);max-width:1180px;margin-inline:auto}
+aside{position:sticky;top:0;display:flex;flex-direction:column;height:100dvh;overflow:auto;background:#eaf0e9;color:#204743;padding:44px 24px 24px}
+@media(min-width:841px){aside{box-shadow:9px 0 24px -8px rgb(23 46 53 / 8%)}}
+.brand,button,summary,.row,.node h4,.section-title{display:flex;align-items:center}
+.brand{gap:10px;font:bold clamp(31px,3vw,35px) var(--serif);letter-spacing:-.7px;text-decoration:none;color:inherit;white-space:nowrap;padding-left:4px}
+.brand svg{width:1.25em;height:1.25em;color:var(--teal);stroke-width:2}
+svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round;flex-shrink:0}
+button{cursor:pointer;color:#465f5a;background:transparent;gap:10px;font:inherit;font-size:14px;border:0;padding:10px 6px}
+button:hover,nav a:hover{color:var(--teal)}
+#contents{display:none}
+.tools{border-top:1px solid #cad8ce;margin-top:auto;padding-top:10px;display:flex;align-items:center;justify-content:space-between}
+#theme{padding:10px}
+[data-theme=light] .sun,[data-theme=dark] .moon{display:none}
+main{width:100%;max-width:980px;margin-inline:auto;padding:43px clamp(32px,5vw,76px) 96px}
+nav{margin:29px 0 42px;padding-top:16px;border-top:1px solid #cad8ce}
+nav a{display:flex;align-items:baseline;gap:13px;padding:12px 6px;color:#3e5652;text-decoration:none;font:1.067rem/1.35 var(--serif)}
+nav a.active{color:var(--teal)}
+nav a.active .title{text-decoration:underline 1px #76a998;text-underline-offset:5px}
+.label,.tag,.serial,.num,.key{font:600 11px/1.4 'Segoe UI',sans-serif;letter-spacing:1.4px;text-transform:uppercase}
+.serial,.num,nav .label{white-space:nowrap;flex-shrink:0}
+nav .label{font-variant-numeric:tabular-nums;letter-spacing:.3px;opacity:.8}
+h1,h2,h3,h4,p{margin:0}
+h1,h2,h3{font-family:var(--serif);font-weight:normal;line-height:1.13}
+h1{font-size:clamp(2.45rem,4.7vw,3.875rem);letter-spacing:-2.2px;margin:0 0 15px}
+h2{font-size:clamp(1.75rem,2.85vw,2.25rem);letter-spacing:-1px}
+h3{font-size:1.625rem;letter-spacing:-.5px}
+h4{font-size:1.067rem;font-weight:620}
+p{color:var(--soft)}
+section{margin-top:48px}
+section+section{margin-top:24px;padding-top:24px;border-top:1px solid var(--line)}
+section>p{font-size:.9375rem;font-style:italic}
+.section-title{gap:13px;margin-bottom:6px}
+.num{color:var(--teal);font-size:13px;letter-spacing:.7px;border-bottom:2px solid #76bda7;padding-bottom:2px}
+.graph{margin:24px 0 0;padding:28px 5%;background:radial-gradient(#d2e0dc .8px,transparent 1px) 0 0/14px 14px,#f1f6f3}
+.pair{display:grid;align-items:center;grid-template-columns:minmax(0,1fr) 25% minmax(0,1fr)}
+.edges{display:grid;gap:85px}
+.chain{padding-inline:2%}
+.chain .pair{grid-template-columns:20% 15% 24% 15% 26%}
+.chain .row{display:block;padding:6px 10px}
+.chain .type{display:block;text-align:left}
+.chain .edge small{left:2px;right:2px;font-size:11px}
+.chain .node h4{padding-inline:10px}
+.chain .caption{text-wrap:balance}
+.joined{overflow-x:auto}
+.joined .pair{min-width:680px;grid-template-columns:20% 16% 24% 15% 25%}
+.joined .node h4{font-size:1.067rem;gap:6px;padding-inline:8px}
+.joined .pair>.node:not(:first-child){align-self:stretch}
+.joined .pair>.node:last-child{grid-column:3/6}
+.joined .node:last-child .row{display:flex}
+.joined .down{display:flex;gap:0;grid-column:3}
+.joined .down+.down{grid-column:5}
+.joined .down .edge{flex:1;height:108px;display:grid;place-items:center}
+.joined .down .edge div{width:2px;height:100%;margin:auto}
+.joined .down .edge div:after{top:auto;bottom:-3px}
+.joined .down .edge b,.joined .down .edge small span{background:#f1f6f3;padding:1px 3px}
+.joined .down .edge b{inset:auto;z-index:1;font-size:13px}
+.joined .down .edge small{inset:10px 0;flex-direction:column;align-items:center}
+.node{border:1px solid #b6d2c8;border-top:2px solid #437e71;background:var(--paper)}
+.node h4{gap:9px;padding:12px 15px;background:#e5f0e9;color:#125948;border-bottom:1px solid #cee4da;font:bold 1.1875rem var(--serif)}
+.node.alt{border-color:#b9cde6;border-top-color:#547391}
+.node.alt h4{background:#e9eff4;color:#284f70;border-color:#cfdef4}
+.row{justify-content:space-between;gap:7px;padding:9px 14px;font-size:.875rem}
+.row+.row{border-top:1px solid #e3e9e6}
+.type{font-size:12px;color:var(--soft);text-align:right}
+.key{color:var(--teal);margin-left:3px;font-size:10px;vertical-align:super;letter-spacing:.6px}
+.edge{text-align:center;color:#355c59;font-size:14px;font-weight:600;position:relative}
+.edge b{position:absolute;bottom:15px;left:0;right:0}
+.edge div{height:2px;background:#679b90;position:relative}
+.edge div:before,.edge div:after{content:'';position:absolute;top:-3px;border-radius:50%;background:#437e71;width:8px;height:8px}
+.edge div:before{left:-3px}.edge div:after{right:-3px}
+.edge small{position:absolute;top:9px;left:8px;right:8px;display:flex;justify-content:space-between;font-size:12px}
+.caption{font-size:.9375rem;margin-top:22px;text-align:center;color:#355c59}
+.box{margin-top:16px}
+.life{width:100%;margin-top:28px;border-collapse:collapse;text-align:left;font-size:.9375rem}
+.life caption{text-align:left;font:1.4375rem var(--serif);margin-bottom:10px}
+.life small{display:inline-block;margin-left:16px;color:var(--soft);font:italic 1rem var(--serif)}
+.life th,.life td{padding:9px 10px 9px 0}
+.life th{color:var(--soft)}
+.life td{border-top:1px solid var(--line)}
+.life td:first-child{position:relative;width:1%;padding-right:clamp(46px,6vw,80px);overflow-wrap:normal}
+.life .arrow{position:absolute;right:clamp(12px,1.5vw,20px);top:50%;transform:translateY(-50%);width:clamp(22px,3vw,40px);height:auto;color:#618e81;stroke-width:1.3}
+.life a{color:var(--teal);text-underline-offset:4px;text-decoration-color:#8cb4a6}
+.life a:hover{text-decoration-color:currentColor}
+.step:target{background:var(--pale);scroll-margin-top:12vh}
+.chapter{margin-top:24px}
+section>p+.chapter:has(>.box:first-child),.chapter>.box:first-child{margin-top:8px}
+#rules .chapter+.chapter{border-top:1px solid var(--line);padding-top:24px}
+.chapter p{margin-top:7px}
+.chapter h4.label{margin:16px 0 8px;color:var(--teal);font-size:13px}
+.actions+h4.label{border-top:1px solid var(--line);padding-top:16px}
+.chapter h4+.box{margin-top:0}
+.numbered{list-style:none;padding:0;margin-bottom:0}
+.numbered li{display:flex;align-items:center}
+.actions em{color:var(--teal);font:italic .9375rem Consolas,monospace}
+.tag{color:var(--teal);letter-spacing:1px;display:inline-block;margin-bottom:6px}
+summary,.numbered li{gap:16px;padding:5px 2px;font-size:1rem;font-weight:400;line-height:1.45}
+summary{list-style:none;cursor:pointer;user-select:none}
+summary::-webkit-details-marker{display:none}
+summary:after{content:'+';font:22px/1 system-ui;margin-left:auto;color:var(--teal)}
+.claim>summary:after,.example>summary:after{align-self:flex-start}
+details[open]>summary:after{content:'−'}
+summary:hover{color:var(--teal)}
+.serial{min-width:24px;font-variant-numeric:tabular-nums;font-size:12px;letter-spacing:.5px;align-self:flex-start;line-height:1.45rem;color:var(--teal)}
+.claim p{font-size:.875rem;font-style:italic;margin:4px 0 0}
+.inside{padding:0 2px 16px;font-size:.875rem;border-bottom:1px solid var(--line)}
+:is(section,.chapter:last-child,#rules .chapter)>.box:last-child>details:last-child>.inside{border-bottom:0}
+.claim[open]>summary,.example[open]>summary{color:var(--teal)}
+@media screen and (prefers-reduced-motion:no-preference){
+ summary{transition:color .16s ease}
+ .formal>summary:after,pre button:after,.step button:before{transition:transform .18s ease}
+ .expanded:not([hidden]) .view,.definition:not([hidden]){animation:reveal .18s ease-out}
+ @keyframes reveal{from{opacity:0;transform:translateY(-3px)}}
+ @supports (interpolate-size:allow-keywords) and selector(details::details-content){
+  :is(.claim,.example,.formal)::details-content{
+   interpolate-size:allow-keywords;height:0;overflow:clip;opacity:0;
+   transition:height .22s ease,opacity .18s ease,content-visibility .22s allow-discrete
+  }
+  :is(.claim,.example,.formal)[open]::details-content{height:auto;opacity:1}
+  .example:has(.step:target)::details-content{transition:none}
+ }
+}
+.example[open]>summary{padding-bottom:8px}
+.inside code{display:block;color:var(--soft);margin-bottom:6px}
+.claim[open]>summary:has(+ .inside .reading){padding-bottom:10px}
+.claim>.inside{padding-left:42px}
+.reading{line-height:1.5;color:color-mix(in srgb,var(--ink) 65%,var(--soft));margin:0 0 10px}
+.reading h5{font:inherit;font-weight:600;color:var(--ink);margin:12px 0 4px}
+.reading h5:first-child{margin-top:0}
+.reading ul{margin:0;padding-left:17px}
+.reading li+li{margin-top:2px}
+.reading li::marker{content:'–  ';color:#589a85}
+.decisions{width:100%;margin-top:10px;border-collapse:collapse;text-align:left;font-size:inherit}
+.decisions th{color:var(--soft)}
+.decisions th,.decisions td{padding:8px 0;vertical-align:top}
+.decisions td{border-top:1px solid var(--line)}
+.decisions :is(th,td):last-child{width:29%;padding-left:16px;color:var(--teal)}
+.formal>summary{justify-content:flex-start;gap:8px;color:var(--teal);font-weight:500;font-size:inherit;padding:4px 0}
+.formal[open]>summary{margin-bottom:10px}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#f1f6f4;border-left:2px solid #8cb4a6;font:.875rem/1.6 Consolas,monospace;padding:14px;margin:0;tab-size:2}
+pre .keyword{color:#754493;font-weight:bold}
+pre .operator{color:#9b422c}
+pre .type{color:var(--blue)}
+pre .field{color:var(--teal)}
+pre .literal{color:#875409}
+pre a{text-decoration:underline #8cb4a6;text-underline-offset:3px}
+pre span[data-tip]{cursor:help}
+pre button{display:inline-block;font:inherit;padding:0;vertical-align:baseline;text-decoration:underline dotted;text-underline-offset:3px}
+pre button:after,.formal>summary:after{content:'';display:inline-block;width:5px;height:5px;margin:0 3px 3px 5px;border:solid currentColor;border-width:0 1px 1px 0;transform:rotate(45deg)}
+.formal>summary:after{margin-left:0}
+pre button[aria-expanded=true]:after,.formal[open]>summary:after{content:'';transform:rotate(225deg);margin-bottom:0}
+.definition{margin:12px 0 0 14px}
+.definition pre{border-left-color:#b3cbc2}
+pre [data-tip]:is(:hover,:focus-visible){background:#d6e8df}
+#domain :target{outline:2px solid #589a85;scroll-margin-top:15vh}
+#lean-tip{position:fixed;z-index:2;width:max-content;max-width:min(440px,90vw);padding:3px 7px;background:var(--ink);color:var(--paper);font-size:13px;line-height:1.4;pointer-events:none}
+.journal{overflow-x:auto;margin-left:40px}
+.journal table{width:100%;border-collapse:collapse;text-align:left;font-size:inherit;line-height:1.45}
+.journal th,.step td{padding:10px;vertical-align:middle}
+.journal th{color:var(--soft);vertical-align:bottom;border-bottom:1px solid var(--line)}
+.journal th:first-child{padding-left:26px}
+.step:where(:nth-child(even of .step)){background:color-mix(in srgb,var(--ink) 3%,transparent)}
+.step[data-expand]{cursor:pointer;user-select:none}
+.step[data-expand]:hover,.step:has([aria-expanded=true]){background:color-mix(in srgb,var(--pale) 55%,transparent)}
+.step td:first-child{min-width:160px;padding-left:26px}
+.step button{color:inherit;text-align:left;padding:0;position:relative;font:inherit}
+.step button:before{content:'';position:absolute;left:-18px;width:5px;height:5px;border:solid var(--teal);border-width:0 1px 1px 0;transform:rotate(-45deg)}
+.step button[aria-expanded=true]:before{transform:rotate(45deg)}
+.response{color:var(--teal);font-weight:550;min-width:106px}
+.journal .track{text-align:right;border-left:1px solid var(--line);font-variant-numeric:tabular-nums;min-width:110px}
+.track small{display:block;font-weight:400;color:var(--soft);font-size:12px}
+.track b{font-weight:600}
+.journal s{color:var(--soft);font-weight:400}
+.setup{color:var(--soft);font-style:italic}
+.setup .track{font-style:normal}
+.expanded td{padding:0}
+.view{background:#f4f7f6;border-left:2px solid #8cb4a6;padding:6px 0;font-size:13px}
+.view header{padding:4px 12px;font-weight:600;color:var(--soft)}
+.change{padding:7px 12px;display:flex;gap:10px;flex-wrap:wrap;justify-content:space-between}
+.change strong{font-variant-numeric:tabular-nums}
+footer{margin-top:32px;border-top:1px solid var(--line);padding-top:16px;color:var(--soft);font:italic .9375rem var(--serif);text-align:center}
+@media(max-width:840px){
+ body{display:block}main{padding:30px 5% 60px}
+ aside{position:static;height:auto;padding:14px 24px;display:grid;grid-template-columns:1fr auto}
+ .brand{font-size:23px;padding:0}.brand svg{width:30px;height:30px}
+ #contents{display:flex}nav,.tools{grid-column:1/-1;display:none}
+ aside.expanded nav{display:block}
+ aside.expanded .tools{display:flex}nav{margin:12px 0;padding-top:8px}nav a{padding:9px 6px}
+}
+@media(max-width:710px),(min-width:841px) and (max-width:1050px){
+ .graph{padding:18px}
+ .graph:not(.joined){
+  .pair{display:flex;flex-direction:column}.node{width:100%}
+  .row{display:flex}.edges{display:flex;justify-content:space-evenly;gap:0;width:100%}
+  .edge{height:80px;width:100%}.edge div{width:2px;height:100%;margin:auto}
+  .edge div:after{top:auto;bottom:-3px}.edge b{left:auto;right:55%;bottom:28px}
+  .edge small{left:55%;bottom:5px;flex-direction:column;align-items:start;top:5px}
+ }
+}
+@media screen and (min-width:621px){
+ main{padding-left:clamp(60px,5vw,76px)}
+ .section-title{position:relative}
+ .num{position:absolute;right:calc(100% + 14px);font-variant-numeric:tabular-nums}
+}
+@media(max-width:620px){
+ .journal{margin-left:33px;padding-left:0}
+ .claim>.inside{padding-left:33px}
+ .life small{display:block;margin:6px 0 0}.life td{vertical-align:top}summary,.numbered li{padding:8px 0;gap:9px}
+}
+@media screen{
+ :root[data-theme=dark]{color-scheme:dark;--paper:#070f0b;--ink:#f0ede1;--soft:#b1c6b9;--teal:#89dab0;--line:#253b30;--pale:#103823;--blue:#a6caff}
+ [data-theme=dark] aside{background:#021e12;color:#f1eddb;box-shadow:9px 0 24px -8px #0003}
+ [data-theme=dark] :is(nav,.tools){border-color:#36634b}
+ [data-theme=dark] :is(nav a:not(.active),aside button):not(:hover){color:#d0dfd2}
+ [data-theme=dark] .graph{background:radial-gradient(#20382b .8px,transparent 1px) 0 0/14px 14px,#091910}
+ [data-theme=dark] .joined .down .edge :is(b,small span){background:#091910}
+ [data-theme=dark] .node{border-color:#336548;border-top-color:#76c497}
+ [data-theme=dark] .node h4{background:#062819;color:#afe6c2;border-color:#336548}
+ [data-theme=dark] .node.alt{border-color:#405972;border-top-color:#83a9ce}
+ [data-theme=dark] .node.alt h4{background:#253544;color:#b8d5ef;border-color:#405972}
+ [data-theme=dark] :is(.edge,.caption){color:#b5cfc6}
+ [data-theme=dark] .row+.row{border-color:#263e32}
+ [data-theme=dark] :is(pre,.view){background:#0b1c13;border-left-color:#508d68}
+ [data-theme=dark] pre .keyword{color:#d5afe9}
+ [data-theme=dark] pre .operator{color:#f2a58c}
+ [data-theme=dark] pre .literal{color:#eac484}
+ [data-theme=dark] #lean-tip{background:#123426;color:var(--ink);box-shadow:0 0 0 1px #416b55,0 3px 8px #0005}
+ [data-theme=dark] pre [data-tip]:is(:hover,:focus-visible){background:#354a45}
+}
+@media print{
+ .journal{overflow:visible}.journal table,.step button{font-size:9pt}.journal .track,.step td:first-child,.response{min-width:0}
+ .journal .expanded[hidden]{display:table-row}.step button:before{display:none}
+ aside,summary:after,#lean-tip{display:none}main{padding:0}body{display:block;font-size:11pt;background:white}
+ .graph,.node,.life,.claim,.step{break-inside:avoid}h2,h3,summary{break-after:avoid}.box{border:none}
+ .formal{display:none}section{margin-top:18px;padding-top:18px}*{print-color-adjust:exact}
+}
+</style>
+<body>
+<aside>
+<a class="brand" href="#" aria-label="Reglur, top of book">
+  <svg viewBox="0 0 40 40" aria-hidden="true">
+    <path d="M20 10Q12 5 2 7v25q10-2 18 3 8-5 18-3V7q-10-2-18 3v25"/>
+    <path d="M7 26V12l8 5-8 4 8 5" stroke-width="2.4" stroke-linejoin="miter" stroke-linecap="square"/>
+    <path d="m25 15 8-2m-8 8 8-2m-8 8 5-1.3"/>
+  </svg>
+  Reglur
+</a>
+<button id="contents" aria-controls="toc" aria-expanded="false">Contents <svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></button>
+<nav id="toc" aria-label="Contents"></nav>
+<div class="tools">
+<button id="print"><svg viewBox="0 0 24 24"><path d="M6 9V3h12v6M6 18H3V9h18v9h-3M6 14h12v7H6zM17 11.5h1"/></svg>Print / Save PDF</button>
+<button id="theme" aria-label="Dark mode">
+  <svg class="moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 14.5A9 9 0 0 1 9.5 3.5a9 9 0 1 0 11 11Z"/></svg>
+  <svg class="sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></svg>
+</button>
+</div>
+</aside>
+<main><article></article></main>
+<div id="lean-tip" role="tooltip" hidden></div>
+<noscript>Open this file in a browser with JavaScript enabled to read the rulebook.</noscript>
+<script type="application/json" id="book">{"catalog":[{"chapter":null,"description":"","fields":[{"name":"number","type":"Nat"},{"name":"source","type":"AccountNumber"},{"name":"destination","type":"AccountNumber"},{"name":"amount","type":"EuroCents"},{"name":"reference","type":"Nat"}],"id":"Banking.Transaction","key":"number","keyLabel":"transaction number","kind":"entity","name":"Transaction"},{"chapter":null,"description":"The requested destination may also be unknown.","id":"Banking.destination","kind":"relationship","name":"destination","perSource":{"max":1,"min":0},"perTarget":{"max":null,"min":0},"source":"Banking.Receipt","sourceOrder":2,"target":"Banking.Account"},{"chapter":null,"description":"","edges":[["active","hold"],["hold","active"],["active","closed"]],"entity":"Banking.Account","field":"status","id":"Banking.accountLife","initial":"active","kind":"lifecycle","name":"accountLife","stateType":"Banking.Status","terminal":["closed"]},{"chapter":null,"description":"Each transaction credits one destination account.","id":"Banking.credit","kind":"relationship","name":"credit","perSource":{"max":1,"min":1},"perTarget":{"max":null,"min":0},"source":"Banking.Transaction","sourceOrder":2,"target":"Banking.Account"},{"chapter":null,"description":"","fields":[{"name":"name","type":"String"}],"id":"Banking.Customer","key":"name","keyLabel":"name","kind":"entity","name":"Customer"},{"chapter":null,"description":"A receipt names the requested source account, which may be unknown.","id":"Banking.source","kind":"relationship","name":"source","perSource":{"max":1,"min":0},"perTarget":{"max":null,"min":0},"source":"Banking.Receipt","sourceOrder":1,"target":"Banking.Account"},{"chapter":null,"description":"Each transaction debits one source account.","id":"Banking.debit","kind":"relationship","name":"debit","perSource":{"max":1,"min":1},"perTarget":{"max":null,"min":0},"source":"Banking.Transaction","sourceOrder":1,"target":"Banking.Account"},{"chapter":null,"description":"Each account belongs to one customer. A customer can own any number of accounts.","id":"Banking.ownership","kind":"relationship","name":"ownership","perSource":{"max":1,"min":1},"perTarget":{"max":null,"min":0},"source":"Banking.Account","sourceOrder":1,"target":"Banking.Customer"},{"chapter":null,"description":"","fields":[{"name":"reference","type":"Nat"},{"name":"source","type":"AccountNumber"},{"name":"destination","type":"AccountNumber"},{"name":"amount","type":"EuroCents"},{"name":"response","type":"Response"}],"id":"Banking.Receipt","key":"reference","keyLabel":"reference","kind":"entity","name":"Receipt"},{"chapter":null,"description":"Each transaction matches one receipt by payment reference. A refusal has no transaction.","id":"Banking.payment","kind":"relationship","name":"payment","perSource":{"max":1,"min":1},"perTarget":{"max":1,"min":0},"source":"Banking.Transaction","sourceOrder":4,"target":"Banking.Receipt"},{"chapter":null,"description":"","fields":[{"name":"number","type":"AccountNumber"},{"name":"owner","type":"String"},{"name":"balance","type":"EuroCents"},{"name":"status","type":"Status"}],"id":"Banking.Account","key":"number","keyLabel":"account number","kind":"entity","name":"Account"},{"chapter":"Banking.Accounts","description":"","id":"Banking.Accounts.PlaceHold","inputs":["number"],"kind":"action","name":"PlaceHold","template":"place a hold on account {number}","title":"placeHold"},{"chapter":"Banking.Accounts","description":"","id":"Banking.Accounts.ReleaseHold","inputs":["number"],"kind":"action","name":"ReleaseHold","template":"release the hold on account {number}","title":"releaseHold"},{"chapter":"Banking.Accounts","description":"","id":"Banking.Accounts.CloseAccount","inputs":["number"],"kind":"action","name":"CloseAccount","template":"close account {number}","title":"closeAccount"},{"chapter":"Banking.Transfers","description":"","id":"Banking.Transfers.Transfer","inputs":["source","destination","amount","reference"],"kind":"action","name":"Transfer","template":"transfer {amount} cents from {source} to {destination} with reference {reference}","title":"transfer"},{"chapter":"Banking.Accounts","description":"","id":"Banking.Accounts.statusOnly","kind":"rule","name":"statusOnly","reading":[{"decisions":[],"requirements":["Each account with the specified account number must have the requested status.","These fields must stay the same for every account: account number, owner, balance.","All other accounts must stay the same.","The number and order of accounts must stay the same.","The list of customers must stay the same.","The list of transactions must stay the same.","The list of receipts must stay the same."],"when":"If the request is accepted"},{"decisions":[],"requirements":["The ledger must stay the same."],"when":"Otherwise"}],"refs":[[51,"Banking.Accounts.Request.result"]],"statement":"fun request effect => effect.after = request.result","title":"Change only the requested account’s status. A refusal changes nothing."},{"chapter":"Banking.Accounts","description":"","id":"Banking.Accounts.holds","kind":"rule","name":"holds","reading":[{"decisions":[{"condition":"No account has the specified account number","response":"“Unknown account”"},{"condition":"The current status is “Active” and the requested status is “Active”","response":"“Not on hold”"},{"condition":"The current status is “Active” and the requested status is “Hold”","response":"“Hold placed”"},{"condition":"The current status is “Hold” and the requested status is “Active”","response":"“Hold released”"},{"condition":"The current status is “Hold” and the requested status is “Hold”","response":"“Account on hold”"},{"condition":"The current status is “Closed” and the requested status is “Active”","response":"“Account closed”"},{"condition":"The current status is “Closed” and the requested status is “Hold”","response":"“Account closed”"}],"requirements":["The response must match the first condition that applies."],"when":"If the requested status is not “Closed”"}],"refs":[[38,"Banking.Accounts.Request.target"],[54,"Banking.Status.closed"],[91,"Banking.Accounts.Request.response"]],"statement":"fun request effect =>\n  request.target ≠ Status.closed → effect.returned = request.response","title":"Only active accounts can be put on hold. Release a hold to make the account active again."},{"chapter":"Banking.Transfers","description":"","id":"Banking.Transfers.issueReceipt","kind":"rule","name":"issueReceipt","reading":null,"refs":[[45,"Banking.Ledger.receipts"],[84,"Banking.Transfers.Transfer.reference"],[110,"Banking.Transfers.Transfer.source"],[154,"Banking.Transfers.Transfer.destination"],[180,"Banking.Transfers.Transfer.amount"],[219,"Banking.Receipt.mk"],[243,"Banking.Transfers.Request.before"],[252,"Banking.Ledger.receipts"]],"statement":"fun request effect =>\n  effect.after.receipts =\n    { reference := request.reference, source := request.source,\n        destination := request.destination, amount := request.amount,\n        response := effect.returned } ::\n      request.before.receipts","title":"Keep the first response for each reference, including refusals"},{"chapter":"Banking.Transfers","description":"An account on hold can still receive money.","id":"Banking.Transfers.decision","kind":"rule","name":"decision","reading":[{"decisions":[{"condition":"The source account or the destination account does not exist","response":"“Unknown account”"},{"condition":"The source is the destination","response":"“Same account”"},{"condition":"The amount is 0","response":"“Zero amount”"},{"condition":"The source account status is “Closed” or the destination account status is “Closed”","response":"“Account closed”"},{"condition":"The source account status is “Hold”","response":"“Account on hold”"},{"condition":"The source account balance is less than the amount","response":"“Insufficient funds”"},{"condition":"Otherwise","response":"“Transferred”"}],"requirements":["The response must match the first condition that applies."],"when":""}],"refs":[[55,"Banking.Transfers.Request.refusal"],[81,"Banking.Response.transferred"]],"statement":"fun request effect => effect.returned = request.refusal.getD Response.transferred","title":"For a new reference, send the money if every check passes. Otherwise give the first reason for refusal."},{"chapter":"Banking.Transfers","description":"","id":"Banking.Transfers.sameAccounts","kind":"rule","name":"sameAccounts","reading":[{"decisions":[],"requirements":["The list of customers must stay the same.","The same account numbers must appear in the same order.","Each account must keep its owner and status."],"when":""}],"refs":[[46,"Banking.Ledger.customers"],[63,"Banking.Transfers.Request.before"],[73,"Banking.Ledger.customers"],[108,"Banking.Account.number"],[117,"Banking.Account.owner"],[127,"Banking.Account.status"],[151,"Banking.Ledger.accounts"],[188,"Banking.Account.number"],[197,"Banking.Account.owner"],[207,"Banking.Account.status"],[224,"Banking.Transfers.Request.before"],[233,"Banking.Ledger.accounts"]],"statement":"fun request effect =>\n  effect.after.customers = request.before.customers ∧\n    List.map (fun a => (a.number, a.owner, a.status)) effect.after.accounts =\n      List.map (fun a => (a.number, a.owner, a.status)) request.before.accounts","title":"A transfer cannot change the customers, account identities, owners or statuses"},{"chapter":"Banking.Transfers","description":"","id":"Banking.Transfers.exactAmount","kind":"rule","name":"exactAmount","reading":[{"decisions":[],"requirements":["For each account in the original ledger, the new ledger must contain a matching account with the same account number.","If the account number is the source, the balance must decrease by the requested amount.","Otherwise, if the account number is the destination, the balance must increase by the requested amount.","In all other cases, the balance must stay the same."],"when":"If the response is “Transferred”"}],"refs":[[62,"Banking.Response.transferred"],[83,"Banking.Account"],[110,"Banking.Transfers.Request.before"],[119,"Banking.Ledger.accounts"],[170,"Banking.Ledger.accounts"],[193,"Banking.Account.number"],[204,"Banking.Account.number"],[232,"Banking.Account.number"],[249,"Banking.Transfers.Transfer.source"],[264,"Banking.Account.balance"],[281,"Banking.Transfers.Transfer.amount"],[293,"Banking.Account.balance"],[340,"Banking.Account.number"],[362,"Banking.Transfers.Transfer.destination"],[395,"Banking.Account.balance"],[407,"Banking.Account.balance"],[424,"Banking.Transfers.Transfer.amount"],[455,"Banking.Account.balance"],[467,"Banking.Account.balance"]],"statement":"fun request effect =>\n  effect.returned = Response.transferred →\n    ∀ (a : Account),\n      a ∈ request.before.accounts →\n        ∃ b,\n          b ∈ effect.after.accounts ∧\n            a.number = b.number ∧\n              if a.number = request.source then b.balance + request.amount = a.balance\n              else\n                if a.number = request.destination then\n                  b.balance = a.balance + request.amount\n                else b.balance = a.balance","title":"Debit and credit exactly the requested amount once per new reference; leave all other balances alone"},{"chapter":"Banking.Transfers","description":"Changing the source, destination or amount causes a reference conflict.","id":"Banking.Transfers.replay","kind":"rule","name":"replay","reading":null,"refs":[[53,"Banking.Transfers.Request.before"],[111,"Banking.Transfers.Transfer.source"],[130,"Banking.Transfers.Retry.original"],[137,"Banking.Receipt.source"],[171,"Banking.Transfers.Transfer.destination"],[190,"Banking.Transfers.Retry.original"],[202,"Banking.Receipt.destination"],[233,"Banking.Transfers.Transfer.amount"],[252,"Banking.Transfers.Retry.original"],[259,"Banking.Receipt.amount"],[289,"Banking.Transfers.Retry.original"],[298,"Banking.Receipt.response"],[336,"Banking.Response.referenceConflict"]],"statement":"fun request effect =>\n  effect.after = request.before ∧\n    effect.returned =\n      if\n          request.source = request.original.source ∧\n            request.destination = request.original.destination ∧\n              request.amount = request.original.amount then\n        request.original.response\n      else Response.referenceConflict","title":"Return the original response on a retry. Never change the ledger for a used reference."},{"chapter":"Banking.Accounts","description":"","id":"Banking.Accounts.decision","kind":"rule","name":"decision","reading":[{"decisions":[{"condition":"No account has the specified account number","response":"“Unknown account”"},{"condition":"The current status is “Active” and the account balance is 0","response":"“Closed”"},{"condition":"The current status is “Active”","response":"“Balance remaining”"},{"condition":"The current status is “Hold”","response":"“Account on hold”"},{"condition":"The current status is “Closed”","response":"“Account closed”"}],"requirements":["The response must match the first condition that applies."],"when":"If the requested status is “Closed”"}],"refs":[[38,"Banking.Accounts.Request.target"],[54,"Banking.Status.closed"],[91,"Banking.Accounts.Request.response"]],"statement":"fun request effect =>\n  request.target = Status.closed → effect.returned = request.response","title":"Close an active account with a zero balance. Refuse all other closure requests."},{"chapter":"Banking.Transfers","description":"","id":"Banking.Transfers.refusalIsHarmless","kind":"rule","name":"refusalIsHarmless","reading":[{"decisions":[],"requirements":["The list of customers must stay the same.","The list of accounts must stay the same.","The list of transactions must stay the same."],"when":"If the response is not “Transferred”"}],"refs":[[62,"Banking.Response.transferred"],[91,"Banking.Ledger.customers"],[108,"Banking.Transfers.Request.before"],[118,"Banking.Ledger.customers"],[148,"Banking.Ledger.accounts"],[165,"Banking.Transfers.Request.before"],[174,"Banking.Ledger.accounts"],[210,"Banking.Ledger.transactions"],[227,"Banking.Transfers.Request.before"],[240,"Banking.Ledger.transactions"]],"statement":"fun request effect =>\n  effect.returned ≠ Response.transferred →\n    effect.after.customers = request.before.customers ∧\n      effect.after.accounts = request.before.accounts ∧\n        effect.after.transactions = request.before.transactions","title":"A refusal leaves customers, accounts and transactions unchanged"},{"chapter":"Banking.Transfers","description":"","id":"Banking.Transfers.recordTransfer","kind":"rule","name":"recordTransfer","reading":[{"decisions":[],"requirements":["The list of transactions must keep all previous entries in their original order.","Exactly one new transaction must appear at the end of the list.","The transaction number must be one more than the previous number of transactions.","The source, destination, amount and reference must match the request."],"when":"If the response is “Transferred”"}],"refs":[[62,"Banking.Response.transferred"],[94,"Banking.Ledger.transactions"],[117,"Banking.Transfers.Request.before"],[130,"Banking.Ledger.transactions"],[169,"Banking.Transfers.Request.before"],[182,"Banking.Ledger.transactions"],[219,"Banking.Transfers.Transfer.source"],[267,"Banking.Transfers.Transfer.destination"],[293,"Banking.Transfers.Transfer.amount"],[337,"Banking.Transfers.Transfer.reference"],[339,"Banking.Transaction.mk"]],"statement":"fun request effect =>\n  effect.returned = Response.transferred →\n    effect.after.transactions =\n      request.before.transactions ++\n        [{ number := request.before.transactions.length + 1, source := request.source,\n            destination := request.destination, amount := request.amount,\n            reference := request.reference }]","title":"Record each successful transfer as one transaction, only on the first request"},{"chapter":null,"description":"","id":"Banking.closedAccountsAreEmpty","kind":"invariant","name":"closedAccountsAreEmpty","reading":[{"decisions":[],"requirements":["The balance must be 0."],"when":"For each account with status “Closed”"}],"refs":[[28,"Banking.Account"],[48,"Banking.Ledger.accounts"],[59,"Banking.Account.status"],[75,"Banking.Status.closed"],[87,"Banking.Account.balance"]],"statement":"fun book =>\n  ∀ (a : Account), a ∈ book.accounts → a.status = Status.closed → a.balance = 0","title":"Closed accounts hold no money"},{"chapter":null,"description":"","id":"Banking.receiptMatchesPayment","kind":"invariant","name":"receiptMatchesPayment","reading":null,"refs":[[34,"Banking.Receipt"],[64,"Banking.Ledger.receipts"],[90,"Banking.Receipt.response"],[113,"Banking.Response.transferred"],[152,"Banking.Ledger.transactions"],[172,"Banking.payment"],[202,"Banking.Transaction"],[236,"Banking.Ledger.transactions"],[268,"Banking.payment"],[293,"Banking.Transaction.source"],[310,"Banking.Receipt.source"],[342,"Banking.Transaction.destination"],[364,"Banking.Receipt.destination"],[375,"Banking.Transaction.amount"],[392,"Banking.Receipt.amount"]],"statement":"fun book =>\n  ∀ (receipt : Receipt),\n    receipt ∈ book.receipts →\n      (receipt.response = Response.transferred ↔\n          ∃ t, t ∈ book.transactions ∧ payment t receipt) ∧\n        ∀ (t : Transaction),\n          t ∈ book.transactions →\n            payment t receipt →\n              t.source = receipt.source ∧\n                t.destination = receipt.destination ∧ t.amount = receipt.amount","title":"A receipt has a matching transaction exactly when the payment succeeded"},{"chapter":null,"description":"","id":"Banking.conservesMoney","kind":"transition","name":"conservesMoney","reading":[{"decisions":[],"requirements":["The total must stay the same."],"when":""}],"refs":[[31,"Banking.Ledger.total"],[46,"Banking.Ledger.total"]],"statement":"fun before after => after.total = before.total","title":"Money is neither created nor lost"},{"id":"Banking.Ledger.total","kind":"definition","refs":[[41,"Banking.Account.balance"],[56,"Banking.Ledger.accounts"]],"statement":"fun book => (List.map (fun x => x.balance) book.accounts).sum"},{"id":"Banking.payment","kind":"definition","refs":[[48,"Banking.Transaction.reference"],[68,"Banking.Receipt.reference"]],"statement":"fun transaction receipt => transaction.reference = receipt.reference"},{"id":"Banking.Accounts.Request.response","kind":"definition","refs":[[37,"Banking.Accounts.Request.before"],[45,"Banking.Ledger.account"],[60,"Banking.Accounts.Request.number"],[60,"Banking.Ledger.account"],[101,"Banking.Response.unknownAccount"],[134,"Banking.Account.status"],[150,"Banking.Accounts.Request.target"],[175,"Banking.Status.closed"],[204,"Banking.Response.accountClosed"],[222,"Banking.Status.hold"],[237,"Banking.Status.active"],[262,"Banking.Response.holdReleased"],[280,"Banking.Status.hold"],[309,"Banking.Response.accountOnHold"],[329,"Banking.Status.active"],[342,"Banking.Status.hold"],[365,"Banking.Response.holdPlaced"],[385,"Banking.Status.active"],[400,"Banking.Status.active"],[422,"Banking.Response.notOnHold"],[442,"Banking.Status.active"],[457,"Banking.Status.closed"],[479,"Banking.Account.balance"],[504,"Banking.Response.closed"],[535,"Banking.Response.balanceRemaining"],[535,"Banking.Accounts.Request.response.match_1"],[535,"Banking.Accounts.Request.response.match_4"]],"statement":"fun request =>\n  match request.before.account request.number with\n  | none => Response.unknownAccount\n  | some a =>\n    match a.status, request.target with\n    | Status.closed, x => Response.accountClosed\n    | Status.hold, Status.active => Response.holdReleased\n    | Status.hold, x => Response.accountOnHold\n    | Status.active, Status.hold => Response.holdPlaced\n    | Status.active, Status.active => Response.notOnHold\n    | Status.active, Status.closed =>\n      if a.balance = 0 then Response.closed else Response.balanceRemaining"},{"id":"Banking.Ledger.account","kind":"definition","refs":[[48,"Banking.Account.number"],[73,"Banking.Ledger.accounts"]],"statement":"fun book number => List.find? (fun x => x.number == number) book.accounts"},{"id":"Banking.Transfers.Request.refusal","kind":"definition","refs":[[37,"Banking.Transfers.Request.before"],[45,"Banking.Ledger.account"],[60,"Banking.Transfers.Transfer.source"],[60,"Banking.Ledger.account"],[80,"Banking.Transfers.Request.before"],[88,"Banking.Ledger.account"],[108,"Banking.Transfers.Transfer.destination"],[108,"Banking.Ledger.account"],[169,"Banking.Transfers.Transfer.source"],[191,"Banking.Transfers.Transfer.destination"],[222,"Banking.Response.sameAccount"],[255,"Banking.Transfers.Transfer.amount"],[289,"Banking.Response.zeroAmount"],[324,"Banking.Account.status"],[340,"Banking.Status.closed"],[359,"Banking.Account.status"],[375,"Banking.Status.closed"],[418,"Banking.Response.accountClosed"],[457,"Banking.Account.status"],[471,"Banking.Status.hold"],[504,"Banking.Response.accountOnHold"],[548,"Banking.Account.balance"],[565,"Banking.Transfers.Transfer.amount"],[602,"Banking.Response.insufficientFunds"],[667,"Banking.Response.unknownAccount"],[667,"Banking.Transfers.Request.refusal.match_1"]],"statement":"fun request =>\n  match request.before.account request.source,\n    request.before.account request.destination with\n  | some payer, some recipient =>\n    if request.source = request.destination then some Response.sameAccount\n    else\n      if request.amount = 0 then some Response.zeroAmount\n      else\n        if payer.status = Status.closed ∨ recipient.status = Status.closed then\n          some Response.accountClosed\n        else\n          if payer.status = Status.hold then some Response.accountOnHold\n          else\n            if payer.balance \u003c request.amount then some Response.insufficientFunds\n            else none\n  | x, x_1 => some Response.unknownAccount"},{"id":"Banking.Accounts.Request.result","kind":"definition","refs":[[36,"Banking.Accounts.Request.accepted"],[81,"Banking.Accounts.Request.before"],[117,"Banking.Ledger.customers"],[197,"Banking.Account.number"],[214,"Banking.Accounts.Request.number"],[254,"Banking.Account.number"],[272,"Banking.Account.owner"],[294,"Banking.Account.balance"],[336,"Banking.Accounts.Request.target"],[338,"Banking.Account.mk"],[383,"Banking.Accounts.Request.before"],[392,"Banking.Ledger.accounts"],[434,"Banking.Ledger.transactions"],[462,"Banking.Ledger.receipts"],[464,"Banking.Ledger.mk"],[486,"Banking.Accounts.Request.before"]],"statement":"fun request =>\n  if request.accepted = true then\n    have __src := request.before;\n    { customers := __src.customers,\n      accounts :=\n        List.map\n          (fun a =>\n            if a.number = request.number then\n              { number := a.number, owner := a.owner, balance := a.balance,\n                status := request.target }\n            else a)\n          request.before.accounts,\n      transactions := __src.transactions, receipts := __src.receipts }\n  else request.before"},{"id":"Banking.Accounts.Request.accepted","kind":"definition","refs":[[37,"Banking.Response.holdPlaced"],[60,"Banking.Response.holdReleased"],[77,"Banking.Response.closed"],[108,"Banking.Accounts.Request.response"]],"statement":"fun request =>\n  [Response.holdPlaced, Response.holdReleased, Response.closed].contains\n    request.response"},{"chapter":"Banking.Transfers","description":"","id":"Banking.Transfers.payment","kind":"scenario","name":"payment","title":"Jane sends John €0.30; her savings are untouched"},{"chapter":"Banking.Transfers","description":"","id":"Banking.Transfers.retryPayment","kind":"scenario","name":"retryPayment","title":"Retrying a payment never pays twice, even after a hold"},{"chapter":"Banking.Transfers","description":"","id":"Banking.Transfers.conflict","kind":"scenario","name":"conflict","title":"A used reference cannot pay a different amount or name a different account"},{"chapter":"Banking.Transfers","description":"","id":"Banking.Transfers.transactionHistory","kind":"scenario","name":"transactionHistory","title":"Two identical payments with distinct references have different transaction numbers. A refusal adds no transaction."},{"chapter":"Banking.Transfers","description":"","id":"Banking.Transfers.boundary","kind":"scenario","name":"boundary","title":"With €1.00 available, €1.01 is refused and the full €1.00 is still available"},{"chapter":"Banking.Transfers","description":"","id":"Banking.Transfers.invalidRequests","kind":"scenario","name":"invalidRequests","title":"A transfer needs two distinct existing accounts and a positive amount"},{"chapter":"Banking.Transfers","description":"","id":"Banking.Transfers.closedAtEitherEnd","kind":"scenario","name":"closedAtEitherEnd","title":"Closed takes precedence over insufficient funds, and a closed account cannot receive money"},{"chapter":"Banking.Accounts","description":"","id":"Banking.Accounts.incomingDuringHold","kind":"scenario","name":"incomingDuringHold","title":"Jane can receive €0.20 on hold, but can only spend it after release"},{"chapter":"Banking.Accounts","description":"","id":"Banking.Accounts.releaseBeforeClosing","kind":"scenario","name":"releaseBeforeClosing","title":"Even an empty account must be released before it can close"},{"chapter":"Banking.Accounts","description":"","id":"Banking.Accounts.emptyFirst","kind":"scenario","name":"emptyFirst","title":"An account can be closed once its last cent has gone"}],"chapters":[{"description":"A hold is temporary. Closing an account is permanent.","id":"Banking.Accounts","title":"Account status"},{"description":"Use a new reference for each payment. To retry a payment, use its original reference.","id":"Banking.Transfers","title":"Transfers"}],"checks":["ledger: Customer.name is unique","ledger: Account.number is unique","ledger: Transaction.number is unique","ledger: Receipt.reference is unique","ledger: ownership requires exactly 1 Customer per Account","ledger: debit requires exactly 1 Account per Transaction","ledger: credit requires exactly 1 Account per Transaction","ledger: source requires at most 1 Account per Receipt","ledger: destination requires at most 1 Account per Receipt","ledger: payment requires exactly 1 Receipt per Transaction","ledger: payment requires at most 1 Transaction per Receipt","ledger: Account.status follows accountLife","ledger: Money is neither created nor lost","ledger: Closed accounts hold no money","ledger: A receipt has a matching transaction exactly when the payment succeeded","For a new reference, send the money if every check passes. Otherwise give the first reason for refusal.","A refusal leaves customers, accounts and transactions unchanged","Debit and credit exactly the requested amount once per new reference; leave all other balances alone","A transfer cannot change the customers, account identities, owners or statuses","Record each successful transfer as one transaction, only on the first request","Keep the first response for each reference, including refusals","Return the original response on a retry. Never change the ledger for a used reference.","Only active accounts can be put on hold. Release a hold to make the account active again.","Close an active account with a zero balance. Refuse all other closure requests.","Change only the requested account’s status. A refusal changes nothing."],"examples":[{"steps":[{"response":"ready","setup":true,"text":"setup: account 101 for Jane with 100 cents"},{"response":"ready","setup":true,"text":"setup: account 202 for John with 50 cents"},{"response":"ready","setup":true,"text":"setup: account 303 for Jane with 400 cents"},{"response":"transferred","setup":false,"text":"transfer 30 cents from 101 to 202 with reference 1","views":[{"after":{"accounts":[{"balance":70,"number":101,"owner":"Jane","status":"active"},{"balance":80,"number":202,"owner":"John","status":"active"},{"balance":400,"number":303,"owner":"Jane","status":"active"}],"customers":[{"name":"Jane"},{"name":"John"}],"receipts":[{"amount":30,"destination":202,"reference":1,"response":"transferred","source":101}],"transactions":[{"amount":30,"destination":202,"number":1,"reference":1,"source":101}]},"before":{"accounts":[{"balance":100,"number":101,"owner":"Jane","status":"active"},{"balance":50,"number":202,"owner":"John","status":"active"},{"balance":400,"number":303,"owner":"Jane","status":"active"}],"customers":[{"name":"Jane"},{"name":"John"}],"receipts":[],"transactions":[]},"name":"ledger"}]}],"title":"Jane sends John €0.30; her savings are untouched"},{"steps":[{"response":"ready","setup":true,"text":"setup: account 101 for Jane with 100 cents"},{"response":"ready","setup":true,"text":"setup: account 202 for John with 50 cents"},{"response":"transferred","setup":false,"text":"transfer 30 cents from 101 to 202 with reference 7","views":[{"after":{"accounts":[{"balance":70,"number":101,"owner":"Jane","status":"active"},{"balance":80,"number":202,"owner":"John","status":"active"}],"customers":[{"name":"Jane"},{"name":"John"}],"receipts":[{"amount":30,"destination":202,"reference":7,"response":"transferred","source":101}],"transactions":[{"amount":30,"destination":202,"number":1,"reference":7,"source":101}]},"before":{"accounts":[{"balance":100,"number":101,"owner":"Jane","status":"active"},{"balance":50,"number":202,"owner":"John","status":"active"}],"customers":[{"name":"Jane"},{"name":"John"}],"receipts":[],"transactions":[]},"name":"ledger"}]},{"response":"transferred","setup":false,"text":"transfer 30 cents from 101 to 202 with reference 7","views":[{"after":{"accounts":[{"balance":70,"number":101,"owner":"Jane","status":"active"},{"balance":80,"number":202,"owner":"John","status":"active"}],"customers":[{"name":"Jane"},{"name":"John"}],"receipts":[{"amount":30,"destination":202,"reference":7,"response":"transferred","source":101}],"transactions":[{"amount":30,"destination":202,"number":1,"reference":7,"source":101}]},"before":{"accounts":[{"balance":70,"number":101,"owner":"Jane","status":"active"},{"balance":80,"number":202,"owner":"John","status":"active"}],"customers":[{"name":"Jane"},{"name":"John"}],"receipts":[{"amount":30,"destination":202,"reference":7,"response":"transferred","source":101}],"transactions":[{"amount":30,"destination":202,"number":1,"reference":7,"source":101}]},"name":"ledger"}]},{"response":"holdPlaced","setup":false,"text":"place a hold on account 101","views":[{"after":{"accounts":[{"balance":70,"number":101,"owner":"Jane","status":"hold"},{"balance":80,"number":202,"owner":"John","status":"active"}],"customers":[{"name":"Jane"},{"name":"John"}],"receipts":[{"amount":30,"destination":202,"reference":7,"response":"transferred","source":101}],"transactions":[{"amount":30,"destination":202,"number":1,"reference":7,"source":101}]},"before":{"accounts":[{"balance":70,"number":101,"owner":"Jane","status":"active"},{"balance":80,"number":202,"owner":"John","status":"active"}],"customers":[{"name":"Jane"},{"name":"John"}],"receipts":[{"amount":30,"destination":202,"reference":7,"response":"transferred","source":101}],"transactions":[{"amount":30,"destination":202,"number":1,"reference":7,"source":101}]},"name":"ledger"}]},{"response":"transferred","setup":false,"text":"transfer 30 cents from 101 to 202 with reference 7","views":[{"after":{"accounts":[{"balance":70,"number":101,"owner":"Jane","status":"hold"},{"balance":80,"number":202,"owner":"John","status":"active"}],"customers":[{"name":"Jane"},{"name":"John"}],"receipts":[{"amount":30,"destination":202,"reference":7,"response":"transferred","source":101}],"transactions":[{"amount":30,"destination":202,"number":1,"reference":7,"source":101}]},"before":{"accounts":[{"balance":70,"number":101,"owner":"Jane","status":"hold"},{"balance":80,"number":202,"owner":"John","status":"active"}],"customers":[{"name":"Jane"},{"name":"John"}],"receipts":[{"amount":30,"destination":202,"reference":7,"response":"transferred","source":101}],"transactions":[{"amount":30,"destination":202,"number":1,"reference":7,"source":101}]},"name":"ledger"}]}],"title":"Retrying a payment never pays twice, even after a hold"},{"steps":[{"response":"ready","setup":true,"text":"setup: account 101 for Jane with 100 cents"},{"response":"ready","setup":true,"text":"setup: account 202 for John with 50 cents"},{"response":"transferred","setup":false,"text":"transfer 10 cents from 101 to 202 with reference 7","views":[{"after":{"accounts":[{"balance":90,"number":101,"owner":"Jane","status":"active"},{"balance":60,"number":202,"owner":"John","status":"active"}],"customers":[{"name":"Jane"},{"name":"John"}],"receipts":[{"amount":10,"destination":202,"reference":7,"response":"transferred","source":101}],"transactions":[{"amount":10,"destination":202,"number":1,"reference":7,"source":101}]},"before":{"accounts":[{"balance":100,"number":101,"owner":"Jane","status":"active"},{"balance":50,"number":202,"owner":"John","status":"active"}],"customers":[{"name":"Jane"},{"name":"John"}],"receipts":[],"transactions":[]},"name":"ledger"}]},{"response":"referenceConflict","setup":false,"text":"transfer 20 cents from 101 to 202 with reference 7","views":[{"after":{"accounts":[{"balance":90,"number":101,"owner":"Jane","status":"active"},{"balance":60,"number":202,"owner":"John","status":"active"}],"customers":[{"name":"Jane"},{"name":"John"}],"receipts":[{"amount":10,"destination":202,"reference":7,"response":"transferred","source":101}],"transactions":[{"amount":10,"destination":202,"number":1,"reference":7,"source":101}]},"before":{"accounts":[{"balance":90,"number":101,"owner":"Jane","status":"active"},{"balance":60,"number":202,"owner":"John","status":"active"}],"customers":[{"name":"Jane"},{"name":"John"}],"receipts":[{"amount":10,"destination":202,"reference":7,"response":"transferred","source":101}],"transactions":[{"amount":10,"destination":202,"number":1,"reference":7,"source":101}]},"name":"ledger"}]},{"response":"referenceConflict","setup":false,"text":"transfer 10 cents from 202 to 202 with reference 7","views":[{"after":{"accounts":[{"balance":90,"number":101,"owner":"Jane","status":"active"},{"balance":60,"number":202,"owner":"John","status":"active"}],"customers":[{"name":"Jane"},{"name":"John"}],"receipts":[{"amount":10,"destination":202,"reference":7,"response":"transferred","source":101}],"transactions":[{"amount":10,"destination":202,"number":1,"reference":7,"source":101}]},"before":{"accounts":[{"balance":90,"number":101,"owner":"Jane","status":"active"},{"balance":60,"number":202,"owner":"John","status":"active"}],"customers":[{"name":"Jane"},{"name":"John"}],"receipts":[{"amount":10,"destination":202,"reference":7,"response":"transferred","source":101}],"transactions":[{"amount":10,"destination":202,"number":1,"reference":7,"source":101}]},"name":"ledger"}]},{"response":"referenceConflict","setup":false,"text":"transfer 10 cents from 101 to 101 with reference 7","views":[{"after":{"accounts":[{"balance":90,"number":101,"owner":"Jane","status":"active"},{"balance":60,"number":202,"owner":"John","status":"active"}],"customers":[{"name":"Jane"},{"name":"John"}],"receipts":[{"amount":10,"destination":202,"reference":7,"response":"transferred","source":101}],"transactions":[{"amount":10,"destination":202,"number":1,"reference":7,"source":101}]},"before":{"accounts":[{"balance":90,"number":101,"owner":"Jane","status":"active"},{"balance":60,"number":202,"owner":"John","status":"active"}],"customers":[{"name":"Jane"},{"name":"John"}],"receipts":[{"amount":10,"destination":202,"reference":7,"response":"transferred","source":101}],"transactions":[{"amount":10,"destination":202,"number":1,"reference":7,"source":101}]},"name":"ledger"}]}],"title":"A used reference cannot pay a different amount or name a different account"},{"steps":[{"response":"ready","setup":true,"text":"setup: account 101 for Jane with 100 cents"},{"response":"ready","setup":true,"text":"setup: account 202 for John with 50 cents"},{"response":"transferred","setup":false,"text":"transfer 50 cents from 101 to 202 with reference 1","views":[{"after":{"accounts":[{"balance":50,"number":101,"owner":"Jane","status":"active"},{"balance":100,"number":202,"owner":"John","status":"active"}],"customers":[{"name":"Jane"},{"name":"John"}],"receipts":[{"amount":50,"destination":202,"reference":1,"response":"transferred","source":101}],"transactions":[{"amount":50,"destination":202,"number":1,"reference":1,"source":101}]},"before":{"accounts":[{"balance":100,"number":101,"owner":"Jane","status":"active"},{"balance":50,"number":202,"owner":"John","status":"active"}],"customers":[{"name":"Jane"},{"name":"John"}],"receipts":[],"transactions":[]},"name":"ledger"}]},{"response":"insufficientFunds","setup":false,"text":"transfer 51 cents from 101 to 202 with reference 2","views":[{"after":{"accounts":[{"balance":50,"number":101,"owner":"Jane","status":"active"},{"balance":100,"number":202,"owner":"John","status":"active"}],"customers":[{"name":"Jane"},{"name":"John"}],"receipts":[{"amount":51,"destination":202,"reference":2,"response":"insufficientFunds","source":101},{"amount":50,"destination":202,"reference":1,"response":"transferred","source":101}],"transactions":[{"amount":50,"destination":202,"number":1,"reference":1,"source":101}]},"before":{"accounts":[{"balance":50,"number":101,"owner":"Jane","status":"active"},{"balance":100,"number":202,"owner":"John","status":"active"}],"customers":[{"name":"Jane"},{"name":"John"}],"receipts":[{"amount":50,"destination":202,"reference":1,"response":"transferred","source":101}],"transactions":[{"amount":50,"destination":202,"number":1,"reference":1,"source":101}]},"name":"ledger"}]},{"response":"transferred","setup":false,"text":"transfer 50 cents from 101 to 202 with reference 3","views":[{"after":{"accounts":[{"balance":0,"number":101,"owner":"Jane","status":"active"},{"balance":150,"number":202,"owner":"John","status":"active"}],"customers":[{"name":"Jane"},{"name":"John"}],"receipts":[{"amount":50,"destination":202,"reference":3,"response":"transferred","source":101},{"amount":51,"destination":202,"reference":2,"response":"insufficientFunds","source":101},{"amount":50,"destination":202,"reference":1,"response":"transferred","source":101}],"transactions":[{"amount":50,"destination":202,"number":1,"reference":1,"source":101},{"amount":50,"destination":202,"number":2,"reference":3,"source":101}]},"before":{"accounts":[{"balance":50,"number":101,"owner":"Jane","status":"active"},{"balance":100,"number":202,"owner":"John","status":"active"}],"customers":[{"name":"Jane"},{"name":"John"}],"receipts":[{"amount":51,"destination":202,"reference":2,"response":"insufficientFunds","source":101},{"amount":50,"destination":202,"reference":1,"response":"transferred","source":101}],"transactions":[{"amount":50,"destination":202,"number":1,"reference":1,"source":101}]},"name":"ledger"}]},{"response":"closed","setup":false,"text":"close account 101","views":[{"after":{"accounts":[{"balance":0,"number":101,"owner":"Jane","status":"closed"},{"balance":150,"number":202,"owner":"John","status":"active"}],"customers":[{"name":"Jane"},{"name":"John"}],"receipts":[{"amount":50,"destination":202,"reference":3,"response":"transferred","source":101},{"amount":51,"destination":202,"reference":2,"response":"insufficientFunds","source":101},{"amount":50,"destination":202,"reference":1,"response":"transferred","source":101}],"transactions":[{"amount":50,"destination":202,"number":1,"reference":1,"source":101},{"amount":50,"destination":202,"number":2,"reference":3,"source":101}]},"before":{"accounts":[{"balance":0,"number":101,"owner":"Jane","status":"active"},{"balance":150,"number":202,"owner":"John","status":"active"}],"customers":[{"name":"Jane"},{"name":"John"}],"receipts":[{"amount":50,"destination":202,"reference":3,"response":"transferred","source":101},{"amount":51,"destination":202,"reference":2,"response":"insufficientFunds","source":101},{"amount":50,"destination":202,"reference":1,"response":"transferred","source":101}],"transactions":[{"amount":50,"destination":202,"number":1,"reference":1,"source":101},{"amount":50,"destination":202,"number":2,"reference":3,"source":101}]},"name":"ledger"}]}],"title":"Two identical payments with distinct references have different transaction numbers. A refusal adds no transaction."},{"steps":[{"response":"ready","setup":true,"text":"setup: account 101 for Jane with 100 cents"},{"response":"ready","setup":true,"text":"setup: account 202 for John with 50 cents"},{"response":"insufficientFunds","setup":false,"text":"transfer 101 cents from 101 to 202 with reference 1","views":[{"after":{"accounts":[{"balance":100,"number":101,"owner":"Jane","status":"active"},{"balance":50,"number":202,"owner":"John","status":"active"}],"customers":[{"name":"Jane"},{"name":"John"}],"receipts":[{"amount":101,"destination":202,"reference":1,"response":"insufficientFunds","source":101}],"transactions":[]},"before":{"accounts":[{"balance":100,"number":101,"owner":"Jane","status":"active"},{"balance":50,"number":202,"owner":"John","status":"active"}],"customers":[{"name":"Jane"},{"name":"John"}],"receipts":[],"transactions":[]},"name":"ledger"}]},{"response":"transferred","setup":false,"text":"transfer 100 cents from 101 to 202 with reference 2","views":[{"after":{"accounts":[{"balance":0,"number":101,"owner":"Jane","status":"active"},{"balance":150,"number":202,"owner":"John","status":"active"}],"customers":[{"name":"Jane"},{"name":"John"}],"receipts":[{"amount":100,"destination":202,"reference":2,"response":"transferred","source":101},{"amount":101,"destination":202,"reference":1,"response":"insufficientFunds","source":101}],"transactions":[{"amount":100,"destination":202,"number":1,"reference":2,"source":101}]},"before":{"accounts":[{"balance":100,"number":101,"owner":"Jane","status":"active"},{"balance":50,"number":202,"owner":"John","status":"active"}],"customers":[{"name":"Jane"},{"name":"John"}],"receipts":[{"amount":101,"destination":202,"reference":1,"response":"insufficientFunds","source":101}],"transactions":[]},"name":"ledger"}]},{"response":"transferred","setup":false,"text":"transfer 150 cents from 202 to 101 with reference 3","views":[{"after":{"accounts":[{"balance":150,"number":101,"owner":"Jane","status":"active"},{"balance":0,"number":202,"owner":"John","status":"active"}],"customers":[{"name":"Jane"},{"name":"John"}],"receipts":[{"amount":150,"destination":101,"reference":3,"response":"transferred","source":202},{"amount":100,"destination":202,"reference":2,"response":"transferred","source":101},{"amount":101,"destination":202,"reference":1,"response":"insufficientFunds","source":101}],"transactions":[{"amount":100,"destination":202,"number":1,"reference":2,"source":101},{"amount":150,"destination":101,"number":2,"reference":3,"source":202}]},"before":{"accounts":[{"balance":0,"number":101,"owner":"Jane","status":"active"},{"balance":150,"number":202,"owner":"John","status":"active"}],"customers":[{"name":"Jane"},{"name":"John"}],"receipts":[{"amount":100,"destination":202,"reference":2,"response":"transferred","source":101},{"amount":101,"destination":202,"reference":1,"response":"insufficientFunds","source":101}],"transactions":[{"amount":100,"destination":202,"number":1,"reference":2,"source":101}]},"name":"ledger"}]}],"title":"With €1.00 available, €1.01 is refused and the full €1.00 is still available"},{"steps":[{"response":"ready","setup":true,"text":"setup: account 101 for Jane with 100 cents"},{"response":"ready","setup":true,"text":"setup: account 202 for John with 50 cents"},{"response":"unknownAccount","setup":false,"text":"transfer 1 cents from 101 to 999 with reference 1","views":[{"after":{"accounts":[{"balance":100,"number":101,"owner":"Jane","status":"active"},{"balance":50,"number":202,"owner":"John","status":"active"}],"customers":[{"name":"Jane"},{"name":"John"}],"receipts":[{"amount":1,"destination":999,"reference":1,"response":"unknownAccount","source":101}],"transactions":[]},"before":{"accounts":[{"balance":100,"number":101,"owner":"Jane","status":"active"},{"balance":50,"number":202,"owner":"John","status":"active"}],"customers":[{"name":"Jane"},{"name":"John"}],"receipts":[],"transactions":[]},"name":"ledger"}]},{"response":"unknownAccount","setup":false,"text":"transfer 1 cents from 999 to 202 with reference 2","views":[{"after":{"accounts":[{"balance":100,"number":101,"owner":"Jane","status":"active"},{"balance":50,"number":202,"owner":"John","status":"active"}],"customers":[{"name":"Jane"},{"name":"John"}],"receipts":[{"amount":1,"destination":202,"reference":2,"response":"unknownAccount","source":999},{"amount":1,"destination":999,"reference":1,"response":"unknownAccount","source":101}],"transactions":[]},"before":{"accounts":[{"balance":100,"number":101,"owner":"Jane","status":"active"},{"balance":50,"number":202,"owner":"John","status":"active"}],"customers":[{"name":"Jane"},{"name":"John"}],"receipts":[{"amount":1,"destination":999,"reference":1,"response":"unknownAccount","source":101}],"transactions":[]},"name":"ledger"}]},{"response":"sameAccount","setup":false,"text":"transfer 0 cents from 101 to 101 with reference 3","views":[{"after":{"accounts":[{"balance":100,"number":101,"owner":"Jane","status":"active"},{"balance":50,"number":202,"owner":"John","status":"active"}],"customers":[{"name":"Jane"},{"name":"John"}],"receipts":[{"amount":0,"destination":101,"reference":3,"response":"sameAccount","source":101},{"amount":1,"destination":202,"reference":2,"response":"unknownAccount","source":999},{"amount":1,"destination":999,"reference":1,"response":"unknownAccount","source":101}],"transactions":[]},"before":{"accounts":[{"balance":100,"number":101,"owner":"Jane","status":"active"},{"balance":50,"number":202,"owner":"John","status":"active"}],"customers":[{"name":"Jane"},{"name":"John"}],"receipts":[{"amount":1,"destination":202,"reference":2,"response":"unknownAccount","source":999},{"amount":1,"destination":999,"reference":1,"response":"unknownAccount","source":101}],"transactions":[]},"name":"ledger"}]},{"response":"zeroAmount","setup":false,"text":"transfer 0 cents from 101 to 202 with reference 4","views":[{"after":{"accounts":[{"balance":100,"number":101,"owner":"Jane","status":"active"},{"balance":50,"number":202,"owner":"John","status":"active"}],"customers":[{"name":"Jane"},{"name":"John"}],"receipts":[{"amount":0,"destination":202,"reference":4,"response":"zeroAmount","source":101},{"amount":0,"destination":101,"reference":3,"response":"sameAccount","source":101},{"amount":1,"destination":202,"reference":2,"response":"unknownAccount","source":999},{"amount":1,"destination":999,"reference":1,"response":"unknownAccount","source":101}],"transactions":[]},"before":{"accounts":[{"balance":100,"number":101,"owner":"Jane","status":"active"},{"balance":50,"number":202,"owner":"John","status":"active"}],"customers":[{"name":"Jane"},{"name":"John"}],"receipts":[{"amount":0,"destination":101,"reference":3,"response":"sameAccount","source":101},{"amount":1,"destination":202,"reference":2,"response":"unknownAccount","source":999},{"amount":1,"destination":999,"reference":1,"response":"unknownAccount","source":101}],"transactions":[]},"name":"ledger"}]}],"title":"A transfer needs two distinct existing accounts and a positive amount"},{"steps":[{"response":"ready","setup":true,"text":"setup: account 101 for Jane with 0 cents"},{"response":"ready","setup":true,"text":"setup: account 202 for John with 50 cents"},{"response":"closed","setup":false,"text":"close account 101","views":[{"after":{"accounts":[{"balance":0,"number":101,"owner":"Jane","status":"closed"},{"balance":50,"number":202,"owner":"John","status":"active"}],"customers":[{"name":"Jane"},{"name":"John"}],"receipts":[],"transactions":[]},"before":{"accounts":[{"balance":0,"number":101,"owner":"Jane","status":"active"},{"balance":50,"number":202,"owner":"John","status":"active"}],"customers":[{"name":"Jane"},{"name":"John"}],"receipts":[],"transactions":[]},"name":"ledger"}]},{"response":"accountClosed","setup":false,"text":"transfer 1 cents from 101 to 202 with reference 1","views":[{"after":{"accounts":[{"balance":0,"number":101,"owner":"Jane","status":"closed"},{"balance":50,"number":202,"owner":"John","status":"active"}],"customers":[{"name":"Jane"},{"name":"John"}],"receipts":[{"amount":1,"destination":202,"reference":1,"response":"accountClosed","source":101}],"transactions":[]},"before":{"accounts":[{"balance":0,"number":101,"owner":"Jane","status":"closed"},{"balance":50,"number":202,"owner":"John","status":"active"}],"customers":[{"name":"Jane"},{"name":"John"}],"receipts":[],"transactions":[]},"name":"ledger"}]},{"response":"accountClosed","setup":false,"text":"transfer 1 cents from 202 to 101 with reference 2","views":[{"after":{"accounts":[{"balance":0,"number":101,"owner":"Jane","status":"closed"},{"balance":50,"number":202,"owner":"John","status":"active"}],"customers":[{"name":"Jane"},{"name":"John"}],"receipts":[{"amount":1,"destination":101,"reference":2,"response":"accountClosed","source":202},{"amount":1,"destination":202,"reference":1,"response":"accountClosed","source":101}],"transactions":[]},"before":{"accounts":[{"balance":0,"number":101,"owner":"Jane","status":"closed"},{"balance":50,"number":202,"owner":"John","status":"active"}],"customers":[{"name":"Jane"},{"name":"John"}],"receipts":[{"amount":1,"destination":202,"reference":1,"response":"accountClosed","source":101}],"transactions":[]},"name":"ledger"}]}],"title":"Closed takes precedence over insufficient funds, and a closed account cannot receive money"},{"steps":[{"response":"ready","setup":true,"text":"setup: account 101 for Jane with 100 cents"},{"response":"ready","setup":true,"text":"setup: account 202 for John with 50 cents"},{"response":"holdPlaced","setup":false,"text":"place a hold on account 101","views":[{"after":{"accounts":[{"balance":100,"number":101,"owner":"Jane","status":"hold"},{"balance":50,"number":202,"owner":"John","status":"active"}],"customers":[{"name":"Jane"},{"name":"John"}],"receipts":[],"transactions":[]},"before":{"accounts":[{"balance":100,"number":101,"owner":"Jane","status":"active"},{"balance":50,"number":202,"owner":"John","status":"active"}],"customers":[{"name":"Jane"},{"name":"John"}],"receipts":[],"transactions":[]},"name":"ledger"}]},{"response":"transferred","setup":false,"text":"transfer 20 cents from 202 to 101 with reference 1","views":[{"after":{"accounts":[{"balance":120,"number":101,"owner":"Jane","status":"hold"},{"balance":30,"number":202,"owner":"John","status":"active"}],"customers":[{"name":"Jane"},{"name":"John"}],"receipts":[{"amount":20,"destination":101,"reference":1,"response":"transferred","source":202}],"transactions":[{"amount":20,"destination":101,"number":1,"reference":1,"source":202}]},"before":{"accounts":[{"balance":100,"number":101,"owner":"Jane","status":"hold"},{"balance":50,"number":202,"owner":"John","status":"active"}],"customers":[{"name":"Jane"},{"name":"John"}],"receipts":[],"transactions":[]},"name":"ledger"}]},{"response":"accountOnHold","setup":false,"text":"transfer 120 cents from 101 to 202 with reference 2","views":[{"after":{"accounts":[{"balance":120,"number":101,"owner":"Jane","status":"hold"},{"balance":30,"number":202,"owner":"John","status":"active"}],"customers":[{"name":"Jane"},{"name":"John"}],"receipts":[{"amount":120,"destination":202,"reference":2,"response":"accountOnHold","source":101},{"amount":20,"destination":101,"reference":1,"response":"transferred","source":202}],"transactions":[{"amount":20,"destination":101,"number":1,"reference":1,"source":202}]},"before":{"accounts":[{"balance":120,"number":101,"owner":"Jane","status":"hold"},{"balance":30,"number":202,"owner":"John","status":"active"}],"customers":[{"name":"Jane"},{"name":"John"}],"receipts":[{"amount":20,"destination":101,"reference":1,"response":"transferred","source":202}],"transactions":[{"amount":20,"destination":101,"number":1,"reference":1,"source":202}]},"name":"ledger"}]},{"response":"holdReleased","setup":false,"text":"release the hold on account 101","views":[{"after":{"accounts":[{"balance":120,"number":101,"owner":"Jane","status":"active"},{"balance":30,"number":202,"owner":"John","status":"active"}],"customers":[{"name":"Jane"},{"name":"John"}],"receipts":[{"amount":120,"destination":202,"reference":2,"response":"accountOnHold","source":101},{"amount":20,"destination":101,"reference":1,"response":"transferred","source":202}],"transactions":[{"amount":20,"destination":101,"number":1,"reference":1,"source":202}]},"before":{"accounts":[{"balance":120,"number":101,"owner":"Jane","status":"hold"},{"balance":30,"number":202,"owner":"John","status":"active"}],"customers":[{"name":"Jane"},{"name":"John"}],"receipts":[{"amount":120,"destination":202,"reference":2,"response":"accountOnHold","source":101},{"amount":20,"destination":101,"reference":1,"response":"transferred","source":202}],"transactions":[{"amount":20,"destination":101,"number":1,"reference":1,"source":202}]},"name":"ledger"}]},{"response":"accountOnHold","setup":false,"text":"transfer 120 cents from 101 to 202 with reference 2","views":[{"after":{"accounts":[{"balance":120,"number":101,"owner":"Jane","status":"active"},{"balance":30,"number":202,"owner":"John","status":"active"}],"customers":[{"name":"Jane"},{"name":"John"}],"receipts":[{"amount":120,"destination":202,"reference":2,"response":"accountOnHold","source":101},{"amount":20,"destination":101,"reference":1,"response":"transferred","source":202}],"transactions":[{"amount":20,"destination":101,"number":1,"reference":1,"source":202}]},"before":{"accounts":[{"balance":120,"number":101,"owner":"Jane","status":"active"},{"balance":30,"number":202,"owner":"John","status":"active"}],"customers":[{"name":"Jane"},{"name":"John"}],"receipts":[{"amount":120,"destination":202,"reference":2,"response":"accountOnHold","source":101},{"amount":20,"destination":101,"reference":1,"response":"transferred","source":202}],"transactions":[{"amount":20,"destination":101,"number":1,"reference":1,"source":202}]},"name":"ledger"}]},{"response":"transferred","setup":false,"text":"transfer 120 cents from 101 to 202 with reference 3","views":[{"after":{"accounts":[{"balance":0,"number":101,"owner":"Jane","status":"active"},{"balance":150,"number":202,"owner":"John","status":"active"}],"customers":[{"name":"Jane"},{"name":"John"}],"receipts":[{"amount":120,"destination":202,"reference":3,"response":"transferred","source":101},{"amount":120,"destination":202,"reference":2,"response":"accountOnHold","source":101},{"amount":20,"destination":101,"reference":1,"response":"transferred","source":202}],"transactions":[{"amount":20,"destination":101,"number":1,"reference":1,"source":202},{"amount":120,"destination":202,"number":2,"reference":3,"source":101}]},"before":{"accounts":[{"balance":120,"number":101,"owner":"Jane","status":"active"},{"balance":30,"number":202,"owner":"John","status":"active"}],"customers":[{"name":"Jane"},{"name":"John"}],"receipts":[{"amount":120,"destination":202,"reference":2,"response":"accountOnHold","source":101},{"amount":20,"destination":101,"reference":1,"response":"transferred","source":202}],"transactions":[{"amount":20,"destination":101,"number":1,"reference":1,"source":202}]},"name":"ledger"}]}],"title":"Jane can receive €0.20 on hold, but can only spend it after release"},{"steps":[{"response":"ready","setup":true,"text":"setup: account 101 for Jane with 0 cents"},{"response":"notOnHold","setup":false,"text":"release the hold on account 101","views":[{"after":{"accounts":[{"balance":0,"number":101,"owner":"Jane","status":"active"}],"customers":[{"name":"Jane"}],"receipts":[],"transactions":[]},"before":{"accounts":[{"balance":0,"number":101,"owner":"Jane","status":"active"}],"customers":[{"name":"Jane"}],"receipts":[],"transactions":[]},"name":"ledger"}]},{"response":"holdPlaced","setup":false,"text":"place a hold on account 101","views":[{"after":{"accounts":[{"balance":0,"number":101,"owner":"Jane","status":"hold"}],"customers":[{"name":"Jane"}],"receipts":[],"transactions":[]},"before":{"accounts":[{"balance":0,"number":101,"owner":"Jane","status":"active"}],"customers":[{"name":"Jane"}],"receipts":[],"transactions":[]},"name":"ledger"}]},{"response":"accountOnHold","setup":false,"text":"place a hold on account 101","views":[{"after":{"accounts":[{"balance":0,"number":101,"owner":"Jane","status":"hold"}],"customers":[{"name":"Jane"}],"receipts":[],"transactions":[]},"before":{"accounts":[{"balance":0,"number":101,"owner":"Jane","status":"hold"}],"customers":[{"name":"Jane"}],"receipts":[],"transactions":[]},"name":"ledger"}]},{"response":"accountOnHold","setup":false,"text":"close account 101","views":[{"after":{"accounts":[{"balance":0,"number":101,"owner":"Jane","status":"hold"}],"customers":[{"name":"Jane"}],"receipts":[],"transactions":[]},"before":{"accounts":[{"balance":0,"number":101,"owner":"Jane","status":"hold"}],"customers":[{"name":"Jane"}],"receipts":[],"transactions":[]},"name":"ledger"}]},{"response":"holdReleased","setup":false,"text":"release the hold on account 101","views":[{"after":{"accounts":[{"balance":0,"number":101,"owner":"Jane","status":"active"}],"customers":[{"name":"Jane"}],"receipts":[],"transactions":[]},"before":{"accounts":[{"balance":0,"number":101,"owner":"Jane","status":"hold"}],"customers":[{"name":"Jane"}],"receipts":[],"transactions":[]},"name":"ledger"}]},{"response":"closed","setup":false,"text":"close account 101","views":[{"after":{"accounts":[{"balance":0,"number":101,"owner":"Jane","status":"closed"}],"customers":[{"name":"Jane"}],"receipts":[],"transactions":[]},"before":{"accounts":[{"balance":0,"number":101,"owner":"Jane","status":"active"}],"customers":[{"name":"Jane"}],"receipts":[],"transactions":[]},"name":"ledger"}]},{"response":"accountClosed","setup":false,"text":"place a hold on account 101","views":[{"after":{"accounts":[{"balance":0,"number":101,"owner":"Jane","status":"closed"}],"customers":[{"name":"Jane"}],"receipts":[],"transactions":[]},"before":{"accounts":[{"balance":0,"number":101,"owner":"Jane","status":"closed"}],"customers":[{"name":"Jane"}],"receipts":[],"transactions":[]},"name":"ledger"}]},{"response":"accountClosed","setup":false,"text":"release the hold on account 101","views":[{"after":{"accounts":[{"balance":0,"number":101,"owner":"Jane","status":"closed"}],"customers":[{"name":"Jane"}],"receipts":[],"transactions":[]},"before":{"accounts":[{"balance":0,"number":101,"owner":"Jane","status":"closed"}],"customers":[{"name":"Jane"}],"receipts":[],"transactions":[]},"name":"ledger"}]}],"title":"Even an empty account must be released before it can close"},{"steps":[{"response":"ready","setup":true,"text":"setup: account 101 for Jane with 100 cents"},{"response":"ready","setup":true,"text":"setup: account 202 for John with 50 cents"},{"response":"balanceRemaining","setup":false,"text":"close account 101","views":[{"after":{"accounts":[{"balance":100,"number":101,"owner":"Jane","status":"active"},{"balance":50,"number":202,"owner":"John","status":"active"}],"customers":[{"name":"Jane"},{"name":"John"}],"receipts":[],"transactions":[]},"before":{"accounts":[{"balance":100,"number":101,"owner":"Jane","status":"active"},{"balance":50,"number":202,"owner":"John","status":"active"}],"customers":[{"name":"Jane"},{"name":"John"}],"receipts":[],"transactions":[]},"name":"ledger"}]},{"response":"transferred","setup":false,"text":"transfer 100 cents from 101 to 202 with reference 1","views":[{"after":{"accounts":[{"balance":0,"number":101,"owner":"Jane","status":"active"},{"balance":150,"number":202,"owner":"John","status":"active"}],"customers":[{"name":"Jane"},{"name":"John"}],"receipts":[{"amount":100,"destination":202,"reference":1,"response":"transferred","source":101}],"transactions":[{"amount":100,"destination":202,"number":1,"reference":1,"source":101}]},"before":{"accounts":[{"balance":100,"number":101,"owner":"Jane","status":"active"},{"balance":50,"number":202,"owner":"John","status":"active"}],"customers":[{"name":"Jane"},{"name":"John"}],"receipts":[],"transactions":[]},"name":"ledger"}]},{"response":"closed","setup":false,"text":"close account 101","views":[{"after":{"accounts":[{"balance":0,"number":101,"owner":"Jane","status":"closed"},{"balance":150,"number":202,"owner":"John","status":"active"}],"customers":[{"name":"Jane"},{"name":"John"}],"receipts":[{"amount":100,"destination":202,"reference":1,"response":"transferred","source":101}],"transactions":[{"amount":100,"destination":202,"number":1,"reference":1,"source":101}]},"before":{"accounts":[{"balance":0,"number":101,"owner":"Jane","status":"active"},{"balance":150,"number":202,"owner":"John","status":"active"}],"customers":[{"name":"Jane"},{"name":"John"}],"receipts":[{"amount":100,"destination":202,"reference":1,"response":"transferred","source":101}],"transactions":[{"amount":100,"destination":202,"number":1,"reference":1,"source":101}]},"name":"ledger"}]},{"response":"accountClosed","setup":false,"text":"close account 101","views":[{"after":{"accounts":[{"balance":0,"number":101,"owner":"Jane","status":"closed"},{"balance":150,"number":202,"owner":"John","status":"active"}],"customers":[{"name":"Jane"},{"name":"John"}],"receipts":[{"amount":100,"destination":202,"reference":1,"response":"transferred","source":101}],"transactions":[{"amount":100,"destination":202,"number":1,"reference":1,"source":101}]},"before":{"accounts":[{"balance":0,"number":101,"owner":"Jane","status":"closed"},{"balance":150,"number":202,"owner":"John","status":"active"}],"customers":[{"name":"Jane"},{"name":"John"}],"receipts":[{"amount":100,"destination":202,"reference":1,"response":"transferred","source":101}],"transactions":[{"amount":100,"destination":202,"number":1,"reference":1,"source":101}]},"name":"ledger"}]},{"response":"unknownAccount","setup":false,"text":"close account 999","views":[{"after":{"accounts":[{"balance":0,"number":101,"owner":"Jane","status":"closed"},{"balance":150,"number":202,"owner":"John","status":"active"}],"customers":[{"name":"Jane"},{"name":"John"}],"receipts":[{"amount":100,"destination":202,"reference":1,"response":"transferred","source":101}],"transactions":[{"amount":100,"destination":202,"number":1,"reference":1,"source":101}]},"before":{"accounts":[{"balance":0,"number":101,"owner":"Jane","status":"closed"},{"balance":150,"number":202,"owner":"John","status":"active"}],"customers":[{"name":"Jane"},{"name":"John"}],"receipts":[{"amount":100,"destination":202,"reference":1,"response":"transferred","source":101}],"transactions":[{"amount":100,"destination":202,"number":1,"reference":1,"source":101}]},"name":"ledger"}]}],"title":"An account can be closed once its last cent has gone"}],"generatorVersion":"0.1.3-dev+lean.4.36.0","name":"Bank transfers"}</script>
+<script>
+'use strict';
+const book = JSON.parse(document.getElementById('book').textContent);
+document.title = `${book.name} · Reglur`;
+const article = document.querySelector('article'), nav = document.querySelector('nav');
+const items = kind => book.catalog.filter(x => x.kind === kind);
+const entities = items('entity'), relations = items('relationship'), lives = items('lifecycle');
+const rules = items('rule'), actions = items('action'), laws = [...items('invariant'), ...items('transition')];
+const escapeText = text => String(text).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
+const words = text => escapeText(String(text).replace(/([a-z])([A-Z])/g,'$1 $2').replaceAll('_',' '));
+const label = text => words(text).replace(/^./, c => c.toUpperCase());
+const number = n => String(n).padStart(2,'0');
+const endName = name => name.split('.').pop();
+const chapters = [{id:null,title:'Across the book'}, ...book.chapters];
+const add = (element, html) => element.insertAdjacentHTML('beforeend',html);
+const icon = path => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${path}"/></svg>`;
+add(article,`<h1>${escapeText(book.name)}</h1>`);
+
+function section(id, title, intro, content) {
+  const n = number(nav.querySelectorAll('a').length + 1);
+  add(nav,`<a href="#${id}"><span class="label">${n}</span><span class="title">${title}</span></a>`);
+  add(article,`<section id="${id}"><div class="section-title"><span class="num">${n}</span>
+    <h2>${title}</h2></div>${intro ? `<p>${intro}</p>` : ''}${content}</section>`);
+}
+
+const destinations = new Map();
+function anchor(name) {
+  // An entity may appear in several relationship diagrams.
+  if (destinations.has(name)) return '';
+  const id = `domain-${destinations.size+1}`;
+  destinations.set(name,id);
+  return ` id="${id}"`;
+}
+function entity(id, alt = false) {
+  const e = entities.find(x => x.id === id);
+  const symbol = alt ? 'M12 3 2 8l10 5 10-5zM2 12l10 5 10-5M2 16l10 5 10-5' :
+    'M3 5h18v14H3zM3 10h18M9 10v9';
+  return `<div${anchor(id)} class="node ${alt?'alt':''}"><h4>${icon(symbol)}${label(endName(id))}</h4>` +
+    (e?.fields || []).map(field => {
+      const type = new Map([['String','Text'],['Nat','Whole number'],['Bool','Yes / no'],['Int','Integer']]).get(field.type);
+      const key = field.name===e.key;
+      return `<div${anchor(id+'.'+field.name)} class="row"><span>${label(key ? e.keyLabel : field.name)} ${key ? '<span class="key">ID</span>' : ''}</span>
+        <span class="type">${type || words(field.type)}</span></div>`;
+    }).join('') + `</div>`;
+}
+function range({min,max}) {
+  if (min===max) return min===1 ? 'Exactly 1' : `Exactly ${min}`;
+  if (max===null) return min===0 ? '0 or more' : `${min} or more`;
+  return `${min} to ${max}`;
+}
+function relationships() {
+  const pairs = [];
+  for (const r of relations) {
+    let pair = pairs.find(p=>p.left===r.target && p.right===r.source);
+    if (!pair) {
+      pair = {left:r.target,right:r.source,links:[]};
+      pairs.push(pair);
+    }
+    pair.links.push(r);
+  }
+  for (const pair of pairs) pair.links.sort((a,b)=>a.sourceOrder-b.sourceOrder);
+  function edges(pair,down=false,reverse=false) {
+    return `<div class="edges${down?' down':''}">${pair.links.map(r=>`<div${anchor(r.id)} class="edge">
+      <b>${label(r.name)}</b><div></div><small><span>${range(reverse?r.perTarget:r.perSource)}</span>
+      <span>${range(reverse?r.perSource:r.perTarget)}</span></small></div>`).join('')}</div>`;
+  }
+  // Fit two adjoining pairs per diagram. Prefer a leaf over splitting another chain.
+  const groups = [];
+  while (pairs.length) {
+    const root = pairs.find(p=>!pairs.some(q=>q.right===p.left)) || pairs[0];
+    pairs.splice(pairs.indexOf(root),1);
+    const next = pairs.filter(p=>p.left===root.right && p.right!==root.left && p.right!==p.left);
+    const end = next.find(p=>!pairs.some(q=>q.left===p.right)) || next[0];
+    if (end) pairs.splice(pairs.indexOf(end),1);
+    groups.push([root,end]);
+  }
+  // Fold a second path between two neighbours under their direct connection.
+  const folded = new Set();
+  return groups.map((group,i)=>{
+    if (folded.has(group)) return '';
+    const [a,b] = group;
+    const branch = b && groups.find(([c,d],j)=>j>i && !folded.has(groups[j]) && d && c.left===b.left && d.right===b.right &&
+      c.right!==a.left && c.links.length<=2 && d.links.length<=2);
+    if (branch) folded.add(branch);
+    const caption = [a,b,...(branch||[])].filter(Boolean).flatMap(p=>p.links)
+      .map(r=>r.description).filter(Boolean).join(' ');
+    const below = branch ? edges(branch[0],true)+edges(branch[1],true,true)+entity(branch[0].right) : '';
+    return `<div class="graph${b?' chain':''}${branch?' joined':''}"><div class="pair">${entity(a.left)}
+      ${edges(a)}${entity(a.right,true)}${b ? edges(b)+entity(b.right) : ''}${below}</div>
+      ${caption ? `<p class="caption">${escapeText(caption)}</p>` : ''}</div>`;
+  }).join('');
+}
+// Index the first worked example of each transition while comparing the model views.
+const illustrations = new Map();
+const examples = book.examples.map(example).join('');
+function lifecycle(life) {
+  const bold = name => `<strong>${label(name)}</strong>`;
+  const firstStart = life.edges.findIndex(([from]) => from===life.initial);
+  const final = life.terminal.length ? ` · Final: ${life.terminal.map(bold).join(', ')}` : '';
+  const links = life.edges.map(edge => illustrations.get(edge));
+  const illustrated = links.some(Boolean);
+  const arrow = '<svg class="arrow" viewBox="0 0 40 14" aria-hidden="true"><path d="M1 7h37m-6-5 6 5-6 5"/></svg>';
+  const rows = life.edges.map(([from,to],i) => `<tr><td>${i===firstStart ? bold(from) : label(from)}${arrow}</td>
+    <td>${life.terminal.includes(to) ? bold(to) : label(to)}</td>
+    ${illustrated ? `<td>${links[i] || '—'}</td>` : ''}</tr>`);
+  const target = anchor(life.id);
+  if (lives.filter(l=>l.stateType===life.stateType).length===1) {
+    for (const name of [life.initial,...life.terminal,...life.edges.flat()])
+      destinations.set(`${life.stateType}.${name}`,destinations.get(life.id));
+  }
+  return `<table${target} class="life"><caption>${label(endName(life.entity))} ${words(life.field)}
+    <small>Start: ${bold(life.initial)}${final}</small></caption>
+    <thead><tr><th class="label">From</th><th class="label">To</th>${illustrated?'<th class="label">Example</th>':''}</tr></thead>
+    <tbody>${rows.join('')}</tbody></table>`;
+}
+const single = entities.filter(e => !relations.some(r => r.source===e.id || r.target===e.id));
+if (entities.length || relations.length || lives.length) {
+  section('domain','Domain model','',
+    relationships() + single.map(e => `<div class="graph">${entity(e.id)}</div>`).join('') +
+    lives.map(lifecycle).join(''));
+}
+
+// Lean's pretty printer supplies expressions, without source comments or declarations.
+const keywords = new Set('fun λ if then else let in have show from match with by do return for forall exists ∀ ∃ ∃!'.split(' '));
+const leanTokens = /"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])'|«[^»]*»|[\p{L}_][\p{L}\p{M}\p{N}_'?!]*|0[xX][\da-fA-F]+|\d+(?:\.\d+)?|∃!|[\p{Sm}+:*/%-]+|./gsu;
+const explanations = new Map(Object.entries({
+  fun:'Names the inputs to a function. Its result follows the arrow.',
+  '=>':'What follows is the result for these inputs or this case.',
+  '∀':'For every value that fits the conditions that follow.',
+  '∃':'There is at least one such value.', '∃!':'There is exactly one such value.',
+  '∈':'Is a member of the collection on the right.', '∉':'Is not a member of the collection on the right.',
+  '→':'In a condition, read this as “if … then …”. In a type, it separates input from output.',
+  '↔':'Each side implies the other.', '∧':'Both conditions must hold.', '∨':'At least one condition must hold.',
+  '¬':'The following statement must be false.', '=':'Both sides have the same value.',
+  '≠':'The two values differ.', '≤':'Less than or equal to.', '≥':'Greater than or equal to.',
+  ':':'The type of the value comes next.', ':=':'Gives a name to the expression on the right.',
+  if:'Tests a condition.', then:'Use this result when the condition holds.', else:'Use this result otherwise.',
+  let:'Names a value for use in the rest of the expression.', match:'Choose a case based on this value.',
+  with:'The possible cases follow.', 'List.map':'Applies a function to each item in a list, in order.'
+}));
+const definitions = book.catalog.filter(x=>x.statement);
+const definitionIndex = new Map(definitions.map((d,i)=>[d.id,i]));
+let nextPanel = 0;
+function highlightLean(source,refs,path) {
+  const targets = new Map();
+  for (const [end,name] of refs) {
+    if ((destinations.has(name) || definitionIndex.has(name)) && !targets.has(end)) targets.set(end,name);
+  }
+  return source.replace(leanTokens,(token,offset) => {
+    let kind;
+    if (keywords.has(token)) kind = 'keyword';
+    else if (/^["'\d]/.test(token)) kind = 'literal';
+    else if (/^\p{Lu}/u.test(token)) kind = 'type';
+    else if (source[offset-1]==='.' && /^\p{L}/u.test(token)) kind = 'field';
+    else if (/^[\p{Sm}+:*/%-]/u.test(token)) kind = 'operator';
+    const text = escapeText(token);
+    const name = targets.get(offset+token.length);
+    if (name && endName(name)===token) {
+      const title = escapeText(name).replaceAll('"','&quot;');
+      if (destinations.has(name))
+        return `<a class="${kind || 'field'}" href="#${destinations.get(name)}" data-tip="View ${title} in the domain model">${text}</a>`;
+      const index = definitionIndex.get(name);
+      if (!path.includes(index))
+        return `<button type="button" class="${kind || 'field'}" data-definition="${index}" aria-expanded="false"
+          aria-controls="definition-${++nextPanel}" data-tip="Show definition of ${title}">${text}</button>`;
+    }
+    const tip = explanations.get(token==='map' && source.slice(Math.max(0,offset-5),offset)==='List.' ? 'List.map' : token);
+    if (tip) return `<span class="${kind}" tabindex="0" data-tip="${tip}">${text}</span>`;
+    return kind ? `<span class="${kind}">${text}</span>` : text;
+  });
+}
+function leanBlock(entry,path) {
+  return `<div class="lean" data-path="${path.join(',')}"><code>${escapeText(entry.id)}</code>` +
+    `<pre>${highlightLean(entry.statement,entry.refs,path)}</pre></div>`;
+}
+article.addEventListener('click',event=>{
+  const button = event.target.closest('button[data-definition]');
+  if (!button) return;
+  hideTip();
+  const block = button.closest('.lean');
+  const index = Number(button.dataset.definition);
+  const entry = definitions[index];
+  const id = button.getAttribute('aria-controls');
+  let panel = document.getElementById(id);
+  if (!panel) {
+    const path = block.dataset.path.split(',').map(Number);
+    panel = document.createElement('div');
+    panel.id = id;
+    panel.className = 'definition';
+    add(panel,leanBlock(entry,[...path,index]));
+    block.append(panel);
+  }
+  const open = button.getAttribute('aria-expanded')==='false';
+  panel.hidden = !open;
+  button.setAttribute('aria-expanded',String(open));
+  button.dataset.tip = `${open?'Hide':'Show'} definition of ${entry.id}`;
+});
+function clause(c) {
+  const heading = c.when ? `<h5>${escapeText(c.when)}</h5>` : '';
+  const lines = !c.when && c.requirements.length===1 ? escapeText(c.requirements[0]) :
+    `<ul>${c.requirements.map(r=>`<li>${escapeText(r)}</li>`).join('')}</ul>`;
+  const table = c.decisions.length ? `<table class="decisions">
+    <thead><tr><th class="label">Condition</th><th class="label">Required response</th></tr></thead>
+    <tbody>${c.decisions.map(d=>`<tr><td>${escapeText(d.condition)}</td><td>${escapeText(d.response)}</td></tr>`).join('')}</tbody></table>` : '';
+  return heading + lines + table;
+}
+function claim(x, index) {
+  const tag = x.kind==='rule' ? '' : `<span class="tag">${x.kind==='invariant'?'At every observation':'Before and after'}</span><br>`;
+  const lean = leanBlock(x,[definitionIndex.get(x.id)]);
+  const content = x.reading ? `<div class="reading">${x.reading.map(clause).join('')}</div>
+    <details class="formal"><summary>View Lean statement</summary>${lean}</details>` : lean;
+  return `<details class="claim"><summary><span class="serial">${x.kind==='rule'?'R':'L'}${number(index+1)}</span>
+    <span>${tag}${escapeText(x.title)}${x.description ? `<p>${escapeText(x.description)}</p>`:''}</span></summary>
+    <div class="inside">${content}</div></details>`;
+}
+function actionLine(step,index) {
+  const input = name => `<em>{${words(name)}}</em>`;
+  const parts = (step.template || '').split(/\{([^{}]+)\}/);
+  // Read “account {number}” as “{account}” when number is its identity.
+  for (let i=1;i<parts.length;i+=2) {
+    const key = parts[i];
+    const preceding = parts[i-1];
+    const match = entities.find(e => e.key===key && e.keyLabel!==key &&
+      (` ${preceding}${key}`).toLowerCase().endsWith(` ${e.keyLabel.toLowerCase()}`));
+    if (match) {
+      parts[i-1] = preceding.slice(0,key.length-match.keyLabel.length);
+      parts[i] = match.keyLabel.slice(0,-key.length).trimEnd();
+    }
+  }
+  const phrase = step.template ? parts.map((part,i) =>
+    i%2 ? input(part) : escapeText(i===0 ? part.replace(/^./,c=>c.toUpperCase()) : part)
+  ).join('') : label(step.title);
+  const extra = step.inputs.filter(name => !step.template?.includes(`{${name}}`));
+  return `<li><span class="serial">A${number(index+1)}</span><span>${phrase}${extra.length ? ' — '+extra.map(input).join(', ') : ''}</span></li>`;
+}
+function grouped(list, includeActions) {
+  let index = 0, actionIndex = 0;
+  return chapters.map(chapter => {
+    const claims = list.filter(x => x.chapter===chapter.id);
+    const steps = includeActions ? actions.filter(x => x.chapter===chapter.id) : [];
+    if (!claims.length && !steps.length) return '';
+    const heading = chapter.id || chapters.length>1 && includeActions ?
+      `<h3>${escapeText(chapter.title)}</h3>${chapter.description?`<p>${escapeText(chapter.description)}</p>`:''}` : '';
+    return `<div class="chapter">${heading}` +
+      (steps.length ? `<h4 class="label">Actions</h4><ol class="box numbered actions">${steps.map(s=>actionLine(s,actionIndex++)).join('')}</ol>` : '') +
+      (steps.length && claims.length ? '<h4 class="label">Rules</h4>' : '') +
+      (claims.length ? `<div class="box">${claims.map(x => claim(x,index++)).join('')}</div>` : '') + `</div>`;
+  }).join('');
+}
+if (actions.length || rules.length) section('rules','Actions &amp; rules',
+  'Expand a rule to read its requirements and the checked Lean statement.',grouped(rules,true));
+if (laws.length) section('laws','Laws',
+  'Some promises hold at every observation. Others compare what we see before and after a step.',grouped(laws,false));
+
+function value(v) {
+  return typeof v==='string' ? label(v) : escapeText(JSON.stringify(v));
+}
+function fieldValue(field,v) {
+  if (field.type==='EuroCents' && Number.isSafeInteger(v) && v>=0)
+    return `€${Math.floor(v/100)}.${number(v%100)}`;
+  return value(v)+(field.type==='Cents'?' cents':'');
+}
+function viewChanges(view,stepLink) {
+  const changes = [];
+  function compare(a,b,path,fields=[],property) {
+    if (JSON.stringify(a)===JSON.stringify(b)) return;
+    if (a && b && typeof a==='object' && typeof b==='object' && Array.isArray(a)===Array.isArray(b)) {
+      if (Array.isArray(a)) {
+        const matches = entities.filter(e => [...a,...b].every(x => x && typeof x==='object' &&
+          e.fields.every(f => Object.hasOwn(x,f.name))));
+        const entity = matches[0];
+        if (entity) {
+          const byId = rows => new Map(rows.map(x => [JSON.stringify(x[entity.key]), x]));
+          const left = byId(a), right = byId(b);
+          const added = b.length-a.length;
+          const unchangedAt = offset => a.every((row,i)=>JSON.stringify(row)===JSON.stringify(b[i+offset]));
+          if (matches.length===1 && right.size===b.length && added>0 &&
+              (unchangedAt(0) || unchangedAt(added))) {
+            for (const row of b.filter(x=>!left.has(JSON.stringify(x[entity.key])))) {
+              const details = entity.fields.filter(f=>f.name!==entity.key).map(f=>
+                `${label(f.name)}: ${fieldValue(f,row[f.name])}`);
+              changes.push(`<span>${label(entity.name)} ${value(row[entity.key])} added</span><strong>${details.join(' · ')}</strong>`);
+            }
+            return;
+          }
+          if (left.size===a.length && right.size===b.length && [...left.keys()].every(k=>right.has(k)) &&
+              [...right.keys()].every(k=>left.has(k))) {
+            for (const [k,v] of left) {
+              const next = right.get(k);
+              if (matches.length===1 && Object.hasOwn(v,entity.key)) {
+                for (const life of lives.filter(l => l.entity===entity.id)) {
+                  const edge = life.edges.find(([a,b]) => a===v[life.field] && b===next[life.field] && a!==b);
+                  if (edge && !illustrations.has(edge)) illustrations.set(edge,stepLink);
+                }
+              }
+              compare(v,next,`${label(entity.name)} ${value(v[entity.key])}`,entity.fields);
+            }
+            if ([...left.keys()].some((k,i)=>k!==JSON.stringify(b[i][entity.key]))) changes.push(`${path}: order changed`);
+            return;
+          }
+        }
+      } else {
+        for (const field of new Set([...Object.keys(a),...Object.keys(b)]))
+          compare(a[field],b[field],`${path} ${words(field)}`,[],fields.find(f=>f.name===field));
+        return;
+      }
+    }
+    const format = v=>property?fieldValue(property,v):value(v);
+    changes.push(`<span>${path}</span><strong><s>${format(a)}</s> → ${format(b)}</strong>`);
+  }
+  compare(view.before,view.after,'');
+  return `<div class="view"><header>${label(view.name)} · ${changes.length?'Before → After':'No change'}</header>
+    ${changes.map(c=>`<div class="change">${c}</div>`).join('')}</div>`;
+}
+// Follow the opening cast by identity. New records belong in the row details.
+function tracks(views) {
+  const columns = [];
+  for (const view of views) {
+    for (const [field,rows] of Object.entries(view.before ?? {})) {
+      if (!Array.isArray(rows) || !rows.length) continue;
+      const matches = entities.filter(e=>rows.every(row=>row && e.fields.every(f=>Object.hasOwn(row,f.name))));
+      if (matches.length!==1) continue;
+      const entity = matches[0];
+      const states = lives.filter(l=>l.entity===entity.id);
+      if (!states.length) continue;
+      const keys = rows.map(row=>JSON.stringify(row[entity.key]));
+      if (new Set(keys).size!==rows.length) continue;
+      const title = entity.fields.find(f=>f.type==='String' && ['owner','name'].includes(f.name) && f.name!==entity.key);
+      rows.forEach((row,i)=>{
+        const name = title ? escapeText(row[title.name]) : label(entity.name);
+        const header = `${name} · ${value(row[entity.key])}`;
+        const find = snapshot=>snapshot?.[field]?.find?.(r=>JSON.stringify(r[entity.key])===keys[i]);
+        const opening = entity.fields.filter(f=>f.type==='EuroCents' || states.some(l=>l.field===f.name && row[f.name]!==l.initial))
+          .map(f=>fieldValue(f,row[f.name])).join('<br>');
+        function changes(step) {
+          const current = step.views?.find(v=>v.name===view.name);
+          const old = find(current?.before), next = find(current?.after);
+          if (!old || !next) return old?'Removed':next?'Added':'';
+          return entity.fields.map(f=>{
+            if (JSON.stringify(old[f.name])===JSON.stringify(next[f.name]))
+              return f.type==='EuroCents' && f.name==='balance' ? fieldValue(f,next[f.name]) : '';
+            const prior = fieldValue(f,old[f.name]), now = fieldValue(f,next[f.name]);
+            if (states.some(l=>l.field===f.name)) return `<em><s>${prior}</s> ${now}</em>`;
+            const caption = f.type==='EuroCents'?'':`<small>${label(f.name)}</small>`;
+            return `${caption}<s>${prior}</s> <b>${now}</b>`;
+          }).filter(Boolean).join('<br>');
+        }
+        columns.push({header,opening,changes,balance:entity.fields.some(f=>f.type==='EuroCents' && f.name==='balance')});
+      });
+    }
+  }
+  return columns;
+}
+function example(ex,i) {
+  const columns = tracks(ex.steps.find(s=>!s.setup)?.views || []);
+  const cells = render=>columns.map(c=>`<td class="track">${render(c)}</td>`).join('');
+  const rows = [];
+  for (let j=0;j<ex.steps.length;j++) {
+    const step = ex.steps[j];
+    const id = `step-${i+1}-${j+1}`;
+    const text = escapeText(step.text).replace(/^./,c=>c.toUpperCase());
+    const link = `<a href="#${id}">${text}</a>`;
+    let action = text, details = '', values;
+    if (step.setup) {
+      const start = j;
+      while (ex.steps[j+1]?.setup) j++;
+      action = start===0 && columns.some(c=>c.balance) ? 'Opening balances' : 'Setup';
+      details = ex.steps.slice(start,j+1).map(s=>`<div class="view"><div class="change">${escapeText(s.text.replace(/^setup: /i,''))}</div></div>`).join('');
+      values = cells(c=>start===0?c.opening:'');
+    } else {
+      details = (step.views||[]).map(view=>viewChanges(view,link)).join('');
+      values = cells(c=>c.changes(step));
+    }
+    const control = details ? `<button aria-controls="${id}-detail" aria-expanded="false">${action}</button>` : action;
+    rows.push(`<tr id="${id}" class="step${step.setup?' setup':''}"${details?' data-expand':''}>
+      <td>${control}</td><td class="response">${!step.setup && step.response!=null?value(step.response):''}</td>${values}</tr>`);
+    if (details) rows.push(`<tr class="expanded" id="${id}-detail" hidden><td colspan="${columns.length+2}">${details}</td></tr>`);
+  }
+  return `<details class="example" ${i===0?'open':''}><summary><span class="serial">E${number(i+1)}</span>
+    ${escapeText(ex.title)}</summary><div class="inside journal"><table>
+    <thead><tr><th class="label">Action</th><th class="label">Response</th>
+    ${columns.map(c=>`<th class="track">${c.header}</th>`).join('')}</tr></thead>
+    <tbody>${rows.join('')}</tbody></table></div></details>`;
+}
+function expandRow(row,open) {
+  const button = row.querySelector('button');
+  if (!button) return;
+  button.setAttribute('aria-expanded',String(open));
+  document.getElementById(button.getAttribute('aria-controls')).hidden = !open;
+}
+article.addEventListener('click',event=>{
+  const row = event.target.closest('.step[data-expand]');
+  if (row) expandRow(row,row.nextElementSibling.hidden);
+});
+if (book.examples.length) section('examples','Examples',
+  'Each example starts fresh. Expand a row to see the setup or the changes predicted by the model.',
+  `<div class="box">${examples}</div>`);
+if (book.checks.length) section('checks','Checks',
+  'These checks are selected for execution. The list includes checks derived from the domain. It is not a test result.',
+  `<ol class="box numbered checks">${book.checks.map((x,i) => `<li><span class="serial">C${number(i+1)}</span><span>${escapeText(x)}</span></li>`).join('')}</ol>`);
+add(article,`<footer>Generated by Reglur v${escapeText(book.generatorVersion)}</footer>`);
+const tooltip = document.getElementById('lean-tip');
+let tipOwner;
+function showTip(event) {
+  const token = event.target.closest('[data-tip]');
+  if (!token) return;
+  hideTip();
+  tipOwner = token;
+  tooltip.textContent = token.dataset.tip;
+  tooltip.hidden = false;
+  token.setAttribute('aria-describedby',tooltip.id);
+  const rect = token.getBoundingClientRect();
+  const x = rect.left + (rect.width-tooltip.offsetWidth)/2;
+  tooltip.style.left = `${Math.max(8,Math.min(x,innerWidth-tooltip.offsetWidth-8))}px`;
+  const above = rect.top-tooltip.offsetHeight-7;
+  tooltip.style.top = `${above>=8 ? above : rect.bottom+7}px`;
+}
+function hideTip() {
+  if (!tipOwner) return;
+  tooltip.hidden = true;
+  tipOwner.removeAttribute('aria-describedby');
+  tipOwner = null;
+}
+article.addEventListener('pointerover',showTip);
+article.addEventListener('pointerout',hideTip);
+article.addEventListener('focusin',showTip);
+article.addEventListener('focusout',hideTip);
+addEventListener('keydown',event=>{if (event.key==='Escape') hideTip()});
+addEventListener('scroll',hideTip,{passive:true});
+addEventListener('resize',hideTip);
+function revealStep() {
+  const step = document.getElementById(location.hash.slice(1));
+  if (!step?.classList.contains('step')) return;
+  step.closest('.example').open = true;
+  expandRow(step,true);
+  step.scrollIntoView();
+}
+addEventListener('hashchange',revealStep);
+revealStep();
+function highlight() {
+  const links = [...nav.querySelectorAll('a')];
+  const atEnd = scrollY > 0 && scrollY + innerHeight >= document.documentElement.scrollHeight - 2;
+  const current = atEnd ? links.at(-1) : links.filter(a => document.querySelector(a.hash).getBoundingClientRect().top<=75).pop() || links[0];
+  for (const a of links) {
+    a.classList.toggle('active',a===current);
+    if (a===current) a.setAttribute('aria-current','location');
+    else a.removeAttribute('aria-current');
+  }
+}
+addEventListener('scroll',highlight,{passive:true});
+highlight();
+const contents = document.getElementById('contents');
+function toggleContents(open) {
+  document.querySelector('aside').classList.toggle('expanded',open);
+  contents.setAttribute('aria-expanded',String(open));
+}
+contents.onclick = () => toggleContents(contents.getAttribute('aria-expanded')!=='true');
+nav.onclick = () => toggleContents(false);
+document.getElementById('print').onclick = () => window.print();
+const themeButton = document.getElementById('theme');
+function syncThemeButton() {
+  const dark = document.documentElement.dataset.theme==='dark';
+  themeButton.setAttribute('aria-pressed',String(dark));
+  themeButton.title = dark ? 'Switch to light mode' : 'Switch to dark mode';
+}
+syncThemeButton();
+systemDark.addEventListener('change',syncThemeButton);
+themeButton.onclick = () => {
+  themeChoice = document.documentElement.dataset.theme==='dark' ? 'light' : 'dark';
+  try { localStorage.setItem('reglur.theme',themeChoice); } catch {}
+  applyTheme();
+  syncThemeButton();
+};
+let folded = [];
+addEventListener('beforeprint',()=> {
+  folded = [...document.querySelectorAll('details:not([open]):not(.formal)')];
+  folded.forEach(d=>d.open=true);
+});
+addEventListener('afterprint',()=>folded.forEach(d=>d.open=false));
+</script>
+</body>
+</html>

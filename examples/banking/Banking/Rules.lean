@@ -1,0 +1,139 @@
+import Banking.Domain
+
+namespace Banking
+
+@[transition "Money is neither created nor lost"]
+def conservesMoney (before after : Ledger) : Prop :=
+  after.total = before.total
+
+@[invariant "Closed accounts hold no money"]
+def closedAccountsAreEmpty (book : Ledger) : Prop :=
+  ∀ a ∈ book.accounts, a.status = .closed → a.balance = 0
+
+@[invariant "A receipt has a matching transaction exactly when the payment succeeded"]
+def receiptMatchesPayment (book : Ledger) : Prop :=
+  ∀ receipt ∈ book.receipts,
+    (receipt.response = .transferred ↔ ∃ t ∈ book.transactions, payment t receipt) ∧
+    ∀ t ∈ book.transactions, payment t receipt →
+      t.source = receipt.source ∧ t.destination = receipt.destination ∧ t.amount = receipt.amount
+
+namespace Transfers
+
+structure Request extends Transfer where
+  before : Ledger
+
+/-- Report the first applicable reason. In particular a closed account
+does not disclose whether it could have funded the transfer. -/
+def Request.refusal (request : Request) : Option Response :=
+  match request.before.account request.source, request.before.account request.destination with
+  | some payer, some recipient =>
+    if request.source = request.destination then some .sameAccount
+    else if request.amount = 0 then some .zeroAmount
+    else if payer.status = .closed ∨ recipient.status = .closed then some .accountClosed
+    else if payer.status = .hold then some .accountOnHold
+    else if payer.balance < request.amount then some .insufficientFunds
+    else none
+  | _, _ => some .unknownAccount
+
+/-- An account on hold can still receive money. -/
+@[rule "For a new reference, send the money if every check passes. Otherwise give the first reason for refusal."]
+def decision (request : Request) (effect : Effect) : Prop :=
+  effect.returned = request.refusal.getD .transferred
+
+@[rule "A refusal leaves customers, accounts and transactions unchanged"]
+def refusalIsHarmless (request : Request) (effect : Effect) : Prop :=
+  effect.returned ≠ .transferred →
+    effect.after.customers = request.before.customers ∧
+    effect.after.accounts = request.before.accounts ∧
+    effect.after.transactions = request.before.transactions
+
+@[rule "Debit and credit exactly the requested amount once per new reference; leave all other balances alone"]
+def exactAmount (request : Request) (effect : Effect) : Prop :=
+  effect.returned = .transferred →
+    ∀ a ∈ request.before.accounts, ∃ b ∈ effect.after.accounts,
+      a.number = b.number ∧
+      (if a.number = request.source then b.balance + request.amount = a.balance
+       else if a.number = request.destination then b.balance = a.balance + request.amount
+       else b.balance = a.balance)
+
+@[rule "A transfer cannot change the customers, account identities, owners or statuses"]
+def sameAccounts (request : Request) (effect : Effect) : Prop :=
+  effect.after.customers = request.before.customers ∧
+  effect.after.accounts.map (fun a => (a.number, a.owner, a.status)) =
+    request.before.accounts.map (fun a => (a.number, a.owner, a.status))
+
+@[rule "Record each successful transfer as one transaction, only on the first request"]
+def recordTransfer (request : Request) (effect : Effect) : Prop :=
+  effect.returned = .transferred →
+    effect.after.transactions = request.before.transactions ++
+      [{ number := request.before.transactions.length + 1,
+         source := request.source, destination := request.destination, amount := request.amount,
+         reference := request.reference }]
+
+@[rule "Keep the first response for each reference, including refusals"]
+def issueReceipt (request : Request) (effect : Effect) : Prop :=
+  effect.after.receipts =
+    ⟨request.reference, request.source, request.destination, request.amount, effect.returned⟩ ::
+      request.before.receipts
+
+def firstRules := rules_for% [decision, refusalIsHarmless, exactAmount, sameAccounts, recordTransfer, issueReceipt]
+
+structure Retry extends Request where
+  original : Receipt
+
+/-- Changing the source, destination or amount causes a reference conflict. -/
+@[rule "Return the original response on a retry. Never change the ledger for a used reference."]
+def replay (request : Retry) (effect : Effect) : Prop :=
+  effect.after = request.before ∧
+  effect.returned =
+    if request.source = request.original.source ∧ request.destination = request.original.destination ∧
+       request.amount = request.original.amount then request.original.response
+    else .referenceConflict
+
+def retryRules := rules_for% [replay]
+
+end Transfers
+
+namespace Accounts
+
+structure Request where
+  number : AccountNumber
+  target : Status
+  before : Ledger
+
+def Request.response (request : Request) : Response :=
+  match request.before.account request.number with
+  | none => .unknownAccount
+  | some a => match a.status, request.target with
+    | .closed, _ => .accountClosed
+    | .hold, .active => .holdReleased
+    | .hold, _ => .accountOnHold
+    | .active, .hold => .holdPlaced
+    | .active, .active => .notOnHold
+    | .active, .closed => if a.balance = 0 then .closed else .balanceRemaining
+
+@[rule "Only active accounts can be put on hold. Release a hold to make the account active again."]
+def holds (request : Request) (effect : Effect) : Prop :=
+  request.target ≠ .closed → effect.returned = request.response
+
+@[rule "Close an active account with a zero balance. Refuse all other closure requests."]
+def decision (request : Request) (effect : Effect) : Prop :=
+  request.target = .closed → effect.returned = request.response
+
+def Request.accepted (request : Request) : Bool :=
+  [Response.holdPlaced, .holdReleased, .closed].contains request.response
+
+def Request.result (request : Request) : Ledger :=
+  if request.accepted then
+    { request.before with accounts := request.before.accounts.map fun a =>
+        if a.number = request.number then { a with status := request.target } else a }
+  else request.before
+
+@[rule "Change only the requested account’s status. A refusal changes nothing."]
+def statusOnly (request : Request) (effect : Effect) : Prop :=
+  effect.after = request.result
+
+def rules := rules_for% [holds, decision, statusOnly]
+
+end Accounts
+end Banking

@@ -1,0 +1,14 @@
+name = "banking"
+version = "0.1.0"
+defaultTargets = ["banking"]
+
+[[require]]
+name = "reglur"
+path = "../.."
+
+[[lean_lib]]
+name = "Banking"
+
+[[lean_exe]]
+name = "banking"
+root = "Main"

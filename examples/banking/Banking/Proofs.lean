@@ -1,0 +1,121 @@
+import Banking.Model
+
+namespace Banking
+
+private theorem other_account (accounts : List Account) (source destination : AccountNumber)
+    (different : source ≠ destination) (change : EuroCents → EuroCents) :
+    (adjust source change accounts).find? (·.number == destination) =
+      accounts.find? (·.number == destination) := by
+  induction accounts with
+  | nil => rfl
+  | cons a rest ih =>
+    by_cases h : a.number = source
+    · simp [adjust, h, different]
+    · simp [adjust, h, List.find?_cons, ih]
+
+private def sum (accounts : List Account) := (accounts.map (·.balance)).sum
+
+private theorem change_in_total (accounts : List Account) (number : AccountNumber)
+    (change : EuroCents → EuroCents) (a : Account)
+    (found : accounts.find? (·.number == number) = some a) :
+    sum (adjust number change accounts) + a.balance = sum accounts + change a.balance := by
+  induction accounts with
+  | nil => simp at found
+  | cons first rest ih =>
+    by_cases h : first.number = number
+    · simp [h] at found
+      subst a
+      simp [sum, adjust, h, Nat.add_right_comm]
+      exact Nat.add_comm _ _
+    · simp [h] at found
+      specialize ih found
+      simpa [sum, adjust, h, Nat.add_assoc] using congrArg (first.balance + ·) ih
+
+theorem transfer_conserves_money (book : Ledger) (request : Transfers.Transfer) :
+    conservesMoney book (book.send request).model := by
+  unfold Ledger.send
+  split
+  · rfl
+  change conservesMoney book (book.firstTransfer request).model
+  unfold Ledger.firstTransfer
+  split
+  · rfl
+  next allowed =>
+    simp only [Transfers.Request.refusal] at allowed
+    split at allowed
+    next payer recipient sourceFound destinationFound =>
+      by_cases same : request.source = request.destination
+      · simp [same] at allowed
+      rw [ite_eq_right same] at allowed
+      repeat (split at allowed; · contradiction)
+      rename_i short
+      have enough := Nat.le_of_not_lt short
+      unfold Ledger.account at sourceFound destinationFound
+      have debit := change_in_total _ _ (· - request.amount) _ sourceFound
+      have credit := change_in_total (adjust request.source (· - request.amount) book.accounts)
+        request.destination (· + request.amount) recipient
+        (by rw [other_account _ _ _ same, destinationFound])
+      rw [Nat.add_comm recipient.balance request.amount, ← Nat.add_assoc] at credit
+      have credited := Nat.add_right_cancel credit
+      simp only [conservesMoney, answer, Ledger.total, sum, EuroCents] at credited debit enough ⊢
+      omega
+    all_goals contradiction
+
+theorem transfer_idempotent (book : Ledger) (request : Transfers.Transfer) :
+    (book.send request).model.send request = book.send request := by
+  unfold Ledger.send
+  cases h : book.receipt request.reference with
+  | some original => simp [answer, h]
+  | none => simp [answer, Ledger.receipt]
+
+theorem refusal_preserves_finances (book : Ledger) (request : Transfers.Transfer) :
+    let result := book.send request
+    Transfers.refusalIsHarmless ⟨request, book⟩ ⟨result.returned, result.model⟩ := by
+  simp only [Transfers.refusalIsHarmless, Ledger.send]
+  split
+  · simp [answer]
+  · unfold Ledger.firstTransfer
+    split <;> simp [answer]
+
+theorem transaction_history (book : Ledger) (request : Transfers.Transfer) :
+    (book.send request).model.transactions =
+      if (book.receipt request.reference).isNone ∧ (book.send request).returned = .transferred then
+        book.transactions ++ [⟨book.transactions.length + 1, request.source, request.destination,
+          request.amount, request.reference⟩]
+      else book.transactions := by
+  unfold Ledger.send
+  cases h : book.receipt request.reference
+  case some => simp [answer]
+  simp only [Option.isNone_none, true_and, answer]
+  unfold Ledger.firstTransfer
+  split
+  · next reason refused =>
+      have h : reason ≠ .transferred := by
+        intro eq
+        subst reason
+        simp only [Transfers.Request.refusal] at refused
+        split at refused
+        · repeat (split at refused; · contradiction)
+          contradiction
+        · contradiction
+      simp [answer, h]
+  · simp [answer]
+
+theorem status_preserves_history (request : Accounts.Request) :
+    request.outcome.model.transactions = request.before.transactions := by
+  simp only [Accounts.Request.outcome, answer, Accounts.Request.result]
+  split <;> rfl
+
+theorem status_change_conserves_money (request : Accounts.Request) :
+    conservesMoney request.before request.outcome.model := by
+  simp only [Accounts.Request.outcome, answer, Accounts.Request.result]
+  split
+  · unfold conservesMoney
+    simp only [Ledger.total, List.map_map]
+    congr 2
+    funext a
+    simp only [Function.comp_apply]
+    split <;> rfl
+  · rfl
+
+end Banking
