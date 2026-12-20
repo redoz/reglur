@@ -15,14 +15,13 @@ declare_syntax_cat instruction
 syntax "let " term " := " term (" else " instruction)? : instruction
 syntax atomic(ident " := ") term : instruction
 syntax "announce " term (" if " term)? : instruction
-syntax "hand " "back " term (" if " term)? : instruction
+syntax "hand " &"back " term (" if " term)? : instruction
 syntax "refuse " term (" if " term)? : instruction
 syntax blockInput := "(" ident+ " : " term ")"
-syntax blockAction := withPosition("action " ident blockInput*
-  colGt withPosition((colGe instruction)+))
-syntax blockNotice := withPosition("whenever " term ", " many1Indent(instruction))
-syntax "rules " "for " ident " : " term ", " &"handing" "back " term ", " &"announcing" term
-  blockNotice* blockAction+ "end " &"rules" : command
+syntax (docComment)? "action " ident blockInput* many1Indent(instruction) : command
+syntax (docComment)? "whenever " term ", " many1Indent(instruction) : command
+syntax "rules " "for " ident " : " term ", " &"handing" &"back " term ", " &"announcing" term : command
+syntax (docComment)? "end " "rules" : command
 
 private def validateName (model : Ident) (pattern : Syntax) : CommandElabM Unit := do
   for node in pattern.topDown do
@@ -91,21 +90,40 @@ private def compile (model prior notices : Ident) (steps : Array Syntax)
   let some result := tail | throwError "empty action"
   return result
 
-open Lean.Parser.Command Lean.Parser.Term in
+open Lean.Parser.Command Lean.Parser.Term
+
+structure Pending where
+  header : Syntax
+  owner : Name
+  receiver : Ident
+  model : Term
+  response : Term
+  notice : Term
+  cases : Array Ident
+  finish : Term
+  ctors : Array (TSyntax ``ctor) := #[]
+  alts : Array (TSyntax ``matchAlt) := #[]
+
+initialize pending : EnvExtension (Option Pending) ← registerEnvExtension (pure none)
+
+private def currentBlock : CommandElabM Pending := do
+  let some block := pending.getState (← getEnv) |
+    throwError "expected a command between `rules for` and `end rules`"
+  unless block.owner == (← getCurrNamespace) do
+    throwError "return to the opening namespace of `rules for`"
+  return block
+
+@[command_elab Lean.Parser.Command.eoi] def finishFile : CommandElab := fun _ => do
+  let env ← getEnv
+  if (env.getModuleIdxFor? ``pending).isSome then
+    if let some block := pending.getState env then
+      throwErrorAt block.header "missing `end rules`"
+  throwUnsupportedSyntax
+
 elab_rules : command
-  | `(command| rules for $m:ident : $model, handing back $response, announcing $notice
-        $hooks:blockNotice* $actions:blockAction* end rules) => do
-    let prior := mkIdent `before
-    if m.getId == prior.getId then throwErrorAt m "before names the entry model"
-    let notes := mkIdent (← MonadQuotation.addMacroScope `blockNotices)
-    let complete := mkIdent (← MonadQuotation.addMacroScope `complete)
-    let mut finish ← `(([] : List $notice))
-    for hook in hooks.reverse do
-      let test : Term := ⟨hook.raw[1]⟩
-      let mut batch ← `(([] : List $notice))
-      for raw in hook.raw[3].getArgs.reverse do
-        batch ← `($(← noticeList ⟨raw⟩) ++ $batch)
-      finish ← `((if $test then $batch else []) ++ $finish)
+  | `(command| rules for $m:ident : $model, handing back $response, announcing $notice) => do
+    if (pending.getState (← getEnv)).isSome then throwError "previous rules are still open"
+    if m.getId == `before then throwErrorAt m "before names the entry model"
     let mut cases := #[]
     for t in [response, notice] do
       if t.raw.isIdent then
@@ -116,41 +134,64 @@ elab_rules : command
             if let .forallE _ arg _ _ := ctor.type then
               if let some reason := arg.getAppFn.constName? then
                 cases := cases.push (mkIdent (`_root_ ++ reason))
-    let actionType := mkIdent `Action
-    let mut ctors := #[]
-    let mut alts := #[]
-    for branch in actions do
-      let name : Ident := ⟨branch.raw[1]⟩
-      let mut params := #[]
-      let mut args : Array Ident := #[]
-      for input in branch.raw[2].getArgs do
-        let ty : Term := ⟨input[3]⟩
-        for raw in input[1].getArgs do
-          let key : Ident := ⟨raw⟩
-          validateName m raw
-          if args.any (·.getId == key.getId) then throwErrorAt key "repeated action input"
-          params := params.push (← `(bracketedBinder| ($key : $ty)))
-          args := args.push key
-      ctors := ctors.push (← `(ctor| | $name:ident $params:bracketedBinder*))
-      let body ← withRef branch <| compile m prior notes branch.raw[3].getArgs (← `($complete $prior $m))
-      let mut value ← `(let $prior := $m; let $notes : List $notice := []; $body)
-      let mut type ← `(Reglur.Outcome $model $response $notice)
-      if !params.isEmpty then
-        type ← `(∀ $params:bracketedBinder*, $type)
-        value ← `(fun $args:ident* => $value)
-      let definition ← `(command| def $name:ident ($m : $model) : $type :=
-        let $complete := fun ($prior $m : $model) => $finish
+    let block : Pending := {
+      header := ← getRef
+      owner := ← getCurrNamespace
+      receiver := m
+      model, response, notice, cases
+      finish := ← `(([] : List $notice)) }
+    modifyEnv (pending.setState · (some block))
+  | `(command| $[$_:docComment]? whenever $test, $steps:instruction*) => do
+    let block ← currentBlock
+    unless block.ctors.isEmpty do throwError "`whenever` must go before the actions"
+    let mut batch ← `(([] : List $(block.notice)))
+    for step in steps do
+      batch ← `($batch ++ $(← noticeList step))
+    let finish ← `($(block.finish) ++ (if $test then $batch else []))
+    modifyEnv (pending.setState · (some {block with finish}))
+  | `(command| $[$doc:docComment]? action $name:ident $inputs:blockInput* $steps:instruction*) => do
+    let block ← currentBlock
+    let m := block.receiver
+    let prior := mkIdent `before
+    let notes := mkIdent (← MonadQuotation.addMacroScope `blockNotices)
+    let complete := mkIdent (← MonadQuotation.addMacroScope `complete)
+    let mut params := #[]
+    let mut args : Array Ident := #[]
+    for input in inputs do
+      let `(blockInput| ($keys* : $ty)) := input | throwUnsupportedSyntax
+      for key in keys do
+        validateName m key
+        if args.any (·.getId == key.getId) then throwErrorAt key "repeated action input"
+        params := params.push (← `(bracketedBinder| ($key : $ty)))
+        args := args.push key
+    let body ← compile m prior notes (steps.map (·.raw)) (← `($complete $prior $m))
+    let mut value ← `(let $prior := $m; let $notes : List $(block.notice) := []; $body)
+    let mut type ← `(Reglur.Outcome $(block.model) $(block.response) $(block.notice))
+    if !params.isEmpty then
+      type ← `(∀ $params:bracketedBinder*, $type)
+      value ← `(fun $args:ident* => $value)
+    let definition ← `(command| set_option autoImplicit false in
+      $[$doc:docComment]? def $name:ident ($m : $(block.model)) : $type :=
+        let $complete := fun ($prior $m : $(block.model)) => $(block.finish)
         $value)
-      withRef branch do
-        if cases.isEmpty then elabCommand definition
-        else elabCommand (← `(command| open $[$cases]* in $definition:command))
-      let fn := mkCIdent ((← getCurrNamespace) ++ name.getId)
-      alts := alts.push (← `(matchAltExpr| | .$name:ident $args:ident* => $fn $m $args:ident*))
-    elabCommand (← `(command| inductive $actionType:ident where $ctors:ctor*
+    if block.cases.isEmpty then elabCommand definition
+    else elabCommand (← `(command| open $[$(block.cases)]* in $definition:command))
+    let fn := mkCIdent (block.owner ++ name.getId)
+    let ctors := block.ctors.push (← `(ctor| | $name:ident $params:bracketedBinder*))
+    let alts := block.alts.push (← `(matchAltExpr| | .$name:ident $args:ident* => $fn $m $args:ident*))
+    modifyEnv (pending.setState · (some {block with ctors, alts}))
+  | `(command| $[$doc:docComment]? end rules) => do
+    let block ← currentBlock
+    if block.ctors.isEmpty then throwError "there are no actions in these rules"
+    modifyEnv (pending.setState · none)
+    let m := block.receiver
+    let actionType := mkIdent `Action
+    elabCommand (← `(command| set_option autoImplicit false in
+      $[$doc:docComment]? inductive $actionType:ident where $(block.ctors):ctor*
       deriving Repr, DecidableEq, Inhabited))
-    elabCommand (← `(command| def $(mkIdent `perform):ident ($m : $model) (step : $actionType) :
-        Reglur.Outcome $model $response $notice :=
-      match step with $alts:matchAlt*))
+    elabCommand (← `(command| def $(mkIdent `perform):ident ($m : $(block.model)) (step : $actionType) :
+        Reglur.Outcome $(block.model) $(block.response) $(block.notice) :=
+      match step with $(block.alts):matchAlt*))
 
 end Blocks
 end Reglur

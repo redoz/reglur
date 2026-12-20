@@ -381,6 +381,78 @@ def blockInputs (names : BlockNames) (accepted : Option (List String)) : Prop :=
   let ordered := names.groups.flatten
   accepted = if ("before" :: names.model :: ordered).Nodup then some ordered else none
 
+inductive BlockCommand where
+  | header | clause | action | lean | close | fileEnd
+deriving DecidableEq
+
+structure BlockPosition where
+  owner : Option String
+  hasActions : Bool
+  currentNamespace : String
+  command : BlockCommand
+
+inductive BlockIssue where
+  | nested | outside | wrongNamespace | lateClause | empty | unclosed
+deriving DecidableEq
+
+/-- A file has at most one open rules block. Its owner is the qualified namespace at rules for. Ordinary Lean commands neither open nor close a block. Entering a section or namespace is legal. Return to the owner for whenever, action and end rules. Closing and reopening the same namespace is sufficient.
+
+Report a nested header at rules for. Report a misplaced clause, action or closing command at that command. Check ownership before clause order or an empty block. Only an action counts towards the minimum. At the end of the file report a missing end rules at the header. After a successful close another block may start. In the same namespace ordinary Lean duplicate-name checks still apply to Action and perform. -/
+@[rule "Keep one rules block open across Lean commands. Declare its clauses, actions and closing command in the opening namespace."]
+def blockCommand (p : BlockPosition) (issue : Option BlockIssue) : Prop :=
+  issue = match p.command with
+    | .lean => none
+    | .header => if p.owner.isSome then some .nested else none
+    | .fileEnd => if p.owner.isSome then some .unclosed else none
+    | command =>
+      if p.owner.isNone then some .outside
+      else if p.owner != some p.currentNamespace then some .wrongNamespace
+      else if command == .clause && p.hasActions then some .lateClause
+      else if command == .close && !p.hasActions then some .empty
+      else none
+
+inductive BlockTerm where
+  | namedCases | ordinaryDefinition | clause | actionBody | actionInput | model | dispatch
+
+inductive BlockScope where
+  | header | ownCommand | eachAction | close
+deriving DecidableEq
+
+@[rule "Define each action immediately. Resolve completion clauses at each action and generate Action and perform only at end rules."]
+def blockScopes (term : BlockTerm) (scopes : List BlockScope) : Prop :=
+  scopes = match term with
+    | .namedCases => [.header]
+    | .ordinaryDefinition | .actionBody => [.ownCommand]
+    | .clause => [.eachAction]
+    | .actionInput => [.ownCommand, .close]
+    | .model => [.eachAction, .close]
+    | .dispatch => [.close]
+
+structure InputScope where
+  atAction : Bool
+  atClose : Bool
+
+/-- Use the same input type expression for the function and constructor. If only a temporary open makes Litres available at the action, qualify it or keep the open through end rules. Generate the action function and Action without Lean's autoImplicit option: report an unresolved name at the original type, not as a new parameter. Ordinary Lean declarations keep the author's options. -/
+@[rule "An input type must be available both at its action and when the block closes."]
+def inputScope (scope : InputScope) (firstMissing : Option BlockScope) : Prop :=
+  firstMissing = if !scope.atAction then some .ownCommand
+    else if !scope.atClose then some .close else none
+
+inductive ActionProgress where
+  | noSteps | unfinished | ended
+
+inductive CommandBoundary where
+  | needStep | needEnding | nextCommand
+deriving DecidableEq
+
+/-- An action takes one or more indented steps. A Lean command, even when indented as a step, cannot be a step. Before any step, report an expected step at the end of the action header. After steps without an unconditional ending, report the missing ending at the action. After the ending, a Lean command stands on its own. A further action step instead is unreachable. Ordinary Lean expressions within a step may use local declarations. -/
+@[rule "A Lean command can follow a complete action but cannot interrupt its steps."]
+def commandBoundary (progress : ActionProgress) (result : CommandBoundary) : Prop :=
+  result = match progress with
+    | .noSteps => .needStep
+    | .unfinished => .needEnding
+    | .ended => .nextCommand
+
 inductive OnMismatch where
   | refuse | handBack | other
 deriving DecidableEq
@@ -397,6 +469,10 @@ def patternEnding (pattern : Bool × Option OnMismatch) (valid : Bool) : Prop :=
 
 open Lean in
 run_meta do
+  addDocStringCore ``blockScopes ("The header, each whenever, each action and end rules are separate Lean commands. Interleave ordinary definitions, proofs, opens and other commands. They keep their usual scope after end rules. A helper can use an earlier action but not a later one. It inherits neither action inputs, before, the current model binding nor the automatic constructor opens. A doc comment on an action documents its function. A doc comment on end rules documents Action.\n\n" ++
+    "Resolve simple response and notice type names for constructor opens at the header. Check the form of each whenever immediately, but elaborate its condition and notices in every action's Lean scope, outside action inputs and locals. An open limited to one action does not extend to the next. Keep model and input types available at end rules too: the generated declarations use those type expressions again. Generate constructors in action order, ignoring intervening commands.\n\n" ++
+    "CanalGate: capacity is declared after the clause but before both actions. A proof and a helper can already use fill before preview is declared. Starting at six litres, fill 1 announces rose then full. Starting at six, preview instead returns eight, keeps six and announces nothing.\n\n```lean\n" ++
+    (include_str "../cleanroom/CanalGate.lean").trimAscii.toString ++ "\n```")
   addDocStringCore ``blockInputs ("Write (small large : Nat) for two explicit inputs of the same type. Use the same names, types and order on the action function and Action constructor. Reject a repeated input at its second occurrence. The action name may also be an input. Use ordinary Lean identifiers, including quoted names. Generated bookkeeping must not capture user names.\n\n" ++
     "Reserve before for the entry model and the name after rules for for the current model. Reject before as the model name. Neither name may appear as a bare identifier in a block let pattern. This restriction does not extend into ordinary Lean expressions. Assign the whole current model or a field path rooted at its name. Reject any other assignment at its target.\n\n" ++
     "With named response and notice types their constructors are available unqualified in the action, as are the constructors of the named reason type taken by refused. Lean resolves ambiguous names. Each whenever may contain several announce lines, each with its own optional if. Evaluate these in the block scope with before and the final model. Action inputs and locals cannot change their meaning.\n\n" ++

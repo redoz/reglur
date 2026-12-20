@@ -85,6 +85,8 @@ syntax (name := rulesEnd)
 
 /-- The rules being written, between `rules for` and `end rules`. -/
 structure OpenRules where
+  owner     : Name
+  header    : Syntax
   state     : Ident
   stateType : Term
   returned  : Term
@@ -101,7 +103,10 @@ initialize openRules : EnvExtension (Option OpenRules) ← registerEnvExtension 
 
 def getOpenRules (keyword : String) : CommandElabM OpenRules := do
   match openRules.getState (← getEnv) with
-  | some current => return current
+  | some current =>
+    unless current.owner == (← getCurrNamespace) do
+      throwError "`{keyword}` must be in the namespace of `rules for`"
+    return current
   | none => throwError "`{keyword}` belongs between `rules for ...` and `end rules`"
 
 /-- What `before` means inside an action. Written by the author, so it carries
@@ -209,7 +214,16 @@ elab_rules : command
       throwError "the previous rules are still open: finish them with `end rules`"
     if state.getId == `before then throwErrorAt state "`before` names the entry model"
     let cases ← typesWithCases returned announced
-    modifyEnv (openRules.setState · (some { state, stateType, returned, announced, cases }))
+    let owner ← getCurrNamespace
+    let header ← getRef
+    modifyEnv (openRules.setState · (some { owner, header, state, stateType, returned, announced, cases }))
+
+@[command_elab Lean.Parser.Command.eoi] def checkRulesClosed : CommandElab := fun _ => do
+  let env ← getEnv
+  -- The extension is not initialized until this module is imported.
+  unless (env.getModuleIdxFor? ``openRules).isSome do throwUnsupportedSyntax
+  let some current := openRules.getState env | throwUnsupportedSyntax
+  throwErrorAt current.header "missing `end rules`"
 
 elab_rules : command
   | `($[$_:docComment]? whenever $condition, $steps*) => do
@@ -251,6 +265,7 @@ elab_rules : command
                 ($extra : List $(current.announced))
               $run)
     current.define (← `(
+      set_option autoImplicit false in
       $[$doc:docComment]?
       def $name ($(current.state):ident : $(current.stateType)) : $result :=
         let $beforeIdent:ident := $(current.state)
@@ -268,6 +283,7 @@ elab_rules : command
       let binders ← inputs.mapM fun (input, type) => `(bracketedBinder| ($input : $type))
       `(Lean.Parser.Command.ctor| | $name:ident $binders*)
     elabCommand (← `(
+      set_option autoImplicit false in
       $[$doc:docComment]?
       inductive $actionType where
         $cases*

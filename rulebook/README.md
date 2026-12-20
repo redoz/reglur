@@ -60,7 +60,7 @@ forms it exercises.
 | Domain attributes and `domain_valid%`, `domain_step%`, `domain_laws%` | [Validation](reglur.html#chapter-ReglurSpec.Validation): Aviary annotations, Greenhouse selections and first diagnostics, cardinalities, snapshots, histories, derived checks | No further gap identified in these examples |
 | `chapter`, `declare_actions`, `declare_rulebook` | [Composition](reglur.html#chapter-ReglurSpec.Composition) and [Writing a rulebook](reglur.html#chapter-ReglurSpec.Authoring): Quay assembly, ownership, diamond imports, sibling chapter conflicts, Canal field names and term priorities | No further gap identified in these examples |
 | `action`, `fixture`, `handler`, `observer` | [Tally](reglur.html#chapter-ReglurSpec.Authoring.Worked) and [Writing a rulebook](reglur.html#chapter-ReglurSpec.Authoring): Bakery binders, defaults, handler selection, title validation, observer naming and Canal diagnostic precedence | No further gap identified in these examples |
-| Action blocks | [Behaviour](reglur.html#chapter-ReglurSpec.Behaviour): Press, Pantry and Sorting cover grouped inputs, mismatch endings, scope and error positions | Interleaving other Lean commands and declarations inside a block |
+| Action blocks | [Behaviour](reglur.html#chapter-ReglurSpec.Behaviour): Press, Pantry and Sorting cover grouped inputs, mismatch endings, scope and error positions; CanalGate covers interleaved declarations, action visibility and block boundaries | No further gap identified in these examples |
 | `scenario`, `expect`, reads, `times`, `quickly`, `together` | [Recording](reglur.html#chapter-ReglurSpec.Recording) and [Concurrency](reglur.html#chapter-ReglurSpec.Execution.Concurrency): Mill, Board, Beacon and Tide cover helper signatures, malformed bodies, equality and concurrent failures | No further gap identified in these examples |
 | `rule`, `invariant`, `transition`, `rules_for%`, `laws_for%` | [Writing a rulebook](reglur.html#chapter-ReglurSpec.Authoring) and [Composition](reglur.html#chapter-ReglurSpec.Composition): Scale predicate shapes, Canopy name resolution, decision inference, Toll import conflicts and selection errors | No further gap identified in these examples |
 | `illustrates`, `evidence` | [Evidence](reglur.html#chapter-ReglurSpec.Evidence) and [Composition](reglur.html#chapter-ReglurSpec.Composition): Scale proof conclusions, axiom dependencies, Toll ownership, late annotations and Canal link error priority | No further gap identified in these examples |
@@ -465,6 +465,18 @@ The first reading missed `else hand back`. Both compilers originally let
 action-local names change `whenever` conditions or shadow the entry model.
 Variants check those conflicts, nested fields and patterns, and the first
 diagnostic's reason and source position.
+
+Run `python -B cleanroom/compare_interleaved.py` after building `Reglur.Syntax`
+and running `./run.ps1 -Independent`. The [first reading](cleanroom/flume_reading.py)
+treated [Flume](cleanroom/Flume.lean) as a single command. The reference
+accepted interleaved Lean declarations, while the independent reader
+rejected them. The reference also accepted an unclosed block.
+
+The comparison extracts CanalGate from the published book. A theorem and
+a helper use the first action before the second is declared. Changing
+which threshold is visible between actions checks when each `whenever`
+is elaborated. The comparison checks complete outcomes, constructor order,
+documentation, command boundaries, scope errors and the published decisions.
 
 ### Can a reader check scenarios at declaration time?
 
