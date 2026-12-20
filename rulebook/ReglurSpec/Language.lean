@@ -237,14 +237,42 @@ def success (action : Completion) : Prop :=
     action.result.returned = response ∧ action.result.model = action.current ∧
     action.result.announced = action.notices ++ action.wheneverNotices
 
+structure BlockNames where
+  model : String
+  groups : List (List String)
+
+@[rule "Read grouped action inputs from left to right. Keep the model name and before separate from all inputs."]
+def blockInputs (names : BlockNames) (accepted : Option (List String)) : Prop :=
+  let ordered := names.groups.flatten
+  accepted = if ("before" :: names.model :: ordered).Nodup then some ordered else none
+
+inductive OnMismatch where
+  | refuse | handBack | other
+deriving DecidableEq
+
+/-- In a block, let name := value binds a local for the remaining steps. For a pattern, use Lean matching. Without else require an exhaustive match. With else write exactly one unconditional refuse or hand back. Reject a conditional ending, announcement or assignment at that alternative. The success path still needs its own ending. Check action inputs before steps and steps in source order. Report a step after an unconditional ending at the first unreachable step. Report a missing ending or incomplete match at the action.
+
+On a mismatch skip all subsequent steps. Evaluate the alternative in the scope before the pattern, with the tentative model and notices. Refusal rolls back. Hand back finishes successfully, including whenever notices. A successful match makes its bindings visible only to subsequent steps. -/
+@[rule "A pattern must cover every case or give an unconditional ending for a mismatch."]
+def patternEnding (pattern : Bool × Option OnMismatch) (valid : Bool) : Prop :=
+  valid = match pattern.2 with
+    | none => pattern.1
+    | some .other => false
+    | some _ => true
+
 open Lean in
 run_meta do
+  addDocStringCore ``blockInputs ("Write (small large : Nat) for two explicit inputs of the same type. Use the same names, types and order on the action function and Action constructor. Reject a repeated input at its second occurrence. The action name may also be an input. Use ordinary Lean identifiers, including quoted names. Generated bookkeeping must not capture user names.\n\n" ++
+    "Reserve before for the entry model and the name after rules for for the current model. Reject before as the model name. Neither name may appear as a bare identifier in a block let pattern. This restriction does not extend into ordinary Lean expressions. Assign the whole current model or a field path rooted at its name. Reject any other assignment at its target.\n\n" ++
+    "With named response and notice types their constructors are available unqualified in the action, as are the constructors of the named reason type taken by refused. Lean resolves ambiguous names. Each whenever may contain several announce lines, each with its own optional if. Evaluate these in the block scope with before and the final model. Action inputs and locals cannot change their meaning.\n\n" ++
+    "Sorting: a missing label returns the tentative attempt number but restores the entry model. Replace else refuse .missing belt.attempts with else hand back .packed belt.packed to keep the attempt and its inspection notice. An input renamed minimum does not change the threshold of two.\n\n```lean\n" ++
+    (include_str "../cleanroom/Sorting.lean").trimAscii.toString ++ "\n```")
   addDocStringCore ``rollback ("Import Reglur.Syntax explicitly. Open with rules for m : Model, handing back Response, announcing Notice. Write at least one action. Follow each name with zero or more (input : Type) binders and indent its steps. No colon follows the header. Close with end rules.\n\n" ++
     "Evaluate steps in order. before denotes the entry model. let binds a value. m.field := value updates the model that later steps see. Write refuse reason if condition, or let pattern := value else refuse reason. On a true condition or failed match, evaluate the reason with the changes so far, then roll back. The response is .refused reason, not the reason itself. The response type must provide this constructor when refusal is used. Ordinary Lean functions have no automatic rollback.\n\n" ++
     "Pantry: a shortage uses the tentative reservation to calculate the missing quantity. Neither the reservation nor its notices survive.\n\n```lean\n" ++
     (include_str "../cleanroom/Pantry.lean").trimAscii.toString ++ "\n```")
   addDocStringCore ``success ("Write announce notice or hand back response, optionally followed by if condition. A false condition skips only that step. End each action with an unconditional hand back or refuse. Reject steps after either unconditional ending. Each announcement uses the values at its own step. On success evaluate each whenever condition, announce notice clause in declaration order against the entry and final models. Write these clauses before the actions. Keep repeated notices.\n\n" ++
-    "Each action defines a function taking the model first, then its inputs in declaration order. Generate Action with one constructor per action, Repr and DecidableEq. perform takes the model and an Action and returns the same Reglur.Outcome as the function. This block does not declare Scenario.\n\n" ++
+    "Each action defines a function taking the model first, then its inputs in declaration order. Generate Action with one constructor per action, Repr, DecidableEq and Inhabited. perform takes the model and an Action and returns the same Reglur.Outcome as the function. This block does not declare Scenario.\n\n" ++
     "Press: using the last sheet completes printing early. The two matching clauses still add notices. A failed refill restores the pause setting.\n\n```lean\n" ++
     (include_str "../cleanroom/Press.lean").trimAscii.toString ++ "\n```")
 

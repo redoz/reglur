@@ -60,7 +60,7 @@ forms it exercises.
 | Domain attributes and `domain_valid%`, `domain_step%`, `domain_laws%` | [Validation](reglur.html#chapter-ReglurSpec.Validation): cardinalities, snapshots, histories, derived checks | Full declaration grammar and error locations for each rejected annotation |
 | `chapter`, `declare_actions`, `declare_rulebook` | [Composition](reglur.html#chapter-ReglurSpec.Composition) and [Writing a rulebook](reglur.html#chapter-ReglurSpec.Authoring): Quay assembly, ownership, diamond imports, sibling chapter conflicts, field conflicts and first errors | Precedence between multiple invalid Lean terms |
 | `action`, `fixture`, `handler`, `observer` | [Tally](reglur.html#chapter-ReglurSpec.Authoring.Worked) and [Writing a rulebook](reglur.html#chapter-ReglurSpec.Authoring): Bakery binders, defaults, handler selection, title validation and observer naming | Diagnostic precedence for multiple simultaneous mistakes |
-| Action blocks | [Behaviour](reglur.html#chapter-ReglurSpec.Behaviour): Press and Pantry | Grouped inputs, other pattern failure branches, name capture and block error locations |
+| Action blocks | [Behaviour](reglur.html#chapter-ReglurSpec.Behaviour): Press, Pantry and Sorting cover grouped inputs, mismatch endings, scope and error positions | Interleaving other Lean commands and declarations inside a block |
 | `scenario`, `expect`, reads, `times`, `quickly`, `together` | [Recording](reglur.html#chapter-ReglurSpec.Recording) and [Concurrency](reglur.html#chapter-ReglurSpec.Execution.Concurrency): Mill and Board | General helper signatures, overloaded equality and complete concurrent failure diagnostics |
 | `rule`, `invariant`, `transition`, `rules_for%`, `laws_for%` | [Writing a rulebook](reglur.html#chapter-ReglurSpec.Authoring): Scale predicate shapes, decision inference and selection errors | Competing annotations introduced in separate imports |
 | `illustrates`, `evidence` | [Evidence](reglur.html#chapter-ReglurSpec.Evidence): Scale proof conclusions, axiom dependencies, link ordering and scope | Requirements annotated between proof registration and assembly |
@@ -306,6 +306,13 @@ From `rulebook/`, run `lake build Reglur.Syntax` and then
 the HTML, compiles each with the [Lean-only reader](cleanroom/Reglur/Syntax.lean)
 and the reference in separate processes, and compares all three outcome
 fields. The reader covers these blocks; its revisions used compiler feedback.
+
+Run `python -B cleanroom/compare_blocks.py` after the same build and publication.
+Sorting compares named calls and `perform` against [independent predictions](cleanroom/block_reading.py).
+The first reading missed `else hand back`. Both compilers originally let
+action-local names change `whenever` conditions or shadow the entry model.
+Variants check those conflicts, nested fields and patterns, and the first
+diagnostic's reason and source position.
 
 ### Can a reader check scenarios at declaration time?
 

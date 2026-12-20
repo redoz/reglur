@@ -34,7 +34,7 @@ the reasons for refusing can be named without a prefix: `accepted`, not
   lines made changes.
 * `let NAME := VALUE`: a name for something, for the lines below.
 * `let PATTERN := VALUE else refuse REASON`: the same, when the value may not
-  have the expected shape.
+  have the expected shape. Use `else hand back VALUE` to finish successfully instead.
 * `machine.field := VALUE`: change part of what is remembered. Later lines see
   the change. `before` is always what was remembered when the action began.
 * `announce NOTICE`, or `announce NOTICE if CONDITION`.
@@ -112,6 +112,7 @@ structure StepContext where
   current : OpenRules
   /-- The announcements made so far, in the action being expanded. -/
   notes : Ident
+  finish : Ident
 
 def StepContext.refused (ctx : StepContext) (reason : Term) : CommandElabM Term :=
   `({ returned := (.refused $reason : $(ctx.current.returned)), announced := [],
@@ -119,8 +120,8 @@ def StepContext.refused (ctx : StepContext) (reason : Term) : CommandElabM Term 
 
 def StepContext.finished (ctx : StepContext) (returned : Term) : CommandElabM Term := do
   let mut announced : Term := ctx.notes
-  for more in ctx.current.whenevers do
-    announced ← `($announced ++ $more)
+  unless ctx.current.whenevers.isEmpty do
+    announced ← `($announced ++ $(ctx.finish) $(ctx.current.state))
   `({ returned := ($returned : $(ctx.current.returned)), announced := $announced,
       model := $(ctx.current.state) })
 
@@ -130,6 +131,10 @@ def announcement (announcedType : Term) : TSyntax `reglur_step → CommandElabM 
   | `(reglur_step| announce $notice if $condition) =>
     `(if $condition then [($notice : $announcedType)] else [])
   | other => throwErrorAt other "only `announce` can be used here"
+
+private def checkBinding (state : Ident) (stx : Syntax) : CommandElabM Unit := do
+  if let some id := stx.find? (fun s => s.isIdent && (s.getId == `before || s.getId == state.getId)) then
+    throwErrorAt id "`{id.getId}` is reserved for the model"
 
 /-- Turn the lines of an action into one term. -/
 partial def expandSteps (ctx : StepContext) : List (TSyntax `reglur_step) → CommandElabM Term
@@ -152,11 +157,13 @@ partial def expandSteps (ctx : StepContext) : List (TSyntax `reglur_step) → Co
       let otherwise ← expandSteps ctx rest
       `(if $condition then $finished else $otherwise)
     | `(reglur_step| let $pattern := $value) =>
+      checkBinding state pattern
       if pattern.raw.isIdent then
         `(let $(⟨pattern.raw⟩):ident := $value; $(← expandSteps ctx rest))
       else
         `(match $value:term with | $pattern => $(← expandSteps ctx rest))
     | `(reglur_step| let $pattern := $value else $otherwise) =>
+      checkBinding state pattern
       let otherwise ← match otherwise with
         | `(reglur_step| refuse $_) | `(reglur_step| hand back $_) => expandSteps ctx [otherwise]
         | _ => throwErrorAt otherwise "expected `refuse ...` or `hand back ...` with no condition"
@@ -200,6 +207,7 @@ elab_rules : command
   | `(rules for $state : $stateType, handing back $returned, announcing $announced) => do
     if (openRules.getState (← getEnv)).isSome then
       throwError "the previous rules are still open: finish them with `end rules`"
+    if state.getId == `before then throwErrorAt state "`before` names the entry model"
     let cases ← typesWithCases returned announced
     modifyEnv (openRules.setState · (some { state, stateType, returned, announced, cases }))
 
@@ -222,16 +230,31 @@ elab_rules : command
       match param with
       | `(reglurParam| ($names* : $type)) => inputs := inputs ++ names.map (·, type)
       | _ => throwUnsupportedSyntax
+    let mut seen : NameSet := {}
+    for (input, _) in inputs do
+      checkBinding current.state input
+      if seen.contains input.getId then throwErrorAt input "repeated action input `{input}`"
+      seen := seen.insert input.getId
     let notes := mkIdent (← MonadQuotation.addMacroScope `announcedSoFar)
-    let body ← expandSteps { current, notes } steps.toList
-    let binders ← inputs.mapM fun (input, type) => `(bracketedBinder| ($input : $type))
+    let finish := mkIdent (← MonadQuotation.addMacroScope `onSuccess)
+    let body ← expandSteps { current, notes, finish } steps.toList
+    let mut result ← `(Reglur.Outcome $(current.stateType) $(current.returned) $(current.announced))
+    let mut run ← `(let $notes:ident : List $(current.announced) := []; $body)
+    for (input, type) in inputs.reverse do
+      result ← `(($input : $type) → $result)
+      run ← `(fun $input:ident => $run)
+    -- Bind completion clauses outside the action inputs and local pattern bindings.
+    if let some first := current.whenevers[0]? then
+      let mut extra := first
+      for more in current.whenevers[1:] do extra ← `($extra ++ $more)
+      run ← `(let $finish:ident := fun ($(current.state):ident : $(current.stateType)) =>
+                ($extra : List $(current.announced))
+              $run)
     current.define (← `(
       $[$doc:docComment]?
-      def $name ($(current.state):ident : $(current.stateType)) $binders* :
-          Reglur.Outcome $(current.stateType) $(current.returned) $(current.announced) :=
+      def $name ($(current.state):ident : $(current.stateType)) : $result :=
         let $beforeIdent:ident := $(current.state)
-        let $notes:ident : List $(current.announced) := []
-        $body))
+        $run))
     modifyEnv (openRules.setState · (some { current with actions := current.actions.push (name, inputs) }))
 
 elab_rules : command
@@ -252,7 +275,7 @@ elab_rules : command
     let namespaceName ← getCurrNamespace
     let alternatives ← current.actions.mapM fun (name, inputs) => do
       let constructor := mkIdent (`Action ++ name.getId)
-      let function := mkIdent (namespaceName ++ name.getId)
+      let function := mkCIdent (namespaceName ++ name.getId)
       let names := inputs.map (·.1)
       `(Lean.Parser.Term.matchAltExpr| | $constructor $names* => $function $(current.state) $names*)
     elabCommand (← `(
