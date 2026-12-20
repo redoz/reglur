@@ -44,6 +44,20 @@ to both `run` and `laws`. Extra arguments are vocabulary
 files to validate. Passing these checks establishes interoperability for
 these cases, not equivalence for every possible Lean program.
 
+### Can a reader implement action blocks?
+
+The first attempt using the published text alone failed to compile both
+books against Reglur. The comparison exposed the separate `Reglur.Syntax`
+import, the comma before `announce`, the `.refused reason` response and the
+generated functions. [Behaviour](reglur.html#chapter-ReglurSpec.Behaviour)
+now includes both complete sources and the corrected contract.
+
+From `rulebook/`, run `lake build Reglur.Syntax` and then
+`python cleanroom/compare.py`. The checker extracts Press and Pantry from
+the HTML, compiles each with the [Lean-only reader](cleanroom/Reglur/Syntax.lean)
+and the reference in separate processes, and compares all three outcome
+fields. The reader covers these blocks; its revisions used compiler feedback.
+
 ### Can another compiler build this rulebook?
 
 Run `python independent/self.py` after `./run.ps1`. The harness compiles

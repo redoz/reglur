@@ -103,30 +103,45 @@ instance (step : OutsideStep) (seen : Reglur.Seen) : Decidable (outside step see
 def allSelected (requirements : List Bool) (permitted : Bool) : Prop :=
   permitted = true ↔ ∀ result ∈ requirements, result = true
 
+inductive Ending (Reason Response : Type) where
+  | refuse (reason : Reason)
+  | handBack (response : Response)
+
 structure Completion where
   Model : Type
   Response : Type
+  Reason : Type
   Notice : Type
   before : Model
   current : Model
-  returned : Response
+  refused : Reason → Response
+  ending : Ending Reason Response
   notices : List Notice
   wheneverNotices : List Notice
-  refused : Bool
   result : Reglur.Outcome Model Response Notice
 
-/-- Open with rules for m : Model, handing back Response, announcing Notice. Write action name (input : Type) followed by indented steps. Close with end rules to generate Action and perform. Within the block, let binds a value and m.field := value changes what later lines see. before denotes the entry model. Evaluate guards top to bottom. A failed let pattern with else refuse behaves like refuse reason if condition. Finish with an unconditional hand back or refuse. These rollback rules apply to block syntax, not arbitrary Lean functions. -/
-@[invariant "The first applicable refusal returns its reason, restores the entry model and discards all announcements"]
+@[invariant "The first applicable refusal returns a refusal with its reason, restores the entry model and discards all announcements"]
 def rollback (action : Completion) : Prop :=
-  action.refused → action.result.model = action.before ∧ action.result.announced = [] ∧
-    action.result.returned = action.returned
+  ∀ reason, action.ending = .refuse reason →
+    action.result.returned = action.refused reason ∧
+    action.result.model = action.before ∧ action.result.announced = []
 
-/-- announce adds a notice only when its optional condition holds. Evaluate whenever clauses declared before the actions on successful completion, comparing the original and final models. -/
 @[invariant "The first applicable hand back keeps the changes and appends whenever notices after action notices"]
 def success (action : Completion) : Prop :=
-  action.refused = false → action.result.model = action.current ∧
-    action.result.returned = action.returned ∧
+  ∀ response, action.ending = .handBack response →
+    action.result.returned = response ∧ action.result.model = action.current ∧
     action.result.announced = action.notices ++ action.wheneverNotices
+
+open Lean in
+run_meta do
+  addDocStringCore ``rollback ("Import Reglur.Syntax explicitly. Open with rules for m : Model, handing back Response, announcing Notice. Write at least one action. Follow each name with zero or more (input : Type) binders and indent its steps. No colon follows the header. Close with end rules.\n\n" ++
+    "Evaluate steps in order. before denotes the entry model. let binds a value. m.field := value updates the model that later steps see. Write refuse reason if condition, or let pattern := value else refuse reason. On a true condition or failed match, evaluate the reason with the changes so far, then roll back. The response is .refused reason, not the reason itself. The response type must provide this constructor when refusal is used. Ordinary Lean functions have no automatic rollback.\n\n" ++
+    "Pantry: a shortage uses the tentative reservation to calculate the missing quantity. Neither the reservation nor its notices survive.\n\n```lean\n" ++
+    (include_str "../cleanroom/Pantry.lean").trimAscii.toString ++ "\n```")
+  addDocStringCore ``success ("Write announce notice or hand back response, optionally followed by if condition. A false condition skips only that step. End each action with an unconditional hand back or refuse. Reject steps after either unconditional ending. Each announcement uses the values at its own step. On success evaluate each whenever condition, announce notice clause in declaration order against the entry and final models. Write these clauses before the actions. Keep repeated notices.\n\n" ++
+    "Each action defines a function taking the model first, then its inputs in declaration order. Generate Action with one constructor per action, Repr and DecidableEq. perform takes the model and an Action and returns the same Reglur.Outcome as the function. This block does not declare Scenario.\n\n" ++
+    "Press: using the last sheet completes printing early. The two matching clauses still add notices. A failed refill restores the pause setting.\n\n```lean\n" ++
+    (include_str "../cleanroom/Press.lean").trimAscii.toString ++ "\n```")
 
 end ReglurSpec.Behaviour
 
