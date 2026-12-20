@@ -147,16 +147,47 @@ end ReglurSpec.Behaviour
 
 namespace ReglurSpec.Recording
 
+structure ScenarioDeclaration where
+  title : Option String
+  closedScenarioUnit : Bool
+
+@[rule "Require a title literal and a definition of Scenario Unit with no remaining arguments"]
+def scenarioShape (declaration : ScenarioDeclaration) (wellFormed : Bool) : Prop :=
+  wellFormed = (declaration.title.isSome && declaration.closedScenarioUnit)
+
 structure Expectation where
+  title : String
+  completed : Nat
+  file : String
   source : String
   line : Nat
   holds : Bool
+  directEquality : Bool
   equalityValues : Option (String × String)
 
-/-- Check @[scenario "Title"] against the model at declaration time, after declare_actions. Report failure on that definition. expect introduces no names. For expect actual = expected show the left value as the model result and the right value as the expectation. Check other conditions as written. -/
-@[rule "A failed expectation identifies the source condition and line, and both values for an equality"]
-def diagnostic (input : Expectation) (error : Option (String × Nat × Option (String × String))) : Prop :=
-  error = if input.holds then none else some (input.source,input.line,input.equalityValues)
+structure Failure where
+  title : String
+  completed : Nat
+  file : String
+  line : Nat
+  condition : String
+  values : Option (String × String)
+deriving DecidableEq
+
+@[rule "Report the first failed condition at its source line. Show both sides of a direct equality when printable."]
+def diagnostic (input : Expectation) (error : Option Failure) : Prop :=
+  error = if input.holds then none else
+    some ⟨input.title, input.completed, input.file, input.line, input.source,
+      if input.directEquality then input.equalityValues else none⟩
+
+run_meta do
+  Lean.addDocStringCore ``scenarioShape ("After declare_actions write @[scenario \"Title\"] on a definition. Preserve the literal exactly, including empty or whitespace-only titles. @[scenario \"\"] is valid. For @[scenario] point at the closing bracket and report that a string literal was expected. An abbreviation for Scenario Unit is valid. Reject a parameter, another result type or an unrelated definition at the attribute: `@[scenario]` goes on a definition of type `Scenario Unit`.\n\n" ++
+    "Check the body at declaration time from a fresh model, before declare_rulebook. Keep successful scenarios in declaration order, even when titles repeat or no actions occur. Mill records two, five, zero and one steps respectively. Only the first three steps of the second script skip slow observations.\n\n```lean\n" ++
+    (include_str "../cleanroom/scenarios/Mill.lean").trimAscii.toString ++ "\n```")
+  Lean.addDocStringCore ``diagnostic ("expect introduces no names. Stop at the first failure. Point the compiler error at the scenario attribute. Give the title and the number of completed steps, including earlier iterations. For a failed condition give the file, the one-based line of expect and the original condition, including line breaks and embedded reads. A read before the first step fails instead: distinguish no response from no announcement and report zero steps.\n\n" ++
+    "Only an outermost actual = expected with Repr for the compared type adds values. Label the right value expected and the left value the rules give. Use Lean representations, including quotes on strings. Without Repr, still check the equality. Parentheses around the entire equality, Boolean == and compound conditions get no value pair.\n\n" ++
+    "Insert these invalid declarations before end Mill. For Wrong amount the message starts with the rules do not meet the scenario \"Wrong amount\". Follow it with after 2 steps: FILE:LINE: expect (← returned) = 6. On separate lines show expected: 6 and the rules give: 5. Use the same labels for a single step. The loop fails on its third grind, expected 3 and model result 2. Each later declaration is checked independently.\n\n```lean\n" ++
+    (include_str "../cleanroom/scenarios/Invalid.lean.inc").trimAscii.toString ++ "\n```")
 
 structure Context where
   steps : List Step

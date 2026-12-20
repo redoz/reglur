@@ -58,6 +58,20 @@ the HTML, compiles each with the [Lean-only reader](cleanroom/Reglur/Syntax.lean
 and the reference in separate processes, and compares all three outcome
 fields. The reader covers these blocks; its revisions used compiler feedback.
 
+### Can a reader check scenarios at declaration time?
+
+Run `python cleanroom/scenarios/compare.py` after `./run.ps1`. It extracts
+Mill and the invalid declarations from [Recording](reglur.html#chapter-ReglurSpec.Recording).
+A separate [Lean-only reader](cleanroom/scenarios/Reglur.lean) checks sequential
+scenarios over function actions. The comparison covers titles, step names,
+observation modes, compiler error locations and messages. It changes inputs
+and moves source lines to check that the errors follow the author’s code.
+
+The first reader rejected an empty title and required printable values for
+equality. Reference comparisons showed both restrictions were wrong. The
+published rule now distinguishes a missing literal from an empty one and
+explains when a failed equality includes the two values.
+
 ### Can another compiler build this rulebook?
 
 Run `python independent/self.py` after `./run.ps1`. The harness compiles
