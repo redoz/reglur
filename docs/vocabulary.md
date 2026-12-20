@@ -101,6 +101,10 @@ for the native constructors and Rust boxing rules.
 Each concrete generic type has its own entry. For example, `Path Nat` and
 `Path (Option String)` become `PathOfNat` and `PathOfOptionOfString`. Use
 these names as written. A recursive field refers back to the concrete type.
+If a parameter takes a type constructor, only completed fields appear in
+the vocabulary. In `Series (Tagged String) Bool`, the field `F α` becomes
+a reference to `TaggedOfStringBool`. There is no `TaggedOfString` entry.
+
 Every record and every choice with cases must admit a finite value.
 An empty list, an absent option or a case with no fields can end recursion.
 An explicitly empty choice supplies no value, even though it may be named.

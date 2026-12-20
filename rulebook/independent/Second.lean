@@ -700,7 +700,7 @@ structure Schema where
   types : Json := Json.mkObj []
   instances : List (String × Expr) := []
   alternatives : List (String × List (List String)) := []
-  deriveNames : Array Name := #[]
+  encoders : Array (String × Expr) := #[]
 
 def field (key : String) (shape : Json) : MetaM Json := do
   if key.isEmpty || key.endsWith "?" then throwError "invalid wire field {key}"
@@ -711,13 +711,22 @@ private partial def typeLabel (t : Expr) : MetaM String := do
   let some head := t.getAppFn.constName? | throwError "unsupported driver type {t}"
   if !t.isApp then return head.getString!
   let args ← t.getAppArgs.toList.mapM fun arg => do
-    unless (← inferType arg).isSort do throwError "value parameters in {t}"
+    let kind ← whnfR (← inferType arg)
+    if kind.isForall then
+      let some n := (← whnfR arg).getAppFn.constName? | throwError "expected a named type constructor in {t}"
+      let .inductInfo family ← getConstInfo n | throwError "expected a named type constructor in {t}"
+      let typesOnly ← forallTelescope kind fun xs body => do
+        let domains ← xs.mapM inferType
+        return body.isSort && domains.all Expr.isSort
+      if family.numIndices > 0 || !typesOnly then
+        throwError "expected an unindexed type constructor taking types in {t}"
+    else unless kind.isSort do throwError "value parameters in {t}"
     typeLabel arg
   return head.getString! ++ "Of" ++ String.join args
 
 partial def describe (type : Expr) : StateT Schema MetaM Json := do
   let type ← whnfR type
-  let name := type.getAppFn.constName!
+  let some name := type.getAppFn.constName? | throwError "a function is not driver data: {type}"
   if [``Nat,``Int,``String,``Bool].contains name then return .str name.getString!.toLower
   if name == ``Silent then return .null
   if name == ``OwnName then return .str "string"
@@ -753,7 +762,7 @@ partial def describe (type : Expr) : StateT Schema MetaM Json := do
   modify fun s => {s with
     types := s.types.setObjVal! label entry
     alternatives := (label,alternatives) :: s.alternatives
-    deriveNames := if s.deriveNames.contains name then s.deriveNames else s.deriveNames.push name}
+    encoders := s.encoders.push (label,type)}
   return ref
 
 def schema (title : String) (ops : Array Operation) (views : Array Mark) : StateT Schema MetaM Json := do
@@ -853,6 +862,39 @@ private def selectedMarks (root : Name) : MetaM (Sugar.Declared × Array Mark) :
     selected := selected.push m
   return (chosen,selected)
 
+-- Generate a match from the completed schema. No generic ToJson constraint
+-- on α alone can encode an abstract F α.
+private def emitEncoder (t : Expr) (entry : Json) : CommandElabM Unit := do
+  let some name := t.getAppFn.constName? | throwError "expected named type"
+  if ← liftTermElabM (do return (← synthInstance? (← mkAppM ``ToJson #[t])).isSome) then return
+  let info ← getConstInfoInduct name
+  if !t.isApp || info.all.length > 1 then
+    emit s!"deriving instance Lean.ToJson for {name}"
+    return
+  let target ← liftTermElabM (PrettyPrinter.delab t)
+  let fn := mkIdent (← liftCoreM (mkFreshUserName `writeValue))
+  let mut arms := #[]
+  for ctor in info.ctors, i in [:info.ctors.length] do
+    let record := (entry.getObjVal? "record").isOk
+    let fields := if record then entry.getObjValD "record" else
+      ((entry.getObjValD "choice").getArr?.toOption.get![i]!).getObjValD "fields"
+    let mut args := #[]
+    let mut pairs := #[]
+    for f in fields.getArr?.toOption.get! do
+      let key := (f.getObjValD "name").getStr?.toOption.get!
+      let arg := mkIdent (← liftCoreM (mkFreshUserName `field))
+      args := args.push arg
+      pairs := pairs.push (← `(($(quote key), Lean.toJson $arg)))
+    let tag := quote ctor.getString!
+    let obj ← `(Lean.Json.mkObj [$pairs,*])
+    let value ← if record then pure obj else if args.isEmpty then `(Lean.Json.str $tag)
+      else `(Lean.Json.mkObj [($tag, $obj)])
+    arms := arms.push (← `(Lean.Parser.Term.matchAltExpr| | $(mkCIdent ctor) $args* => $value))
+  elabCommand (← `(private partial def $fn (x : $target) : Lean.Json :=
+    letI : Lean.ToJson $target := ⟨$fn⟩
+    match x with $arms:matchAlt*))
+  elabCommand (← `(instance : Lean.ToJson $target := ⟨$fn⟩))
+
 syntax "declare_rulebook " str (" where "
     (withPosition(&"laws" " := " term))?
     (&"pickAction" " := " ident)?
@@ -870,8 +912,8 @@ elab_rules : command
   if ops.isEmpty then throwError "no actions"
   let views := all.filter (·.tag == ``observer)
   let (file,state) ← liftTermElabM ((schema title.getString ops views).run {})
-  for name in state.deriveNames do
-    emit s!"deriving instance Lean.ToJson for {name}"
+  for (label,t) in state.encoders do
+    emitEncoder t (state.types.getObjValD label)
   emit s!"deriving instance Lean.ToJson for {declared.action}"
   let #[m,r,n] := ops[0]!.result.getAppArgs | throwError "expected outcome"
   let model ← liftTermElabM (render m)

@@ -68,7 +68,7 @@ elab_rules : command
       ensureToJson returned
       ensureToJson announced
       for view in views do
-        ensureToJson view : StateT (Array Name) CommandElabM Unit).run #[]
+        ensureToJson view : StateT (Array Expr) CommandElabM Unit).run #[]
 
     -- How each action reads in a report: its title with its inputs filled in.
     let environment ← getEnv

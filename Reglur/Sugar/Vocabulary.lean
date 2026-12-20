@@ -3,6 +3,7 @@ import Reglur.Definition
 import Reglur.Handle
 import Reglur.OwnName
 import Reglur.Sugar.Registry
+import Reglur.Sugar.Actions
 
 /-!
 # A rulebook's vocabulary, for the tools that write drivers
@@ -45,28 +46,49 @@ def partsOf (type : Expr) : MetaM (Option (Name × Array Expr)) := do
     parts := parts ++ fields
   return some (name, parts)
 
+-- Lean's ordinary deriving handler assumes ToJson α, which does not supply
+-- ToJson (F α). Reuse its JSON body with the fully applied target instead.
+private def concreteEncoder (type : Expr) (name : Name) : CommandElabM Unit := do
+  let (target, fnId, value, body, recursive) ← liftTermElabM do
+    let target ← typeAsWritten type
+    let info ← getConstInfoInduct name
+    let fnName ← mkFreshUserName `encode
+    let value ← mkFreshUserName `item
+    let ctx ← Deriving.mkContext ``ToJson "toJson" name
+    let header : Deriving.Header := ⟨#[], #[], #[value], target⟩
+    let body ← Deriving.FromToJson.mkToJsonBody {ctx with auxFunNames := #[fnName]} header type
+    return (target, mkIdent fnName, mkIdent value, body, info.isRec)
+  if recursive then
+    elabCommand (← `(private partial def $fnId ($value : $target) : Lean.Json :=
+      letI : Lean.ToJson $target := ⟨$fnId⟩
+      $body))
+    elabCommand (← `(instance : Lean.ToJson $target := ⟨$fnId⟩))
+  else
+    elabCommand (← `(instance : Lean.ToJson $target := ⟨fun $value => $body⟩))
+
 /-- Make sure values of this type can be written as JSON, deriving `ToJson`
 for it and for what it is made of where that is missing. -/
-partial def ensureToJson (type : Expr) : StateT (Array Name) CommandElabM Unit := do
+partial def ensureToJson (type : Expr) : StateT (Array Expr) CommandElabM Unit := do
+  let type ← liftTermElabM (whnfR type)
   if ← liftTermElabM (hasToJson type) then return
   -- A list of things, or an optional thing: see to the things first.
-  let inside ← liftTermElabM do
-    let type ← whnfR type
-    type.getAppArgs.filterM fun argument => return (← inferType argument).isSort
-  for argument in inside do
-    ensureToJson argument
   -- During recursive derivation the item instance may still be pending.
   -- Deriving for the container itself would replace arrays and null with constructor tags.
-  let head ← liftTermElabM do pure (← whnfR type).getAppFn
-  if [``List, ``Array, ``Option].any head.isConstOf then return
-  if ← liftTermElabM (hasToJson type) then return
+  if [``List, ``Array, ``Option].any type.getAppFn.isConstOf then
+    ensureToJson type.appArg!
+    return
   let some (name, parts) ← liftTermElabM (partsOf type) | return
-  if (← get).contains name then return
-  modify (·.push name)
+  if (← get).contains type then return
+  modify (·.push type)
   for part in parts do
     ensureToJson part
   unless ← liftTermElabM (hasToJson type) do
-    elabCommand (← `(deriving instance Lean.ToJson for $(mkCIdent name)))
+    -- A first-order wrapper can itself contain a specialized field, e.g.
+    -- Outer α containing Series List α. Encode the whole applied type.
+    if type.isApp && (← getConstInfoInduct name).all.length == 1 then
+      concreteEncoder type name
+    else
+      elabCommand (← `(deriving instance Lean.ToJson for $(mkCIdent name)))
 
 /-! ## Describing the types -/
 
@@ -85,13 +107,24 @@ partial def labelOf (type : Expr) : MetaM String := do
   unless arguments.isEmpty do
     label := label ++ "Of"
     for argument in arguments do
-      unless (← inferType argument).isSort do
+      let kind ← whnfR (← inferType argument)
+      if kind.isForall then
+        let head := (← whnfR argument).getAppFn
+        let some (.inductInfo info) := (← getEnv).find? (head.constName?.getD .anonymous)
+          | throwError "expected a named type constructor in `{type}`"
+        let ordinary ← forallTelescope kind fun params result => do
+          return result.isSort && (← params.allM fun param => return (← inferType param).isSort)
+        unless ordinary && info.numIndices == 0 do
+          throwError "expected an unindexed type constructor taking types in `{type}`"
+      else unless kind.isSort do
         throwError "value parameters are not supported in driver type `{type}`"
       label := label ++ (← labelOf argument)
   return label
 
 partial def describe (type : Expr) : DescribeM Json := do
   let type ← whnfR type
+  if type.isForall then
+    throwError "a driver cannot be told about `{type}`: a function is not driver data"
   match type.getAppFnArgs with
   | (``Nat, #[]) => return Json.str "nat"
   | (``Int, #[]) => return Json.str "int"

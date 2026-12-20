@@ -5,7 +5,7 @@ def label(term):
     if isinstance(term, str):
         return term
     head, *args = term
-    return head + "Of" + "".join(map(label, args))
+    return head + ("Of" + "".join(map(label, args)) if args else "")
 
 
 def specialize(templates, root):
@@ -61,3 +61,20 @@ def routes(a, b):
                            for field, item in [("outward", first), ("home", second), ("alternative", first)]]}
 
     return specialize({"Plan": plan, "Path": path}, ("Plan", a, b))
+
+
+def station():
+    """Only a named constructor has a label. Supply the remaining argument at the field."""
+    def record(visit, **fields):
+        return {"record": [{"name": name, "type": visit(t)} for name, t in fields.items()]}
+
+    def series(visit, constructor, item):
+        return record(visit, readings=(*constructor, item))
+
+    def readings(visit):
+        return record(visit, history=("Series", ("List",), "Nat"),
+                      latest=("Series", ("Option",), "Nat"),
+                      sensor=("Series", ("Tagged", "String"), "Bool"))
+
+    return specialize({"Station": readings, "Series": series,
+                       "Tagged": lambda visit, k, v: record(visit, key=k, value=v)}, ("Station",))

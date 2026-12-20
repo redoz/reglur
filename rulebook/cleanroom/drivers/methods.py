@@ -79,14 +79,14 @@ def native(t, target, *, box=(), shadow=()):
         return f"{builtin('Box')}<{name}>" if value in box else name
     if kind == "handle":
         return native("string", target, shadow=shadow)
+    if kind not in ("list", "option"):
+        raise ValueError(f"unknown type shape: {kind}")
     if kind == "option" and isinstance(value, dict) and "option" in value:
         raise ValueError("adjacent options cannot distinguish absent values")
     inner = native(value, target, box=box if kind == "option" else (), shadow=shadow)
     if kind == "list":
         return f"IReadOnlyList<{inner}>" if cs else f"{builtin('Vec')}<{inner}>"
-    if kind == "option":
-        return f"{inner}?" if cs else f"{builtin('Option')}<{inner}>"
-    raise ValueError(t)
+    return f"{inner}?" if cs else f"{builtin('Option')}<{inner}>"
 
 
 def methods(file, target):

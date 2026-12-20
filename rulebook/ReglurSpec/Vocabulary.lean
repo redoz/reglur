@@ -45,6 +45,17 @@ def specialization (concrete : AppliedType) (label : String) : Prop :=
   label = concrete.head ++
     (if concrete.arguments.isEmpty then "" else "Of" ++ String.join concrete.arguments)
 
+structure ConstructorArgument where
+  constructor : AppliedType
+  remaining : Nat
+  supplied : List String
+
+@[rule "Complete a named type constructor at the field that uses it. Keep the arguments it already has."]
+def completeConstructor (input : ConstructorArgument) (field : AppliedType) : Prop :=
+  input.supplied.length = input.remaining ∧
+  field.head = input.constructor.head ∧
+  field.arguments = input.constructor.arguments ++ input.supplied
+
 private def canBuild (known : List String) (definition : Json) : Bool :=
   let possible := fun (fields : List Json) => fields.all fun field =>
     (text (field.getObjValD "type") "ref").all known.contains
@@ -69,13 +80,21 @@ def finiteValues (file : Json) : Prop :=
 
 run_meta do
   addDocStringCore ``specialization ("Expand reducible aliases. Use the unqualified Lean name. For a type with arguments add Of once, then concatenate the recursively formed labels without separators. Use Nat, String, List, Array and Option in labels even when the JSON shape is a number, text, an array or null. A label is opaque to a driver generator. Do not split it at Of or emit a generic native type.\n\n" ++
-    "Substitute the concrete types for the constructor parameters before reading the fields. Parameters are not fields. Include one definition for each distinct named type reached through fields or the interface. Reuse its reference even while describing it. Reject distinct types that get the same label. Derive a missing JSON encoder once per Lean declaration, retaining the usual container encodings.\n\n" ++
+    "Substitute the concrete types for the constructor parameters before reading the fields. Parameters are not fields. Include one definition for each distinct named type reached through fields or the interface. Reuse its reference even while describing it. Supply missing JSON encoders for the concrete types, retaining the usual container encodings.\n\n" ++
     "Routes: PlanOfNatOptionOfString has two fields of PathOfNat and one of PathOfOptionOfString. Each via.rest refers to its own specialization. In Rust construct a leg with PathOfNat::Via { point: 2, rest: Box::new(PathOfNat::Stop) }. The corresponding C# value is new PathOfNat.Via(2, new PathOfNat.Stop()). Both encode as {\"via\":{\"point\":2,\"rest\":\"stop\"}}. No type argument or box travels in JSON.\n\n```lean\n" ++
     (include_str "../cleanroom/drivers/Routes.lean").trimAscii.toString ++ "\n```\n\n" ++
     "C#:\n\n```csharp\n" ++ (include_str "../cleanroom/drivers/Routes.cs").trimAscii.toString ++
     "\n```\n\nRust:\n\n```rust\n" ++ (include_str "../cleanroom/drivers/Routes.rs").trimAscii.toString ++ "\n```\n\n" ++
-    "Support ordinary type parameters, not indexed inductives or value parameters. Reject these at declare_rulebook before deriving encoders or expanding fields. Tower has a ground case, but following above would require a new index at every step.\n\n```lean\n" ++
+    "Support types and named type constructors as parameters. Reject indexed inductives and value parameters at declare_rulebook before deriving encoders or expanding fields. Tower has a ground case, but following above would require a new index at every step.\n\n```lean\n" ++
     (include_str "../cleanroom/drivers/Tower.lean").trimAscii.toString ++ "\n```")
+  addDocStringCore ``completeConstructor ("A parameter such as F : Type → Type takes a type constructor, not a value or a callback. After expanding reducible aliases, accept List, Array, Option or a named unindexed record or choice with one or more type arguments still to supply. Each remaining input must be a type. Keep a partial constructor's existing arguments in its label. Do not list the partial constructor under types. Only completed types used on the boundary need definitions.\n\n" ++
+    "Readings: Series (Tagged String) Bool is SeriesOfTaggedOfStringBool. Its readings field is Tagged String Bool, a reference to TaggedOfStringBool. Series List Nat instead has an array of numbers and Series Option Nat has a nullable number. The field key readings is required in all three. No parameter, constructor name or type argument is sent with the value. The same rules apply to cases and recursive fields.\n\n" ++
+    "As for other action inputs, provide Lean's equality, display and default instances where needed. For a field of type F α the corresponding assumption must concern F α, not just α. Supply missing JSON encoders after substitution, including for enclosing types. For example, if Outer α contains Series List α, Outer Nat must encode that field as a record containing an array of numbers. A driver reads ordinary vocabulary version 1. Reject an unknown reference or a type expression for applying a constructor in a vocabulary.\n\n```lean\n" ++
+    (include_str "../cleanroom/drivers/Readings.lean").trimAscii.toString ++
+    "\n```\n\nC#:\n\n```csharp\n" ++ (include_str "../cleanroom/drivers/Readings.cs").trimAscii.toString ++
+    "\n```\n\nRust:\n\n```rust\n" ++ (include_str "../cleanroom/drivers/Readings.rs").trimAscii.toString ++ "\n```\n\n" ++
+    "Reject anonymous functions, including an alias that expands to a lambda, even when applying one would produce a supported field. There is no constructor label to publish. Reject functions as data, and recheck all field requirements after substitution. In particular Series Option (Option Nat) has adjacent options. Transform fails at declare_rulebook.\n\n```lean\n" ++
+    (include_str "../cleanroom/drivers/Transform.lean").trimAscii.toString ++ "\n```")
   addDocStringCore ``finiteValues ("At declare_rulebook and when reading a vocabulary check all definitions, even unused ones. Start with no known named values. A record needs all its fields. A choice needs one case with all its fields. An empty record and a fieldless case qualify immediately. Primitive values, handles, empty lists and absent options suffice without following any references inside them. A direct reference needs a value already known. Repeat until no new type qualifies. Reject remaining types except explicitly empty choices. Definition order does not matter.\n\n" ++
     "An empty choice is legal but supplies no value. For example, an optional Never can be absent, but a required Never cannot complete a record or end a recursion.\n\n" ++
     "A Rust box solves a storage problem only. It cannot end a chain. Endless is invalid even though the action sends no notices. Use Silent for no notices: it produces announced:null and no named definition.\n\n```lean\n" ++
