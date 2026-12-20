@@ -870,15 +870,9 @@ private def canEncode (t : Expr) : CommandElabM Bool :=
 
 -- Generate a match from the completed schema. No generic ToJson constraint
 -- on α alone can encode an abstract F α.
-private def emitEncoder (t : Expr) (entry : Json) : CommandElabM Unit := do
+private def encoderBody (t : Expr) (entry : Json) (value : Ident) : CommandElabM Term := do
   let some name := t.getAppFn.constName? | throwError "expected named type"
-  if ← canEncode t then return
   let info ← getConstInfoInduct name
-  if !t.isApp || info.all.length > 1 then
-    emit s!"deriving instance Lean.ToJson for {name}"
-    return
-  let target ← liftTermElabM (PrettyPrinter.delab t)
-  let fn := mkIdent (← liftCoreM (mkFreshUserName `writeValue))
   let mut arms := #[]
   for ctor in info.ctors, i in [:info.ctors.length] do
     let record := (entry.getObjVal? "record").isOk
@@ -896,24 +890,52 @@ private def emitEncoder (t : Expr) (entry : Json) : CommandElabM Unit := do
     let value ← if record then pure obj else if args.isEmpty then `(Lean.Json.str $tag)
       else `(Lean.Json.mkObj [($tag, $obj)])
     arms := arms.push (← `(Lean.Parser.Term.matchAltExpr| | $(mkCIdent ctor) $args* => $value))
-  elabCommand (← `(private partial def $fn (x : $target) : Lean.Json :=
-    letI : Lean.ToJson $target := ⟨$fn⟩
-    match x with $arms:matchAlt*))
-  elabCommand (← `(instance : Lean.ToJson $target := ⟨$fn⟩))
+  `(match ($value:ident) with $arms:matchAlt*)
+
+private def emitEncoders (state : Schema) (types : Array (String × Expr)) : CommandElabM Unit := do
+  let writers ← types.mapM fun (label,t) => do
+    let target ← liftTermElabM (PrettyPrinter.delab t)
+    let fn := mkIdent (← liftCoreM (mkFreshUserName `writeValue))
+    return (label,t,target,fn)
+  let defs ← writers.mapM fun (label,t,target,fn) => do
+    let x := mkIdent (← liftCoreM (mkFreshUserName `item))
+    let mut body ← encoderBody t (state.types.getObjValD label) x
+    for (_,_,ty,writer) in writers do
+      body ← `(letI : Lean.ToJson $ty := ⟨$writer⟩; $body)
+    `(private partial def $fn ($x : $target) : Lean.Json := $body)
+  elabCommand (← `(mutual
+    $defs:command*
+  end))
+  for (_,_,target,fn) in writers do
+    elabCommand (← `(instance : Lean.ToJson $target := ⟨$fn⟩))
 
 -- Validate the entire schema, but stop deriving at a supplied encoder.
-private partial def provideEncoder (state : Schema) (t : Expr) (stack : List String := []) :
-    CommandElabM Unit := do
+private partial def provideEncoder (state : Schema) (t : Expr) : CommandElabM Unit := do
   if ← canEncode t then return
   let t ← liftTermElabM (whnfR t)
-  if [``Array, ``List, ``Option].any t.getAppFn.isConstOf then
-    provideEncoder state t.appArg! stack
-    return
-  let label ← liftTermElabM (typeLabel t)
-  if stack.contains label then return
-  let some parts := state.dependencies.lookup label | throwError "no JSON encoder for {t}"
-  for part in parts do provideEncoder state part (label :: stack)
-  emitEncoder t (state.types.getObjValD label)
+  let family := (← getConstInfoInduct t.getAppFn.constName!).all
+  let mut pending := [t]
+  let mut members : Array (String × Expr) := #[]
+  while let current :: rest := pending do
+    pending := rest
+    if ← canEncode current then continue
+    let current ← liftTermElabM (whnfR current)
+    if [``Array, ``List, ``Option].any current.getAppFn.isConstOf then
+      pending := current.appArg! :: pending
+    else if family.contains current.getAppFn.constName! then
+      let label ← liftTermElabM (typeLabel current)
+      if members.any (fun pair => pair.1 == label) then continue
+      let some parts := state.dependencies.lookup label | throwError "no JSON encoder for {current}"
+      members := members.push (label,current)
+      pending := parts.toList ++ pending
+    else
+      provideEncoder state current
+  let missing ← members.filterM fun (_,ty) => return !(← canEncode ty)
+  if missing.isEmpty then return
+  if family.length == 1 && !t.isApp then
+    emit s!"deriving instance Lean.ToJson for {t.getAppFn.constName!}"
+  else
+    emitEncoders state missing
 
 syntax "declare_rulebook " str (" where "
     (withPosition(&"laws" " := " term))?

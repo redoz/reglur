@@ -48,8 +48,9 @@ def partsOf (type : Expr) : MetaM (Option (Name × Array Expr)) := do
 
 -- Lean's ordinary deriving handler assumes ToJson α, which does not supply
 -- ToJson (F α). Reuse its JSON body with the fully applied target instead.
-private def concreteEncoder (type : Expr) (name : Name) : CommandElabM Unit := do
-  let (target, fnId, value, body, recursive) ← liftTermElabM do
+private def concreteEncoders (types : Array Expr) : CommandElabM Unit := do
+  let members ← liftTermElabM <| types.mapM fun type => do
+    let name := type.getAppFn.constName!
     let target ← typeAsWritten type
     let info ← getConstInfoInduct name
     let fnName ← mkFreshUserName `encode
@@ -58,35 +59,53 @@ private def concreteEncoder (type : Expr) (name : Name) : CommandElabM Unit := d
     let header : Deriving.Header := ⟨#[], #[], #[value], target⟩
     let body ← Deriving.FromToJson.mkToJsonBody {ctx with auxFunNames := #[fnName]} header type
     return (target, mkIdent fnName, mkIdent value, body, info.isRec)
-  if recursive then
-    elabCommand (← `(private partial def $fnId ($value : $target) : Lean.Json :=
-      letI : Lean.ToJson $target := ⟨$fnId⟩
-      $body))
-    elabCommand (← `(instance : Lean.ToJson $target := ⟨$fnId⟩))
-  else
+  if let #[(target, _, value, body, false)] := members then
     elabCommand (← `(instance : Lean.ToJson $target := ⟨fun $value => $body⟩))
+    return
+  let functions ← members.mapM fun (target, fnId, value, body, _) => do
+    let mut rhs := body
+    for (other, encoder, _, _, _) in members do
+      rhs ← `(letI : Lean.ToJson $other := ⟨$encoder⟩; $rhs)
+    `(private partial def $fnId ($value : $target) : Lean.Json := $rhs)
+  elabCommand (← `(mutual
+    $functions:command*
+  end))
+  for (target, fnId, _, _, _) in members do
+    elabCommand (← `(instance : Lean.ToJson $target := ⟨$fnId⟩))
 
 /-- Make sure values of this type can be written as JSON, deriving `ToJson`
 for it and for what it is made of where that is missing. -/
-partial def ensureToJson (type : Expr) : StateT (Array Expr) CommandElabM Unit := do
+partial def ensureToJson (type : Expr) (pending : List Name := []) :
+    StateT (Array Expr) CommandElabM Unit := do
   let type ← liftTermElabM (whnfR type)
   if ← liftTermElabM (hasToJson type) then return
   -- A list of things, or an optional thing: see to the things first.
   -- During recursive derivation the item instance may still be pending.
   -- Deriving for the container itself would replace arrays and null with constructor tags.
   if [``List, ``Array, ``Option].any type.getAppFn.isConstOf then
-    ensureToJson type.appArg!
+    ensureToJson type.appArg! pending
     return
   let some (name, parts) ← liftTermElabM (partsOf type) | return
   if (← get).contains type then return
+  let start := (← get).size
   modify (·.push type)
+  let family := (← getConstInfoInduct name).all
   for part in parts do
-    ensureToJson part
+    ensureToJson part family
+  -- The first member reached owns the group. Deriving for the declaration
+  -- as a whole would also derive unreachable or already supplied siblings.
+  if pending.contains name then return
+  if family.length > 1 then
+    let discovered := (← get).extract start (← get).size
+    let needed ← liftTermElabM <| discovered.filterM fun t => do
+      return family.contains t.getAppFn.constName! && !(← hasToJson t)
+    unless needed.isEmpty do concreteEncoders needed
+    return
   unless ← liftTermElabM (hasToJson type) do
     -- A first-order wrapper can itself contain a specialized field, e.g.
     -- Outer α containing Series List α. Encode the whole applied type.
-    if type.isApp && (← getConstInfoInduct name).all.length == 1 then
-      concreteEncoder type name
+    if type.isApp then
+      concreteEncoders #[type]
     else
       elabCommand (← `(deriving instance Lean.ToJson for $(mkCIdent name)))
 

@@ -165,6 +165,24 @@ def needsBox (field : FieldLayout) : Bool :=
 def recursiveLayout (field : FieldLayout) (boxed : Bool) : Prop :=
   boxed = needsBox field
 
+structure TypeReferences where
+  roots : List String
+  fields : List (String × String)
+
+def reachableTypes (graph : TypeReferences) : List String := Id.run do
+  let mut names := graph.roots.eraseDups
+  for _ in graph.fields do
+    let before := names.length
+    for (owner, child) in graph.fields do
+      if names.contains owner && !names.contains child then names := child :: names
+    if names.length == before then break
+  return names
+
+@[rule "Include exactly the concrete named types reachable from the interface, even when several types are declared together."]
+def mutualTypes (graph : TypeReferences) (definitions : List String) : Prop :=
+  let names := reachableTypes graph
+  definitions.Nodup ∧ definitions.length = names.length ∧ definitions.all names.contains
+
 @[rule "A present optional value must be distinguishable from absence. Reject directly nested options."]
 def optionalItem (item : Json) (accepted : Bool) : Prop :=
   accepted = distinctFromNull item
@@ -173,6 +191,14 @@ def optionalItem (item : Json) (accepted : Bool) : Prop :=
 #guard shape .null (Json.mkObj [("option", Json.mkObj [("list", Json.mkObj [("option", .str "nat")])])])
 
 run_meta do
+  addDocStringCore ``mutualTypes ("Start from action and fixture inputs, responses, notices and observer views. Follow fields of every case or record, including through lists, arrays and options. Count only named definitions, not the containers. A mutual block does not make all its members reachable. Ignore unreachable siblings, even ones with unsupported fields. Validate every reachable field, including ones behind an existing encoder.\n\n" ++
+    "Keep each specialization separate. Close a cycle with a reference to the same concrete type. Supply the missing encoders together so each can use the others. Use completed fields even for a parameter such as F : Type → Type. Preserve a supplied encoder for a member when encoding it inside another member. Do not generate a replacement or require an encoder for an unrelated sibling.\n\n" ++
+    "Journeys needs RouteOfString and LegOfString. A finish ends the route. A pause refers back to a route. A travel contains a leg whose via contains another route. Write the actual nested values, with no block name, reference marker or box in JSON. Rust boxes all three inline links. Replacing next with a list breaks the cycle through Leg: neither link on that path needs a box. The pause still does.\n\n```lean\n" ++
+    (include_str "../cleanroom/drivers/Journeys.lean").trimAscii.toString ++
+    "\n```\n\nC#:\n\n```csharp\n" ++ (include_str "../cleanroom/drivers/Journeys.cs").trimAscii.toString ++
+    "\n```\n\nRust:\n\n```rust\n" ++ (include_str "../cleanroom/drivers/Journeys.rs").trimAscii.toString ++
+    "\n```\n\nLoop has no finite route or leg. Reject it at declare_rulebook and reject the equivalent vocabulary in either generator. An optional next would let the last leg finish with null. A cycle through required fields alone cannot finish unless some case offers a way out.\n\n```lean\n" ++
+    (include_str "../cleanroom/drivers/Loop.lean").trimAscii.toString ++ "\n```")
   addDocStringCore ``recursiveLayout ("Describe a named type once, even when it refers back to itself. For every record field and every case field, follow references directly or through an option. Stop at a list. If the referenced type can reach the owner by this route, including zero steps, use Box<T> in Rust. Apply this to every link on a cycle, including cycles between different types. Put the box inside Option. Do not box top-level arguments, results or list elements. A box changes neither the vocabulary nor JSON. A recursive type is not Copy.\n\n" ++
     "Orchard: a cutting stores its parent as Plant in C# and Box<Plant> in Rust. Construct a Rust parent with Box::new(Plant::Seed). Decode a finite value to its full depth; a repeated type name is not an end marker. Reject a missing or invalid parent just as at the root.\n\n```lean\n" ++
     (include_str "../cleanroom/drivers/Orchard.lean").trimAscii.toString ++

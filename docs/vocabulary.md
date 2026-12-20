@@ -115,6 +115,11 @@ Every record and every choice with cases must admit a finite value.
 An empty list, an absent option or a case with no fields can end recursion.
 An explicitly empty choice supplies no value, even though it may be named.
 
+In a Lean `mutual` block, include only the concrete types reached from the
+interface. A route can contain a leg that refers back to a route. Each type
+has its own entry; the JSON contains the nested values down to the last leg.
+See Journeys and Loop in [Generating a driver](../rulebook/reglur.html#chapter-ReglurSpec.Protocol.Vocabulary).
+
 A handle is a name only the SUT can choose, and the text in the file is the
 kind of thing it names. The rules count handles 1, 2, 3. The runner pairs each
 with the SUT's name the first time the SUT shows one, and translates both ways
