@@ -227,6 +227,11 @@ private def transition (env : Environment) (before after body : Expr) : Option C
     if let some (mem, check) := implication rest then
       if memberOf mem (mkBVar 0) == some before && memberOf check (mkBVar 0) == some after then
         return [⟨"", ["Every entry in the original list must also occur in the new list."], []⟩]
+      if let some old := memberOf mem (mkBVar 0) then
+        let field ← fieldOf env before old
+        guard (memberOf check (mkBVar 0) == some (mkApp old.appFn! after))
+        let label := words field
+        return [⟨"", [s!"Every entry in the original {label} list must also occur in the new {label} list."], []⟩]
   if let some fields := preservedFields env before after body then
     return [⟨"For each original entry",
       [s!"The new list must contain an entry with the same {fields}."], []⟩]

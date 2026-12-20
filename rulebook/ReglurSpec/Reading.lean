@@ -1,4 +1,5 @@
 import ReglurSpec.Validation
+import Fixtures.Garden
 
 namespace ReglurSpec.Publication
 
@@ -29,6 +30,33 @@ structure Contents where
 def destination (scope : Contents) (target : Option String) : Prop :=
   target = scope.ancestors.find? scope.available.contains
 
+structure Visibility where
+  selected : List String
+  whole : Bool
+  owner : Option String
+  provedOwners : List String
+
+/-- In a chapter include that chapter and every descendant. Show a check under its source requirement. Show an example under its own chapter, not every chapter it illustrates. For a proof also include the chapters of the requirements it proves. Show shared items only in the whole book. -/
+@[rule "Include a proof in its own chapter and wherever the reader can see a requirement it proves"]
+def visible (scope : Visibility) (included : Bool) : Prop :=
+  included = (scope.whole || scope.owner.any scope.selected.contains ||
+    scope.provedOwners.any scope.selected.contains)
+
+/-- The HTML fragment for a chapter is #chapter- followed by the URL-encoded qualified name. Append / and the section or item code for a destination there. In the whole book use #whole or just # and the code. Within a chapter, stay there if the destination is visible; otherwise select its first owning chapter in contents order or the whole book. -/
+@[rule "Keep the current chapter when following a visible evidence link"]
+def follow (input : Option String × Bool × List String) (destination : Option String) : Prop :=
+  destination = if input.1.isNone || input.2.1 then input.1 else input.2.2.head?
+
+/-- Read the JSON object in the script element with id book. Each catalog item has a qualified id and kind. Declarations have name, description and chapter (null for shared). Group rules and laws by chapter, shared first, then parent before children with siblings in Lean name order. Within a chapter use Lean NameMap iteration order for rules, then separately for invariants and transitions. Keep action, scenario and proof declaration order; keep check selection order. Index checks and checkSources together, and pair the nth example with the nth scenario, never by title. -/
+@[rule "Link every selected check to its source declaration by position, including when titles repeat"]
+def checkIndex (input : List String × List (Option String)) (pairs : List (String × Option String)) : Prop :=
+  input.1.length = input.2.length ∧ pairs = input.1.zip input.2
+
+/-- Pretty-print the elaborated function for a requirement and the theorem type for a proof in the book namespace, at width 88. In refs pair the end of each printed reference with its qualified declaration name. Count UTF-16 code units from zero, including line breaks. Store a referenced helper definition once, following its printed references transitively. -/
+@[rule "Measure each reference at the end of the printed term in browser coordinates"]
+def referenceEnd (throughTerm : String) (offset : Nat) : Prop :=
+  offset = Lean.String.utf16Length throughTerm
+
 /-- Show one initial marker and a shared end marker for the terminal states. On narrow screens and for complex graphs use the table. Mark starting and final states there and link each illustrated change to the first example step showing it. -/
 @[rule "Preserve the declared transitions in order. Drawing a shared end marker must not add a transition."]
 def transitions (declared rows : List (String × String)) : Prop :=
@@ -45,6 +73,21 @@ structure Translation where
 @[rule "If any obligation cannot be expressed, show Lean directly. Never publish only the understood part."]
 def complete (statement : Translation) (reading : Option (List String)) : Prop :=
   reading = statement.recognised.mapM id
+
+/-- For a transition of the form ∀ x ∈ before.plots, x ∈ after.plots, require the same List field on both sides. A reversed implication is not preservation. This permits additions, reordering and duplicates. It says nothing about the identity or uniqueness of individual entries. -/
+@[rule "Describe forward membership as inclusion, never as equality of the two lists"]
+def inclusion (field : String) (sentence : String) : Prop :=
+  sentence = s!"Every entry in the original {field} list must also occur in the new {field} list."
+
+#guard Id.run do
+  let .ok catalog := (Lean.Json.parse Garden.rulebook.catalog).bind Lean.Json.getArr? | return false
+  let lookup := fun (id : Lean.Name) => catalog.find? (·.getObjValD "id" == .str id.toString)
+  let some kept := lookup ``Garden.Beds.History.kept | return false
+  let some reverse := lookup ``Garden.Beds.History.reverseDirection | return false
+  let .ok [clause] := kept.getObjValAs? (List Lean.Json) "reading" | return false
+  let .ok [text] := clause.getObjValAs? (List String) "requirements" | return false
+  letI : Decidable (inclusion "plots" text) := by unfold inclusion; infer_instance
+  return decide (inclusion "plots" text) && reverse.getObjValD "reading" == .null
 
 structure Branch where
   condition : Bool

@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Reading edition</title>
+<style>
+body{margin:0 auto;max-width:68rem;display:grid;grid-template-columns:16rem minmax(0,1fr);color:#182d25;background:#fafbf8;font:16px/1.6 Georgia,serif}
+nav,article{padding:2rem}nav{background:#e8f0e9;position:sticky;top:0;align-self:start}article{background:white}
+a{color:#245e4b;text-decoration-thickness:1px;text-underline-offset:.2em}
+nav a{display:block;text-decoration:none;padding:.25rem 0}nav a[aria-current]{text-decoration:underline}
+.wider{color:#66766d}.serial{white-space:nowrap;display:inline-block;width:3em;font:13px monospace;color:#576f61}
+section{border-top:1px solid #b5c8bb;margin:2rem 0}summary{cursor:pointer;padding:.4rem 0}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#eff5f0;padding:1rem}
+details[open]{margin-bottom:1rem}details>div{margin-left:2.5rem}td{padding:3px 1em 3px 0}
+:target{animation:mark 1.5s}@keyframes mark{from{background:#dcf4df}}
+@media(max-width:700px){body{display:block}nav{position:static}nav,article{padding:1rem}}
+</style>
+<nav></nav><article></article>
+<script type="application/json" id="book"><!--DATA--></script>
+<script>
+const book=JSON.parse(document.getElementById('book').textContent);
+document.title=book.name;
+const nav=document.querySelector('nav'),article=document.querySelector('article');
+function node(parent,tag,text='',attrs={}){
+  const el=document.createElement(tag);
+  el.textContent=text;
+  for(const [k,v] of Object.entries(attrs)) el.setAttribute(k,v);
+  parent.append(el);
+  return el;
+}
+const walk=id=>book.chapters.filter(c=>c.parent===id).flatMap(c=>[c,...walk(c.id)]);
+const chapters=walk(null), owners=[null,...chapters.map(c=>c.id)];
+const byId=new Map(book.catalog.map(c=>[c.id,c]));
+const kind=k=>book.catalog.filter(x=>x.kind===k);
+const grouped=xs=>owners.flatMap(id=>xs.filter(x=>x.chapter===id));
+const checks=book.checks.map((title,i)=>{
+  const id=book.checkSources[i];
+  return {title,kind:'check',chapter:byId.get(id)?.chapter,targets:id?[id]:[]};
+});
+const groups=[
+  ['domain','Domain model','',kind('entity')],
+  ['rules','Actions & rules','A',grouped(kind('action'))],
+  ['rules','Actions & rules','R',grouped(kind('rule'))],
+  ['laws','Laws','L',grouped([...kind('invariant'),...kind('transition')])],
+  ['examples','Examples','E',kind('scenario')],
+  ['checks','Checks','C',checks],
+  ['proofs','Proofs','P',kind('proof')]
+];
+const parts=[],sections=new Map();
+for(const [id,title,prefix,items] of groups) items.forEach((item,i)=>{
+  item.code=prefix?prefix+String(i+1).padStart(2,'0'):item.id;
+  item.owners=[item.chapter];
+  if(item.kind==='proof') item.owners.push(...item.targets.map(t=>byId.get(t)?.chapter));
+  if(item.kind==='scenario') item.example=book.examples[i];
+  item.section=id;
+  if(!sections.has(id)) sections.set(id,{title});
+  parts.push(item);
+});
+node(article,'h1',book.name);
+const heading=node(article,'header');
+const anchors=[];
+function lean(parent,item,path=[]){
+  node(parent,'pre',item.statement);
+  for(const id of new Set(item.refs.map(r=>r[1]))){
+    const def=byId.get(id);
+    if(def?.kind!=='definition'||path.includes(id)) continue;
+    const box=node(parent,'details');
+    node(box,'summary',id);
+    lean(box,def,[...path,id]);
+  }
+}
+function render(parent,x){
+  const entry=node(parent,'details','',{id:x.code});
+  x.el=entry;
+  const summary=node(entry,'summary');
+  if(x.kind!=='entity') node(summary,'span',x.code,{class:'serial'});
+  node(summary,'span',x.template||x.title||x.name);
+  const body=node(entry,'div');
+  if(x.description) node(body,'p',x.description);
+  if(x.fields) for(const f of x.fields) node(body,'p',f.name+': '+f.type+(x.key===f.name?' (key)':''));
+  for(const c of x.reading||[]){
+    if(c.when) node(body,'p',c.when);
+    c.requirements.forEach(t=>node(body,'p',t));
+    if(c.decisions.length){
+      const table=node(body,'table');
+      for(const row of c.decisions){
+        const tr=node(table,'tr');
+        node(tr,'td',row.condition);node(tr,'td',row.response);
+      }
+    }
+  }
+  if(x.statement){
+    const block=x.reading?node(body,'details'):body;
+    if(x.reading) node(block,'summary','View Lean');
+    lean(block,x);
+  }
+  for(const step of x.example?.steps||[]){
+    const row=node(body,'details');
+    node(row,'summary',step.text);
+    node(row,'pre',JSON.stringify(step,null,2));
+  }
+  for(const other of parts){
+    if(!(other.id&&x.targets?.includes(other.id))&&!(x.id&&other.targets?.includes(x.id))) continue;
+    const link=node(body,'a',other.code+' '+other.title);
+    node(body,'br');
+    anchors.push([link,other]);
+  }
+}
+for(const [id,section] of sections){
+  section.link=node(nav,'a',section.title);
+  section.el=node(article,'section','',{id});
+  node(section.el,'h2',section.title);
+  const items=parts.filter(x=>x.section===id);
+  if(id==='rules'||id==='laws'){
+    for(const owner of owners){
+      const members=items.filter(x=>x.chapter===owner);
+      if(!members.length) continue;
+      if(owner) members[0].heading=node(section.el,'h3',chapters.find(c=>c.id===owner).title);
+      for(const member of members) render(section.el,member);
+    }
+  }else items.forEach(x=>render(section.el,x));
+}
+const chapterHash=id=>'chapter-'+encodeURIComponent(id);
+const inScope=(id,x)=>!id||x.owners.some(o=>o===id||o?.startsWith(id+'.'));
+const available=chapters.filter(c=>parts.some(x=>inScope(c.id,x)));
+if(available.length){
+  const toc=node(nav,'div','',{class:'chapters'});
+  node(toc,'h3','Chapters');
+  node(toc,'a','Whole book',{href:'#whole'});
+  for(const c of available){
+    const a=node(toc,'a',c.title,{href:'#'+chapterHash(c.id)});
+    if(c.parent) a.style.paddingLeft='1em';
+  }
+}
+function show(){
+  const [page,fragment]=location.hash.slice(1).split('/');
+  const current=available.find(c=>chapterHash(c.id)===page);
+  const id=current?.id;
+  const href=(owner,target)=>'#'+(owner?chapterHash(owner)+'/':'')+target;
+  heading.replaceChildren();
+  if(current){node(heading,'h2',current.title);node(heading,'p',current.description)}
+  for(const x of parts){
+    x.el.hidden=!inScope(id,x);
+    if(x.heading) x.heading.hidden=x.el.hidden;
+  }
+  for(const [key,s] of sections){
+    let dest=current;
+    while(dest&&!parts.some(x=>x.section===key&&inScope(dest.id,x))) dest=chapters.find(c=>c.id===dest.parent);
+    s.el.hidden=dest!==current;
+    s.link.classList.toggle('wider',s.el.hidden);
+    s.link.href=href(dest?.id,key);
+  }
+  for(const [link,item] of anchors){
+    const dest=inScope(id,item)?id:available.find(c=>item.owners.includes(c.id))?.id;
+    link.href=href(dest,item.code);
+  }
+  for(const a of nav.querySelectorAll('.chapters a')){
+    if(a.hash==='#'+(id?chapterHash(id):'whole')) a.setAttribute('aria-current','page');
+    else a.removeAttribute('aria-current');
+  }
+  const target=document.getElementById(fragment||page);
+  if(target?.matches('details')) target.open=true;
+  if(target) target.scrollIntoView(); else scrollTo(0,0);
+}
+addEventListener('hashchange',show);
+show();
+</script>
+</html>

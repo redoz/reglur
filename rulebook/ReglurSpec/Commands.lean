@@ -1,4 +1,5 @@
 import ReglurSpec.Behaviour
+import Fixtures.Reservoir
 
 namespace ReglurSpec.Commands
 
@@ -65,6 +66,62 @@ def exitStatus (results : Results) (code : Nat) : Prop :=
 @[rule "Report only the first broken law in each script, in step order and then selection order. Skip inapplicable checks."]
 def firstBroken (steps : List (List (String × Option Bool))) (broken : Option String) : Prop :=
   broken = (steps.flatten.find? fun check => check.2 == some false).map Prod.fst
+
+inductive LawFinding where
+  | continueChecking | broken | interrupted
+deriving DecidableEq
+
+/-- In laws_for% the title is the observer display name, a colon and space, then the law title. Match --only against this entire text. Start each script with the initial model's observations. Thereafter use the actual sightings from the immediately preceding report, including setup. A group has one before and one after. An invariant needs only the new view. A transition needs both. Decode each required view with FromJson. A quick step can omit a slow view from the protocol but cannot excuse a law requiring it. -/
+@[rule "An unreadable required observation interrupts the script. Only a readable violation breaks a law."]
+def finding (answer : Except String (Option Bool)) (result : LawFinding) : Prop :=
+  result = match answer with
+    | .error _ => .interrupted
+    | .ok (some false) => .broken
+    | .ok _ => .continueChecking
+
+@[rule "In the reservoir, check capacity first, then water loss, then the amount added"]
+def gauge (levels : Option Nat × Option Nat) (results : List LawFinding) : Prop :=
+  let capacity := match levels.2 with
+    | none => LawFinding.interrupted
+    | some n => if n ≤ 20 then .continueChecking else .broken
+  results = capacity :: match levels with
+    | (some old, some new) =>
+      [if new < old then .broken else .continueChecking,
+       if new > old + 10 then .broken else .continueChecking]
+    | _ => [.interrupted, .interrupted]
+
+run_meta do
+  Lean.addDocStringCore ``gauge ("Start with 5 litres. If the gauge reads 12 then 11, both readings are within capacity, but the second pour lost water. Compare 11 with the observed 12, not the predicted 7. A first reading of 25 breaks two laws. Report only capacity unless the reader selected a different set of checks.\n\n```lean\n" ++
+    (include_str "../Fixtures/Reservoir.lean").trimAscii.toString ++ "\n```")
+
+private def gaugeChecks (levels : Option Nat × Option Nat) : Bool := Id.run do
+  let views := fun (n : Option Nat) => n.toList.map fun litres =>
+    (Reservoir.gauge.name, Lean.toJson (Reservoir.Level.mk litres))
+  let seen : Reglur.Seen := {
+    action := none, returned := .null, announced := .null,
+    before := views levels.1, after := views levels.2}
+  let results := Reservoir.rulebook.laws.map fun law =>
+    let answer := law.check seen
+    [LawFinding.continueChecking, .broken, .interrupted].find? fun result =>
+      letI : Decidable (finding answer result) := by unfold finding; infer_instance
+      decide (finding answer result)
+  let some all := results.mapM id | return false
+  letI : Decidable (gauge levels all) := by unfold gauge; infer_instance
+  return decide (gauge levels all)
+
+#guard Id.run do
+  let levels := none :: (List.range 26).map some
+  return levels.all fun a => levels.all fun b => gaugeChecks (a,b)
+
+structure LawRun where
+  kept : List Nat
+  brokenAt : List Nat
+  interrupted : Nat
+
+/-- Start written scripts then generated scripts with the same six-character prefix followed by -L and the one-based unpadded position. Use a fresh step budget for start and each step. An invalid reply, failed setup comparison or unreadable law input cuts the script short. Discard its driver, greeting a replacement only if more scripts remain. A broken law ends the script but keeps the driver. Stop after three interruptions in total, even if other scripts completed between them. A broken law takes precedence over interruptions in the exit status. -/
+@[rule "Count all steps of completed law checks through the first violation. Count no steps from interrupted scripts."]
+def lawSteps (results : LawRun) (count : Nat) : Prop :=
+  count = results.kept.sum + results.brokenAt.sum
 
 inductive VocabularyFile where
   | unavailable | invalid | different | current

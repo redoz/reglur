@@ -1,4 +1,6 @@
 import ReglurSpec.Behaviour
+import Fixtures.Signal
+import Fixtures.Turnstile
 
 namespace ReglurSpec.Exploration
 open Reglur
@@ -11,7 +13,7 @@ structure SeededDraw where
 def initialise (seed state : Nat) : Prop :=
   state = ((seed + 1) * 11400714819323198485) % (2^64)
 
-/-- Below n consumes one draw. Chance p compares a draw below 100 with p. Choose from a nonempty list by zero-based index. For weighted choices use a draw below the total weight and the first cumulative weight strictly above the draw. Continue the same stream inside the chosen generator. -/
+/-- A picker has type Model → Reglur.Gen Action. Use ordinary Lean do notation. Gen.below n consumes one draw. Gen.chance p tests whether a draw below 100 is strictly less than p. Gen.oneOf takes a nonempty list and draws a zero-based index. Gen.weighted takes a list of (Nat × Gen α) with positive total weight. Draw below that total and select the first cumulative weight strictly above the draw. Continue the same stream inside only that generator. -/
 @[rule "Advance once per draw and reduce the high 32 bits modulo the requested limit"]
 def draw (input : SeededDraw) (result : Nat × Nat) : Prop :=
   result.2 = (input.state * 6364136223846793005 + 1442695040888963407) % (2^64) ∧
@@ -30,12 +32,22 @@ structure Generation where
   longest : Nat
   seed : Nat
 
-/-- Without pickAction there are no random scripts. Otherwise use seeds 0 through randomScenarios − 1 and titles “random 0”, “random 1”, and so on. After the length draw, pick from the fresh model, apply the prediction and pick from the resulting model. Record each action as a separate thorough step. -/
+/-- Without pickAction there are no random scripts. The default randomScenarios is zero. Otherwise use seeds 0 through randomScenarios − 1 and titles “random 0”, “random 1”, and so on. Consume the length draw even for a fixed length. Continue that stream to pick from the fresh model, apply the prediction and pick from the resulting model. Record each action as a separate thorough step. -/
 @[rule "Default to 5 through 34 steps. Include shortest and exclude longest. If longest is not greater, use shortest."]
 def length (settings : Generation) (steps : Nat) : Prop :=
   ∃ initial result, initialise settings.seed initial ∧
     draw ⟨initial, max 1 (settings.longest - settings.shortest)⟩ result ∧
     steps = settings.shortest + result.1
+
+@[evidence "A fixed or reversed range always gives the shortest length"]
+theorem fixedLength (settings : Generation) (fixed : settings.longest ≤ settings.shortest) :
+    length settings settings.shortest := by
+  let state := Rng.seeded settings.seed
+  let limit := max 1 (settings.longest - settings.shortest)
+  let result := state.below limit
+  refine ⟨state.state, (result.1,result.2.state), seeded _, generated _ _, ?_⟩
+  have one : limit = 1 := by unfold limit; omega
+  simp [result,one,Rng.below,Nat.mod_one]
 
 structure Targets where
   possible : List String
@@ -43,20 +55,55 @@ structure Targets where
   written : List String
   everything : Bool
 
-/-- reach [--everything] [--models N] [--draws N] requires a vocabulary and picker. For returned values, announcements and each observer, enumerate both Boolean values, empty and nonempty lists, absent and present options and every choice case. Descend into fields and items, stopping at recursive references. Do not enumerate numbers or text. -/
+/-- reach [--everything] [--models N] [--draws N] requires a vocabulary and picker. Enumerate Boolean values, empty and nonempty lists, absent and present options and every choice case. Descend into fields and items, stopping at recursive references. Do not enumerate numbers or text. For written coverage replay each group in written order and count each action's intermediate observations. Fixtures advance the model but earn no targets. Random scripts do not contribute to written coverage. -/
 @[rule "Search for targets not reached initially or by written scripts. With --everything ignore written scripts but keep the initial observations."]
 def wanted (targets : Targets) (remaining : List String) : Prop :=
   remaining = targets.possible.filter fun t =>
     !targets.initial.contains t && (targets.everything || !targets.written.contains t)
 
+-- Only setup returns false in the written example. Ignoring its effect
+-- would make enter return false instead of true.
+#guard Turnstile.rulebook.reachedByScripts (Turnstile.rulebook.scripts.take 1) == ["handed back: true"]
+
+/-- In order, use “handed back”, “announced” and the observer display names. An announcement target describes one item, not the list of notices. Use true then false; missing then there for options; empty then not empty for lists. Visit child fields in declaration order. Separate fields and choice cases with a dot. Append [] to a list path before descending to its items. Options add no path component. -/
+@[rule "Name a target by its source, path and value, omitting the path and ‘is’ at the root"]
+def targetName (parts : String × String × String) (label : String) : Prop :=
+  let (who,path,value) := parts
+  label = who ++ ": " ++ (if path.isEmpty then "" else path ++ " is ") ++ value
+
+#guard [("handed back","","changed"), ("handed back","changed.high","true"),
+    ("signal panel","lights[]","false")].all fun parts =>
+  let label := Reach.label parts.1 parts.2.1 parts.2.2
+  letI : Decidable (targetName parts label) := by unfold targetName; infer_instance
+  decide (targetName parts label) && Signal.rulebook.everythingToReach.contains label
+
 structure Visit where
   modelIndex : Nat
   draws : Nat
 
-/-- Visit distinct models breadth first, at most 5000 by default. Try each distinct sampled action once per model. At the first 50 models also repeat that action up to 60 times in total or until stable. Group discoveries by the first path found. Print suggested Lean scenarios. An unsuccessful search is not proof of impossibility and returns 0. -/
+/-- Visit distinct models breadth first, at most 5000 by default. Number visits from zero. For each seed run the picker on the visited model with no length draw. Keep the first occurrence of each action, in draw order. Enqueue only the immediate successor if new. On visits 0 through 49 repeat each action before trying the next, up to 60 executions in total. Check the response, each notice and resulting views before stopping on an unchanged model. Stop when all targets are found. Print suggested Lean scenarios. An unsuccessful search is not proof of impossibility and returns 0. -/
 @[rule "By default sample 40 actions per model. Assign consecutive seeds in visit order."]
 def samples (visit : Visit) (seeds : List Nat) : Prop :=
   seeds = (List.range visit.draws).map (visit.modelIndex * visit.draws + ·)
+
+@[rule "For the signal, distinguish a random script from the first search path to saturation"]
+def signal (randomZero firstPath : List Nat) : Prop :=
+  randomZero = [3,1,2] ∧ firstPath = List.replicate 8 1
+
+run_meta do
+  Lean.addDocStringCore ``signal ("Seed 0 draws a length of three, then increases of 3, 1 and 2. In model search the first draw picks an increase of 1. Seven repetitions fill the signal. Only the eighth returns saturated. A first witness need not be shortest. Expand for the complete source.\n\n```lean\n" ++
+    (include_str "../Fixtures/Signal.lean").trimAscii.toString ++ "\n```")
+
+#guard Id.run do
+  let generated := Signal.rulebook.randomScript Signal.chooseStep 0
+  let ([( _,path)],1) := Signal.rulebook.search Signal.chooseStep ["handed back: saturated"] 1 1
+    | return false
+  let amounts := fun (xs : List Signal.Action) => xs.map fun
+    | .raiseBy n => n
+    | .clear => 0
+  let randomZero := amounts (generated.steps.flatMap (·.actions))
+  letI : Decidable (signal randomZero (amounts path)) := by unfold signal; infer_instance
+  return decide (signal randomZero (amounts path))
 
 structure ProbeSearch where
   written : List String
@@ -64,10 +111,15 @@ structure ProbeSearch where
   suggested : List String
   everything : Bool
 
-/-- reach [--everything] [--tries N] [--places FILE] --with DRIVER [ARGS] requires a picker and vocabulary. The driver reports newly executed probe names in reached. Deduplicate across driver restarts. Ignore fixture hits. Write one place per line. No reported places gives status 2. -/
+/-- reach [--everything] [--tries N] [--places FILE] --with DRIVER [ARGS] requires a picker and vocabulary. Search for model suggestions excluding only initial observations, even if a written scenario reaches the same target. Keep the first action list for each discovery, removing duplicate lists only among suggestions. Use titles “from the rules 1”, “from the rules 2”, then “search 1”, “search 2” for further tries. Number all starts consecutively from one, appending -x and the number to the run prefix. -/
 @[rule "Before extending paths, run written scripts unless excluded, then random scripts, then distinct model suggestions"]
 def baseline (search : ProbeSearch) (scripts : List String) : Prop :=
   scripts = (if search.everything then [] else search.written) ++ search.random ++ search.suggested.eraseDups
+
+/-- The driver's reached field lists newly executed places. Ignore setup hits. Count each name once across all scripts and driver restarts. With --places FILE, write one name per line. If no place was reported, do not create the file. -/
+@[rule "List distinct probe names in ascending string order"]
+def places (businessHits : List (List String)) (lines : List String) : Prop :=
+  lines = businessHits.flatten.eraseDups.mergeSort
 
 structure Attempts where
   tried : Nat
@@ -75,9 +127,47 @@ structure Attempts where
   failures : Nat
   interruptions : Nat
 
-/-- Default to 300 further tries. Retain the prefix through the last discovery if it contains at most 60 actions. For try i starting at zero, select a retained prefix with seed i or start empty. Replay its model, then with seed 7919i + 1 append one to eight generated actions. -/
+/-- Default to 300 further tries. Keep prefixes in discovery order. For try i starting at zero, draw below the number of retained prefixes with seed i, or start empty if none. Replay its model, then with a fresh stream seeded by 7919i + 1 draw below 8, add one and append that many generated actions. Count disagreements and interruptions across all phases. -/
 @[rule "Stop after three disagreements, three interruptions or exhaustion of the search budget"]
 def finished (attempts : Attempts) (stop : Bool) : Prop :=
   stop = (attempts.tried ≥ attempts.limit || attempts.failures ≥ 3 || attempts.interruptions ≥ 3)
+
+@[rule "Without any probe discoveries return 2. Otherwise return 1 for disagreement, 2 for interruption and 0 for success."]
+def probeStatus (input : Attempts × List String) (status : Nat) : Prop :=
+  status = if input.2.isEmpty then 2 else if input.1.failures > 0 then 1
+    else if input.1.interruptions > 0 then 2 else 0
+
+@[rule "Retain the prefix through the last new probe, including setup, only if it contains at most 60 actions"]
+def retained (input : List String × List Nat) (path : Option (List String)) : Prop :=
+  let n := input.2.foldl max 0
+  path = if n > 0 && n ≤ 60 then some (input.1.take n) else none
+
+run_meta do
+  Lean.addDocStringCore ``retained ("The inputs are the actions and the one-based positions of new discoveries. A reported place counts even when the response disagrees. A fixture cannot claim a discovery but may be needed to reproduce one. In Prepaid entry, a new probe on enter retains both prepare and enter. Expand for the weighted picker and fixed-length example.\n\n```lean\n" ++
+    (include_str "../Fixtures/Turnstile.lean").trimAscii.toString ++ "\n```")
+
+structure Extension where
+  attempt : Nat
+  poolSize : Nat
+
+/-- Number the retained paths from zero in discovery order. The prefix draw and the length draw use separate streams. Continue the length stream when picking the first new action, using the model left by the chosen path. -/
+@[rule "Choose an existing path when available and extend it by one through eight actions"]
+def extension (input : Extension) (result : Option Nat × Nat) : Prop :=
+  (if input.poolSize = 0 then result.1 = none
+   else ∃ state choice, initialise input.attempt state ∧
+      draw ⟨state,input.poolSize⟩ choice ∧ result.1 = some choice.1) ∧
+    length ⟨1,9,7919 * input.attempt + 1⟩ result.2
+
+@[evidence "Independent prefix and length draws satisfy the extension rule for every attempt"]
+theorem extensionDraws (input : Extension) :
+    extension input
+      (if input.poolSize = 0 then none
+       else some ((Rng.seeded input.attempt).below input.poolSize).1,
+       1 + ((Rng.seeded (7919 * input.attempt + 1)).below 8).1) := by
+  constructor
+  · split
+    · simp_all
+    · exact ⟨_, _, seeded _, generated _ _, by simp_all⟩
+  · exact ⟨_, _, seeded _, generated _ _, rfl⟩
 
 end ReglurSpec.Exploration

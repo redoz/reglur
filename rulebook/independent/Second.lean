@@ -190,6 +190,47 @@ structure View (M : Type) where
 def view {M V : Type} [ToJson V] (observer : Observer M V) : View M :=
   ⟨observer.name,observer.slow,toJson ∘ observer.sees⟩
 
+abbrev Gen := StateM Nat
+
+namespace Gen
+def run (g : Gen α) (seed : Nat) : α :=
+  (StateT.run g (((seed + 1) * 11400714819323198485) % 2^64)).1
+
+def below (limit : Nat) : Gen Nat := do
+  let state := ((← get) * 6364136223846793005 + 1442695040888963407) % 2^64
+  set state
+  return (state / 2^32) % limit
+
+def chance (percent : Nat) : Gen Bool := do return (← below 100) < percent
+def oneOf [Inhabited α] (xs : List α) : Gen α := do return xs[← below xs.length]!
+
+def weighted [Inhabited α] (choices : List (Nat × Gen α)) : Gen α := do
+  let mut draw ← below (choices.map Prod.fst).sum
+  for (weight,g) in choices do
+    if draw < weight then return ← g
+    draw := draw - weight
+  return default
+end Gen
+
+abbrev Sightings := List (String × Json)
+
+structure Law (M : Type) where
+  title : String
+  predicts : M → M → Bool
+  check : Sightings → Sightings → Except String Bool
+
+private def reading [FromJson V] (name : String) (views : Sightings) : Except String V := do
+  let some value := views.lookup name | throw s!"missing observation: {name}"
+  fromJson? value
+
+def stateLaw [FromJson V] (o : Observer M V) (title : String) (test : V → Bool) : Law M :=
+  ⟨o.name ++ ": " ++ title, fun _ m => test (o.sees m),
+   fun _ after => test <$> reading o.name after⟩
+
+def changeLaw [FromJson V] (o : Observer M V) (title : String) (test : V → V → Bool) : Law M :=
+  ⟨o.name ++ ": " ++ title, fun m n => test (o.sees m) (o.sees n),
+   fun before after => do return test (← reading o.name before) (← reading o.name after)⟩
+
 structure Book (M A R N : Type) where
   vocabulary : Json
   start : M
@@ -197,12 +238,34 @@ structure Book (M A R N : Type) where
   observers : List (View M)
   scenarios : List (String × Scenario M A R N Unit)
   isFixture : A → Bool
-  laws : List (M → M → Bool) := []
+  laws : List (Law M) := []
+  pickAction : Option (M → Gen A) := none
+  randomScenarios : Nat := 0
+  shortest : Nat := 5
+  longest : Nat := 35
 
 namespace Book
 variable {M A R N : Type}
 
 variable [DecidableEq A]
+
+def generate (book : Book M A R N) (pick : M → Gen A) (start : M)
+    (seed lo hi : Nat) : List A := Gen.run (do
+  let count := lo + (← Gen.below (max 1 (hi-lo)))
+  let mut model := start
+  let mut actions := #[]
+  for _ in [:count] do
+    let a ← pick model
+    actions := actions.push a
+    model := (book.perform model a).model
+  return actions.toList) seed
+
+def randomScripts (book : Book M A R N) : List (String × Array (Step A)) :=
+  match book.pickAction with
+  | none => []
+  | some pick => (List.range book.randomScenarios).map fun i =>
+    let actions := book.generate pick book.start i book.shortest book.longest
+    (s!"random {i}",actions.toArray.map fun a => ⟨[a],true⟩)
 
 def record (book : Book M A R N) (body : Scenario M A R N Unit) :
     Except String (Array (Step A)) := do
@@ -233,7 +296,7 @@ def exportJson [ToJson A] [ToJson R] [ToJson N] (book : Book M A R N) : IO Json 
         notices := notices ++ out.announced.toArray.map toJson
         model := out.model
       let setup := step.actions.any book.isFixture
-      if !setup && book.laws.any (fun law => !law before model) then broken := true
+      if !setup && book.laws.any (fun law => !law.predicts before model) then broken := true
       let views := book.observers.filterMap fun v =>
         if v.slow && !step.thorough then none else
           some (Json.mkObj [("observer", v.name), ("view", v.observe model)])
@@ -246,9 +309,8 @@ def exportJson [ToJson A] [ToJson R] [ToJson N] (book : Book M A R N) : IO Json 
 
 open Identity
 
-def advanceBound [DecidableEq M] [ToJson R] [ToJson N] (book : Book M A R N)
-    (run : String) (models : List (M × Bindings)) (step : Step A) (answer : Json) :
-    Except String (List (M × Bindings)) := do
+def report (book : Book M A R N) (step : Step A) (answer : Json) :
+    Except String (Array Json × Option (Array Json) × Sightings) := do
   let count := step.actions.length
   let body ← answer.getObjVal? (if count == 1 then "performed" else "performedTogether")
   let response ← body.getObjVal? "returned"
@@ -261,6 +323,14 @@ def advanceBound [DecidableEq M] [ToJson R] [ToJson N] (book : Book M A R N)
   let seen ← views.mapM fun j => do
     return (← j.getObjValAs? String "observer", ← j.getObjVal? "view")
   unless (seen.map Prod.fst).mergeSort == (requested.map (·.name)).mergeSort do throw "observer names"
+  return (replies,reported,seen)
+
+def advanceBound [DecidableEq M] [ToJson R] [ToJson N] (book : Book M A R N)
+    (run : String) (models : List (M × Bindings)) (step : Step A) (answer : Json) :
+    Except String (List (M × Bindings)) := do
+  let (replies,reported,seen) ← book.report step answer
+  let count := step.actions.length
+  let requested := book.observers.filter fun v => step.thorough || !v.slow
   let mut survivors := []
   for (initial,bindings) in models do
     let mut frontier := [(initial, List.range count, 0,bindings)]
@@ -315,9 +385,14 @@ structure Mark where
   tag : Name
   decl : Name
   title : String
+  targets : List Name := []
+  note : String := ""
 deriving Inhabited
 
 initialize marks : EnvExtension (Array Mark) ← registerEnvExtension (pure #[])
+
+initialize assemblies : EnvExtension (NameMap (Array Mark × List Name × Option Name)) ←
+  registerEnvExtension (pure {})
 
 syntax (name := action) &"action" (ppSpace str)? : attr
 syntax (name := fixture) &"fixture" (ppSpace str)? : attr
@@ -327,9 +402,22 @@ syntax (name := scenario) &"scenario" ppSpace str : attr
 syntax (name := transition) &"transition" ppSpace str : attr
 syntax (name := invariant) &"invariant" ppSpace str : attr
 syntax (name := illustrates) &"illustrates" "[" ident,+ "]" : attr
+syntax (name := rule) &"rule" ppSpace str : attr
+syntax (name := evidence) &"evidence" ppSpace str : attr
+syntax (name := entity) &"entity" ident : attr
+
+syntax "chapter " str (" where " &"description" " := " str)? : command
+elab_rules : command
+| `(chapter $title:str $[where description := $desc:str]?) => do
+  let name ← getCurrNamespace
+  if title.getString.trimAscii.isEmpty || (marks.getState (← getEnv)).any
+      (fun m => m.tag == `chapterMark && m.decl == name) then throwError "invalid chapter"
+  let entry : Mark := ⟨`chapterMark, name, title.getString, [], (desc.map (·.getString)).getD ""⟩
+  modifyEnv fun env => marks.modifyState env (·.push entry)
 
 initialize
-  for tag in [``action, ``fixture, ``handler, ``observer, ``scenario, ``transition, ``«invariant», ``illustrates] do
+  for tag in [``action, ``fixture, ``handler, ``observer, ``scenario, ``transition, ``«invariant»,
+      ``illustrates, ``rule, ``evidence, ``entity] do
     registerBuiltinAttribute {
       name := Name.mkSimple tag.getString!
       descr := "single-book declaration"
@@ -337,7 +425,19 @@ initialize
         unless scope == .global do throwError "expected global declaration"
         let title := (stx.getArgs.findSome? fun arg =>
           arg.isStrLit? <|> arg.getArgs.findSome? Syntax.isStrLit?).getD ""
-        modifyEnv fun env => marks.modifyState env (·.push ⟨tag,decl,title⟩)
+        let mut targets := []
+        if tag == ``illustrates then
+          for id in stx[2].getSepArgs do
+            let target ← resolveGlobalConstNoOverload id
+            unless (marks.getState (← getEnv)).any (fun m => m.decl == target &&
+                [``rule,``«invariant»,``transition].contains m.tag) do throwError "expected requirement"
+            targets := targets ++ [target]
+        if tag == ``evidence then
+          let .thmInfo _ ← getConstInfo decl | throwError "expected theorem"
+          for ax in ← collectAxioms decl do
+            unless [``propext,``Classical.choice,``Quot.sound].contains ax do throwError "unsupported axiom"
+        let note := if tag == ``entity then stx[1].getId.toString else ""
+        modifyEnv fun env => marks.modifyState env (·.push ⟨tag,decl,title,targets,note⟩)
     }
 
 def emit (source : String) : CommandElabM Unit := do
@@ -422,7 +522,7 @@ elab_rules : command
     setup := setup ++ s!"  | .{op.name} .. => {op.setup}\n"
     steps := steps.push ("def " ++ op.name ++ " {X : Type} [Reglur.Scenario.Consume (" ++ r ++
       ") X] " ++ args ++ " : Scenario X := Reglur.Scenario.issue (" ++ pattern ++ ")")
-  emit (cases ++ "deriving DecidableEq, Repr")
+  emit (cases ++ "deriving DecidableEq, Repr, Inhabited")
   emit dispatch
   emit setup
   emit s!"abbrev Scenario := Reglur.Scenario {m} Action ({r}) ({n})"
@@ -489,11 +589,17 @@ def complete {M : Type} (text : String) (views : List (View M)) : Json := Id.run
   let body := file.setObjVal! "observers" (toJson entries)
   return body.setObjVal! "fingerprint" (.str (toString (hash body.compress)))
 
-syntax "declare_rulebook " str
-    (" where " &"laws" " := " "laws_for% " ident "[" ident,+ "]")? : command
+syntax "declare_rulebook " str (" where "
+    (&"laws" " := " "laws_for% " ident "[" ident,+ "]")?
+    (&"pickAction" " := " ident)?
+    (&"randomScenarios" " := " num)?
+    (&"shortest" " := " num)?
+    (&"longest" " := " num)?)? : command
 
 elab_rules : command
-| `(declare_rulebook $title:str $[where laws := laws_for% $obName:ident [$ids:ident,*]]?) => do
+| `(declare_rulebook $title:str $[where $[laws := laws_for% $obName:ident [$ids:ident,*]]?
+    $[pickAction := $picker:ident]? $[randomScenarios := $count:num]?
+    $[shortest := $lo:num]? $[longest := $hi:num]?]?) => do
   let all := marks.getState (← getEnv)
   let ops ← liftTermElabM (operations all)
   if ops.isEmpty then throwError "no actions"
@@ -510,15 +616,23 @@ elab_rules : command
   let scripts := (all.filter (·.tag == ``scenario)).toList.map fun s =>
     s!"({reprStr s.title},{s.decl})"
   let mut laws := #[]
-  if let some names := ids then
-    let some o := obName | throwError "missing observer"
+  let mut sources := []
+  if let some names := ids.join then
+    let some o := obName.join | throwError "missing observer"
     for id in names.getElems do
       let law ← liftTermElabM (Elab.realizeGlobalConstNoOverloadWithInfo id)
+      sources := sources ++ [law]
       let some mark := all.find? (·.decl == law) | throwError "unknown law"
-      let before := if mark.tag == ``transition then s!"({o.getId}.sees a)" else ""
-      laws := laws.push s!"fun a b => @decide ({law} {before} ({o.getId}.sees b)) (by unfold {law}; infer_instance)"
+      unless [``transition,``«invariant»].contains mark.tag do throwError "expected law"
+      let (constructor,args) := if mark.tag == ``transition then ("changeLaw","a b") else ("stateLaw","b")
+      laws := laws.push s!"Reglur.{constructor} {o.getId} {reprStr mark.title} (fun {args} => @decide ({law} {args}) (by unfold {law}; infer_instance))"
   emit s!"def observed : List (Reglur.View {model}) := [{String.intercalate "," viewList}]"
-  emit s!"def rulebook : Reglur.Book {model} Action ({reply}) ({notices}) := ⟨Reglur.Compiler.complete {reprStr file.compress} observed, initialModel, perform, observed, [{String.intercalate "," scripts}], isFixture, [{String.intercalate "," laws.toList}]⟩"
+  let pick := (picker.join.map fun p => "some " ++ p.getId.toString).getD "none"
+  let settings := s!"{pick}, {(count.join.map (·.getNat)).getD 0}, {(lo.join.map (·.getNat)).getD 5}, {(hi.join.map (·.getNat)).getD 35}"
+  emit s!"def rulebook : Reglur.Book {model} Action ({reply}) ({notices}) := ⟨Reglur.Compiler.complete {reprStr file.compress} observed, initialModel, perform, observed, [{String.intercalate "," scripts}], isFixture, [{String.intercalate "," laws.toList}], {settings}⟩"
+  let root ← getCurrNamespace
+  let selected ← obName.join.mapM fun o => liftTermElabM (Elab.realizeGlobalConstNoOverloadWithInfo o)
+  modifyEnv fun env => assemblies.modifyState env (·.insert root (all,sources,selected))
 
 end Compiler
 end Reglur

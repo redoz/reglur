@@ -14,7 +14,7 @@ private def send (p : Process) (message : Json) : IO Unit := do
   p.stdin.putStrLn message.compress
   p.stdin.flush
 
-private def discardProcess (p : Process) : IO Unit := do
+def discardProcess (p : Process) : IO Unit := do
   if (← p.tryWait).isNone then
     try p.kill catch _ => pure ()
   discard p.wait
@@ -30,7 +30,7 @@ private def exchange (p : Process) (message : Json) (due : Nat) : IO (Option Jso
   if line.isEmpty then return none
   return some (← IO.ofExcept (Json.parse line))
 
-private def greet (p : Process) (fingerprint : Json) (due : Nat) : IO Unit := do
+def greet (p : Process) (fingerprint : Json) (due : Nat) : IO Unit := do
   let request := Json.mkObj [("hello",Json.mkObj [("protocol",toJson (2 : Nat)),
     ("fingerprint",fingerprint)])]
   let some reply ← exchange p request due | throw (IO.userError "no greeting")
@@ -44,14 +44,94 @@ private def prefixForRun : IO String := do
   let alphabet := "0123456789abcdefghijklmnopqrstuvwxyz".toList
   return String.ofList (← (List.range 6).mapM fun _ => do pure alphabet[← IO.rand 0 35]!)
 
-private inductive Result where
+inductive Result where
   | passed | failed | interrupted
 
 namespace Book
 variable [DecidableEq M] [DecidableEq A] [ToJson A] [ToJson R] [ToJson N]
 
-private def replay (book : Book M A R N) (p : Process) (title run : String)
-    (steps : Array (Step A)) (stepLimit endTime : Nat) : IO Result := do
+private def shutdown (p : Process) : IO Unit := do
+  send p (.str "stop")
+  let due := (← IO.monoMsNow) + 1500
+  while (← p.tryWait).isNone && (← IO.monoMsNow) < due do IO.sleep 5
+
+private def request (step : Step A) (actions : Json) (within : Nat) : Json :=
+  let (key,field) := if step.actions.length == 1 then ("perform","action") else ("together","actions")
+  Json.mkObj [(key,Json.mkObj [(field,actions),("thorough",toJson step.thorough),("within",toJson within)])]
+
+private def checkScript (book : Book M A R N) (laws : List (Law M)) (p : Process)
+    (title run : String) (steps : Array (Step A)) (limit : Nat) : IO (Option (Nat × String)) := do
+  let ask (message : Json) := do
+    let some reply ← exchange p message ((← IO.monoMsNow) + limit + 1500)
+      | throw (IO.userError "no reply")
+    return reply
+  let started ← ask (Json.mkObj [("start",Json.mkObj [("scenario",title),("run",run),("within",toJson limit)])])
+  unless started == .str "started" do throw (IO.userError "invalid start")
+  let mut before := book.observers.map fun v => (v.name,v.observe book.start)
+  let mut model := book.start
+  let mut bindings : Bindings := []
+  for step in steps, i in [:steps.size] do
+    let actions := match step.actions with
+      | [a] => toJson a
+      | xs => toJson xs
+    let answer ← ask (request step (translate run bindings actions) limit)
+    let (_,_,after) ← IO.ofExcept (book.report step answer)
+    if step.actions.any book.isFixture then
+      let [(next,names)] ← IO.ofExcept (book.advanceBound run [(model,bindings)] step answer)
+        | throw (IO.userError "setup disagreed")
+      model := next
+      bindings := names
+    else
+      for law in laws do
+        unless ← IO.ofExcept (law.check before after) do return some (i+1,law.title)
+      for a in step.actions do model := (book.perform model a).model
+    before := after
+  return none
+
+def checkDriver (book : Book M A R N) (cmd : String) (args : Array String)
+    (limit := 60000) (only : Option String := none) : IO UInt32 := do
+  let laws := book.laws.filter fun law => only.all (law.title.contains ·)
+  if laws.isEmpty then return 2
+  let active ← IO.mkRef (none : Option Process)
+  try
+    let scripts ← book.scenarios.mapM fun (title,scenario) => do
+      pure (title, ← IO.ofExcept (book.record scenario))
+    let token ← prefixForRun
+    let mut broken := 0
+    let mut cut := 0
+    let mut count := 0
+    for ((title,steps),i) in (scripts ++ book.randomScripts).zipIdx do
+      if cut ≥ 3 then break
+      if (← active.get).isNone then
+        let p ← IO.Process.spawn {cmd,args,stdin := .piped,stdout := .piped}
+        active.set (some p)
+        greet p (book.vocabulary.getObjValD "fingerprint") ((← IO.monoMsNow) + limit)
+      let some p ← active.get | return 2
+      let run := s!"{token}-L{i+1}"
+      try
+        match ← book.checkScript laws p title run steps limit with
+        | none => count := count + steps.size
+        | some (atStep,law) =>
+          IO.println s!"BROKEN  {title}   (run {run})\n      step {atStep} of {steps.size}\n      the law: {law}"
+          count := count + atStep
+          broken := broken + 1
+      catch e =>
+        IO.println s!"CUT SHORT  {title}\n      {e}"
+        cut := cut + 1
+        discardProcess p
+        active.set none
+    if let some p ← active.get then shutdown p
+    IO.println s!"{count} steps carried out"
+    return if broken > 0 then 1 else if cut > 0 then 2 else 0
+  catch e =>
+    IO.eprintln e
+    return 2
+  finally
+    if let some p ← active.get then discardProcess p
+
+def replay (book : Book M A R N) (p : Process) (title run : String)
+    (steps : Array (Step A)) (stepLimit endTime : Nat)
+    (onHit : Nat → String → IO Unit := fun _ _ => pure ()) : IO Result := do
   let ask (key : String) (payload : Json) := do
     let now ← IO.monoMsNow
     let due := min (now + stepLimit) endTime
@@ -60,7 +140,7 @@ private def replay (book : Book M A R N) (p : Process) (title run : String)
     | return .interrupted
   unless started == .str "started" do throw (IO.userError "invalid start")
   let mut alternatives := [(book.start, ([] : Bindings))]
-  for step in steps do
+  for step in steps, index in [:steps.size] do
     let (key,field,actions) := match step.actions with
       | [a] => ("perform","action",toJson a)
       | xs => ("together","actions",toJson xs)
@@ -69,6 +149,10 @@ private def replay (book : Book M A R N) (p : Process) (title run : String)
     let some reply ← ask key (Json.mkObj [(field,payload),("thorough",toJson step.thorough)])
       | return .interrupted
     alternatives ← IO.ofExcept (book.advanceBound run alternatives step reply)
+    unless step.actions.any book.isFixture do
+      let body := reply.getObjValD (if key == "perform" then "performed" else "performedTogether")
+      if let .ok hits := body.getObjValAs? (List String) "reached" then
+        for hit in hits do onHit (index+1) hit
     if alternatives.isEmpty then return .failed
   return .passed
 
@@ -78,7 +162,7 @@ def runDriver (book : Book M A R N) (cmd : String) (args : Array String)
   try
     let scripts ← book.scenarios.mapM fun (title,scenario) => do
       pure (title, ← IO.ofExcept (book.record scenario))
-    let selected := scripts.zipIdx.filter fun ((title,_),_) => only.all (title.contains ·)
+    let selected := (scripts ++ book.randomScripts).zipIdx.filter fun ((title,_),_) => only.all (title.contains ·)
     if selected.isEmpty then return 2
     let prefixText ← prefixForRun
     let now ← IO.monoMsNow
@@ -107,10 +191,7 @@ def runDriver (book : Book M A R N) (cmd : String) (args : Array String)
         active.set none
       | .failed => failures := failures + 1; consecutive := 0
       | .passed => consecutive := 0
-    if let some p ← active.get then
-      send p (.str "stop")
-      let due := (← IO.monoMsNow) + 1500
-      while (← p.tryWait).isNone && (← IO.monoMsNow) < due do IO.sleep 5
+    if let some p ← active.get then shutdown p
     return if failures > 0 then 1 else if interrupted > 0 then 2 else 0
   catch e =>
     IO.eprintln e

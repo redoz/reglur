@@ -80,7 +80,59 @@ names to key 1. With no announcements or ledger, asking for the first key
 is safe; opening it would require guessing. See [Names and identities](reglur.html#chapter-ReglurSpec.Execution.Identity).
 The driver also returns malformed replies, closes its pipe and deliberately
 misses deadlines. The comparison covers one worker running `run`, including
-replacement processes, not parallel workers or `laws` mode.
+replacement processes.
+
+### Can another runner check the driver's observations?
+
+Run `python independent/laws.py`. The [Reservoir](Fixtures/Reservoir.lean)
+starts with five litres. If two pours give readings of 12 and 11, the
+second loses water even though 11 exceeds the model's first prediction.
+The runner has to compare the two actual readings. In [Garden](Fixtures/Garden.lean)
+a quick step omits the slow register needed by a selected law. The check
+cannot establish a verdict, so the runner replaces the driver.
+
+Compare the protocol messages, first broken law and step per scenario,
+interrupted scenarios, completed step counts and exit codes in
+`.lake/independent/laws/`. This exercises `laws_for%` invariants and
+transitions on one observer, including law selection, concurrent steps,
+generated scripts and setup disagreements.
+
+### Can another search reproduce a discovery?
+
+Run `python independent/exploration.py` from `rulebook/` after `lake build`.
+The [independent search](independent/Search.lean) reads its own vocabulary
+to enumerate targets. The harness compares complete generated scripts for
+32 seeds and five length ranges per book, then checks the target names,
+initial and written coverage, first witness paths and model counts under
+seven search budgets, with and without `--everything`.
+
+[Signal](Fixtures/Signal.lean) distinguishes the length draw used for
+random scripts from the first picker draw used in model search.
+[Turnstile](Fixtures/Turnstile.lean) uses a weighted picker and setup.
+The [probe driver](independent/probe_driver.py) records the actual actions
+and reports places reached by the system under test. Compare the scripts,
+places files and exit statuses in `.lake/independent/search/`. The search
+checks cover discovery and replay, not the formatting of suggested Lean
+source. See [Exploring behaviour](reglur.html#chapter-ReglurSpec.Exploration).
+
+### Can another publisher produce the same reading edition?
+
+Run `python independent/publication.py` after `lake build`. Open either
+edition in `.lake/independent/publication/`. The [second publisher](independent/Publication.lean)
+reads elaborated declarations and records the written scenarios itself.
+The comparison checks the embedded data apart from the generator version,
+including the checked statements, reference offsets, readings, example
+predictions and evidence targets.
+
+[Dispatch](Fixtures/Dispatch.lean) gives two laws the same title and proves
+two conclusions under a third requirement as a hypothesis. [Garden](Fixtures/Garden.lean)
+distinguishes keeping every old entry from forbidding additions, and includes
+setup, a slow observer and concurrent planting. Signal checks a book without
+chapters. These cover a subset of the English readings and domain notation.
+
+With the Python `playwright` package installed, add `--browser PATH` pointing
+to a Chromium executable. This also follows chapter links in both offline
+editions and compares visible sections, item codes and evidence destinations.
 
 ## Reading the evidence
 
