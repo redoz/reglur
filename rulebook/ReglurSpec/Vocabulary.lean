@@ -140,6 +140,49 @@ def interfaceShape (file : Json) : Prop :=
 inductive Target where
   | csharp | rust
 
+inductive IdentityKind where
+  | ownName
+  | handle (literal : Option String)
+
+/-- At declare_rulebook reduce the kind of Reglur.Handle to weak head normal form with Lean's default transparency. Require a string literal there, including the empty string. A definition of a literal works. Concatenation is not a literal. Do not evaluate arbitrary code to obtain one. Reject a missing literal at assembly. Reglur.OwnName erases its kind without this check. Apply these rules inside containers and fields too. -/
+@[rule "Keep a handle's kind in the vocabulary. Describe an own name as text."]
+def identityShape (kind : IdentityKind) (shape : Option Json) : Prop :=
+  shape == match kind with
+    | .ownName => some (.str "string")
+    | .handle literal => literal.map fun k => Json.mkObj [("handle", .str k)]
+
+structure DriverIdentity where
+  target : Target
+  wire : Json
+
+@[rule "Pass the exact text to the driver. Reject nontext identities before calling it."]
+def driverIdentity (input : DriverIdentity) (argument : Option (String × String)) : Prop :=
+  let native := match input.target with
+    | .csharp => "string"
+    | .rust => "String"
+  argument = input.wire.getStr?.toOption.map (native, ·)
+
+run_meta do
+  addDocStringCore ``driverIdentity ("The runner owns the bindings. The generated driver gets neither an index nor a binding table. Use the same text type for inputs, responses, notices and observations. Do not add or remove a suffix, interpret a leading question mark, or substitute a name in the codec. The driver looks up the supplied string in the system under test. Actions called lookup, bind and handles use the ordinary method naming rules.\n\n" ++
+    "Marina: before issue, ?berth-7 is unknown. The system then assigns that very text to berth 1. Locate must now find it. Looking up an owner returns the latest berth, but earlier berths still exist. A new start clears the register.\n\n```lean\n" ++
+    (include_str "../cleanroom/drivers/Marina.lean").trimAscii.toString ++
+    "\n```\n\n```csharp\n" ++ (include_str "../cleanroom/drivers/Marina.cs").trimAscii.toString ++
+    "\n```\n\n```rust\n" ++ (include_str "../cleanroom/drivers/Marina.rs").trimAscii.toString ++ "\n```")
+
+structure RunText where
+  id : String
+  name : String
+
+/-- The start factory receives the exact run and scenario strings. C#: Reglur.Driver.Run is a public sealed class with constructor (string id, string scenario), read-only string properties Id and Scenario and string methods Name(string plain) and Plain(string name). Reject null with ArgumentNullException naming the parameter. Equality is reference identity.
+
+Rust: reglur_driver::Run implements Debug, Clone, PartialEq and Eq, comparing both strings. Run::new(id: impl Into<String>, scenario: impl Into<String>) constructs it. Borrow self for id() and scenario() returning &str, name(plain: &str) returning String and plain(name: &str) returning a slice borrowed from name, independent of the run's lifetime.
+
+The two results below apply Name and Plain separately to the same input. Even an empty run id adds a hyphen. Plain removes one exact suffix, without case folding or Unicode normalization. These are explicit helpers, not automatic transformations. -/
+@[rule "Append the run suffix on request and strip only one exact trailing copy."]
+def runText (input : RunText) (results : String × String) : Prop :=
+  let suffix := "-" ++ input.id
+  results = (input.name ++ suffix, (input.name.dropSuffix suffix).toString)
+
 structure FieldLayout where
   target : Target
   owner : String

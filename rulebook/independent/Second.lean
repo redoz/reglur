@@ -1023,7 +1023,8 @@ partial def describe (type : Expr) : StateT Schema MetaM Json := do
   if name == ``Silent then return .null
   if name == ``OwnName then return .str "string"
   if name == ``Handle then
-    let .lit (.strVal kind) := type.appArg! | throwError "expected a literal handle kind"
+    let .lit (.strVal kind) ← whnf type.appArg!
+      | throwError "the kind of a handle must be written out as text, as in `Reglur.Handle \"booking\"`"
     return Json.mkObj [("handle",kind)]
   if [``Array,``List,``Option].contains name then
     let child ← describe (← whnfR type.appArg!)

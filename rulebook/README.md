@@ -64,7 +64,7 @@ forms it exercises.
 | `scenario`, `expect`, reads, `times`, `quickly`, `together` | [Recording](reglur.html#chapter-ReglurSpec.Recording) and [Concurrency](reglur.html#chapter-ReglurSpec.Execution.Concurrency): Mill, Board, Beacon and Tide cover helper signatures, malformed bodies, equality and concurrent failures | No further gap identified in these examples |
 | `rule`, `invariant`, `transition`, `rules_for%`, `laws_for%` | [Writing a rulebook](reglur.html#chapter-ReglurSpec.Authoring) and [Composition](reglur.html#chapter-ReglurSpec.Composition): Scale predicate shapes, Canopy name resolution, decision inference, Toll import conflicts and selection errors | No further gap identified in these examples |
 | `illustrates`, `evidence` | [Evidence](reglur.html#chapter-ReglurSpec.Evidence) and [Composition](reglur.html#chapter-ReglurSpec.Composition): Scale proof conclusions, axiom dependencies, Toll ownership, late annotations and Canal link error priority | No further gap identified in these examples |
-| Pickers, handles and own names | [Exploration](reglur.html#chapter-ReglurSpec.Exploration) and [Identity](reglur.html#chapter-ReglurSpec.Execution.Identity): sampling, Shoal empty choices and stream advancement, binding, translation, Pressroom markers, law decoders and malformed reports | Generated driver lookup APIs |
+| Pickers, handles and own names | [Exploration](reglur.html#chapter-ReglurSpec.Exploration), [Identity](reglur.html#chapter-ReglurSpec.Execution.Identity) and [Generating a driver](reglur.html#chapter-ReglurSpec.Protocol.Vocabulary): Shoal sampling, Pressroom markers, binding, translation, law decoders, malformed reports and Marina driver lookups | No further gap identified in these examples |
 
 ### Which declaration does a short requirement name select?
 
@@ -575,6 +575,18 @@ translation of nested requests, captions, law inputs, conflicts in
 responses, announcements and sightings, and concurrent allocations.
 The first-reading predictions remain separate from the marker rules
 learned by comparing the implementations.
+
+Run `python -B cleanroom/drivers/compare_marina.py` after `./run.ps1 -Independent`.
+The [first reading](cleanroom/drivers/marina_reading.py) predicted ordinary
+string arguments and no reserved lookup methods. Both generators agreed.
+The independent compiler rejected a named handle kind, and its Rust runtime
+could not clone the run for later use.
+
+Marina is a boat harbour. Its first berth has the same spelling as an
+unknown handle sent earlier. Both runners exercise the published scenarios
+against all four generated hosts. Direct conversations also check the exact
+text, rejected markers and fresh registers. Separate callers check the
+public run helpers, including borrowed text and null arguments.
 
 ### Can another runner talk to the same driver?
 

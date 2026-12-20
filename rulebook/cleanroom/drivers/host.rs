@@ -2,12 +2,16 @@ fn object<const N: usize>(entries: [(&str, Json); N]) -> Json {
     Json::Object(entries.into_iter().map(|(k, v)| (k.into(), v)).collect())
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Run {
     id: String,
     scenario: String,
 }
 
 impl Run {
+    pub fn new(id: impl Into<String>, scenario: impl Into<String>) -> Self {
+        Self { id: id.into(), scenario: scenario.into() }
+    }
     pub fn id(&self) -> &str {
         &self.id
     }
