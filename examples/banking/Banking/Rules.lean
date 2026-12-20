@@ -8,7 +8,7 @@ def conservesMoney (before after : Ledger) : Prop :=
 
 @[invariant "Closed accounts hold no money"]
 def closedAccountsAreEmpty (book : Ledger) : Prop :=
-  ∀ a ∈ book.accounts, a.status = .closed → a.balance = 0
+  requirement% book "For each account with status Closed, the balance must be 0."
 
 @[invariant "A receipt has a matching transaction exactly when the payment succeeded"]
 def receiptMatchesPayment (book : Ledger) : Prop :=

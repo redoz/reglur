@@ -321,6 +321,19 @@ Show the title and the complete generated reading. Indent each condition's conse
 def previewRows (published : List (String × String)) (preview : List String) : Prop :=
   preview = published.map fun (condition, response) => condition ++ " → " ++ response
 
+/-- In an invariant, start with `requirement% book ""`. Offer only entities in this snapshot that have both an enumeration and a natural number field. Let the author choose the entity, enumeration field, constructor and numeric field in order. Leave the number for the author.
+
+```lean
+@[invariant "Closed accounts hold no money"]
+def closedAccountsAreEmpty (book : Ledger) : Prop :=
+  requirement% book "For each account with status Closed, the balance must be 0."
+```
+
+Match the displayed names, including spaces and case. Reject unfinished sentences, unknown names and ambiguous matches. Never select the first of several meanings. The checked proposition must quantify over every matching entity in the specified collection. Read it back using the same condition and obligation as a handwritten invariant. -/
+@[rule "A completed sentence must identify exactly one meaning in the current domain."]
+def uniqueMeaning (matchesFound : Nat) (accepted : Bool) : Prop :=
+  accepted = (matchesFound == 1)
+
 def checkPreview (catalog : String) : MetaM Unit := do
   let .ok published := (Json.parse catalog).bind Json.getArr? |>.bind rows |
     throwError "missing published verdict"

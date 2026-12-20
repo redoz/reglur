@@ -89,6 +89,57 @@ structure Ticket where
 structure Queue where
   tickets : List Ticket
 
+@[invariant "Open tickets have priority twelve"]
+def openPriority (queue : Queue) : Prop :=
+  requirement% queue "For each ticket with status Open ticket, the priority must be 12."
+
+example (queue : Queue) :
+    openPriority queue ↔ ∀ t ∈ queue.tickets, t.status = .openTicket → t.priority = 12 := Iff.rfl
+
+/--
+info: Open tickets have priority twelve
+
+For each ticket with status “Open ticket”:
+  The priority must be 12.
+-/
+#guard_msgs in
+#eval Reglur.preview ``openPriority
+
+/--
+info: Choose a sentence:
+  [apply] "For each ticket with status Open ticket, the {field} must be {number}."
+  [apply] "For each ticket with status Allocated, the {field} must be {number}."
+---
+error: complete the requirement using the fields of `Queue`
+-/
+#guard_msgs in
+example (queue : Queue) : Prop :=
+  requirement% queue "For each ticket with status {value}, the {field} must be {number}."
+
+/-- error: finish the requirement with a natural number and a full stop, for example `0.` -/
+#guard_msgs in
+example (queue : Queue) : Prop :=
+  requirement% queue "For each ticket with status Allocated, the priority must be -1."
+
+namespace Ambiguous
+inductive Phase where
+  | onHold | on_hold
+
+@[entity code]
+structure Job where
+  code : Nat
+  phase : Phase
+
+@[domain]
+structure Board where
+  jobs : List Job
+
+/-- error: ambiguous requirement: 2 meanings in `Board` -/
+#guard_msgs in
+example (board : Board) : Prop :=
+  requirement% board "For each job with phase On hold, the code must be 1."
+end Ambiguous
+
 structure Request where
   before : Queue
   code : Nat

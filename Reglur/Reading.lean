@@ -53,10 +53,13 @@ private def fieldOf (env : Environment) (base e : Expr) : Option Name := do
   guard (obj == base && (env.getProjectionFnInfo? field).isSome)
   return field
 
-private def enumValue (env : Environment) (e : Expr) : Option String := do
+private def enumName (env : Environment) (e : Expr) : Option Name := do
   let .const name _ := e | none
   let some (.ctorInfo _) := env.find? name | none
-  return "“" ++ (words name).capitalize ++ "”"
+  return name
+
+private def enumValue (env : Environment) (e : Expr) : Option String := do
+  return "“" ++ (words (← enumName env e)).capitalize ++ "”"
 
 private def collection (env : Environment) (base e : Expr) : Option Domain.Collection := do
   let field ← fieldOf env base e
@@ -223,6 +226,28 @@ private def uniqueField (env : Environment) (body : Expr) : Option (Name × Expr
   let_expr List.Nodup _ values := body | none
   mappedField env values
 
+/-- The slots in a conditional numeric invariant. The editor fills these
+from the snapshot; the reader recovers them from the checked expression. -/
+structure EntityRequirement where
+  entity : String := "{entity}"
+  property : String := "{property}"
+  value : String := "{value}"
+  field : String := "{field}"
+  number : String := "{number}"
+
+def EntityRequirement.named (entity property value field : Name) : EntityRequirement :=
+  { entity := words entity, property := words property, value := (words value).capitalize,
+    field := words field }
+
+def EntityRequirement.condition (r : EntityRequirement) : String :=
+  s!"For each {r.entity} with {r.property} {r.value}"
+
+def EntityRequirement.obligation (r : EntityRequirement) : String :=
+  s!"The {r.field} must be {r.number}."
+
+def EntityRequirement.sentence (r : EntityRequirement) : String :=
+  r.condition ++ ", " ++ r.obligation.decapitalize
+
 private def invariant (env : Environment) (book body : Expr) : Option Clauses := do
   if let some (test, claim) := implication body then
     let_expr Eq _ property value := test | none
@@ -248,10 +273,10 @@ private def invariant (env : Environment) (book body : Expr) : Option Clauses :=
   let_expr Eq _ field amount := claim | none
   let_expr OfNat.ofNat _ n inst := amount | none
   guard (inst.isAppOf ``instOfNatNat)
-  let label ← enumValue env value
-  let condition := s!"For each {words col.entity} with {words (← fieldOf env a property)} {label}"
-  return [⟨condition, [s!"The {words (← fieldOf env a field)} must be {← n.rawNatLit?}."], [],
-    some (eachEntity col.entity)⟩]
+  let r := EntityRequirement.named col.entity (← fieldOf env a property)
+    (← enumName env value) (← fieldOf env a field)
+  let r := { r with value := "“" ++ r.value ++ "”", number := toString (← n.rawNatLit?) }
+  return [⟨r.condition, [r.obligation], [], some (eachEntity col.entity)⟩]
 
 private def preservedFields (env : Environment) (before after body : Expr) : Option String := do
   let .forallE _ type rest _ := body | none

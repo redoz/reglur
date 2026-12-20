@@ -50,6 +50,29 @@ do not count. If Git metadata is unavailable,
 the version ends after the Lean version. Each printed page carries this
 credit in the centre of its footer.
 
+### Write an invariant in controlled English
+
+In the [banking rules](../examples/banking/Banking/Rules.lean), start
+with an empty sentence:
+
+```lean
+@[invariant "Closed accounts hold no money"]
+def closedAccountsAreEmpty (book : Ledger) : Prop :=
+  requirement% book ""
+```
+
+Place the cursor on the string. In Lean's **Infoview**, choose **apply**
+beside a suggested sentence. Each choice fills one more placeholder.
+For this example, choose **account**, **status**, **Closed**, then
+**balance**. Replace `{number}` with `0` and keep the final full stop.
+Lean treats the sentence as incomplete until you fill every placeholder.
+
+This first template covers a condition on an enumeration and a required
+natural number on the same entity. The snapshot must have `@[domain]`.
+Only fields from that snapshot's entities are available. The wording,
+spaces and case matter. If two declarations have the same English reading,
+use their Lean names in a handwritten proposition instead.
+
 ### Preview a rule as you write it
 
 Put `#eval` directly below a rule, invariant or transition. The two
@@ -58,7 +81,7 @@ backticks tell Lean to resolve the name in the current namespace.
 ```lean
 @[invariant "Closed accounts hold no money"]
 def closedAccountsAreEmpty (book : Ledger) : Prop :=
-  ∀ a ∈ book.accounts, a.status = .closed → a.balance = 0
+  requirement% book "For each account with status Closed, the balance must be 0."
 
 #eval Reglur.preview ``closedAccountsAreEmpty
 ```
@@ -73,6 +96,7 @@ For each account with status “Closed”:
 ```
 
 The preview uses the same English reading and decision rows as the report.
+Lean checks the sentence as `∀ a ∈ book.accounts, a.status = .closed → a.balance = 0`.
 If the reading is incomplete, it shows the checked Lean statement instead.
 You can preview a declaration before assembling a rulebook or writing a driver.
 
