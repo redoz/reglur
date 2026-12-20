@@ -151,13 +151,34 @@
     #grid(columns: (3.4em, 1fr), caption(code), strong(prose(title)))
   ]#label(code)
 ]
-#let note(s) = {
+#let page-link(target, title) = link(label(target))[
+  #caption(title) #text(size: 9pt, fill: muted)[· p. #context counter(page).at(label(target)).first()]
+]
+#let fences = regex("(?ms)^```(\\w*)\\r?\\n(.*?)\\r?\\n```\\r?$")
+// Index samples by their owner and source position, not their text or title.
+#let sample-id(item, fence) = item.at("kind", default: "chapter") + ":" + item.id + ":" + str(fence.start)
+#let samples = (:)
+#for item in chapters + book.catalog {
+  for fence in item.at("description", default: "").matches(fences) {
+    if fence.captures.first() == "lean" {
+      samples.insert(sample-id(item, fence), (
+        code: serial("S", samples.len()), owner: item.id, source: fence.captures.last()))
+    }
+  }
+}
+#let note(item) = {
+  let s = item.description
   let start = 0
-  for fence in s.matches(regex("(?ms)^```(\\w*)\\r?\\n(.*?)\\r?\\n```\\r?$")) {
+  for fence in s.matches(fences) {
     let before = s.slice(start, fence.start).trim()
     if before != "" { block(prose(before)) }
     let (lang, source) = fence.captures
-    codeblock(source, lang: lang)
+    if lang == "lean" {
+      let code = samples.at(sample-id(item, fence)).code
+      [#block(page-link(code, "Lean example " + code))#label("origin-" + code)]
+    } else {
+      codeblock(source, lang: lang)
+    }
     start = fence.end
   }
   let rest = s.slice(start).trim()
@@ -193,7 +214,7 @@
   entry(codes.at(x.id), x.title)
   if x.kind == "invariant" { caption[At every observation] }
   if x.kind == "transition" { caption[Before and after a step] }
-  note(x.description)
+  note(x)
   if x.reading != none {
     for clause in x.reading {
       if clause.when != "" {
@@ -216,8 +237,8 @@
       }
     }
   }
-  formal(x)
   evidence(x)
+  block(page-link("lean-" + codes.at(x.id), "Lean statement"))
 }
 #let short(id) = id.split(".").last()
 #let words(s) = s.replace(regex("[a-z][A-Z]"), m => m.text.first() + " " + lower(m.text.last())).replace("_", " ")
@@ -225,7 +246,7 @@
 #let domain(c) = {
   for e in owned(entities, c) {
     entry(codes.at(e.id), words(e.name))
-    note(e.description)
+    note(e)
     sheet(("Field", "Type"), (1fr, 1fr), e.fields.map(f => (
       if f.name == e.key { [#words(e.keyLabel)  #caption[ID]] } else { words(f.name) }, literal(f.type))).flatten())
   }
@@ -234,12 +255,12 @@
     section("Relationships")
     sheet(("Relationship", "Per source", "Per target"), (2fr, 1fr, 1fr),
       relations.map(r => (
-        [*#r.name* #linebreak() #literal(short(r.source)) → #literal(short(r.target)) #note(r.description)],
+        [*#r.name* #linebreak() #literal(short(r.source)) → #literal(short(r.target)) #note(r)],
         bounds(r.perSource), bounds(r.perTarget))).flatten())
   }
   for life in owned(items("lifecycle"), c) {
     section(short(life.entity) + " · " + life.field)
-    note(life.description)
+    note(life)
     [Start: #literal(life.initial). Terminal states: #if life.terminal.len() == 0 { "none" } else { life.terminal.map(literal).join(", ") }.]
     if life.edges.len() > 0 {
       sheet(("From", "To"), (1fr, 1fr), life.edges.flatten().map(literal))
@@ -259,6 +280,7 @@
 Actions (A), rules (R) and laws (L) are numbered across chapters.
 Follow the evidence to examples (E), checks (C) and proofs (P).
 Domain types (T) and definitions (D) explain names in the checked statements.
+Follow a Lean statement or example link to the appendix and use the return link to continue reading.
 #pagebreak(weak: true)
 
 #for c in chapters {
@@ -266,7 +288,7 @@ Domain types (T) and definitions (D) explain names in the checked statements.
     continue
   }
   heading(level: c.depth, prose(c.title))
-  note(c.description)
+  note(c)
   domain(c)
   let steps = owned(actions, c)
   if steps.len() > 0 {
@@ -275,7 +297,7 @@ Domain types (T) and definitions (D) explain names in the checked statements.
       let phrase = if a.template == none { a.title } else { a.template }
       let extra = a.inputs.filter(name => not phrase.contains("{" + name + "}"))
       entry(codes.at(a.id), phrase + if extra.len() > 0 { ": " + extra.join(", ") } else { "" })
-      note(a.description)
+      note(a)
     }
   }
   for (title, entries) in (("Rules", rules), ("Laws", laws)) {
@@ -305,7 +327,7 @@ Domain types (T) and definitions (D) explain names in the checked statements.
 #let origin(x) = {
   let owner = chapters.find(c => c.id == x.chapter)
   if owner != none and owner.id != none { block(sticky: true, caption(owner.title)) }
-  note(x.description)
+  note(x)
 }
 #if book.examples.len() > 0 {
   appendix("Written examples")
@@ -335,11 +357,35 @@ Domain types (T) and definitions (D) explain names in the checked statements.
     entry(serial("P", i), p.title)
     origin(p)
     refs("Proves", p.targets)
-    formal(p)
+    block(page-link("lean-" + serial("P", i), "Lean statement"))
+  }
+}
+#let statements = rules + laws + proofs
+#if statements.len() + samples.len() + definitions.len() > 0 {
+  appendix("Lean reference")
+}
+#for (title, entries) in (("Rules", rules), ("Laws", laws), ("Proof statements", proofs)) {
+  if entries.len() == 0 { continue }
+  heading(level: 2, title)
+  for (i, x) in entries.enumerate() {
+    let code = if x.kind == "proof" { serial("P", i) } else { codes.at(x.id) }
+    [#block(sticky: true, above: 1.3em)[
+      #page-link(code, "Back to " + code) #h(0.7em) #literal(x.id)
+    ]#label("lean-" + code)]
+    formal(x)
+  }
+}
+#if samples.len() > 0 {
+  heading(level: 2, "Lean examples")
+  for sample in samples.values() {
+    [#block(sticky: true, above: 1.3em)[
+      #page-link("origin-" + sample.code, "Back to example " + sample.code) #h(0.7em) #literal(sample.owner)
+    ]#label(sample.code)]
+    codeblock(sample.source)
   }
 }
 #if definitions.len() > 0 {
-  appendix("Definitions")
+  heading(level: 2, "Definitions")
   for d in definitions {
     entry(codes.at(d.id), d.id)
     formal(d)

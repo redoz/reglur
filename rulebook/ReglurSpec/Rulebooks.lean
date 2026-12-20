@@ -187,7 +187,10 @@ def examples (book : Rulebook) (edition : Edition) : Prop :=
 
 def rules := rules_for% [capabilities, vocabulary, examples]
 
-/-- In the print edition, Lean statements, definitions, proofs and examples must retain their indentation and use syntax highlighting.
+/-- In print, place checked statements, theorem types, definitions and fenced Lean samples in the Lean reference appendix.
+Keep each requirement, its explanation, its decision tables and its evidence links together in the main text.
+Link each statement and Lean sample to its source in both directions. Include page numbers for readers of paper copies.
+Lean statements, definitions, proofs and examples must retain their indentation and use syntax highlighting.
 Within prose, the print edition must distinguish backtick-delimited Lean expressions from the surrounding text.
 Use monospace for literal values in generated readings, decision tables and example responses. Keep double quotes around strings. Omit the quotation marks around enumeration labels.
 For JSON examples, inputs and expected responses, the edition must indent nested values and distinguish keys from literals.

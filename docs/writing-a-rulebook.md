@@ -31,6 +31,9 @@ The first command writes a standalone source file. Only the second needs
 the compiler's bundled fonts. Use the same rule and law numbers in either
 edition. In the PDF, follow evidence numbers to written examples, selected
 checks and proofs. The example tables show the model's expected response.
+The **Lean reference** appendix contains the checked statements, theorem
+types, definitions and fenced Lean samples. Follow a **Lean statement** or
+**Lean example** link to the code. Each entry links back to the main text.
 The source embeds the full publication data, including observations.
 Both editions recognise qualified names, mixed-case identifiers, names
 with underscores, annotations, command options and literals in prose.
