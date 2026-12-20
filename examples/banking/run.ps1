@@ -37,6 +37,7 @@ try {
         throw "Unexpected result for a duplicate payment: $report"
     }
     Write-Host 'Negative check passed: Reglur caught a retry treated as a new payment.'
+    exit 0
 }
 finally {
     Pop-Location

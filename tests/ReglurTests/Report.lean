@@ -179,6 +179,39 @@ def directDecision (ticket : Ticket) (response : Reply) : Prop :=
 def constrainedDecision (ticket : Ticket) (response : Reply) : Prop :=
   ticket.priority = 1 → response = if ticket.status = .allocated then .merged else .unknown
 
+structure Submission extends Request where
+  owner : Nat
+
+def register (r : Submission) (e : Reglur.Effect Queue Status) : Prop :=
+  e.after.tickets = ⟨r.code, r.priority, r.owner, e.returned⟩ :: r.before.tickets
+
+def swapped (r : Submission) (e : Reglur.Effect Queue Status) : Prop :=
+  e.after.tickets = ⟨r.code, r.owner, r.priority, e.returned⟩ :: r.before.tickets
+
+structure Confirmation where
+  code : Nat
+  priority : Nat
+  response : Reply
+
+structure Repeat extends Submission where
+  original : Confirmation
+  other : Confirmation
+
+def retry (r : Repeat) (e : Reglur.Effect Queue Reply) : Prop :=
+  e.after = r.before ∧ e.returned =
+    if r.code = r.original.code ∧ r.priority = r.original.priority then r.original.response else .unknown
+
+def wrongRecord (r : Repeat) (e : Reglur.Effect Queue Reply) : Prop :=
+  e.after = r.before ∧ e.returned =
+    if r.code = r.original.code ∧ r.priority = r.other.priority then r.original.response else .unknown
+
+structure DetailedQueue where
+  ticketsAwaitingAssignmentToAnAvailableMemberOfTheSupportTeam : List Nat
+
+def keepDetails (before after : DetailedQueue) : Prop :=
+  ∀ n ∈ before.ticketsAwaitingAssignmentToAnAvailableMemberOfTheSupportTeam,
+    n ∈ after.ticketsAwaitingAssignmentToAnAvailableMemberOfTheSupportTeam
+
 def kept (before after : List Nat) : Prop := ∀ n ∈ before, n ∈ after
 def subset (before after : List Nat) : Prop := ∀ n ∈ after, n ∈ before
 
@@ -187,6 +220,7 @@ run_meta do
     Reglur.Reading.describe "transition" (← getConstInfo name).value?.get!
   unless (← read ``kept).isSome && (← read ``subset).isNone do
     throwError "preservation must distinguish the old list from the new list"
+  if (← read ``keepDetails).isSome then throwError "published an overlong requirement"
 
 run_meta do
   let read : Name → MetaM (Option Reglur.Reading.Clauses) := fun name => do
@@ -201,7 +235,17 @@ run_meta do
   let some [reject] ← read ``rejectDuplicates | throwError "expected a uniqueness reading"
   unless reject.when.contains "fails" && reject.requirements == ["No two tickets have the same code."] do
     throwError "the response is required on a violation, not on success"
-  for name in [``differentLists, ``extraConstraint] do
+  let some [entry] ← read ``register | throwError "missing first entry"
+  unless entry.requirements.any (·.contains "code, priority and owner") &&
+      entry.requirements.any (·.contains "status field") &&
+      entry.requirements.any (·.contains "same order") do
+    throwError "lost a source or the order of earlier entries"
+  let some [repeatTable] ← read ``retry | throwError "missing retry conditions"
+  unless repeatTable.requirements == ["The queue must stay the same in both cases."] &&
+      repeatTable.decisions.map (·.condition) == ["The code and priority match the original confirmation", "Otherwise"] &&
+      repeatTable.decisions.map (·.response) == ["The response from the original confirmation", "“Unknown”"] do
+    throwError "lost the unchanged view or the original response"
+  for name in [``differentLists, ``extraConstraint, ``swapped, ``wrongRecord] do
     if (← read name).isSome then throwError "partial reading of {name}"
 
 end ReglurTests.Report

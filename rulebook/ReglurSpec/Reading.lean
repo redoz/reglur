@@ -77,7 +77,12 @@ def sourceOrder (fields : List String × List String) (index : Nat) : Prop :=
 
 namespace English
 chapter "Reading checked statements" where
-  description := "Publish the author's title and the checked Lean statement together. Derive a reading from the entire elaborated expression when its meaning can be preserved. English helps a reviewer read the requirement. Lean decides what it means."
+  description := "Publish the author's title and the checked Lean statement together. Derive a reading from the entire elaborated expression when its meaning can be preserved. English helps a reviewer read the requirement. Lean decides what it means.\n\nUse controlled English inspired by ASD-STE100. Give each sentence one purpose. Use the same domain term for the same concept. Name the subject. Use active verbs and put a condition before its result. Use a table for alternatives. These conventions do not claim full ASD-STE100 compliance."
+
+/-- Generated requirements describe expected behaviour. Limit each descriptive sentence to 25 words. For this check count nonempty space-separated words, including words in domain names. Check each bullet separately. A heading or a table cell is not a sentence. If a reading exceeds the limit, use a shorter complete reading or show the Lean statement. Never remove a condition or shorten a domain name to fit. -/
+@[rule "Keep generated requirements short without losing any part of the checked statement."]
+def concise (sentences : List String) (withinLimit : Bool) : Prop :=
+  withinLimit = sentences.all fun s => decide (((s.splitOn " ").filter (!·.isEmpty)).length ≤ 25)
 
 structure Translation where
   recognised : List (Option String)
@@ -176,8 +181,25 @@ structure RecordChange where
 def appended (change : RecordChange) (result : List String) : Prop :=
   result = change.earlier ++ [change.entry]
 
+/-- Read equality with a single record followed by the old list as an insertion at the front. Name every field copied from the request and distinguish the response returned for this request. Check each source against the corresponding field, including inherited inputs. If a field is calculated or comes from an unrecognised source, show Lean for the whole statement. -/
+@[rule "A new first entry leaves all previous entries unchanged and in their original order"]
+def prepended (change : RecordChange) (result : List String) : Prop :=
+  result = change.entry :: change.earlier
+
+structure RepeatRequest where
+  comparisons : List Bool
+  originalResponse : String
+  conflictResponse : String
+  before : String
+
+/-- For a decision paired with equality of the before and after views, state that the view stays the same for both outcomes. List only the fields compared with the original record. The original response may itself be a refusal. Do not infer a comparison of the reference from the fact that it identifies the record. -/
+@[rule "Keep the view unchanged. If all compared fields match, return the original response. Otherwise report the conflict."]
+def repeated (request : RepeatRequest) (responseAndView : String × String) : Prop :=
+  responseAndView.2 = request.before ∧
+    responseAndView.1 = if request.comparisons.all id then request.originalResponse else request.conflictResponse
+
 run_meta do
-  addDocStringCore ``appended ("Only say “exactly one” for equality with the old list followed by a singleton. Check the number against the old length plus one and each copied field against the request. Equality of mapped tuples preserves the key sequence and the named fields, not every field. In a paired change, match old and new records by key. Read new + amount = old as a decrease, new = old + amount as an increase. Keep the otherwise branch. For a conditional update name the changed field, untouched fields and collections, and the result on refusal.\n\nWarehouse: source and generated readings\n\n```lean\n" ++
+  addDocStringCore ``appended ("Only say “exactly one at the end” for equality with the old list followed by a singleton. Check the number against the old length plus one and each copied field against the request. Equality of mapped tuples preserves the key sequence and the named fields, not every field. In a paired change, match old and new records by key. Read new + amount = old as a decrease, new = old + amount as an increase. Keep the otherwise branch. For a conditional update name the changed field, untouched fields and collections, and the result on refusal.\n\nWarehouse: source and generated readings\n\n```lean\n" ++
     (include_str "../Fixtures/Warehouse.lean").trimAscii.toString ++ "\n```\n\n```json\n" ++
     (readings Warehouse.rulebook.catalog).pretty ++ "\n```")
 
@@ -200,6 +222,12 @@ private def rows (catalog : Array Json) : Except String (List (String × String)
     return (← row.getObjValAs? String "condition", ← row.getObjValAs? String "response")
 
 def verify (catalog : Array Json) : Except String Unit := do
+  for item in catalog do
+    let .ok clauses := item.getObjValAs? (List Json) "reading" | continue
+    for clause in clauses do
+      let sentences ← clause.getObjValAs? (List String) "requirements"
+      unless (rules_for% [concise]).permits sentences true do
+        throw s!"long generated requirement in {item.getObjValD "id"}"
   let decisions ← rows catalog
   for finding in [Execution.Finding.neverStarted, .interrupted, .disagreement, .agreement] do
     for completed in [0,1] do

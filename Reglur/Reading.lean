@@ -288,13 +288,16 @@ private partial def unchanged (env : Environment) (request effect body : Expr) :
   return [s!"The number of {list} must stay the same.",
           s!"At each position in the list, the {enumerate (fields.map (fieldLabel env))} must stay the same."]
 
--- Recognise the same field of a request or of one of its parent structures.
-private def requestField (env : Environment) (request e : Expr) : Option String := do
+-- Follow only Lean's actual parent projections, including indirect parents.
+private partial def requestProjection (env : Environment) (request e : Expr) : Option Name := do
   let .app _ obj := e | none
   if obj != request then
-    let parent ← fieldOf env request obj
-    guard (parent.getString!.startsWith "to")
-  return words (← fieldOf env obj e)
+    let parent ← requestProjection env request obj
+    let _ ← isSubobjectField? env parent.getPrefix (.mkSimple parent.getString!)
+  fieldOf env obj e
+
+private def requestField (env : Environment) (request e : Expr) : Option String :=
+  (requestProjection env request e).map words
 
 private def adjustment (env : Environment) (request old new e : Expr) : Option (Name × String) := do
   let_expr Eq _ lhs rhs := e | none
@@ -382,6 +385,67 @@ private def appendRecord (env : Environment) (request effect body : Expr) : Opti
     s!"Exactly one new {item} must appear at the end of the list.",
     s!"The {fieldLabel env col.key} must be one more than the previous number of {list}.",
     s!"The {enumerate inputs} must match the request."]
+
+private def prependRecord (env : Environment) (request effect body : Expr) : Option Clauses := do
+  let_expr Eq _ result history := body | none
+  let_expr List.cons _ record rows := history | none
+  let .app _ before := rows | none
+  guard ((← requestProjection env request before).getString! == "before")
+  let col ← collection env before rows
+  let .app _ after := result | none
+  let_expr Reglur.Effect.after _ _ arg := after | none
+  guard (arg == effect && fieldOf env after result == some col.field)
+  let some (.ctorInfo ctor) := env.find? (← record.getAppFn.constName?) | none
+  let fields := getStructureFields env col.entity
+  guard (ctor.induct == col.entity && fields.size == record.getAppNumArgs)
+  let item := words col.entity
+  let mut copied := []
+  let mut returned := []
+  for field in fields, value in record.getAppArgs do
+    if value.isAppOf ``Reglur.Effect.returned then
+      let_expr Reglur.Effect.returned _ _ owner := value | none
+      guard (owner == effect)
+      let label := if field.getString! == "response" then "" else s!" in the {words field} field"
+      returned := returned ++ [s!"The new {item} must record the response to this request{label}."]
+    else
+      guard ((← requestProjection env request value).getString! == field.getString!)
+      copied := copied ++ [words field]
+  guard (!copied.isEmpty)
+  let list := words col.field
+  let lines := [s!"The list of {list} must start with exactly one new {item}.",
+    s!"The {enumerate copied} must match the request."] ++ returned ++
+    [s!"The rest of the list must match the previous list of {list}, in the same order."]
+  return [⟨"", lines, []⟩]
+
+private partial def matchingInputs (env : Environment) (request original test : Expr) :
+    Option (List String) := do
+  if test.isAppOf ``And then
+    let_expr And a b := test | none
+    return (← matchingInputs env request original a) ++ (← matchingInputs env request original b)
+  let_expr Eq _ a b := test | none
+  let field ← requestProjection env request a
+  guard (field.getString! == (← fieldOf env original b).getString!)
+  return [words field]
+
+private def unchangedDecision (env : Environment) (request effect body : Expr) : Option Clauses := do
+  let_expr And preservation decision := body | none
+  let_expr Eq _ after before := preservation | none
+  let_expr Reglur.Effect.after type _ owner := after | none
+  guard (owner == effect && (← requestProjection env request before).getString! == "before")
+  let_expr Eq _ actual expected := decision | none
+  let_expr Reglur.Effect.returned _ _ arg := actual | none
+  guard (arg == effect)
+  let_expr ite _ test _ yes no := expected | none
+  let .app _ original := yes | none
+  let source ← fieldOf env request original
+  let response ← fieldOf env original yes
+  guard (response.getString! == "response")
+  let fields ← matchingInputs env request original test
+  let record := s!"the {words source} {words response.getPrefix}"
+  let verb := if fields.length == 1 then "matches" else "match"
+  let rows := [Decision.mk s!"The {enumerate fields} {verb} {record}" s!"The {words response} from {record}",
+               Decision.mk "Otherwise" (← enumValue env no)]
+  return [⟨"", [s!"The {words (← type.constName?)} must stay the same in both cases."], rows⟩]
 
 -- Stateless decisions on a list of choices. Preserve both positive and
 -- negative membership tests; a missing choice is not an empty list.
@@ -492,6 +556,8 @@ private def listInclusion (env : Environment) (request answer body : Expr) : Opt
 private def rule (env : Environment) (request effect body : Expr) : Option Clauses := do
   if let some reading := stateless env request effect body then return reading
   if let some reading := listInclusion env request effect body then return reading
+  if let some reading := prependRecord env request effect body then return reading
+  if let some reading := unchangedDecision env request effect body then return reading
   if let some lines := unchanged env request effect body then return [⟨"", lines, []⟩]
   if body.isAppOf ``Eq then
     let_expr Eq _ lhs rhs := body | none
@@ -663,7 +729,7 @@ private def decisionTable (env : Environment) (request effect body : Expr) : Rea
       (pairTable env request defaultResponse outer col key key' a b).run
   | _, _ => failure
 
-def describe (kind : String) (value : Expr) : MetaM (Option Clauses) := do
+private def translate (kind : String) (value : Expr) : MetaM (Option Clauses) := do
   let env ← getEnv
   lambdaTelescope value fun args body => do
     match kind, args with
@@ -673,5 +739,12 @@ def describe (kind : String) (value : Expr) : MetaM (Option Clauses) := do
       if let some reading := rule env request effect body then return some reading
       (decisionTable env request effect body).run
     | _, _ => return none
+
+def describe (kind : String) (value : Expr) : MetaM (Option Clauses) := do
+  let some clauses ← translate kind value | return none
+  for clause in clauses do
+    for sentence in clause.requirements do
+      if ((sentence.splitOn " ").filter (!·.isEmpty)).length > 25 then return none
+  return some clauses
 
 end Reglur.Reading
