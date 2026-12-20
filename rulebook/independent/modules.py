@@ -145,6 +145,19 @@ def main():
     if mixed != base:
         raise ValueError("An unrelated book changed Harbor")
     imports, body = book.split("namespace Harbor", 1)
+    combined = compare(compilers, "Combined", imports + """
+namespace Harbor
+def departures := laws_for% manifest [Registry.allocated,Voyages.Outbound.Policy.startsAlongside]
+def assignments := domain_laws% manifest [Registry.assigned]
+declare_rulebook "Harbor" where
+  laws := departures.reverse ++ assignments ++ departures.take 1
+end Harbor
+""")
+    sources = base["edition"]["checkSources"]
+    if combined["edition"]["checkSources"] != sources[::-1] + [None] * 4 + sources[:1]:
+        raise ValueError("Law composition lost order, repeated sources or derived checks")
+    if combined["run"] != base["run"]:
+        raise ValueError("Consistent additional checks changed execution")
     reversed_imports = "\n".join(reversed(imports.strip().splitlines())) + "\n"
     reverse = compare(compilers, "Reversed", reversed_imports + "namespace Harbor" + body)
     if reverse["run"]["scripts"] != base["run"]["scripts"][::-1]:

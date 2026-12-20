@@ -140,6 +140,10 @@ private def memberTest (env : Environment) (request test : Expr) : Option String
   return s!"the list of {← projected env request rows} includes {← choice env x}{join}{← choice env y}"
 
 private def validation (env : Environment) (book e : Expr) : Option (List String) := do
+  let e := e.consumeMData
+  let e := match e with
+    | .letE _ _ value body _ => body.instantiate1 value
+    | _ => e
   let mut lines := []
   for condition in conjuncts e do
     if let some (rows,key) := unique env condition then
@@ -170,13 +174,20 @@ private def validation (env : Environment) (book e : Expr) : Option (List String
           lines := lines ++ [s!"{subject}{lo} {label} does not exceed the {hi} {label}, if one is set."]
   return lines
 
+private def collection (env : Environment) (request rows : Expr) : Option String := do
+  if let some field := projected env request rows then return "in the list of " ++ field
+  let .app (.const name _) arg := rows | none
+  guard (arg == request && name.getString! == "inScope")
+  return "in scope"
+
 def response (env : Environment) (request result e : Expr) : Option Json := do
   if let some (test,claim) := implication e then
     if test.isAppOf ``Ne then
       let_expr Ne _ answer refusal := test | none
       guard (answer == result)
-      return clause s!"If this condition fails, the response must be {← choice env refusal}"
-        (← validation env request claim)
+      let conditions ← validation env request claim
+      let subject := if conditions.length == 1 then "this condition" else "any of these conditions"
+      return clause s!"If {subject} fails, the response must be {← choice env refusal}" conditions
     let_expr Eq _ answer status := claim | none
     guard (answer == result)
     let label ← choice env status
@@ -188,17 +199,17 @@ def response (env : Environment) (request result e : Expr) : Option Json := do
   let body ← if forward then expand env e else some e
   let (_,rows,p) ← each body
   if forward then
-    let field ← projected env request rows
+    let scope ← collection env request rows
     let (out,eqs) ← existsIn p
     guard (out == result)
-    return clause s!"For each entry in the list of {field}"
+    return clause s!"For each entry {scope}"
       [s!"The result must contain an entry with the same {enumerate (← sameFields env eqs)}."]
   guard (rows == result)
   let (xs,x) ← membership p
   let (ys,key) ← mapped env xs
   guard (projection env (mkBVar 0) x == some key)
   return clause "For each entry in the result"
-    [s!"There must be an entry in the list of {← projected env request ys} with the same {words key.getString!}."]
+    [s!"There must be an entry {← collection env request ys} with the same {words key.getString!}."]
 
 end English
 end Reglur.Publication

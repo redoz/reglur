@@ -43,6 +43,22 @@ execution and supplies a faulty resolver. Extra arguments are vocabulary
 files to validate. Passing these checks establishes interoperability for
 these cases, not equivalence for every possible Lean program.
 
+### Can another compiler build this rulebook?
+
+Run `python independent/self.py` after `./run.ps1`. The harness compiles
+[ReglurSpec.lean](ReglurSpec.lean) and its imports from the same source
+files, including their proofs, guards and examples. A separate Lean import
+path resolves `import Reglur` to the [independent implementation](independent/Reglur.lean).
+No source rewriting is needed. Remove `.lake/independent/self` for a cold build.
+
+The comparison checks the published book data except for the generator
+version, chapter references, vocabulary and execution of every written
+script. It also offers every response to each recorded action and compares
+each selected check separately. Every check must accept, reject and decline
+to judge at least once. Differences are written to `.lake/independent/self`.
+This exercises the book's Lean interface. The command-line interoperability
+check above requires an executable.
+
 ### Can another compiler produce the same scripts?
 
 After `lake build`, run `./independent/compare.ps1` in PowerShell from

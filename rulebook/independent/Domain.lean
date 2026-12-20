@@ -7,6 +7,12 @@ structure Lifecycle (State : Type) where
   terminal : List State
   transitions : List (State × State)
 
+def Lifecycle.Allows (life : Lifecycle S) (a b : S) : Prop :=
+  a = b ∨ (a,b) ∈ life.transitions
+
+def Lifecycle.ValidHistory (life : Lifecycle S) (xs : List S) : Prop :=
+  xs.head? = some life.initial ∧ ∀ pair ∈ xs.zip xs.tail, life.Allows pair.1 pair.2
+
 structure Effect (View Returned : Type) where
   returned : Returned
   after : View
@@ -16,6 +22,9 @@ namespace Domain
 structure Bounds where
   lower : Nat
   upper : Option Nat
+
+def Bounds.accepts (b : Bounds) (n : Nat) : Bool :=
+  decide (b.lower ≤ n) && b.upper.all (n ≤ ·)
 
 private def within (b : Bounds) (r : A → B → Prop) [∀ x y, Decidable (r x y)]
     (xs : List A) (ys : List B) : Prop :=
@@ -250,12 +259,12 @@ elab "domain_step% " a:term:max b:term:max " [" ids:ident,* "]" : term => do
 
 elab "domain_laws% " observer:term:max " [" ids:ident,* "]" : term => do
   let o ← Term.elabTermAndSynthesize observer none
-  let_expr Observer model view := (← whnf (← inferType o)) | throwError "expected observer"
+  let_expr Observer _ view := (← whnf (← inferType o)) | throwError "expected observer"
   withLocalDeclD `a view fun a => withLocalDeclD `b view fun b => do
     let laws ← (← claims .laws a b ids.getElems).mapM fun c => do
       let check ← mkLambdaFVars (if c.transition then #[a,b] else #[b]) (← mkDecide c.statement)
       mkAppM (if c.transition then ``changeLaw else ``stateLaw) #[o,toExpr c.title,check]
-    mkListLit (mkApp (mkConst ``Law) model) laws
+    mkListLit (mkConst ``Law) laws
 
 end Compiler
 end Reglur

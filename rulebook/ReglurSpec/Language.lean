@@ -37,13 +37,17 @@ def actionCases (input : Declarations) (cases : List String) : Prop :=
 
 /-- declare_rulebook "Title" selects the actions declared in the current namespace, otherwise the only declared set. Reject ambiguity. Derive missing ToJson instances at the boundary. The optional where block supplies laws, pickAction, randomScenarios, shortest and longest. Later declarations do not enter an assembled book.
 
-Gather observers and scenarios at this point, even from namespaces outside the book if they use its model. A scenario outside the book has no chapter. An illustration must target a requirement inside the book. Importing an unrelated assembled model with identically named steps or observers does not add them. In Harbor, importing Arrivals before Departures reverses the two scripts without changing the action vocabulary. -/
+Gather observers and scenarios at this point, even from namespaces outside the book if they use its model. A scenario outside the book has no chapter. An illustration must target a requirement inside the book. Importing an unrelated assembled model with identically named steps or observers does not add them. In Harbor, importing Arrivals before Departures reverses the two scripts without changing the action vocabulary.
+
+The result is rulebook : Reglur.Rulebook Model Action Response Notice. Its catalog is a JSON array encoded as a String. Its vocabulary is an Option String containing the complete driver file when generated. Its chapters list contains name, title, description, parent and references. Use qualified Lean names for identity. Its examples are available as Except String (List Lean.Json). Read these values from the assembled book, without running a driver. -/
 @[rule "Gather the visible observers and scenarios for this model in declaration order"]
 def gather (input : Declarations) (members : List String × List String) : Prop :=
   members.1 = (input.observers.filter (·.2 == input.model)).map Prod.fst ∧
   members.2 = (input.scenarios.filter (·.2 == input.model)).map Prod.fst
 
-/-- @[rule "Title"] takes an input and possible answer and returns Prop. @[invariant "Title"] takes one view. @[transition "Title"] takes two views of the same type. Use fixed types and nonempty titles. rules_for% [names] and laws_for% observer [names] require decidable bodies. -/
+/-- @[rule "Title"] takes an input and possible answer and returns Prop. @[invariant "Title"] takes one view. @[transition "Title"] takes two views of the same type. Use fixed types and nonempty titles. rules_for% [names] and laws_for% observer [names] require decidable bodies.
+
+rules_for% constructs Reglur.Rules Input Answer. Its requirements list contains one record per selected rule in order. Store the qualified Lean name as name, the declared title as title, and the decision function as permits. Preserve the two original binders and apply decide to the body of the rule. This makes the conditions and their field references visible when a reader expands a selected set. Rules.permits accepts a pair exactly when every member permits it. A name can occur only once within one selection. Separate selections can contribute the same check to a combined list. -/
 @[invariant "Select declarations by name, never twice in one selection. Sharing a title does not make two declarations identical."]
 def selection (names : List Lean.Name) : Prop := names.Nodup
 
@@ -78,7 +82,11 @@ structure OutsideStep where
   before : List (String × Lean.Json)
   after : List (String × Lean.Json)
 
-/-- A Law checks Seen and returns some true, some false, none for not applicable, or an error if it cannot read the step. Initialise before from the fresh model's observers and then use the preceding after-view, including setup. For model-only laws replay concurrent actions in written order. A driver may actually finish them in another order. -/
+/-- The laws field of declare_rulebook takes an ordinary Lean term of type List Reglur.Law. Evaluate it in the author's scope. Keep order and repetitions, including across concatenated lists. Each Law has a title, a check of type Seen → Except String (Option Bool), and a source of type Option Lean.Name. Law.ofCheck title check supplies no source. Law.fromDeclaration name law sets the source without changing the title or check. Named selections retain the qualified declaration name, even after filtering or reordering.
+
+Rules.laws takes a reader Seen → Except String (Option (Input × Answer)). Produce one check per requirement, with its title and source. Propagate a read error or none. Otherwise test just this requirement on the pair. For example, Reglur selects validationChecks ++ decisionChecks. On a validation step the six validation checks read the domain and returned decision; the four chapter checks return none.
+
+A Law returns some true, some false, none for not applicable, or an error if it cannot read the step. Initialise before from the fresh model's observers and then use the preceding after-view, including setup. For model-only laws replay concurrent actions in written order. A driver may actually finish them in another order. -/
 @[rule "Expose a single action and its response, or no single action and all concurrent responses in request order"]
 def outside (step : OutsideStep) (seen : Reglur.Seen) : Prop :=
   step.actions.length = step.responses.length ∧
@@ -140,7 +148,9 @@ structure Context where
   quick : Bool
   gathering : Bool
 
-/-- @[scenario "Title"] defines a Scenario Unit. A step alone discards its response. Bind it with let result ← step to use it. returned and announced read the most recent single step. see observer reads the current model even before the first step. Reads and expect do not add steps. -/
+/-- @[scenario "Title"] defines a Scenario Unit. A step alone discards its response. Bind it with let result ← step to use it. returned and announced read the most recent single step. see observer reads the current model even before the first step. Reads and expect do not add steps.
+
+For each (title, body) in book.scenarios, evaluate body book.perform { model := book.start }. On success each pair contains the scenario result and a recording with an array of steps. A Step contains actions in request order and a thorough flag. Keep the corresponding (title, result) in book.recorded, including failures. The scripts list contains the successful recordings followed by generated scripts. Each script has a name and a list of steps. -/
 @[rule "Before the first step or immediately after together there is no single response or announcement to read"]
 def latest (context : Context) (available : Bool) : Prop :=
   available = context.steps.getLast?.any (fun step => step.requests.length == 1)

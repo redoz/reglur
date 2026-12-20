@@ -3,6 +3,9 @@ import Transport
 namespace Reglur
 open Lean
 
+def Reach.label (who path value : String) :=
+  who ++ ": " ++ (if path.isEmpty then "" else path ++ " is ") ++ value
+
 namespace Targets
 
 private def field (path key : String) := if path.isEmpty then key else path ++ "." ++ key
@@ -10,7 +13,7 @@ private def field (path key : String) := if path.isEmpty then key else path ++ "
 -- none enumerates the vocabulary; some null is a witnessed absent value.
 partial def visit (types : Json) (who path : String) (shape : Json)
     (value : Option Json) (parents : List String := []) : List String := Id.run do
-  let label := fun s => who ++ ": " ++ (if path.isEmpty then "" else path ++ " is ") ++ s
+  let label := Reach.label who path
   if shape == .str "bool" then
     return [true,false].filterMap fun b =>
       if value.all (· == .bool b) then some (label (toString b)) else none
@@ -47,21 +50,21 @@ namespace Book
 variable {M A R N : Type}
 
 def observations (book : Book M A R N) (model : Option M) : List String :=
-  let views := (book.vocabulary.getObjValAs? (List Json) "observers").toOption.getD []
+  let views := (book.file.getObjValAs? (List Json) "observers").toOption.getD []
   (views.zip book.observers).flatMap fun (entry,v) =>
-    Targets.visit (book.vocabulary.getObjValD "types") v.name "" (entry.getObjValD "view")
+    Targets.visit (book.file.getObjValD "types") v.name "" (entry.getObjValD "view")
       (model.map v.observe)
 
 def targets (book : Book M A R N) : List String :=
-  let walk := fun who key => Targets.visit (book.vocabulary.getObjValD "types") who ""
-    (book.vocabulary.getObjValD key) none
+  let walk := fun who key => Targets.visit (book.file.getObjValD "types") who ""
+    (book.file.getObjValD key) none
   walk "handed back" "returned" ++ walk "announced" "announced" ++ book.observations none
 
 variable [ToJson R] [ToJson N] [DecidableEq A] [DecidableEq M]
 
 def reached (book : Book M A R N) (out : Outcome M R N) : List String :=
-  let walk := fun who key j => Targets.visit (book.vocabulary.getObjValD "types") who ""
-    (book.vocabulary.getObjValD key) (some j)
+  let walk := fun who key j => Targets.visit (book.file.getObjValD "types") who ""
+    (book.file.getObjValD key) (some j)
   walk "handed back" "returned" (toJson out.returned) ++
     out.announced.flatMap (fun n => walk "announced" "announced" (toJson n)) ++
     book.observations (some out.model)
@@ -147,7 +150,7 @@ def explore (book : Book M A R N) (cmd : String) (args : Array String) (tries : 
       if (← active.get).isNone then
         let p ← IO.Process.spawn {cmd,args,stdin := .piped,stdout := .piped}
         active.set (some p)
-        greet p (book.vocabulary.getObjValD "fingerprint") ((← IO.monoMsNow) + 60000)
+        greet p (book.file.getObjValD "fingerprint") ((← IO.monoMsNow) + 60000)
       let some p ← active.get | return 2
       let last ← IO.mkRef 0
       let result ← book.replay p name s!"{word}-x{i+1}" script 60000 ((← IO.monoMsNow) + 600000)

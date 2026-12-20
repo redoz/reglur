@@ -117,7 +117,7 @@ def run(module, name, tests):
       (runLimit.toList.flatMap fun s => ["--run-seconds",toString s]) ++ [python,driver,mode,folder,peers])'''
     else:
         call = '''rulebook.runDriver python #[driver,mode,folder,peers]
-      ⟨step*1000,scenario*1000,runLimit.map (· * 1000)⟩
+      {step := step*1000, scenario := scenario*1000, run := runLimit.map (· * 1000)}
       (if only.isEmpty then none else some only) count
       (fun t => IO.println ("TOTALS " ++ (Lean.toJson t).compress))'''
     source += f"""

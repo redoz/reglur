@@ -7,8 +7,43 @@ structure Limits where
   step : Nat := 60000
   scenario : Nat := 600000
   run : Option Nat := none
+  runBy : Option Nat := none
 
 abbrev Process := IO.Process.Child {stdin := .piped, stdout := .piped}
+
+structure Deadline where
+  due : Nat
+
+def Limits.deadline (limits : Limits) (now scenario : Nat) : Deadline :=
+  let first := if now + limits.step ≤ scenario then now + limits.step else scenario
+  let run := limits.runBy.getD first
+  ⟨if first ≤ run then first else run⟩
+
+def dealOut (jobs : Nat) (xs : List α) : List (List α) := Id.run do
+  let n := min (max 1 jobs) xs.length
+  let mut batches := Array.replicate n #[]
+  for x in xs, i in [:xs.length] do
+    batches := batches.modify (i % n) (·.push x)
+  return batches.toList.map Array.toList
+
+inductive Request (A : Type) where
+  | start (scenario run : String)
+  | perform (action : A) (thorough : Bool)
+  | together (actions : List A) (thorough : Bool)
+  | stop
+deriving ToJson
+
+def withBudget (request : Json) (ms : Nat) : Json := Id.run do
+  let .obj obj := request | return request
+  let [(key,body)] := obj.toList | return request
+  return Json.mkObj [(key,body.setObjVal! "within" (toJson ms))]
+
+def checkGreeting (ours : Option String) (reply : Json) : Except String Unit := do
+  let h ← reply.getObjVal? "hello"
+  unless (← h.getObjValAs? Nat "protocol") == 2 do throw "wrong protocol"
+  if let some expected := ours then
+    if let some actual ← fromJson? (α := Option String) (h.getObjValD "fingerprint") then
+      unless actual == expected do throw "wrong fingerprint"
 
 private def send (p : Process) (message : Json) : IO Unit := do
   p.stdin.putStrLn message.compress
@@ -34,11 +69,7 @@ def greet (p : Process) (fingerprint : Json) (due : Nat) : IO Unit := do
   let request := Json.mkObj [("hello",Json.mkObj [("protocol",toJson (2 : Nat)),
     ("fingerprint",fingerprint)])]
   let some reply ← exchange p request due | throw (IO.userError "no greeting")
-  let hello ← IO.ofExcept (reply.getObjVal? "hello")
-  let theirs := hello.getObjValD "fingerprint"
-  unless hello.getObjValD "protocol" == toJson (2 : Nat) &&
-      (theirs.isNull || fingerprint.isNull || theirs == fingerprint) do
-    throw (IO.userError "incompatible greeting")
+  IO.ofExcept (checkGreeting fingerprint.getStr?.toOption reply)
 
 private def prefixForRun : IO String := do
   let alphabet := "0123456789abcdefghijklmnopqrstuvwxyz".toList
@@ -59,7 +90,7 @@ private def request (step : Step A) (actions : Json) (within : Nat) : Json :=
   let (key,field) := if step.actions.length == 1 then ("perform","action") else ("together","actions")
   Json.mkObj [(key,Json.mkObj [(field,actions),("thorough",toJson step.thorough),("within",toJson within)])]
 
-private def checkScript (book : Book M A R N) (laws : List (Law M)) (p : Process)
+private def checkScript (book : Book M A R N) (laws : List Law) (p : Process)
     (title run : String) (steps : Array (Step A)) (limit : Nat) : IO (Option (Nat × String)) := do
   let ask (message : Json) := do
     let some reply ← exchange p message ((← IO.monoMsNow) + limit + 1500)
@@ -75,15 +106,19 @@ private def checkScript (book : Book M A R N) (laws : List (Law M)) (p : Process
       | [a] => toJson a
       | xs => toJson xs
     let answer ← ask (request step (translate run bindings actions) limit)
-    let (_,_,after) ← IO.ofExcept (book.report step answer)
+    let (responses,notices,after) ← IO.ofExcept (book.report step answer)
     if step.actions.any book.isFixture then
       let [(next,names)] ← IO.ofExcept (book.advanceBound run [(model,bindings)] step answer)
         | throw (IO.userError "setup disagreed")
       model := next
       bindings := names
     else
-      for law in laws do
-        unless ← IO.ofExcept (law.check before after) do return some (i+1,law.title)
+      let single := step.actions.length == 1
+      let seen : Seen := ⟨if single then some actions else none,
+        if single then responses[0]! else .arr responses,toJson notices,before,after⟩
+      if let some (title,problem) := firstFailure laws seen then
+        if let some message := problem then throw (IO.userError message)
+        return some (i+1,title)
       for a in step.actions do model := (book.perform model a).model
     before := after
   return none
@@ -105,7 +140,7 @@ def checkDriver (book : Book M A R N) (cmd : String) (args : Array String)
       if (← active.get).isNone then
         let p ← IO.Process.spawn {cmd,args,stdin := .piped,stdout := .piped}
         active.set (some p)
-        greet p (book.vocabulary.getObjValD "fingerprint") ((← IO.monoMsNow) + limit)
+        greet p (book.file.getObjValD "fingerprint") ((← IO.monoMsNow) + limit)
       let some p ← active.get | return 2
       let run := s!"{token}-L{i+1}"
       try
@@ -133,26 +168,26 @@ def replay (book : Book M A R N) (p : Process) (title run : String)
     (steps : Array (Step A)) (stepLimit endTime : Nat)
     (onHit : Nat → String → IO Unit := fun _ _ => pure ())
     (attempt : IO Unit := pure ()) : IO Result := do
-  let ask (key : String) (payload : Json) := do
+  let ask (payload : Json) := do
     let now ← IO.monoMsNow
-    let due := min (now + stepLimit) endTime
-    exchange p (Json.mkObj [(key,payload.setObjVal! "within" (toJson (due - now)))]) (due + 1500)
-  let some started ← ask "start" (Json.mkObj [("scenario",title), ("run",run)])
+    let due := (Limits.deadline { step := stepLimit } now endTime).due
+    exchange p (withBudget payload (due - now)) (due + 1500)
+  let some started ← ask (toJson (Request.start title run : Request A))
     | return .interrupted
   unless started == .str "started" do throw (IO.userError "invalid start")
   let mut alternatives := [(book.start, ([] : Bindings))]
   for step in steps, index in [:steps.size] do
-    let (key,field,actions) := match step.actions with
-      | [a] => ("perform","action",toJson a)
-      | xs => ("together","actions",toJson xs)
-    let requests : List Json := alternatives.map fun (_,names) => Identity.translate run names actions
+    let message := match step.actions with
+      | [a] => Request.perform a step.thorough
+      | xs => Request.together xs step.thorough
+    let requests : List Json := alternatives.map fun (_,names) => Identity.translate run names (toJson message)
     let [payload] := requests.eraseDups | throw (IO.userError "ambiguous request")
     attempt
-    let some reply ← ask key (Json.mkObj [(field,payload),("thorough",toJson step.thorough)])
+    let some reply ← ask payload
       | return .interrupted
     alternatives ← IO.ofExcept (book.advanceBound run alternatives step reply)
     unless step.actions.any book.isFixture do
-      let body := reply.getObjValD (if key == "perform" then "performed" else "performedTogether")
+      let body := reply.getObjValD (if step.actions.length == 1 then "performed" else "performedTogether")
       if let .ok hits := body.getObjValAs? (List String) "reached" then
         for hit in hits do onHit (index+1) hit
     if alternatives.isEmpty then return .failed
@@ -184,7 +219,7 @@ private def worker (book : Book M A R N) (cmd : String) (args : Array String)
       if (← active.get).isNone then
         let p ← IO.Process.spawn {cmd,args,stdin := .piped,stdout := .piped}
         active.set (some p)
-        greet p (book.vocabulary.getObjValD "fingerprint") ((← IO.monoMsNow) + limits.step)
+        greet p (book.file.getObjValD "fingerprint") ((← IO.monoMsNow) + limits.step)
       let some p ← active.get | throw (IO.userError "missing worker process")
       let number := toString (i+1)
       let run := prefixText ++ "-" ++ String.ofList (List.replicate (3-number.length) '0') ++ number
@@ -211,15 +246,12 @@ def runDriver (book : Book M A R N) (cmd : String) (args : Array String)
       pure (title, ← IO.ofExcept (book.record scenario))
     let selected := (scripts ++ book.randomScripts).zipIdx.filter fun ((title,_),_) => only.all (title.contains ·)
     if selected.isEmpty then return 2
-    let n := min (max 1 jobs) selected.length
-    let mut batches := Array.replicate n #[]
-    for job in selected, i in [:selected.length] do
-      batches := batches.modify (i % n) (·.push job)
+    let batches := dealOut jobs selected
     let token ← prefixForRun
     let now ← IO.monoMsNow
     let endRun := limits.run.map (now + ·)
     let tasks ← batches.mapM fun batch =>
-      IO.asTask (book.worker cmd args limits endRun token batch) .dedicated
+      IO.asTask (book.worker cmd args limits endRun token batch.toArray) .dedicated
     -- Join every worker before propagating a protocol error from any one.
     let results ← tasks.mapM fun task => do pure (← IO.wait task)
     let mut total : Totals := {}

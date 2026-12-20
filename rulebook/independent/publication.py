@@ -53,13 +53,11 @@ def lines(data):
 
 def check_domain(source, module):
     """Compare every derived check, including the ones after the first failure."""
-    if module == "Reglur":
-        call = """law.check {
+    call = """law.check {
           action := none, returned := .null, announced := .null,
           before := old, after := new}"""
-    else:
+    if module != "Reglur":
         source = source.replace("import Reglur", "import Publication")
-        call = "law.check old new"
     source += """
 open Library Lean
 def samples : List Catalogue :=

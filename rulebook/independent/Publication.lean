@@ -27,7 +27,7 @@ def references (entries chapters : List Mark) (subject : Name) : MetaM (List Nam
 
 elab "chapter_references%" : term => do
   let root ← getCurrNamespace
-  let some (all,_) := (assemblies.getState (← getEnv)).find? root | throwError "no book"
+  let some all := (assemblies.getState (← getEnv)).find? root | throwError "no book"
   let chapters := (all.filter (·.tag == `chapterMark)).toList
   let data ← chapters.mapM fun c => do
     return (c.decl.toString,(← references all.toList chapters c.decl).map Name.toString)
@@ -118,7 +118,7 @@ private def statement (root : Name) (expr : Expr) : MetaM (List (String × Json)
   let refs := (positions root pretty.infos text).2
   return [("statement",text.stripTags),("refs",toJson refs)]
 
-def catalog (root : Name) (all : Array Mark) (laws : List Name) : MetaM Json := do
+def catalog (root : Name) (all : Array Mark) : MetaM Json := do
   let env ← getEnv
   let entries := all.toList.filter fun m =>
     root.isPrefixOf m.decl || [``action,``scenario,``illustrates].contains m.tag
@@ -190,13 +190,12 @@ def catalog (root : Name) (all : Array Mark) (laws : List Name) : MetaM Json := 
     for (_,name) in (item.getObjValAs? (List (Nat × String)) "refs").toOption.getD [] do
       pending := pending.push name.toName
   let (declarations,scenarios) := items.partition (·.getObjValD "kind" != .str "scenario")
-  return Json.mkObj [("chapters",toJson chapterData),("catalog",.arr (declarations ++ helpers ++ scenarios)),
-    ("checkSources",toJson (laws.map Name.toString))]
+  return Json.mkObj [("chapters",toJson chapterData),("catalog",.arr (declarations ++ helpers ++ scenarios))]
 
 elab "publish_edition" : command => do
   let root ← getCurrNamespace
-  let some (all,laws) := (assemblies.getState (← getEnv)).find? root | throwError "no book"
-  let data ← liftTermElabM (catalog root all laws)
+  let some all := (assemblies.getState (← getEnv)).find? root | throwError "no book"
+  let data ← liftTermElabM (catalog root all)
   emit s!"def publication : Lean.Json := (Lean.Json.parse {reprStr data.compress}).toOption.get!"
 
 end Reglur.Publication
@@ -227,10 +226,9 @@ def edition [DecidableEq A] [ToJson A] [ToJson R] (book : Book M A R N)
     (publication : Json) : Except String Json := do
   let items ← publication.getObjValAs? (List Json) "catalog"
   let mut data ← publication.getObj?
-  data := data.insert "name" (book.vocabulary.getObjValD "rulebook")
+  data := data.insert "name" (book.file.getObjValD "rulebook")
   data := data.insert "checks" (toJson (book.laws.map (·.title)))
-  if publication.getObjValD "checkSources" == .arr #[] then
-    data := data.insert "checkSources" (toJson (book.laws.map fun _ => Json.null))
+  data := data.insert "checkSources" (toJson (book.laws.map fun l => l.source.map Name.toString))
   let mut examples := #[]
   for (title,scenario) in book.scenarios do
     let mut model := book.start
