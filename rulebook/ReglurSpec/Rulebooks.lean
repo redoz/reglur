@@ -192,6 +192,7 @@ Keep each requirement, its explanation, its decision tables and its evidence lin
 Link each statement and Lean sample to its source in both directions. Include page numbers for readers of paper copies.
 Lean statements, definitions, proofs and examples must retain their indentation and use syntax highlighting.
 Within prose, the print edition must distinguish backtick-delimited Lean expressions from the surrounding text.
+In prose and tables, monospace text must have a light background that follows the text across line breaks.
 Use monospace for literal values in generated readings, decision tables and example responses. Keep double quotes around strings. Omit the quotation marks around enumeration labels.
 For JSON examples, inputs and expected responses, the edition must indent nested values and distinguish keys from literals.
 When a line exceeds the available width, it must wrap without clipping or changing any literal.

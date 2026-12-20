@@ -116,7 +116,7 @@
 #let verbatim(s) = s.replace("\t", "    ").replace(regex(" {2,}"), m =>
   "\u{a0}" * (m.text.len() - 1) + " ").replace(regex("\\S{32}"), m =>
   m.text + "\u{200b}").split("\n").join(linebreak())
-#let highlight(s, lang) = {
+#let syntax(s, lang) = {
   set text(font: ("DejaVu Sans Mono", "New Computer Modern Math"), size: 8pt,
     hyphenate: false, ligatures: false)
   set smartquote(enabled: false)
@@ -134,14 +134,15 @@
 }
 #let codeblock(s, lang: "lean") = block(fill: mist, inset: 8pt, width: 100%)[
   #set par(leading: 0.42em)
-  #highlight(if lang == "json" { indent-json(s) } else { s }, lang)
+  #syntax(if lang == "json" { indent-json(s) } else { s }, lang)
 ]
+#let inline-background(body) = highlight(fill: rgb("#e9f1ee"), extent: 1.2pt, body)
 #let inline-code = regex(book.inlineCodePattern)
 #let prose(s) = {
   show inline-code: it => {
     let token = it.text
     let source = if token.starts-with("`") { token.slice(1, -1) } else { token }
-    highlight(source, "lean")
+    inline-background(syntax(source, "lean"))
   }
   s.split("\n\n").join(parbreak())
 }
@@ -192,7 +193,7 @@
   set text(font: ("DejaVu Sans Mono", "New Computer Modern Math"), size: 0.84em,
     style: "normal", hyphenate: false, ligatures: false)
   set smartquote(enabled: false)
-  verbatim(s)
+  inline-background(verbatim(s))
 }
 // Only generated readings use curly quotes as enumeration markers.
 // Consume whole strings first, including escaped quotes and embedded numbers.
