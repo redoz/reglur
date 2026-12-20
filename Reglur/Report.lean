@@ -106,9 +106,9 @@ private def inlineCodePattern : String := String.intercalate "|" [
 variable [ToJson Announced]
 
 private def processData (book : Rulebook Model Action Returned Announced)
-    (process : Process Model Action) : Except String Json := do
+    (process : Process Model Action Returned) : Except String Json := do
   let some people := book.participants | throw s!"{process.title}: a process needs participants"
-  if process.limit == 0 then throw s!"{process.title}: a process needs a positive step limit"
+  if book.processDepth == 0 then throw s!"{process.title}: a process needs a positive exploration depth"
   let observe := fun m => book.observers.map fun o => (o.name, o.sees m)
   let vocabulary := (book.vocabulary.bind fun s => (Json.parse s).toOption).getD Json.null
   let returned := vocabulary.getObjValD "returned"
@@ -116,19 +116,14 @@ private def processData (book : Rulebook Model Action Returned Announced)
   let cases := (do
     let ref ← returned.getObjValAs? String "ref"
     (vocabulary.getObjValD "types" |>.getObjValD ref).getObjValAs? (List Json) "choice").toOption.getD []
-  let rec branches (model : Model) (path : List Action) (remaining : Nat)
+  let rec branches (model : Model) (position : Flow.Position Model Action Returned) (remaining : Nat)
       (matchesSoFar : List (Nat × List (Step Action))) : Except String (List Json) := do
     match remaining with
     | 0 => return []
     | n + 1 =>
-      let options := process.choices model path
-      let mut actions := []
       let mut results := []
-      for (label, action) in options do
-        let context := s!"{process.title}, step {path.length + 1}: {label}"
-        if book.isFixture action then throw s!"{context}: setup is not a process choice"
-        if actions.contains action then throw s!"{context}: repeated action at the same fork"
-        actions := action :: actions
+      for ⟨label, action, resume⟩ in position.choices do
+        let context := s!"{process.title}, step {book.processDepth - n}: {label}"
         let out := book.perform model action
         let text := book.describeStep (.one action true)
         let seen : Seen := ⟨some (toJson action), toJson out.returned, toJson out.announced,
@@ -138,18 +133,21 @@ private def processData (book : Rulebook Model Action Returned Announced)
           let step :: rest := steps | none
           guard (step.actions == [action])
           return (i, rest)
-        let next ← branches out.model (path ++ [action]) n matched
+        let following ← book.processPosition context out.model (resume out.returned)
+        let next ← branches out.model following n matched
         results := Json.mkObj (literal ++ [("label", toJson label), ("text", toJson text), ("action", toJson action),
           ("response", seen.returned), ("interaction", interactionData people action out.announced),
           ("checks", toJson checks), ("examples", toJson (matched.map Prod.fst)),
+          ("canEnd", toJson following.canEnd), ("cutoff", toJson (n == 0 && !following.choices.isEmpty)),
           ("choices", toJson next)]) :: results
       return results.reverse
   let scripts ← book.recorded.zipIdx.mapM fun ((name, result), i) => do
     let .ok script := result | throw s!"cannot publish a failing scenario: {name}"
     return (i + 1, script.steps)
-  let choices ← branches book.start [] process.limit scripts
+  let initial ← book.processPosition process.title book.start process.flow
+  let choices ← branches book.start initial book.processDepth scripts
   if choices.isEmpty then throw s!"{process.title}: a process needs an initial choice"
-  return Json.mkObj [("title", process.title), ("limit", toJson process.limit),
+  return Json.mkObj [("title", process.title), ("depth", toJson book.processDepth), ("canEnd", toJson initial.canEnd),
     ("responseCases", toJson cases), ("choices", toJson choices)]
 
 /-- Both editions publish the same declarations, evidence and model replay. -/

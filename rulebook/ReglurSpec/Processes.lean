@@ -5,6 +5,30 @@ namespace ReglurSpec.Processes
 chapter "Processes" where
   description := "A process describes permitted sequences of actions. A written example can illustrate one path. Exploration shows part of the process."
 
+structure StateInputs where
+  selected : List String
+  refused : List String
+
+/-- Start with `Process.explore` when the state and the action rules determine what happens next.
+Give it a title and a selection of labelled inputs for the current model.
+This is `many` applied to `inputs`. Each occurrence takes one selected action.
+Re-evaluate the selection in the resulting state, even after a refusal.
+Do not inspect past requests to determine the choices.
+
+The selection bounds the question, not the system. For example, a booking number may
+come from the current calendar. Names and times can have too many possibilities to
+list. Omission does not mean prohibition. A request that the system must refuse is
+still a possible interaction. A failed law is an error, not a refusal.
+
+Use an explicit flow only to constrain the order or completion of a journey.
+Path acceptance concerns that process, not all actions the system can handle. -/
+@[rule "For the current state, exploration must offer every selected request, including requests that the system must refuse."]
+def fromState (inputs : StateInputs) (offered : List String) : Prop :=
+  offered = inputs.selected
+
+#guard (rules_for% [fromState]).permits ⟨["book", "cancel"], ["cancel"]⟩ ["book", "cancel"]
+#guard !(rules_for% [fromState]).permits ⟨["book", "cancel"], ["cancel"]⟩ ["book"]
+
 structure Position where
   complete : Bool
   actions : List String
@@ -66,8 +90,9 @@ structure Branch where
   fixture : Bool
   checks : List (Option Bool)
 
-/-- Processes need declared participants and at least one initial choice.
-At each fork reject duplicate actions. Stop publication on invalid declarations,
+/-- Published processes need declared participants and at least one initial choice.
+At each position reject duplicate actions, setup and required steps with no choices.
+Stop publication on invalid declarations,
 unreadable checks or a broken law. Do not silently drop a failing branch.
 
 An action is a possibility. Its expected response and notifications are obligations

@@ -68,16 +68,15 @@ private def spend : Fixtures.Scenario Unit := do
   let _ ← Fixtures.withdraw 60
   pure ()
 
-private def spending : Reglur.Process Fixtures.Model Fixtures.Action where
-  title := "Spend twice"
-  limit := 2
-  choices _ _ := [("Withdraw 60", .withdraw 60), ("Withdraw 40", .withdraw 40)]
+private def spending : Reglur.Process Fixtures.Model Fixtures.Action Fixtures.Returned :=
+  .explore "Withdrawals" fun _ => [("Withdraw 60", .withdraw 60), ("Withdraw 40", .withdraw 40)]
 
 private def wallet := { Fixtures.rulebook with
   start := Fixtures.Model.mk 100
   participants := some { system := "Bank", requester := fun _ => some { role := "Customer" },
                          notification := fun notice => nomatch notice }
   processes := [spending]
+  processDepth := 2
   scenarios := [("Spend twice", spend)] }
 
 -- Each sibling gets the same opening balance. An identical second request
@@ -92,12 +91,35 @@ private def wallet := { Fixtures.rulebook with
   return refused.getObjValD "response" == .str "insufficientFunds" &&
     paid.getObjValD "response" == .str "paid" &&
     refused.getObjValD "examples" == toJson [1] && paid.getObjValD "examples" == .arr #[] &&
-    paid.getObjValD "choices" == .arr #[] && wallet.scripts.length == 1
+    paid.getObjValD "choices" == .arr #[] && paid.getObjValD "cutoff" == .bool true &&
+    paid.getObjValD "canEnd" == .bool true && wallet.scripts.length == 1
+
+private def tryAgain : Reglur.Process Fixtures.Model Fixtures.Action Fixtures.Returned where
+  title := "Try a smaller amount on refusal"
+  flow := .andThen (.many (.optional (.step "Small" (.withdraw 40))))
+    (.request "Large" (.withdraw 60) fun
+      | .insufficientFunds => .step "Smaller" (.withdraw 10)
+      | _ => .finish)
+
+-- A required continuation depends on the response, not the diagram depth.
+#guard (wallet.accepts tryAgain [.withdraw 60]).toOption == some true
+#guard (wallet.accepts tryAgain [.withdraw 60, .withdraw 10]).toOption == some false
+#guard (wallet.accepts tryAgain [.withdraw 40, .withdraw 40, .withdraw 60]).toOption == some false
+#guard (wallet.accepts tryAgain [.withdraw 40, .withdraw 40, .withdraw 60, .withdraw 10]).toOption == some true
 
 #guard !{ wallet with participants := none }.reportData.isOk
-#guard !{ wallet with processes := [{ spending with choices := fun _ _ => [("Setup", .givenAccount 10)] }] }.reportData.isOk
-#guard !{ wallet with processes := [{ spending with choices := fun _ _ =>
-  [("Once", .withdraw 10), ("Again", .withdraw 10)] }] }.reportData.isOk
+#guard !{ wallet with processes := [{ spending with flow := .step "Setup" (.givenAccount 10) }] }.reportData.isOk
+private def duplicate : Reglur.Process Fixtures.Model Fixtures.Action Fixtures.Returned :=
+  ⟨"Ambiguous", .either (.step "Once" (.withdraw 10)) (.step "Again" (.withdraw 10))⟩
+#guard !{ wallet with processes := [duplicate] }.reportData.isOk
+
+private def remainingBalance : Reglur.Process Fixtures.Model Fixtures.Action Fixtures.Returned :=
+  .explore "Remaining balance" fun model =>
+    [("Withdraw all", .withdraw model.balance), ("Ask for too much", .withdraw 110)]
+
+-- A refusal leaves the same inputs available; payment changes them.
+#guard (wallet.accepts remainingBalance [.withdraw 110, .withdraw 100, .withdraw 0]).toOption == some true
+#guard (wallet.accepts remainingBalance [.withdraw 100, .withdraw 100]).toOption == some false
 -- The law fails only on an unillustrated path. It must still block publication.
 #guard !{ wallet with laws := [Reglur.Law.ofCheck "No forties" fun seen =>
   .ok (some (seen.action != some (toJson (Fixtures.Action.withdraw 40))))] }.reportData.isOk

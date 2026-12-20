@@ -344,7 +344,7 @@ Follow a Lean statement or example link to the appendix and use the return link 
   if owner != none and owner.id != none { block(sticky: true, caption(owner.title)) }
   note(x)
 }
-#let process-rows(choices, limit, path: ()) = {
+#let process-rows(choices, path: ()) = {
   let cells = ()
   for (i, branch) in choices.enumerate() {
     let here = path + (str(i + 1),)
@@ -352,20 +352,21 @@ Follow a Lean statement or example link to the appendix and use the return link 
     let step = branch + (text: branch.label, setup: false)
     cells.push(table.cell(colspan: 2)[
       #caption(here.join(".")) · #if examples.len() > 0 { examples.join([ · ]) } else { [No example] }
-      #if here.len() == limit { [ · Step limit reached] }
+      #if branch.cutoff { [ · Further actions not shown] }
+      #if not branch.canEnd { [ · Another action required] }
     ])
     cells += step-cells(step)
-    cells += process-rows(branch.choices, limit, path: here)
+    cells += process-rows(branch.choices, path: here)
   }
   cells
 }
 #if book.processes.len() > 0 {
-  appendix("Business processes")
+  appendix("Processes")
   [Each number extends its parent path. For example, 1.2 is the second choice after 1.
   The choices cover selected inputs. The model supplies the expected responses and notifications.]
   for process in book.processes {
     section(process.title)
-    sheet(("Choice", "Expected response"), (3fr, 2fr), process-rows(process.choices, process.limit))
+    sheet(("Choice", "Expected response"), (3fr, 2fr), process-rows(process.choices))
   }
 }
 #if book.examples.len() > 0 {

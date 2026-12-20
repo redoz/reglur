@@ -188,23 +188,21 @@ when the driver reports them. An unknown announcement list cannot confirm delive
 
 ### What could happen?
 
-Open [Business processes](../examples/appointments/appointments.html#processes)
-and choose **Jane requests 09:00 tomorrow**. Follow **59 minutes pass**, then
-**One more minute passes**. Jane receives a reminder. She can still cancel.
-Try the same sequence with today's appointment to see why the response differs.
+Open [Processes](../examples/appointments/appointments.html#processes).
+Choose **Jane requests 09:00 tomorrow**, **One hour passes**, then
+**Jane asks to cancel booking 1**. Jane receives a reminder and can still
+cancel. Repeat with today's appointment. This time the appointment has started.
 
-After `declare_actions`, define the choices for a process. For example:
+Start with inputs, not a script. `Process.explore` takes a title and a
+function that selects requests from the current state. For example:
 
 ```lean
-def cancellation : Reglur.Process Model Action where
-  title := "Who can cancel?"
-  limit := 2
-  choices model history :=
-    match history, model.bookings with
-    | [], _ => [("Jane requests 09:00 today", .book "Jane" (halfHourAt 9 0))]
-    | _, [b] => [("Jane asks to cancel", .cancel "Jane" b.number),
-                 ("Omar asks to cancel", .cancel "Omar" b.number)]
-    | _, _ => []
+def cancellation : Reglur.Process Model Action Returned :=
+  .explore "Who can cancel?" fun model =>
+    [("Jane requests 09:00 today", .book "Jane" (halfHourAt 9 0))] ++
+    model.bookings.flatMap fun b =>
+      [("Jane asks to cancel", .cancel "Jane" b.number),
+       ("Omar asks to cancel", .cancel "Omar" b.number)]
 ```
 
 Set `processes := [cancellation]` alongside `participants` in `declare_rulebook`.
@@ -213,9 +211,32 @@ to refer to values such as the booking number. Let the existing handlers
 decide the responses and announcements. Reglur checks every displayed branch
 against the selected laws when publishing either edition.
 
-Each path starts fresh. Returning `[]` ends a path. You can offer the same
-action at a later step. The limit bounds the number of steps on each path;
-keep the menu small because every choice can lead to more choices.
+The same booking request may succeed or be refused. After cancellation the
+slot becomes available again. None of those results need to appear in the
+input selection. Include requests that may be refused.
+
+Use an explicit flow for an additional condition on a journey. For instance,
+to follow the first opening offered, the next request must use that opening:
+
+```lean
+def firstOffer : Reglur.Process Model Action Returned where
+  title := "Book the first opening"
+  flow := .request "Search" (.search today 30 opens) fun
+    | .offered (slot :: _) => .step "Jane requests the first opening" (.book "Jane" slot)
+    | _ => .finish
+```
+
+Compose flows with `either`, `andThen`, `optional` and `many`. A `step`
+performs one action. A `request` uses its expected response to choose the
+next flow. `inputs` offers one selection from the current state; `explore`
+repeats it zero or more times. Avoid offering the same action with the same
+inputs twice at one fork.
+
+`rulebook.accepts process actions` checks whether a list of typed actions
+forms a complete path. The `processDepth` field in `declare_rulebook`
+limits only the published exploration (default: four steps). A path can
+continue beyond that depth. Keep the menu small because every choice can
+lead to more choices.
 
 **No example** means no written scenario starts with those exact actions and
 inputs in that order. Select an example to highlight its longest matching

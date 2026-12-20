@@ -3,6 +3,7 @@ import Reglur.Gen
 import Reglur.Scenario
 import Reglur.Seen
 import Reglur.Chapters
+import Reglur.Process
 
 /-!
 # A rulebook
@@ -33,12 +34,6 @@ structure Participants (Action Announced : Type) where
 def Participants.notifications (people : Participants Action Announced)
     (notices : List Announced) : List Notification :=
   notices.map people.notification
-
-/-- Possible next requests, not their consequences. History is oldest first. -/
-structure Process (Model Action : Type) where
-  title : String
-  limit : Nat
-  choices : Model → List Action → List (String × Action)
 
 /-- A rulebook describes how a system should behave, apart from the code that
 implements it. The real system is the system under test, or SUT. The author supplies four types:
@@ -86,9 +81,35 @@ structure Rulebook (Model Action Returned Announced : Type) where
   /-- Reader-facing metadata captured while the Lean environment is available. -/
   catalog : String := "[]"
   participants : Option (Participants Action Announced) := none
-  processes : List (Process Model Action) := []
+  processes : List (Process Model Action Returned) := []
+  /-- Bounds the printed and interactive explorations, not the flows. -/
+  processDepth : Nat := 4
 
 variable {Model Action Returned Announced : Type}
+
+def Rulebook.processPosition [BEq Action] (book : Rulebook Model Action Returned Announced)
+    (context : String) (model : Model) (flow : Flow Model Action Returned) :
+    Except String (Flow.Position Model Action Returned) := do
+  let position := flow.position model
+  if !position.canEnd && position.choices.isEmpty then throw s!"{context}: no action can complete this flow"
+  let mut actions := []
+  for choice in position.choices do
+    if book.isFixture choice.action then throw s!"{context}: {choice.label}: setup is not a process choice"
+    if actions.contains choice.action then throw s!"{context}: {choice.label}: repeated action at the same fork"
+    actions := choice.action :: actions
+  return position
+
+/-- Does this sequence form a complete path? A matching prefix need not be complete. -/
+def Rulebook.accepts [BEq Action] (book : Rulebook Model Action Returned Announced)
+    (process : Process Model Action Returned) (actions : List Action) : Except String Bool := do
+  let mut model := book.start
+  let mut position ← book.processPosition process.title model process.flow
+  for action in actions do
+    let some choice := position.choices.find? (·.action == action) | return false
+    let out := book.perform model action
+    model := out.model
+    position ← book.processPosition process.title model (choice.next out.returned)
+  return position.canEnd
 
 def Rulebook.ownerOf (book : Rulebook Model Action Returned Announced) (decl : Lean.Name) :
     Option Lean.Name :=

@@ -309,6 +309,10 @@ pre [data-tip]:is(:hover,:focus-visible){background:#d6e8df}
 .fork [aria-current]{box-shadow:inset 3px 0 var(--teal);font-weight:600}
 .fork .gap small{color:var(--blue);font-weight:600}
 .fork .children{border-left:1px solid var(--line);padding-left:6px;margin-left:9px}
+@media screen{
+ .fork button:not(.on-path)+.children{display:none}
+ .fork button:has(+.children):not(.on-path):after{content:'Explore ›';color:var(--teal);font-size:12px}
+}
 .process-diagram{min-width:0;overflow:auto}
 .process-diagram .flow-note a{display:block;padding:3px 0}
 .process-diagram .view{font-size:13px;padding:8px}
@@ -1201,7 +1205,7 @@ function processMap(process,index) {
   const illustrated = book.examples.flatMap((ex,i)=>nodes.some(n=>n.branch.examples.includes(i+1))?
     [`<option value="${i+1}">E${number(i+1)} · ${escapeText(ex.title)}</option>`]:[]);
   root.innerHTML = `<h3>${escapeText(process.title)}</h3>
-    <div class="process-tools"><span>${nodes.filter(n=>!n.branch.examples.length).length} of ${nodes.length} branches without an example</span>
+    <div class="process-tools"><span>${nodes.filter(n=>!n.branch.examples.length).length} of ${nodes.length} displayed branches without an example</span>
     ${illustrated.length?`<select aria-label="Highlight an example"><option value="">Explore freely</option>${illustrated.join('')}</select>`:''}</div>
     <div class="process-map"><div class="fork">${outline}</div>
     <div class="process-diagram" aria-live="polite"></div></div>`;
@@ -1229,11 +1233,13 @@ function processMap(process,index) {
         summary:`Details · ${b.checks.length} checks`,details};
     });
     const example = select?.value && book.examples[+select.value-1];
-    const end = example && example.steps.length>path.length ?
-      `The first ${path.length} of ${example.steps.length} steps match. <a href="#E${number(+select.value)}">Read the full example</a>` :
-      path.length===process.limit ? `Step limit reached (${process.limit})` :
-      branch.choices.length?'Choose an indented alternative to continue.':'No further choices in this process.';
-    diagram.innerHTML = sequenceDiagram(steps)+`<div class="process-status">${end}</div>`;
+    const match = example && example.steps.length>path.length ?
+      `Matched ${path.length} of ${example.steps.length} steps. <a href="#E${number(+select.value)}">Read the full example</a><br>` : '';
+    const end = branch.cutoff ?
+      `The diagram shows up to ${process.depth} steps. ${branch.canEnd?'This path may end here or continue.':'This path must continue.'}` :
+      branch.choices.length ? (branch.canEnd?'Stop here or choose another action.':'Choose an action to continue this path.') :
+      'This path is complete.';
+    diagram.innerHTML = sequenceDiagram(steps)+`<div class="process-status">${match}${end}</div>`;
   }
   root.querySelector('.fork').addEventListener('click',event=>{
     const b = event.target.closest('button');
@@ -1266,8 +1272,8 @@ function processResponse(b,cases) {
   return value(r,b.stringResponse);
 }
 if (book.processes.length) {
-  section('processes','Business processes',
-    'Choose any branch to see the sequence it requires. Indented choices follow their parent. These are selected possibilities, not every possible input.',
+  section('processes','Processes',
+    'Select an action to see its expected outcome. Indented choices show what can happen next. These diagrams cover selected inputs.',
     book.processes.map((_,i)=>`<div class="process" id="process-${i}"></div>`).join(''));
   book.processes.forEach(processMap);
 }
