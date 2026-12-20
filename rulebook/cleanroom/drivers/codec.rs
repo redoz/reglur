@@ -290,20 +290,21 @@ impl<T: Codec> Codec for Vec<T> {
     }
 }
 
-fn round_trip<T: Codec>(line: &str) -> Result<String> {
+fn parse(line: &str) -> Result<Json> {
     let mut parser = Parser(line.chars().peekable());
     let value = parser.value(0)?;
     parser.spaces();
     if parser.0.next().is_some() {
         return Err("trailing input");
     }
-    Ok(T::read(&value)?.write().render())
+    Ok(value)
 }
 
+#[cfg(not(driver))]
 fn main() {
     for line in std::io::stdin().lines().map_while(std::result::Result::ok) {
-        match round_trip::<Payload>(&line) {
-            Ok(output) => println!("{output}"),
+        match parse(&line).and_then(|value| Payload::read(&value)) {
+            Ok(output) => println!("{}", output.write().render()),
             Err(_) => println!("invalid"),
         }
     }

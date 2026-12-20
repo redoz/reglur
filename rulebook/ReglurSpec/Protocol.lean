@@ -21,7 +21,7 @@ structure Greeting where
   fingerprint : Option String
 
 /-- Both sides send {"hello":{"protocol":2,"fingerprint":"abc"}} with their own vocabulary fingerprint. Use null for an unknown fingerprint. A missing fingerprint in a reply also means unknown. -/
-@[rule "Greet once before starting any scenario. Require protocol 2 and reject unequal known fingerprints."]
+@[rule "The runner greets once before starting any scenario. It requires protocol 2 and rejects unequal known fingerprints."]
 def compatible (runner : Option String) (driver : Greeting) : Prop :=
   driver.version = 2 ∧
     ∀ ours ∈ runner.toList, ∀ theirs ∈ driver.fingerprint.toList, ours = theirs
@@ -43,7 +43,7 @@ structure Expected where
   actionCount : Nat
   observers : List String
 
-/-- For example, {"start":{"scenario":"Refund","run":"r1","within":5000}}. Discard all previous scenario state, including handle bindings. Use the run identifier to distinguish names and logs. -/
+/-- For example, {"start":{"scenario":"Refund","run":"r1","within":5000}}. Discard all previous scenario state, including handle bindings. Use the run identifier to distinguish names and logs. In C# Run.Name and Rust Run::name append a hyphen and the identifier. Run.Plain and Run::plain remove one exact trailing copy of that suffix, leaving other text unchanged. -/
 @[rule "Start each script afresh and acknowledge it with the JSON string \"started\""]
 def start (input : Start) (exchange : Json × Json) : Prop :=
   let ⟨scenario, run, milliseconds⟩ := input
@@ -58,7 +58,7 @@ def perform (step : Step Json) (request : Json) : Prop :=
   request = Json.mkObj [("perform", Json.mkObj [("action", action),
     ("thorough", toJson thorough), ("within", toJson milliseconds)])]
 
-/-- Launch the actions together. Collect one set of sightings after all actions finish. The order of returned values follows the request, not completion order. -/
+/-- Decode all actions and their inputs before calling the system under test. If any member is malformed, run none. Otherwise launch the actions together. Collect one set of sightings after all actions finish. The order of returned values follows the request, not completion order. -/
 @[rule "Send two or more actions as together, with one budget for the group"]
 def together (step : Step (List Json)) (request : Json) : Prop :=
   let ⟨actions, thorough, milliseconds⟩ := step
@@ -85,6 +85,55 @@ instance (expected : Expected) (reply : Json) : Decidable (readable expected rep
 @[rule "On normal shutdown send the JSON string \"stop\". The driver exits without a reply."]
 def stop (request : Json) (reply : Option Json) : Prop :=
   request = .str "stop" ∧ reply = none
+
+inductive SessionState where
+  | idle | running | ended
+deriving DecidableEq
+
+inductive Command where
+  | hello | start | perform | together | stop | endOfInput
+
+structure Dispatch where
+  before : SessionState
+  command : Command
+  concurrent : Bool
+
+inductive HostEffect where
+  | identify | replace | execute | finish | reject
+deriving DecidableEq
+
+@[rule "A greeting identifies the driver without starting or resetting a session. Only start creates a session."]
+def dispatch (request : Dispatch) (effect : HostEffect) : Prop :=
+  effect = match request.before, request.command with
+    | .ended, _ => .finish
+    | _, .hello => .identify
+    | _, .start => .replace
+    | _, .stop | _, .endOfInput => .finish
+    | .running, .perform => .execute
+    | .running, .together => if request.concurrent then .execute else .reject
+    | _, _ => .reject
+
+structure ViewSchedule where
+  thorough : Bool
+  observers : List (String × Bool)
+
+@[rule "After draining notices, ask regular observers first, then slow observers on a thorough step. Preserve vocabulary order within each group."]
+def observationOrder (step : ViewSchedule) (names : List String) : Prop :=
+  names = ((step.observers.filter (fun o => !o.2)) ++
+    (step.observers.filter (fun o => step.thorough && o.2))).map Prod.fst
+
+run_meta do
+  addDocStringCore ``dispatch ("The runner's sending rules and the driver's receiving rules differ. Accept exactly one command per request: the string stop or one object key (hello, start, perform or together) with an object value. Reject extra outer keys even when only one is a command. Ignore unknown fields inside a valid body. Reject an unknown command or malformed request before dispatch. Explain on standard error, send no reply for that request and exit 1. Keep earlier replies. Stop or end of input closes the session and exits 0 without a reply.\n\n" ++
+    "Answer every hello object with protocol 2 and the driver's own fingerprint, even for an empty object or a different version or fingerprint. The runner decides compatibility. A host accepts start without a prior hello. Require text scenario and run. Release the previous session before calling the factory again, even for the same run. Close the last session on every exit. The runner times start; the factory receives no budget and the host ignores start.within.\n\n" ++
+    "For perform and together require a Boolean thorough. The runner supplies within; the host also accepts omission for no limit. If present require a nonnegative signed 64-bit integer in milliseconds. Zero is an expired budget, not permission to skip the call. A completed step can still reply. The runner enforces the outer timeout. A failure in a callback ends the conversation with status 1, a diagnostic and no partial reply.\n\n" ++
+    "In C# schedule cancellation for a positive limit up to 4294967294 milliseconds. For a larger limit still provide a cancellable token but set no local timer. If a cancellation exception escapes after the token expires, report that the driver gave up. In Rust pass the entire duration to limit. The driver must arrange timeouts for blocking calls.\n\n" ++
+    "Depot: fill 3, then receive 4 with labels A and B. Return 4 and announce A then B. Both observers see 7 on a thorough step. A quick countStock returns 7 with no notices and just on shelf. After another start it returns 0.\n\n```lean\n" ++
+    (include_str "../cleanroom/drivers/Depot.lean").trimAscii.toString ++ "\n```")
+  addDocStringCore ``observationOrder ("These are the generated hosts' reporting rules. The runner accepts any order of the required sightings. Invoke fixtures through the same dispatch as actions. Always write announced as an array, even for silence. Collect it once per step before observation. Write one sightings array, using shownAs. A group has one shared session and one final report. The author cannot group fixtures; the C# host dispatches by action name without rechecking that authoring restriction.\n\n" ++
+    "C# 15: compile the vocabulary as a .rulebook.json AdditionalFiles item with the driver generator as analyzer and Reglur.Driver as runtime. Here the root namespace is Sample. Return Driver.Serve from Main. Its factory receives a Run (Id and Scenario) and returns a fresh Driver. Dispose an IDisposable session when it ends. During each step expose the protected Cancellation token, shared across the group and observers; reset it afterwards. With no limit use CancellationToken.None. At zero cancel immediately. Pass the token into blocking calls. Start group members together, wait for all, and report the first failure in request order.\n\n```csharp\n" ++
+    (include_str "../cleanroom/drivers/Depot.cs").trimAscii.toString ++ "\n```\n\n" ++
+    "Rust: use reglur_driver::rulebook!(\"sample.rulebook.json\"); at the library root with the vocabulary relative to the crate manifest. Import the generated items in the binary. Return serve's ExitCode. Its factory borrows a Run with id() and scenario() and returns a fresh Driver implementation. Drop the old one before replacement. The optional trait method fn limit(&mut self, limit: Option<std::time::Duration>) runs before each action, including fixtures, with None for no limit. The default does nothing. Reject together instead of executing a sequence.\n\n```rust\n" ++
+    (include_str "../cleanroom/drivers/Depot.rs").trimAscii.toString ++ "\n```")
 
 -- Check the production request encoders against the declarations above.
 -- Leave actions opaque: the envelope must preserve any rulebook's payload.

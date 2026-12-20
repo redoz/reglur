@@ -193,7 +193,7 @@ internal sealed class Emitter(Vocabulary vocabulary, string @namespace)
         Line(2, "Cancellation = cancellation;");
         Line(2, "try");
         Line(2, "{");
-        Line(3, "var returned = CarryOut(action);");
+        Line(3, "var returned = BindAction(action)();");
         Line(3, $"return new {Nodes}.JsonObject");
         Line(3, "{");
         Line(4, $"[\"returned\"] = {Write(vocabulary.Returned, "returned", 0)},");
@@ -216,6 +216,12 @@ internal sealed class Emitter(Vocabulary vocabulary, string @namespace)
         Line(2, "Cancellation = cancellation;");
         Line(2, "try");
         Line(2, "{");
+        Line(3, "// Decode the entire group before any member can change the system under test.");
+        Line(3, $"var calls = new global::System.Func<{Type(vocabulary.Returned)}>[actions.Count];");
+        Line(3, "for (var index = 0; index < calls.Length; index++)");
+        Line(3, "{");
+        Line(4, "calls[index] = BindAction(actions[index]);");
+        Line(3, "}");
         Line(3, "// One thread for each action. Each waits at the gate until all of them are there, so that they set");
         Line(3, "// off at the same moment and not one after another.");
         Line(3, $"var returned = new {Type(vocabulary.Returned)}[actions.Count];");
@@ -230,7 +236,7 @@ internal sealed class Emitter(Vocabulary vocabulary, string @namespace)
         Line(5, "try");
         Line(5, "{");
         Line(6, "gate.SignalAndWait();");
-        Line(6, "returned[mine] = CarryOut(actions[mine]);");
+        Line(6, "returned[mine] = calls[mine]();");
         Line(5, "}");
         Line(5, "catch (global::System.Exception problem)");
         Line(5, "{");
@@ -280,21 +286,30 @@ internal sealed class Emitter(Vocabulary vocabulary, string @namespace)
         Line(2, "}");
         Line(1, "}");
         Line(1, "");
-        Line(1, "/// <summary>Carry out one action, whichever it is.</summary>");
-        Line(1, $"private {Type(vocabulary.Returned)} CarryOut({Nodes}.JsonNode action)");
+        Line(1, "/// <summary>Read the inputs now and return the call to make with them.</summary>");
+        Line(1, $"private global::System.Func<{Type(vocabulary.Returned)}> BindAction({Nodes}.JsonNode action)");
         Line(1, "{");
         Line(2, $"var (name, inputs) = {Wire}.Case(action);");
-        Line(2, "return name switch");
+        Line(2, "switch (name)");
         Line(2, "{");
         foreach (var action in vocabulary.Actions)
         {
-            var arguments = string.Join(", ", action.Fields.Select(input =>
-                Read(input.Type, $"{Wire}.Field(inputs, {Quote(input.Name)})", 0)));
-            Line(3, $"{CasePattern(action, "action")} => {Pascal(action.Name)}({arguments}),");
+            Line(3, $"case {CasePattern(action, "action")}:");
+            Line(3, "{");
+            var arguments = new List<string>();
+            foreach (var input in action.Fields)
+            {
+                var argument = Fresh("input");
+                var value = Read(input.Type, $"{Wire}.Field(inputs, {Quote(input.Name)})", 0);
+                Line(4, $"{Type(input.Type)} {argument} = {value};");
+                arguments.Add(argument);
+            }
+            Line(4, $"return () => {Pascal(action.Name)}({string.Join(", ", arguments)});");
+            Line(3, "}");
         }
 
-        Line(3, "_ => throw new global::Reglur.Driver.DriverException($\"This driver's vocabulary has no action '{name}'.\"),");
-        Line(2, "};");
+        Line(3, "default: throw new global::Reglur.Driver.DriverException($\"This driver's vocabulary has no action '{name}'.\");");
+        Line(2, "}");
         Line(1, "}");
         Line(1, "");
         Line(1, "/// <summary>Everything announced since this was last asked, oldest first.</summary>");

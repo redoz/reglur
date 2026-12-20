@@ -124,7 +124,7 @@ fn answer_to<S: Session>(
 ) -> Result<Option<Json>, String> {
     let request = Json::parse(line).map_err(|problem| format!("it is not JSON: {problem}"))?;
     let answer = match wire::case_parts(&request) {
-        Some(("hello", Some(_))) => wire::case(
+        Some(("hello", Some(Json::Object(_)))) => wire::case(
             "hello",
             [
                 ("protocol", Json::Number(PROTOCOL)),

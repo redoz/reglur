@@ -11,7 +11,7 @@ from methods import native, spelling
 here = Path(__file__).resolve().parent
 
 
-def csharp(file):
+def csharp(file, outputs=None):
     variables = count()
 
     def convert(t, expr, reading):
@@ -83,6 +83,8 @@ def csharp(file):
             yield "_ => throw new JsonException(),"
         yield "};"
     root = file["returned"]["ref"]
+    for label, ty in (outputs or {}).items():
+        yield f'internal static JsonNode? Encode{label}({native(ty, "csharp")} value) => {convert(ty, "value", False)};'
     yield f"private static JsonNode RoundTrip(JsonElement node) => Write{root}(Read{root}(node)); }}"
 
 
@@ -130,7 +132,7 @@ def rust(file):
     yield f'type Payload = {file["returned"]["ref"]};'
 
 
-def build(directory, file):
+def build(directory, file, *, driver=None):
     (directory / "Data.csproj").write_text("""<Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>Exe</OutputType>
@@ -140,10 +142,19 @@ def build(directory, file):
   </PropertyGroup>
 </Project>""")
     shutil.copy(here / "Codec.cs", directory)
-    (directory / "Data.cs").write_text("\n".join(csharp(file)), encoding="utf-8")
-    subprocess.run(["dotnet", "build", "--nologo", "-v:q", "-p:NuGetAudit=false"],
+    cs, rs = [], []
+    flags, cfg = [], []
+    if driver:
+        cs, rs, outputs = driver
+        flags = ["-p:DefineConstants=DRIVER"]
+        cfg = ["--cfg", "driver"]
+        shutil.copy(here / "Host.cs", directory)
+    (directory / "Data.cs").write_text("\n".join([*csharp(file, outputs if driver else None), *cs]), encoding="utf-8")
+    subprocess.run(["dotnet", "build", "--nologo", "-v:q", "-p:NuGetAudit=false", *flags],
                    cwd=directory, check=True, timeout=90)
-    source = (here / "codec.rs").read_text(encoding="utf-8") + "\n" + "\n".join(rust(file))
+    source = (here / "codec.rs").read_text(encoding="utf-8") + "\n" + "\n".join([*rust(file), *rs])
+    if driver:
+        source += "\n" + (here / "host.rs").read_text(encoding="utf-8")
     (directory / "data.rs").write_text(source, encoding="utf-8")
-    subprocess.run(["rustc", "--edition=2021", "data.rs"], cwd=directory, check=True, timeout=60)
+    subprocess.run(["rustc", "--edition=2021", *cfg, "data.rs"], cwd=directory, check=True, timeout=60)
     return [["dotnet", "bin/Debug/net11.0/Data.dll"], [directory / ("data.exe" if (directory / "data.exe").exists() else "data")]]

@@ -86,7 +86,7 @@ public sealed class GeneratorTests
 
         Assert.Contains("protected abstract global::Demo.Driver.Rulebook.Outcome Cancel(string booking);", code, StringComparison.Ordinal);
         Assert.Contains(
-            "\"cancel\" => Cancel(global::Reglur.Driver.Wire.Text(global::Reglur.Driver.Wire.Field(inputs, \"booking\"))),",
+            "global::Reglur.Driver.Wire.Text(global::Reglur.Driver.Wire.Field(inputs, \"booking\"))",
             code,
             StringComparison.Ordinal);
     }
@@ -295,9 +295,9 @@ public sealed class GeneratorTests
         var together = code.IndexOf("ISession.PerformTogether(", StringComparison.Ordinal);
 
         Assert.True(together >= 0, "The driver must carry out actions together.");
-        Assert.Contains("returned[mine] = CarryOut(actions[mine]);", code[together..], StringComparison.Ordinal);
-        Assert.Contains("var returned = CarryOut(action);", code[..together], StringComparison.Ordinal);
-        Assert.Single(System.Text.RegularExpressions.Regex.Matches(code, "\"move\" => Move\\("));
+        Assert.Contains("BindAction(actions[index])", code[together..], StringComparison.Ordinal);
+        Assert.Contains("BindAction(action)", code[..together], StringComparison.Ordinal);
+        Assert.Single(System.Text.RegularExpressions.Regex.Matches(code, "=> Move\\("));
     }
 
     [Fact]
@@ -307,7 +307,7 @@ public sealed class GeneratorTests
 
         Assert.Contains("public const string Fingerprint = \"12345\";", code, StringComparison.Ordinal);
         Assert.Contains("the rulebook \"a \\\"small\\\" one\"", code, StringComparison.Ordinal);
-        Assert.Contains("\"move\" => Move(", code, StringComparison.Ordinal);
+        Assert.Contains("case \"move\":", code, StringComparison.Ordinal);
         Assert.Contains("[\"seen\"] =", code, StringComparison.Ordinal);
     }
 

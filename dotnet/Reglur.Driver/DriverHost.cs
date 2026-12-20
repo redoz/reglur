@@ -233,9 +233,9 @@ public static class DriverHost
         Validate(root);
         return root.ValueKind switch
         {
-            JsonValueKind.Object => JsonObject.Create(root)!,
+            JsonValueKind.Object when root.GetPropertyCount() == 1 => JsonObject.Create(root)!,
             JsonValueKind.String => JsonValue.Create(root.GetString())!,
-            _ => throw new DriverException("Expected a request object or command string."),
+            _ => throw new DriverException("Expected exactly one request or command string."),
         };
     }
 
@@ -247,6 +247,10 @@ public static class DriverHost
             case JsonValueKind.Object:
                 foreach (var property in value.EnumerateObject())
                 {
+                    if (root && property.Value.ValueKind != JsonValueKind.Object)
+                    {
+                        throw new DriverException("Expected a request body containing named fields.");
+                    }
                     if (step && property.NameEquals("within") && property.Value.ValueKind == JsonValueKind.Number &&
                         !property.Value.TryGetInt64(out _))
                     {

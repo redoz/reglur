@@ -49,18 +49,23 @@ internal static partial class Codec
             }
     }
 
+    private static JsonElement Parse(string line)
+    {
+        var node = JsonElement.Parse(line, new JsonDocumentOptions { AllowDuplicateProperties = false, MaxDepth = 128 });
+        CheckTokens(node);
+        return node;
+    }
+
+#if !DRIVER
     public static void Main()
     {
         Console.InputEncoding = new UTF8Encoding(false, true);
         Console.OutputEncoding = new UTF8Encoding(false, true);
-        var options = new JsonDocumentOptions { AllowDuplicateProperties = false, MaxDepth = 128 };
         while (Console.ReadLine() is { } line)
         {
             try
             {
-                using var document = JsonDocument.Parse(line, options);
-                CheckTokens(document.RootElement);
-                Console.WriteLine(RoundTrip(document.RootElement).ToJsonString());
+                Console.WriteLine(RoundTrip(Parse(line)).ToJsonString());
             }
             catch (Exception e) when (e is JsonException or InvalidOperationException or
                                       KeyNotFoundException or FormatException or ArgumentException)
@@ -69,4 +74,5 @@ internal static partial class Codec
             }
         }
     }
+#endif
 }

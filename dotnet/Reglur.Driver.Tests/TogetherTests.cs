@@ -1,4 +1,5 @@
 using System.Reflection;
+using System.Text.Json.Nodes;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Xunit;
@@ -102,6 +103,18 @@ public sealed class TogetherTests
     private const string Start = """{"start":{"scenario":"two arrive at once","run":"k7f3q2-014"}}""";
 
     private static readonly Lazy<Func<Run, ISession>> Built = new(() => Build(Vocabulary, Place));
+
+    [Fact]
+    public void A_malformed_group_does_not_start_even_its_valid_members()
+    {
+        var session = Built.Value(new Run("group", "invalid second action"));
+        var first = JsonNode.Parse("""{"goFirst":{"who":"Ann"}}""")!;
+        var malformed = JsonNode.Parse("""{"goSecond":{}}""")!;
+        Assert.Throws<DriverException>(() => session.PerformTogether([first, malformed], false, CancellationToken.None));
+
+        var next = session.Perform(first, false, CancellationToken.None);
+        Assert.Equal(1, next["sightings"]![0]!["view"]!["finished"]!.GetValue<int>());
+    }
 
     [Fact]
     public void Two_actions_taken_together_are_running_at_the_same_time()
