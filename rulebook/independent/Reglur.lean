@@ -45,7 +45,7 @@ def registry.getState (env : Environment) : NameMap Declaration := Id.run do
   let all := marks.getState env
   for m in all do
     if m.tag == ``value then result := result.insert m.decl .value
-    if m.tag == ``entity then result := result.insert m.decl (.entity (m.decl ++ m.note.toName))
+    if m.tag == ``entity then result := result.insert m.decl (.entity (.str m.decl m.note))
     if m.tag == ``lifecycle then result := result.insert m.decl (.lifecycle m.targets.head!)
     if m.tag == ``relationship then
       let some info := env.find? m.decl | continue

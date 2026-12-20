@@ -135,9 +135,10 @@ def catalog (root : Name) (all : Array Mark) : MetaM Json := do
       if kind == "value" || kind == "domain" then continue
       if let .obj obj := extra then fields := fields ++ obj.toList
     if kind == "entity" then
-      let (params,_) ← signature (id ++ `mk)
-      let columns ← params.mapM fun (key,t) => do
-        return Json.mkObj [("name",key),("type",(← ppExpr t).pretty)]
+      let columns ← (getStructureFields env id).mapM fun key => do
+        let projection ← getConstInfo (id ++ key)
+        forallTelescope projection.type fun _ t => do
+          return Json.mkObj [("name",key.toString),("type",(← ppExpr t).pretty)]
       let label := if m.note == "number" then words id.getString! ++ " number" else words m.note
       fields := fields ++ [("fields",toJson columns),("key",m.note),("keyLabel",label)]
     else if kind == "relationship" || kind == "lifecycle" then pure ()

@@ -28,7 +28,7 @@ def terminals (graph : Graph) : Prop :=
   let life := graph.lifecycle
   ∀ state, state ∈ life.terminal ↔ ¬ ∃ next, (state, next) ∈ life.transitions
 
-/-- An observation is not an action. Repeating a state does not require an explicit loop, even at a terminal state. A history need not reach a terminal state. -/
+/-- Lifecycle.Allows before after means the ordered pair is a declared transition, even when both states are equal. Lifecycle.ValidHistory checks observations. Repeating an observation does not require an explicit loop, even at a terminal state. A history need not reach a terminal state. Both propositions are decidable given DecidableEq on states. -/
 @[invariant "A history starts with the initial state. Every change must be a declared transition."]
 def history (trace : History) : Prop :=
   let life := trace.lifecycle

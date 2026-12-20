@@ -692,7 +692,7 @@ private opaque checkScenario (decl : Name) : CoreM (Option String)
 
 initialize
   for tag in [``action, ``fixture, ``handler, ``observer, ``scenario, ``transition, ``«invariant»,
-      ``illustrates, ``rule, ``evidence, ``entity] do
+      ``illustrates, ``rule, ``evidence] do
     registerBuiltinAttribute {
       name := Name.mkSimple tag.getString!
       descr := "single-book declaration"
@@ -707,7 +707,7 @@ initialize
         if tag == ``scenario then
           if let some error ← checkScenario decl then
             throwError "the rules do not meet the scenario \"{title}\"\n{error}"
-        if [``observer, ``scenario, ``entity].contains tag &&
+        if [``observer, ``scenario].contains tag &&
             prior.any (fun m => m.decl == decl && annotationRole m.tag == annotationRole tag) then
           throwError "conflicting {annotationRole tag} annotations for `{decl}`"
         if predicateTags.contains tag then
@@ -747,8 +747,7 @@ initialize
           if (conclusions known proof.type).isEmpty then throwError "the theorem must conclude a rule or law"
           for ax in ← collectAxioms decl do
             unless [``propext,``Classical.choice,``Quot.sound].contains ax do throwError "unsupported axiom"
-        let note := if tag == ``entity then stx[1].getId.toString else ""
-        modifyEnv fun env => marks.addEntry env ⟨tag,decl,title,targets,note,literal.isSome⟩
+        modifyEnv fun env => marks.addEntry env ⟨tag,decl,title,targets,"",literal.isSome⟩
     }
 
 def emit (source : String) : CommandElabM Unit := do

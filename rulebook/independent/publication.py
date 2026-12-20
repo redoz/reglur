@@ -15,6 +15,9 @@ lean = shutil.which("lean") or str(Path.home() / ".elan/bin/lean")
 
 
 def invoke(path, args, source=None):
+    # Lean resolves include_str relative to the source file's parent.
+    if args and str(args[0]).endswith(".lean"):
+        args = [here / args[0], *args[1:]]
     p = subprocess.run([lean, *args], cwd=here, env=dict(os.environ, LEAN_PATH=str(path)),
                        input=source, capture_output=True, text=True, encoding="utf-8", timeout=120)
     if p.returncode:

@@ -8,10 +8,18 @@ structure Lifecycle (State : Type) where
   transitions : List (State × State)
 
 def Lifecycle.Allows (life : Lifecycle S) (a b : S) : Prop :=
-  a = b ∨ (a,b) ∈ life.transitions
+  (a,b) ∈ life.transitions
+
+instance [DecidableEq S] (life : Lifecycle S) (a b : S) : Decidable (life.Allows a b) := by
+  unfold Lifecycle.Allows
+  infer_instance
 
 def Lifecycle.ValidHistory (life : Lifecycle S) (xs : List S) : Prop :=
-  xs.head? = some life.initial ∧ ∀ pair ∈ xs.zip xs.tail, life.Allows pair.1 pair.2
+  xs.head? = some life.initial ∧ ∀ pair ∈ xs.zip xs.tail, pair.1 = pair.2 ∨ life.Allows pair.1 pair.2
+
+instance [DecidableEq S] (life : Lifecycle S) (xs : List S) : Decidable (life.ValidHistory xs) := by
+  unfold Lifecycle.ValidHistory
+  infer_instance
 
 structure Effect (View Returned : Type) where
   returned : Returned
@@ -61,43 +69,26 @@ open Lean Meta Elab
 syntax (name := value) &"value" : attr
 syntax (name := domain) &"domain" : attr
 syntax (name := lifecycle) &"lifecycle" ident : attr
-syntax direction := "(" &"per" ident " := " "." ident num* ")"
-syntax (name := relationship) &"relationship" (("." ident) <|> (direction direction)) : attr
+declare_syntax_cat limitSpec
+syntax "." &"any" : limitSpec
+syntax "." &"exactly" num : limitSpec
+syntax "." &"atMost" num : limitSpec
+syntax "." &"atLeast" num : limitSpec
+syntax "." &"between" num num : limitSpec
+syntax direction := "(" &"per" ident " := " limitSpec ")"
+syntax (name := relationship) &"relationship" (("." &"manyToOne") <|> (direction direction)) : attr
 
 private def bound (s : Syntax) : CoreM Json := do
-  let numbers := s[6].getArgs.toList.filterMap Syntax.isNatLit?
-  let (lo,hi) ← match s[5].getId.toString, numbers with
+  let numbers := s.getArgs.toList.filterMap Syntax.isNatLit?
+  let (lo,hi) ← match s[1].getAtomVal, numbers with
     | "any", [] => pure (0,none)
     | "exactly", [n] => pure (n,some n)
     | "atLeast", [n] => pure (n,none)
     | "atMost", [n] => pure (0,some n)
     | "between", [a,b] => pure (a,some b)
     | _, _ => throwError "expected a cardinality"
-  if hi.any (· < lo) then throwError "impossible cardinality"
+  if hi.any (· < lo) then throwErrorAt s "the minimum number of matches exceeds the maximum"
   return Json.mkObj [("min",toJson lo),("max",toJson hi)]
-
-initialize
-  for tag in [``value,``domain,``lifecycle,``relationship] do
-    registerBuiltinAttribute {
-      name := .mkSimple tag.getString!
-      descr := "describe the domain"
-      add := fun decl stx scope => do
-        unless scope == .global do throwError "expected global declaration"
-        if (marks.getState (← getEnv)).any (fun m => m.decl == decl && annotationRole m.tag == `domain) then
-          throwError "conflicting domain annotations for `{decl}`"
-        let mut targets := []
-        let mut note := ""
-        if tag == ``lifecycle then targets := [← resolveGlobalConstNoOverload stx[1]]
-        if tag == ``relationship then
-          let pair := stx[1]
-          if pair[0].isAtom then
-            unless pair[1].getId == `manyToOne do throwError "unknown cardinality"
-            note := "[{\"min\":1,\"max\":1},{\"min\":0,\"max\":null}]"
-          else
-            targets := [pair[0][2].getId,pair[1][2].getId]
-            note := (toJson [← bound pair[0],← bound pair[1]]).compress
-        modifyEnv fun env => marks.addEntry env ⟨tag,decl,"",targets,note,false⟩
-    }
 
 private partial def listItems (e : Expr) : MetaM (List Expr) := do
   let e ← whnf e
@@ -108,16 +99,18 @@ private partial def listItems (e : Expr) : MetaM (List Expr) := do
 private def graph (m : Mark) (entities : List Name) : MetaM Json := do
   let [field] := m.targets | throwError "missing lifecycle field"
   let entity := field.getPrefix
-  unless entities.contains entity && (← getProjectionFnInfo? field).isSome do
-    throwError "expected an entity field"
-  let state := (← signature field).2
-  let some type := state.constName? | throwError "expected enumeration"
-  let states := (← getConstInfoInduct type).ctors
+  unless entities.contains entity do throwError "`{field}` must be a field of an entity"
+  unless (getStructureFields (← getEnv) entity).contains (.mkSimple field.getString!) do
+    throwError "`{field}` is not a field of `{entity}`"
+  let_expr Lifecycle state := (← getConstInfo m.decl).type | throwError "expected type `Reglur.Lifecycle`"
+  let some type := state.constName? | throwError "expected type `Reglur.Lifecycle` of a named state"
+  unless (← getConstInfo field).type.bindingBody! == mkConst type do
+    throwError "`{field}` must have type `{type}` for this lifecycle"
+  let .inductInfo info ← getConstInfo type | throwError "expected enumeration"
+  let states := info.ctors
   for ctor in states do
     unless (← getConstInfoCtor ctor).numFields == 0 do throwError "expected enumeration"
-  let d ← getConstInfo m.decl
-  unless d.type == mkApp (mkConst ``Lifecycle) state do throwError "wrong lifecycle state"
-  let_expr Lifecycle.mk _ start ends moves := (← whnf (mkConst m.decl)) | throwError "expected lifecycle"
+  let_expr Lifecycle.mk _ start ends moves := (← whnf (mkConst m.decl)) | throwError "expected a state known at build time"
   let label := fun (e : Expr) => do
     let some n := (← whnf e).constName? | throwError "expected constant state"
     unless states.contains n do throwError "unknown state"
@@ -126,14 +119,16 @@ private def graph (m : Mark) (entities : List Name) : MetaM Json := do
   let terminal ← (← listItems ends).mapM label
   let edges ← (← listItems moves).mapM fun e => do
     let_expr Prod.mk _ _ a b := (← whnf e) | throwError "expected edge"
-    return (← label a,← label b)
+    let edge := (← label a,← label b)
+    if terminal.contains edge.1 then throwError "terminal state {edge.1} has a transition to {edge.2}"
+    return edge
   let mut reached := [initial]
   for _ in states do
     for (a,b) in edges do
       if reached.contains a && !reached.contains b then reached := b :: reached
   for n in states.map Name.getString! do
     unless reached.contains n do throwError "unreachable state {n}"
-    if terminal.contains n == edges.any (·.1 == n) then throwError "wrong terminal states"
+    unless terminal.contains n || edges.any (·.1 == n) do throwError "{n} needs an outgoing transition"
   return Json.mkObj [("entity",entity.toString),("field",field.getString!),("stateType",type.toString),
     ("initial",initial),("terminal",toJson terminal),("edges",toJson edges)]
 
@@ -144,33 +139,67 @@ def domainFields (entries : List Mark) (m : Mark) : MetaM Json := do
   if m.tag == ``lifecycle then return ← graph m entities
   if m.tag == ``relationship then
     let d ← getConstInfo id
-    let .forallE a (.const src _) (.forallE b (.const dst _) (.sort .zero) .default) .default := d.type
+    let .forallE _ (.const src _) (.forallE _ (.const dst _) _ _) _ := d.type
       | throwError "expected a binary predicate"
-    unless entities.contains src && entities.contains dst do throwError "expected entity endpoints"
-    unless m.targets.isEmpty || m.targets == [a,b] do throwError "incorrect endpoint names"
     let .ok [left,right] := (Json.parse m.note).bind (fromJson? (α := List Json))
       | throwError "missing bounds"
-    let some predicate := d.value? | throwError "expected relationship definition"
-    let used := predicate.getUsedConstants
+    let used := d.getUsedConstantsAsSet
     let fields := getStructureFields env src
     let order := fields.findIdx fun f => used.contains (src ++ f)
     return Json.mkObj [("source",src.toString),("target",dst.toString),
       ("perSource",left),("perTarget",right),("sourceOrder",toJson order)]
-  let info ← getConstInfoInduct id
-  unless info.type == mkSort .one do throwError "expected closed type"
-  unless (entries.filter (fun x => x.decl == id)).length == 1 do throwError "duplicate annotation"
+  let .inductInfo info ← getConstInfo id | throwError "`{id}` must be a structure or inductive type"
+  unless info.type == mkSort .one do throwError "`{id}` must be a type without parameters or indices"
   if m.tag == ``value then return .null
-  unless isStructure env id do throwError "expected structure"
   if m.tag == ``entity then
-    unless (getStructureFields env id).contains m.note.toName do throwError "unknown identity"
+    unless isStructure env id && (getStructureFields env id).contains m.targets.head! do
+      throwError "`{id}` must be a structure with an identity field `{m.note}`"
   if m.tag == ``domain then
+    unless isStructure env id do throwError "`@[domain]` needs a structure"
     let mut seen := []
-    for (_,t) in (← signature (id ++ `mk)).1 do
-      let_expr List elem := t | throwError "expected a list"
-      let some name := elem.constName? | throwError "expected an entity"
-      unless entities.contains name && !seen.contains name do throwError "invalid collection"
+    for field in getStructureFields env id do
+      let projection := id ++ field
+      let t := (← getConstInfo projection).type.bindingBody!
+      let_expr List elem := t | throwError "`{projection}` must be a List of entities"
+      let some name := elem.constName? | throwError "`{projection}` must be a List of entities"
+      unless entities.contains name do throwError "`{name}` must be tagged `@[entity ...]`"
+      if seen.contains name then throwError "`{id}` has more than one list of `{name}`"
       seen := name :: seen
   return .null
+
+private def relationshipMark (entries : List Mark) (id : Name) (pair : Syntax) : CoreM Mark := do
+  let .forallE a (.const src _) (.forallE b (.const dst _) (.sort .zero) .default) .default :=
+      (← getConstInfo id).type | throwError "`{id}` must take two explicit entities and return Prop"
+  for name in [src,dst] do
+    unless entries.any (fun m => m.tag == ``entity && m.decl == name) do
+      throwError "`{name}` must be tagged `@[entity ...]`"
+  if pair[0].isAtom then
+    return ⟨``relationship,id,"",[],"[{\"min\":1,\"max\":1},{\"min\":0,\"max\":null}]",false⟩
+  unless a != b && pair[0][2].getId == a && pair[1][2].getId == b do
+    throwError "name both arguments in order: {a}, {b}"
+  let limits ← #[pair[0],pair[1]].mapM fun side => bound side[4]
+  return ⟨``relationship,id,"",[a,b],(toJson limits).compress,false⟩
+
+initialize
+  for tag in [``entity,``value,``domain,``lifecycle,``relationship] do
+    registerBuiltinAttribute {
+      name := .mkSimple tag.getString!
+      descr := "describe the domain"
+      applicationTime := .afterCompilation
+      add := fun decl stx scope => do
+        let prior := (marks.getState (← getEnv)).toList
+        let mark ← if tag == ``relationship then relationshipMark prior decl stx[1] else do
+          let targets ← if tag == ``lifecycle then pure [← resolveGlobalConstNoOverload stx[1]]
+            else if tag == ``entity then pure [stx[1].getId] else pure []
+          let key := if tag == ``entity then stx[1].getId.getString! else ""
+          let m : Mark := ⟨tag,decl,"",targets,key,false⟩
+          discard <| (domainFields prior m).run'
+          pure m
+        unless scope == .global do throwError "domain annotations cannot be local or scoped"
+        if prior.any (fun m => m.decl == decl && annotationRole m.tag == `domain) then
+          throwError "conflicting domain annotations for `{decl}`"
+        modifyEnv fun env => marks.addEntry env mark
+    }
 
 private def limits (bound : Json) : MetaM (Option (String × Domain.Bounds)) := do
   let .ok lo := bound.getObjValAs? Nat "min" | throwError "expected minimum"
@@ -202,12 +231,13 @@ private def claims (mode : Selection) (before after : Expr) (ids : Array Ident) 
   let mut fields := []
   let mut checks : List Claim := []
   let mut transitions : List Claim := []
-  for (field,t) in (← signature (snapshot ++ `mk)).1 do
+  for field in getStructureFields (← getEnv) snapshot do
+    let t := (← getConstInfo (snapshot ++ field)).type.bindingBody!
     let_expr List elem := t | throwError "expected list"
     let some ty := elem.constName? | throwError "expected entity"
     let some mark := entries.find? (fun m => m.decl == ty && m.tag == ``entity) | throwError "expected entity"
-    let rows := mkConst (snapshot ++ field.toName)
-    let key := mkConst (ty ++ mark.note.toName)
+    let rows := mkConst (snapshot ++ field)
+    let key := mkConst (.str ty mark.note)
     fields := (ty,(rows,key)) :: fields
     if mode != .step then
       let title := s!"{ty.getString!}.{mark.note} is unique"

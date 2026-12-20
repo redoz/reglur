@@ -25,6 +25,182 @@ def bounds (written : Bound) (accepted : Option Cardinality) : Prop :=
     | .between lo hi => if lo ≤ hi then some ⟨lo,some hi⟩ else none
     | .any => some ⟨0,none⟩
 
+inductive AnnotationIssue where
+  | grammar | inductiveType | closedType | identity | structureExpected
+  | listField | entityExpected | repeatedCollection
+  | signature | argumentNames | sourceRange | targetRange
+  | unknownField | owner | projection | lifecycleType | stateType | enumeration
+  | unknownState | terminalEdge | unreachable | missingExit | scope | duplicate
+deriving DecidableEq
+
+inductive AttributeToken where
+  | word (text : String) | identifier | numeral
+deriving DecidableEq
+
+open AttributeToken in
+def directionalSyntax : List AttributeToken → Bool
+  | [word "any"] => true
+  | [word kind, numeral] => ["atLeast", "atMost", "exactly"].contains kind
+  | [word "between", numeral, numeral] => true
+  | _ => false
+
+open AttributeToken in
+def domainSyntax : List AttributeToken → Bool
+  | [word kind] => ["value", "domain"].contains kind
+  | [word kind, identifier] => ["entity", "lifecycle"].contains kind
+  | [word "relationship", word ".", word "manyToOne"] => true
+  | word "relationship" :: word "(" :: word "per" :: identifier :: word ":=" :: word "." :: rest =>
+    let first := rest.takeWhile (· != word ")")
+    match rest.drop first.length with
+    | word ")" :: word "(" :: word "per" :: identifier :: word ":=" :: word "." :: last =>
+      directionalSyntax first && last.getLast? == some (word ")") && directionalSyntax last.dropLast
+    | _ => false
+  | _ => false
+
+/-- Read the tokens of one attribute after any scope modifier. Use word for fixed keywords and punctuation, identifier for a Lean ident (including a qualified or quoted name), and numeral for a Lean num. Omit whitespace, comments and the enclosing attribute brackets. Parsing precedes declaration checks. -/
+@[rule "A domain annotation must supply exactly the arguments of its written form."]
+def annotationSyntax (tokens : List AttributeToken) (accepted : Bool) : Prop :=
+  accepted = domainSyntax tokens
+
+inductive IssueLocation where
+  | token | attribute | field | firstBound | secondBound
+deriving DecidableEq
+
+@[rule "Point at the unexpected token, unresolved field or reversed bound when possible. Otherwise point at the annotation name."]
+def annotationLocation (issue : AnnotationIssue) (location : IssueLocation) : Prop :=
+  location = match issue with
+    | .grammar => .token
+    | .unknownField => .field
+    | .sourceRange => .firstBound
+    | .targetRange => .secondBound
+    | _ => .attribute
+
+inductive FieldShape where
+  | other | unregistered | collection (entity : String)
+
+inductive TypeRole where
+  | value | entity (directKey : Bool) | snapshot (fields : List FieldShape)
+
+def collectionIssue (seen : List String) : List FieldShape → Option AnnotationIssue
+  | [] => none
+  | .other :: _ => some .listField
+  | .unregistered :: _ => some .entityExpected
+  | .collection name :: rest =>
+    if seen.contains name then some .repeatedCollection else collectionIssue (name :: seen) rest
+
+def typeIssue (inductiveDecl closed record : Bool) (role : TypeRole) : Option AnnotationIssue :=
+  if !inductiveDecl then some .inductiveType
+  else if !closed then some .closedType
+  else match role with
+    | .value => none
+    | .entity key => if record && key then none else some .identity
+    | .snapshot fields => if record then collectionIssue [] fields else some .structureExpected
+
+structure TypeDeclaration where
+  inductiveDecl : Bool
+  closed : Bool
+  record : Bool
+  role : TypeRole
+
+@[rule "Check the declared type before the identity field or snapshot collections. Finish each collection in field order."]
+def domainType (input : TypeDeclaration) (issue : Option AnnotationIssue) : Prop :=
+  issue = typeIssue input.inductiveDecl input.closed input.record input.role
+
+open Lean in
+run_meta do
+  addDocStringCore ``domainType ("Write @[value], @[entity key] or @[domain]. The declaration itself must be inductive (including a structure), of type Type, without parameters or indices. Do not unfold aliases. A value need not be a record. An entity needs a structure and one identifier naming a direct field, not a computed property or an inherited projection. The key's own type is unrestricted here.\n\n" ++
+    "For a snapshot require a structure. An empty snapshot is valid. For each direct field require List E with a named constant E, then its existing entity annotation, then no earlier collection of E. Inspect the elaborated projection result without unfolding aliases. Field defaults do not change this test.\n\n" ++
+    "Aviary: the two directional limits require one nest per bird and allow up to four birds per nest.\n\n```lean\n" ++
+    (include_str "../cleanroom/declarations/Aviary.lean").trimAscii.toString ++ "\n```")
+
+inductive Directions where
+  | manyToOne
+  | named (namesInOrder : Bool) (source target : Bound)
+
+structure RelationshipShape where
+  binary : Bool
+  sourceEntity : Bool
+  targetEntity : Bool
+  limits : Directions
+
+def reversedRange : Bound → Bool
+  | .between lo hi => lo > hi
+  | _ => false
+
+def relationshipIssue (binary sourceEntity targetEntity : Bool) (limits : Directions) : Option AnnotationIssue :=
+  if !binary then some .signature
+  else if !sourceEntity || !targetEntity then some .entityExpected
+  else match limits with
+    | .manyToOne => none
+    | .named ordered a b =>
+      if !ordered then some .argumentNames
+      else if reversedRange a then some .sourceRange
+      else if reversedRange b then some .targetRange
+      else none
+
+/-- Write @[relationship .manyToOne] or @[relationship (per x := bound) (per y := bound)]. There are no other shorthands. A bound is .any, .exactly n, .atLeast n, .atMost n or .between lo hi with Lean natural numeral tokens, not expressions. Require exactly two explicit binders of named constant types returning Prop. Check the source entity before the target, without unfolding aliases. No body or decision procedure is required here. The shorthand permits anonymous arguments. For named directions require distinct binder names and the two matching identifiers in order. Point at the dot of the first reversed range. -/
+@[rule "Check the relationship signature and endpoints before the argument names, then the source limit before the target limit."]
+def relationshipDeclaration (input : RelationshipShape) (issue : Option AnnotationIssue) : Prop :=
+  issue = relationshipIssue input.binary input.sourceEntity input.targetEntity input.limits
+
+structure Annotation where
+  contents : Option AnnotationIssue
+  globalScope : Bool
+  occupied : Bool
+
+/-- Check annotations at declaration, including those added later by attribute, before any use or rulebook assembly. Lean syntax errors point to the unexpected token. Resolve a lifecycle field at its identifier. Except for these and reversed ranges, report the first cause at the attribute name. Check each attribute in written order. Only global annotations are allowed. The five domain annotations compete for one role. -/
+@[rule "Check the annotation's contents before its scope and check scope before a competing domain annotation."]
+def annotationResult (input : Annotation) (issue : Option AnnotationIssue) : Prop :=
+  issue = (input.contents.orElse fun _ =>
+    if !input.globalScope then some .scope else if input.occupied then some .duplicate else none)
+
+structure StateStatus where
+  reachable : Bool
+  terminal : Bool
+  outgoing : Bool
+
+def stateIssue : List StateStatus → Option AnnotationIssue
+  | [] => none
+  | s :: rest =>
+    if !s.reachable then some .unreachable
+    else if !s.terminal && !s.outgoing then some .missingExit
+    else stateIssue rest
+
+inductive EdgeStatus where
+  | unreadable | leavesTerminal | allowed
+
+def graphIssue (states : List StateStatus) : List EdgeStatus → Option AnnotationIssue
+  | [] => stateIssue states
+  | .unreadable :: _ => some .unknownState
+  | .leavesTerminal :: _ => some .terminalEdge
+  | .allowed :: rest => graphIssue states rest
+
+structure LifecycleShape where
+  resolved : Bool
+  entityOwner : Bool
+  directField : Bool
+  lifecycle : Bool
+  sameState : Bool
+  enumeration : Bool
+  knownStartAndLists : Bool
+  edges : List EdgeStatus
+  states : List StateStatus
+
+def lifecycleIssue (shape : LifecycleShape) : Option AnnotationIssue :=
+  if !shape.resolved then some .unknownField
+  else if !shape.entityOwner then some .owner
+  else if !shape.directField then some .projection
+  else if !shape.lifecycle then some .lifecycleType
+  else if !shape.sameState then some .stateType
+  else if !shape.enumeration then some .enumeration
+  else if !shape.knownStartAndLists then some .unknownState
+  else graphIssue shape.states shape.edges
+
+/-- Write @[lifecycle Entity.field] with one Lean identifier. Resolve it without overloading. Its owner must be an entity and the field a direct projection. Require the exact type Reglur.Lifecycle S for a named S and the field's declared result S, without unfolding type aliases. S must be an inductive enumeration of nullary constructors; @[value] is optional. Reduce the initial state, terminal list and its elements, then the transition list at build time. For each edge read both constructors before checking its source. Preserve repeated terminals and edges. In constructor order check reachability before the need for an exit for that state. Cycles are allowed. -/
+@[rule "Check the lifecycle field before the graph. Reject transitions from terminal states before checking each state's reachability and exits."]
+def lifecycleDeclaration (shape : LifecycleShape) (issue : Option AnnotationIssue) : Prop :=
+  issue = lifecycleIssue shape
+
 structure Collection where
   Entity : Type
   Key : Type

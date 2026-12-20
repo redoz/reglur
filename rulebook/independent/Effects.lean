@@ -18,7 +18,7 @@ private def entity (env : Environment) (ty : Name) : Option (String × String) :
 
 private def keyField (env : Environment) (ty : Name) : Option Name := do
   let m ← (marks.getState env).find? fun m => m.decl == ty && m.tag.getString! == "entity"
-  return ty ++ m.note.toName
+  return .str ty m.note
 
 private def Context.original (c : Context) (new old : Expr) : Option String := do
   let field ← projected c.env c.after new
