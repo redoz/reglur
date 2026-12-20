@@ -307,21 +307,23 @@ def view {M V : Type} [ToJson V] (observer : Observer M V) : View M :=
 structure Rng where
   state : Nat
 
-def Rng.seeded (n : Nat) : Rng := ⟨((n + 1) * 11400714819323198485) % 2^64⟩
-def Rng.below (r : Rng) (limit : Nat) : Nat × Rng :=
+def Rng.seeded (seed : Nat) : Rng := ⟨((seed + 1) * 11400714819323198485) % 2^64⟩
+def Rng.below (r : Rng) (n : Nat) : Nat × Rng :=
   let state := (r.state * 6364136223846793005 + 1442695040888963407) % 2^64
-  ((state / 2^32) % limit,⟨state⟩)
+  ((state / 2^32) % n,⟨state⟩)
 
 abbrev Gen := StateM Rng
 
 namespace Gen
-def run (g : Gen α) (seed : Nat) : α :=
-  (StateT.run g (Rng.seeded seed)).1
+def run (gen : Gen α) (seed : Nat) : α :=
+  (StateT.run gen (Rng.seeded seed)).1
 
-def below (limit : Nat) : Gen Nat := fun r => r.below limit
+def below (n : Nat) : Gen Nat := fun r => r.below n
 
 def chance (percent : Nat) : Gen Bool := do return (← below 100) < percent
-def oneOf [Inhabited α] (xs : List α) : Gen α := do return xs[← below xs.length]!
+def oneOf [Inhabited α] (choices : List α) : Gen α := do
+  let i ← below choices.length
+  return choices.getD i default
 
 def weighted [Inhabited α] (choices : List (Nat × Gen α)) : Gen α := do
   let mut draw ← below (choices.map Prod.fst).sum

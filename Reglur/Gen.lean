@@ -23,18 +23,19 @@ abbrev Gen := StateM Rng
 
 namespace Gen
 
-/-- A number from 0 up to, but not including, `n`. -/
+/-- Draw below `n`, or return the full 32-bit draw when `n` is zero. -/
 def below (n : Nat) : Gen Nat := modifyGet fun r => r.below n
 
 /-- True about `percent` times in a hundred. -/
 def chance (percent : Nat) : Gen Bool := do
   return (← below 100) < percent
 
-/-- One of the given values, each equally likely. -/
+/-- Choose a position, returning the default after one draw if the list is empty. -/
 def oneOf {α : Type} [Inhabited α] (choices : List α) : Gen α := do
-  return choices[(← below choices.length)]!
+  let index ← below choices.length
+  return choices[index]?.getD default
 
-/-- One of the given ways of picking, each as likely as its weight says. -/
+/-- Select by weight, returning the default after one draw if the total is zero. -/
 def weighted {α : Type} [Inhabited α] (choices : List (Nat × Gen α)) : Gen α := do
   let total := choices.foldl (fun sum choice => sum + choice.1) 0
   let rec go : Nat → List (Nat × Gen α) → Gen α

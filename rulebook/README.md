@@ -64,7 +64,7 @@ forms it exercises.
 | `scenario`, `expect`, reads, `times`, `quickly`, `together` | [Recording](reglur.html#chapter-ReglurSpec.Recording) and [Concurrency](reglur.html#chapter-ReglurSpec.Execution.Concurrency): Mill, Board, Beacon and Tide cover helper signatures, malformed bodies, equality and concurrent failures | No further gap identified in these examples |
 | `rule`, `invariant`, `transition`, `rules_for%`, `laws_for%` | [Writing a rulebook](reglur.html#chapter-ReglurSpec.Authoring) and [Composition](reglur.html#chapter-ReglurSpec.Composition): Scale predicate shapes, Canopy name resolution, decision inference, Toll import conflicts and selection errors | No further gap identified in these examples |
 | `illustrates`, `evidence` | [Evidence](reglur.html#chapter-ReglurSpec.Evidence) and [Composition](reglur.html#chapter-ReglurSpec.Composition): Scale proof conclusions, axiom dependencies, Toll ownership, late annotations and Canal link error priority | No further gap identified in these examples |
-| Pickers, handles and own names | [Exploration](reglur.html#chapter-ReglurSpec.Exploration) and [Identity](reglur.html#chapter-ReglurSpec.Execution.Identity): sampling, binding, translation, Pressroom markers, law decoders and malformed reports | Empty generator inputs and generated driver lookup APIs |
+| Pickers, handles and own names | [Exploration](reglur.html#chapter-ReglurSpec.Exploration) and [Identity](reglur.html#chapter-ReglurSpec.Execution.Identity): sampling, Shoal empty choices and stream advancement, binding, translation, Pressroom markers, law decoders and malformed reports | Generated driver lookup APIs |
 
 ### Which declaration does a short requirement name select?
 
@@ -625,6 +625,15 @@ transitions on one observer, including law selection, concurrent steps,
 generated scripts and setup disagreements.
 
 ### Can another search reproduce a discovery?
+
+Run `python -B cleanroom/compare_shoal.py` after `./run.ps1 -Independent`.
+The [first reading](cleanroom/shoal_reading.py) predicted rejection of
+empty lists and zero total weights. Both implementations returned the
+default after one draw, but `oneOf []` also printed an invalid-index panic.
+Shoal uses a nonzero default, a changing choice list and a following draw
+to distinguish skipping, retrying and consuming the expected draw. The
+comparison checks values and stream states, complete scripts, missing
+`Inhabited` instances and the executable selection rules on both paths.
 
 Run `python independent/exploration.py` from `rulebook/` after `lake build`.
 The [independent search](independent/Search.lean) reads its own vocabulary

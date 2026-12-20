@@ -13,11 +13,16 @@ structure SeededDraw where
 def initialise (seed state : Nat) : Prop :=
   state = ((seed + 1) * 11400714819323198485) % (2^64)
 
-/-- A picker has type Model → Reglur.Gen Action. Use ordinary Lean do notation. Gen.below n consumes one draw. Gen.chance p tests whether a draw below 100 is strictly less than p. Gen.oneOf takes a nonempty list and draws a zero-based index. Gen.weighted takes a list of (Nat × Gen α) with positive total weight. Draw below that total and select the first cumulative weight strictly above the draw. Continue the same stream inside only that generator. -/
+/-- A picker has type Model → Reglur.Gen Action. Gen α is StateM Rng α. Rng has a Nat field state. Gen.run (gen : Gen α) (seed : Nat) returns the value from Rng.seeded seed, discarding the final state. Use StateT.run gen r to obtain both. Rng.below (r : Rng) (n : Nat) returns the number and next Rng. Gen.below (n : Nat) performs the same draw in the current stream.
+
+With n = 0 return all high 32 bits: Lean's remainder modulo zero is the dividend. With n = 1 return zero. Both advance the state once. -/
 @[rule "Advance once per draw and reduce the high 32 bits modulo the requested limit"]
 def draw (input : SeededDraw) (result : Nat × Nat) : Prop :=
   result.2 = (input.state * 6364136223846793005 + 1442695040888963407) % (2^64) ∧
   result.1 = (result.2 / (2^32)) % input.exclusiveLimit
+
+instance (input : SeededDraw) (result : Nat × Nat) : Decidable (draw input result) := by
+  unfold draw; infer_instance
 
 @[evidence "The seed fixes the initial generator state"]
 theorem seeded (seed : Nat) : initialise seed (Rng.seeded seed).state := by rfl
@@ -26,6 +31,59 @@ theorem seeded (seed : Nat) : initialise seed (Rng.seeded seed).state := by rfl
 theorem generated (state limit : Nat) :
     draw ⟨state,limit⟩ ((Rng.below ⟨state⟩ limit).1, (Rng.below ⟨state⟩ limit).2.state) := by
   constructor <;> rfl
+
+structure ChanceDraw where
+  state : Nat
+  percent : Nat
+
+/-- Gen.chance (percent : Nat) consumes one draw below 100 even for zero or a percentage of 100 or more. -/
+@[rule "A chance succeeds exactly when the draw is below the percentage."]
+def chance (input : ChanceDraw) (result : Bool × Nat) : Prop :=
+  let roll := result.2 / (2^32) % 100
+  draw ⟨input.state,100⟩ (roll,result.2) ∧ result.1 = decide (roll < input.percent)
+
+@[evidence "The percentage test advances exactly once even when the answer is certain."]
+theorem percentage (input : ChanceDraw) :
+    chance input (let (value, next) := StateT.run (Gen.chance input.percent) ⟨input.state⟩
+                  (value, next.state)) := by
+  exact ⟨⟨rfl, rfl⟩, rfl⟩
+
+structure ChoiceDraw where
+  state : Nat
+  weights : List Nat
+
+/-- Gen.oneOf (choices : List α) assigns weight one to each position, including repetitions. Gen.weighted (choices : List (Nat × Gen α)) uses the supplied weights. Count positions from zero. The result here is the position and stream state immediately after selection. For oneOf return that value. For weighted run only the selected generator, starting at that state and keeping its final state. A zero weight can never win. -/
+@[rule "Choose the first cumulative weight above the draw. No position wins when the total weight is zero."]
+def selectedPosition (input : ChoiceDraw) (result : Option Nat × Nat) : Prop :=
+  let total := input.weights.sum
+  let roll := result.2 / (2^32) % total
+  draw ⟨input.state,total⟩ (roll,result.2) ∧
+    result.1 = (List.range input.weights.length).find? fun i =>
+      roll < (input.weights.take (i + 1)).sum
+
+structure EmptyChoice where
+  state : Nat
+  fallback : Nat
+
+@[rule "With no eligible choice, consume one draw and return the result type's default without running a branch."]
+def emptyChoice (input : EmptyChoice) (result : Nat × Nat) : Prop :=
+  result.1 = input.fallback ∧ draw ⟨input.state,0⟩ (result.2 / (2^32), result.2)
+
+run_meta do
+  Lean.addDocStringCore ``emptyChoice ("Both oneOf and weighted require [Inhabited α] even for a nonempty list. Use the instance at the call site. The numbers here represent the supplied default and the returned value. An empty list or a list of only zero weights is valid. Do not panic, retry, skip the action or evaluate a zero-weight generator. A selected generator that itself picks from an empty list consumes a second draw. A picker that is not called, for example in a zero-step script, consumes none.\n\n" ++
+    "Shoal: the first depth defaults to twelve metres. The next depth is three. Each adjustment defaults to zero without drawing below five. In both steps the offset is the third draw of that step, after the depth and adjustment selections.\n\n```lean\n" ++
+    (include_str "../cleanroom/Shoal.lean").trimAscii.toString ++ "\n```")
+
+private def sampled (gen : Gen Nat) (state : Nat) : Nat × Nat :=
+  let (value, next) := StateT.run gen ⟨state⟩
+  (value, next.state)
+
+@[evidence "Both empty lists use the supplied default and advance once for every starting state."]
+theorem emptyLists (input : EmptyChoice) :
+    letI : Inhabited Nat := ⟨input.fallback⟩
+    emptyChoice input (sampled (Gen.oneOf []) input.state) ∧
+    emptyChoice input (sampled (Gen.weighted []) input.state) := by
+  constructor <;> exact ⟨rfl, rfl, (Nat.mod_zero _).symm⟩
 
 structure Generation where
   shortest : Nat

@@ -97,7 +97,7 @@ def main (args : List String) : IO Unit := do
 if __name__ == "__main__":
     build.mkdir(parents=True, exist_ok=True)
     for module in ("Second", "Transport", "Search"):
-        invoke(build, [module + ".lean", "-o", build / (module + ".olean")])
+        invoke(build, [here / (module + ".lean"), "-o", build / (module + ".olean")])
     failed = False
     for name in ("Signal", "Turnstile"):
         source = (here.parent / f"Fixtures/{name}.lean").read_text(encoding="utf-8")
