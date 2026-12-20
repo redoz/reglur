@@ -33,15 +33,6 @@ elab "chapter_references%" : term => do
     return (c.decl.toString,(← references all.toList chapters c.decl).map Name.toString)
   return toExpr data
 
-private partial def conclusions (targets : List Name) (e : Expr) : List Name :=
-  match e with
-  | .forallE _ _ body _ => conclusions targets body
-  | .letE _ _ value body _ => conclusions targets (body.instantiate1 value)
-  | .mdata _ body => conclusions targets body
-  | _ =>
-    if e.isAppOf ``And then conclusions targets e.appFn!.appArg! ++ conclusions targets e.appArg!
-    else e.getAppFn.constName?.toList.filter targets.contains
-
 private partial def table (env : Environment) (input e : Expr) : Option (List Json) := do
   let row := fun (condition response : String) =>
     Json.mkObj [("condition",condition),("response",response)]
@@ -162,8 +153,8 @@ def catalog (root : Name) (all : Array Mark) : MetaM Json := do
         fields := fields ++ [("targets",toJson (links.map Name.toString))]
       else if kind == "proof" then
         let type := (← getConstInfo id).type
-        let links := (conclusions (requirements.map (·.decl)) type).eraseDups
-        if links.isEmpty then throwError "theorem concludes no requirement"
+        let links := conclusions (requirements.map (·.decl)) type
+        if links.isEmpty then continue
         fields := fields ++ [("targets",toJson (links.map Name.toString))] ++ (← statement root type)
       else
         let .defnInfo d ← getConstInfo id | throwError "expected definition"

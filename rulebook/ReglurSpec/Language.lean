@@ -126,9 +126,35 @@ def gather (input : Declarations) (members : List String × List String) : Prop 
 
 /-- @[rule "Title"] takes an input and possible answer and returns Prop. @[invariant "Title"] takes one view. @[transition "Title"] takes two views of the same type. Use fixed types and nonempty titles. rules_for% [names] and laws_for% observer [names] require decidable bodies.
 
-rules_for% constructs Reglur.Rules Input Answer. Its requirements list contains one record per selected rule in order. Store the qualified Lean name as name, the declared title as title, and the decision function as permits. Preserve the two original binders and apply decide to the body of the rule. This makes the conditions and their field references visible when a reader expands a selected set. Rules.permits accepts a pair exactly when every member permits it. A name can occur only once within one selection. Separate selections can contribute the same check to a combined list. -/
+rules_for% constructs Reglur.Rules Input Answer. Its requirements list contains one record per selected rule in order. Store the qualified Lean name as name, the declared title as title, and the decision function as permits. Preserve the two original binders and apply decide to the body of the rule. This makes the conditions and their field references visible when a reader expands a selected set. Rules.permits accepts a pair exactly when every member permits it. A name can occur only once within one selection. Separate selections can contribute the same check to a combined list.
+
+Both selections require at least one identifier. For laws_for% first elaborate the observer expression without an expected type. It must have type Reglur.Observer Model View; registration as an observer is unnecessary. Visit identifiers from left to right. Resolve the name, check its annotation, then reject a repeated identity even if spelled differently. For a law check its view against the observer before seeking a decision. After finding a decision require Lean.FromJson for the view. Report a missing decoder at the selected law identifier.
+
+Unfold the selected declaration once at its binders. Infer Decidable for that body at the selection site, not for the named proposition. Do not silently use classical logic. Reject a missing decision at the selected identifier. For rules then require the same input and answer types as the first selected rule. Compare types by definitional equality. An unselected proposition needs no decision procedure and remains available to proofs. -/
 @[invariant "Select declarations by name, never twice in one selection. Sharing a title does not make two declarations identical."]
 def selection (names : List Lean.Name) : Prop := names.Nodup
+
+inductive RequirementKind where
+  | decision | state | change
+deriving DecidableEq
+
+structure PredicateShape where
+  kind : RequirementKind
+  title : String
+  inputs : Nat
+  explicit : Bool
+  fixed : Bool
+  proposition : Bool
+  sameViews : Bool
+
+/-- Give one global requirement annotation to a Lean definition, including an abbrev. Reject opaque declarations, axioms and theorems. Reject an empty or ASCII-whitespace-only literal title; preserve surrounding spaces. A second annotation would give one declaration two catalog entries. Reject it, including a rule combined with a transition.
+
+Inspect the elaborated type at the attribute. Count grouped binders individually. Each must be explicit, including parameters supplied by an enclosing section. Anonymous binders are valid. Fixed means no universe parameters and no reference to the first binder in the second binder's type, even in a default. Require Prop itself as the result. For a transition compare the view types by Lean definitional equality. A rule can relate different types. -/
+@[rule "A rule relates an input to an answer. An invariant takes one view. A transition relates two views of the same type."]
+def predicateShape (shape : PredicateShape) (accepted : Bool) : Prop :=
+  accepted = (!shape.title.trimAscii.isEmpty && shape.explicit && shape.fixed && shape.proposition &&
+    shape.inputs == (if shape.kind == .state then 1 else 2) &&
+    (shape.kind != .change || shape.sameViews))
 
 end ReglurSpec.Authoring
 

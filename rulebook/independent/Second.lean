@@ -569,6 +569,30 @@ private def validateStep (tag decl : Name) (title : String) : CoreM Unit := do
     if key.isEmpty then throwError "empty placeholder in title"
     unless inputs.contains (Name.mkSimple key) do throwError "the title mentions an unknown input `{key}`"
 
+private def predicateTags := [``rule, ``«invariant», ``transition]
+
+private def validatePredicate (tag decl : Name) : CoreM Unit := do
+  let .defnInfo d ← getConstInfo decl | throwError "expected a definition"
+  unless d.levelParams.isEmpty do throwError "expected fixed types"
+  let arity := if tag == ``«invariant» then 1 else 2
+  let mut result := d.type
+  for _ in [:arity] do
+    let .forallE _ domain rest .default := result | throwError "expected {arity} explicit inputs"
+    if domain.hasLooseBVars then throwError "expected fixed input types"
+    if tag == ``transition && !(← (isDefEq domain d.type.bindingDomain!).run') then
+      throwError "expected the same view type"
+    result := rest
+  unless result == mkSort .zero do throwError "expected {arity} inputs and a Prop result"
+
+partial def conclusions (targets : List Name) (e : Expr) : List Name :=
+  match e.consumeMData with
+  | .forallE _ _ body _ => conclusions targets body
+  | .letE _ _ value body _ => conclusions targets (body.instantiate1 value)
+  | term =>
+    if term.isAppOfArity ``And 2 then
+      conclusions targets term.appFn!.appArg! ++ conclusions targets term.appArg!
+    else term.getAppFn.constName?.toList.filter targets.contains
+
 initialize
   for tag in [``action, ``fixture, ``handler, ``observer, ``scenario, ``transition, ``«invariant»,
       ``illustrates, ``rule, ``evidence, ``entity] do
@@ -581,8 +605,13 @@ initialize
           arg.isStrLit? <|> arg.getArgs.findSome? Syntax.isStrLit?
         let title := literal.getD ""
         let mut targets := []
+        let prior := marks.getState (← getEnv)
+        if predicateTags.contains tag then
+          if title.trimAscii.isEmpty then throwError "expected a nonblank title"
+          if prior.any (fun m => m.decl == decl && predicateTags.contains m.tag) then
+            throwError "already tagged as a requirement"
+          validatePredicate tag decl
         if [``action, ``fixture, ``handler].contains tag then
-          let prior := marks.getState (← getEnv)
           if prior.any (fun m => m.decl == decl && [``action,``fixture,``handler].contains m.tag) then
             throwError "a declaration cannot have multiple step or handler roles"
           if tag == ``handler then
@@ -596,13 +625,20 @@ initialize
             targets := [request]
           else validateStep tag decl title
         if tag == ``illustrates then
+          unless prior.any (fun m => m.decl == decl && m.tag == ``scenario) do
+            throwError "put illustrates after scenario"
+          if prior.any (fun m => m.decl == decl && m.tag == tag) then throwError "already annotated"
           for id in stx[2].getSepArgs do
             let target ← resolveGlobalConstNoOverload id
-            unless (marks.getState (← getEnv)).any (fun m => m.decl == target &&
-                [``rule,``«invariant»,``transition].contains m.tag) do throwError "expected requirement"
+            unless prior.any (fun m => m.decl == target && predicateTags.contains m.tag) do
+              throwErrorAt id "expected a rule or law"
             targets := targets ++ [target]
         if tag == ``evidence then
-          let .thmInfo _ ← getConstInfo decl | throwError "expected theorem"
+          let .thmInfo proof ← getConstInfo decl | throwError "expected theorem"
+          if title.trimAscii.isEmpty then throwError "expected a nonblank proof title"
+          if prior.any (fun m => m.decl == decl && m.tag == tag) then throwError "already tagged as evidence"
+          let known := prior.toList.filterMap fun m => if predicateTags.contains m.tag then some m.decl else none
+          if (conclusions known proof.type).isEmpty then throwError "the theorem must conclude a rule or law"
           for ax in ← collectAxioms decl do
             unless [``propext,``Classical.choice,``Quot.sound].contains ax do throwError "unsupported axiom"
         let note := if tag == ``entity then stx[1].getId.toString else ""
@@ -881,37 +917,47 @@ def complete {M : Type} (text : String) (views : List (View M)) : Json := Id.run
   let body := file.setObjVal! "observers" (toJson entries)
   return body.setObjVal! "fingerprint" (.str (toString (hash body.compress)))
 
-private def requirements (ids : Array Ident) (tags : List Name) : MetaM (Array Mark) := do
+private def selections (ids : Array Ident) (tags : List Name)
+    (compile : Mark → MetaM Expr) : MetaM (Array Expr) := do
   let all := marks.getState (← getEnv)
+  let mut seen : NameSet := {}
   let mut result := #[]
   for id in ids do
     let name ← Elab.realizeGlobalConstNoOverloadWithInfo id
     let some m := all.find? (fun m => m.decl == name && tags.contains m.tag)
-      | throwErrorAt id "not a selected requirement"
-    if result.any (fun (r : Mark) => r.decl == name) then throwErrorAt id "repeated requirement"
-    result := result.push m
+      | throwErrorAt id "wrong requirement annotation"
+    if seen.contains name then throwErrorAt id "already selected"
+    seen := seen.insert name
+    let item ← withRef id (compile m)
+    if let some previous := result[0]? then
+      unless ← isDefEq (← inferType previous) (← inferType item) do
+        throwErrorAt id "expected the same input and answer types"
+    result := result.push item
   return result
 
+private def decision (decl : Name) : MetaM Expr := do
+  let .defnInfo d ← getConstInfo decl | throwError "expected a definition"
+  forallTelescope d.type fun args _ => do
+    let body := (mkAppN d.value args).headBeta
+    mkLambdaFVars args (← mkDecide body)
+
 elab "rules_for% " "[" ids:ident,+ "]" : term => do
-  let items ← (← requirements ids.getElems [``rule]).mapM fun m => do
-    let .defnInfo d ← getConstInfo m.decl | throwError "expected a rule definition"
-    let permits ← lambdaTelescope d.value fun args body => do
-      unless args.size == 2 && (← isProp body) do throwError "expected a binary predicate"
-      mkLambdaFVars args (← mkDecide body)
+  let items ← selections ids.getElems [``rule] fun m => do
+    let permits ← decision m.decl
     mkAppM ``Rule.mk #[toExpr m.decl,toExpr m.title,permits]
   let list ← mkListLit (← inferType items[0]!) items.toList
   mkAppM ``Rules.mk #[list]
 
-elab "laws_for% " o:term:max " [" ids:ident,* "]" : term => do
-  let selected ← requirements ids.getElems [``transition,``«invariant»]
-  let items ← (ids.getElems.zip selected).mapM fun (id,m) => do
-    let title := Syntax.mkStrLit m.title
-    let test ← if m.tag == ``transition then
-      `(Reglur.changeLaw $o $title (fun a b => @decide ($id a b) (by unfold $id; infer_instance)))
-    else
-      `(Reglur.stateLaw $o $title (fun b => @decide ($id b) (by unfold $id; infer_instance)))
-    `(Reglur.Law.fromDeclaration $(quote m.decl) $test)
-  Elab.Term.elabTerm (← `(([$items,*] : List Reglur.Law))) none
+elab "laws_for% " o:term:max " [" ids:ident,+ "]" : term => do
+  let observer ← Elab.Term.elabTermAndSynthesize o none
+  let_expr Observer _ view := ← whnf (← inferType observer) | throwErrorAt o "expected a Reglur.Observer"
+  let items ← selections ids.getElems [``transition,``«invariant»] fun m => do
+    unless ← isDefEq view (← getConstInfo m.decl).type.bindingDomain! do
+      throwError "wrong view type for observer"
+    let adapter := if m.tag == ``transition then ``changeLaw else ``stateLaw
+    let check ← mkAppM adapter #[observer, toExpr m.title, ← decision m.decl]
+    mkAppM ``Law.fromDeclaration #[toExpr m.decl, check]
+  mkListLit (mkConst ``Law) items.toList
 
 private def selectedMarks (root : Name) (chosen : Sugar.Declared) : MetaM (Array Mark) := do
   let all := marks.getState (← getEnv)

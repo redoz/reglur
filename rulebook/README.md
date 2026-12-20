@@ -62,9 +62,21 @@ forms it exercises.
 | `action`, `fixture`, `handler`, `observer` | [Tally](reglur.html#chapter-ReglurSpec.Authoring.Worked) and [Writing a rulebook](reglur.html#chapter-ReglurSpec.Authoring): Bakery binders, defaults, handler selection, title validation and observer naming | Diagnostic precedence for multiple simultaneous mistakes |
 | Action blocks | [Behaviour](reglur.html#chapter-ReglurSpec.Behaviour): Press and Pantry | Grouped inputs, other pattern failure branches, name capture and block error locations |
 | `scenario`, `expect`, reads, `times`, `quickly`, `together` | [Recording](reglur.html#chapter-ReglurSpec.Recording) and [Concurrency](reglur.html#chapter-ReglurSpec.Execution.Concurrency): Mill and Board | General helper signatures, overloaded equality and complete concurrent failure diagnostics |
-| `rule`, `invariant`, `transition`, `rules_for%`, `laws_for%` | [Behaviour](reglur.html#chapter-ReglurSpec.Behaviour) and [Decisions](reglur.html#chapter-ReglurSpec.Decisions): selection, composition and resolution | Full binder restrictions, inference failures and undecidable bodies |
-| `illustrates`, `evidence` | [Evidence](reglur.html#chapter-ReglurSpec.Evidence): declaration identity and proof discovery | Unsupported theorem shapes and precise errors for invalid links |
+| `rule`, `invariant`, `transition`, `rules_for%`, `laws_for%` | [Writing a rulebook](reglur.html#chapter-ReglurSpec.Authoring): Scale predicate shapes, decision inference and selection errors | Competing annotations introduced in separate imports |
+| `illustrates`, `evidence` | [Evidence](reglur.html#chapter-ReglurSpec.Evidence): Scale proof conclusions, axiom dependencies, link ordering and scope | Requirements annotated between proof registration and assembly |
 | Pickers, handles and own names | [Exploration](reglur.html#chapter-ReglurSpec.Exploration) and [Identity](reglur.html#chapter-ReglurSpec.Execution.Identity): sampling, binding and translation | Empty generator inputs, generated driver lookup APIs and malformed identity values |
+
+### When does a proposition need a decision procedure?
+
+Run `python -B cleanroom/declarations/compare_annotations.py` after `./run.ps1 -Independent`.
+The comparison extracts Scale from the published evidence chapter. The
+[first reading](cleanroom/declarations/annotation_reading.py) missed repeated
+illustration links and assumed that a repeated conclusion would appear once.
+The independent compiler also accepted malformed predicates and proofs
+without a requirement until too late. Scale compares declaration and selection
+errors by source position, checks the published requirements, and compares
+the catalog, proof targets, decision results and outside checks on both sides
+of the dial's limit.
 
 ### How is a book assembled?
 

@@ -1,6 +1,7 @@
 import Lean
 import Reglur.Seen
 import Reglur.Observer
+import Reglur.Requirements
 
 /-!
 # Rules as requirements on an answer
@@ -74,13 +75,6 @@ namespace Sugar
 
 open Lean Elab Term Meta
 
-initialize ruleExt : SimplePersistentEnvExtension (Name × String) (NameMap String) ←
-  registerSimplePersistentEnvExtension {
-    addEntryFn := fun entries (name, title) => entries.insert name title
-    addImportedFn := fun imports => imports.foldl (fun entries group =>
-      group.foldl (fun acc (name, title) => acc.insert name title) entries) {}
-  }
-
 syntax (name := rule) &"rule" str : attr
 
 initialize registerBuiltinAttribute {
@@ -91,6 +85,7 @@ initialize registerBuiltinAttribute {
     unless kind == .global do throwError "`@[rule]` cannot be local or scoped"
     let `(attr| rule $title:str) := stx | throwError "expected a rule title"
     if title.getString.trimAscii.isEmpty then throwError "a rule needs a title"
+    if requirement (← getEnv) name then throwError "`{name}` is already tagged as a requirement"
     let .defnInfo info ← getConstInfo name | throwError "a rule must be a definition"
     let .forallE _ _ (.forallE _ answer (.sort .zero) .default) .default := info.type
       | throwError "a rule must take an input and a possible answer and return Prop"

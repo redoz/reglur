@@ -10,9 +10,6 @@ namespace Reglur.Sugar
 
 open Lean Meta
 
-private def requirement (env : Environment) (name : Name) : Bool :=
-  (ruleExt.getState env).contains name || (lawExt.getState env).contains name
-
 initialize illustrations : SimplePersistentEnvExtension (Name × Array Name) (NameMap (Array Name)) ←
   registerSimplePersistentEnvExtension {
     addEntryFn := fun m (n, targets) => m.insert n targets
@@ -64,6 +61,8 @@ initialize registerBuiltinAttribute {
     let .thmInfo info ← getConstInfo name | throwError "evidence must be a theorem"
     unless scope == .global && !title.getString.trimAscii.isEmpty do
       throwError "give the proof a global title"
+    if (proofs.getState (← getEnv)).any (·.1 == name) then
+      throwError "`{name}` is already tagged as evidence"
     if (conclusions (← getEnv) info.type).isEmpty then
       throwError "the theorem must conclude a rule or law"
     for axiomName in ← collectAxioms name do

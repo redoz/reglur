@@ -1,4 +1,5 @@
 import Reglur.DomainLaws
+import Reglur.Requirements
 
 /-!
 # Stating laws about what can be seen
@@ -12,23 +13,6 @@ namespace Reglur.Sugar
 
 open Lean Elab Term Meta
 
-inductive LawKind where
-  | invariant
-  | transition
-deriving Inhabited, BEq
-
-structure TaggedLaw where
-  title : String
-  kind : LawKind
-deriving Inhabited
-
-initialize lawExt : SimplePersistentEnvExtension (Name × TaggedLaw) (NameMap TaggedLaw) ←
-  registerSimplePersistentEnvExtension {
-    addEntryFn := fun entries (name, law) => entries.insert name law
-    addImportedFn := fun imports => imports.foldl (fun entries group =>
-      group.foldl (fun acc (name, law) => acc.insert name law) entries) {}
-  }
-
 syntax (name := invariant) &"invariant" str : attr
 syntax (name := transition) &"transition" str : attr
 
@@ -36,8 +20,7 @@ private def registerLaw (kind : LawKind) (name : Name) (title : String)
     (scope : AttributeKind) : CoreM Unit := do
   unless scope == .global do throwError "law annotations cannot be local or scoped"
   if title.trimAscii.isEmpty then throwError "a law needs a title"
-  if (lawExt.getState (← getEnv)).contains name then
-    throwError "`{name}` is already tagged as a law"
+  if requirement (← getEnv) name then throwError "`{name}` is already tagged as a requirement"
   let .defnInfo info ← getConstInfo name | throwError "a law must be a definition"
   unless info.levelParams.isEmpty do throwError "a law needs a fixed view type"
   match kind, info.type with
@@ -89,7 +72,7 @@ elab "laws_for% " observer:term:max " [" ids:ident,+ "]" : term => do
     let adapter := match law.kind with
       | .invariant => ``Domain.snapshotLaw
       | .transition => ``Domain.transitionLaw
-    let executable ← mkAppM adapter #[obs, toExpr law.title, check]
+    let executable ← withRef id <| mkAppM adapter #[obs, toExpr law.title, check]
     checks := checks.push (← mkAppM ``Law.fromDeclaration #[toExpr name, executable])
   mkListLit (mkConst ``Law) checks.toList
 
