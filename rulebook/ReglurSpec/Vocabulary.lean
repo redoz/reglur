@@ -50,7 +50,7 @@ def definitions (file : Json) : Prop :=
         named cases && cases.all fun c => fields types c "fields"
     | _ => false) = true
 
-/-- An actions entry has name and inputs (a list of fields). Include fixture:true only for setup. returned is the common response type. announced is one notice type, or null for Silent. Each observers entry has name for code, shownAs for sightings, slow for scheduling and view for the record reference. -/
+/-- An actions entry has name and inputs (a list of fields). Include fixture:true only for setup. returned is the common response type. announced is one notice type, or null for Silent. Each observers entry has name for code, shownAs for sightings, slow for scheduling and view for the record reference. An @[observer] must return a structure even for a single value: use a record with a total field rather than Nat. Reject a scalar view at rulebook assembly. -/
 @[invariant "Generate a method for every action and fixture, and a record-valued method for every observer"]
 def interfaceShape (file : Json) : Prop :=
   let types := file.getObjValD "types"

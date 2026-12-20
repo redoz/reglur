@@ -82,6 +82,22 @@ The driver also returns malformed replies, closes its pipe and deliberately
 misses deadlines. The comparison covers one worker running `run`, including
 replacement processes.
 
+### Do parallel workers run the same scripts?
+
+Run `python independent/parallel.py`. Each [driver](independent/worker_driver.py)
+in the overlap cases waits until its peers have started. The comparison
+checks messages in order within each process, allowing different orders
+between processes. [Tickets](Fixtures/Tickets.lean) checks duplicate titles,
+selection, generated scripts, per-script customer names and ticket bindings.
+[Counter](Fixtures/Counter.lean) combines setup, quick observations and
+concurrent additions completed in reverse order.
+
+The harness checks budgets against elapsed time, driver replacement,
+per-worker interruption limits and combined verdicts. For a zero run limit
+each worker can admit its first script only during the starting millisecond.
+The number that get through can differ between executions. Find both sets
+of traces in `.lake/independent/parallel/`.
+
 ### Can another runner check the driver's observations?
 
 Run `python independent/laws.py`. The [Reservoir](Fixtures/Reservoir.lean)

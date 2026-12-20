@@ -1,5 +1,6 @@
 import ReglurSpec.Behaviour
 import Fixtures.Reservoir
+import Fixtures.Tickets
 
 namespace ReglurSpec.Commands
 
@@ -34,7 +35,7 @@ structure Batch where
   jobs : Nat
   scripts : List String
 
-/-- Number scripts before filtering. Prefix the one-based number (at least three digits) with six random lowercase letters or digits and a hyphen. Default to one worker. Each nonempty worker runs sequentially with its own driver. -/
+/-- Number scripts before filtering. Use one random six-character prefix of lowercase letters and digits for the entire run. Append a hyphen and the one-based original position padded to at least three digits. Default to one worker. Run nonempty batches concurrently, one driver process per worker. Within a batch, start each script in order with fresh model and handle bindings. Never transfer work to another batch. -/
 @[rule "Deal selected scripts round-robin in order. Treat zero jobs as one. Do not start idle workers."]
 def distribute (batch : Batch) (workers : List (List String)) : Prop :=
   workers.length = min batch.scripts.length (max 1 batch.jobs) ∧
@@ -42,11 +43,41 @@ def distribute (batch : Batch) (workers : List (List String)) : Prop :=
     ∀ pair ∈ batch.scripts.zipIdx,
       (workers[pair.2 % max 1 batch.jobs]?.bind (·[pair.2 / max 1 batch.jobs]?)) = some pair.1
 
+@[rule "In Tickets, give the first and fifth scripts to one worker and the third to the other when selecting Walk"]
+def walkIns (titles : List String) (workers : List (List Nat)) : Prop :=
+  selected ⟨titles,some "Walk"⟩ ["Walk in","Walk in with a companion","Walk in"] ∧
+    workers = [[1,5],[3]]
+
+run_meta do
+  Lean.addDocStringCore ``walkIns ("Run with --jobs 2 --only Walk. The two examples called Walk in are different scripts. Assign workers by position after selection, but give each script its original run number. Each desk can issue ticket 1 for Jo without sharing a handle or a customer name with the other desk.\n\n```lean\n" ++
+    (include_str "../Fixtures/Tickets.lean").trimAscii.toString ++ "\n```")
+
+#guard Id.run do
+  let names := Tickets.rulebook.scripts.map (·.name)
+  let positions := names.zipIdx.filterMap fun (title,i) =>
+    if title.contains "Walk" then some (i+1) else none
+  let workers := Reglur.dealOut 2 positions
+  letI : Decidable (walkIns names workers) := by unfold walkIns selected; infer_instance
+  return decide (walkIns names workers)
+
+structure Admission where
+  now : Nat
+  runBy : Option Nat
+
+/-- Use one monotonic millisecond deadline across workers. Check it before launching or reusing a driver for each script. At equality the script can still start. With a zero run limit, workers that reach this check in the starting millisecond can each admit their first script. Once admitted, give the greeting a full step limit even if the run expires. Do not recheck admission after greeting. -/
+@[rule "The run deadline has passed only when the clock is strictly later"]
+def expired (clock : Admission) (past : Bool) : Prop :=
+  past = clock.runBy.any (· < clock.now)
+
+@[evidence "A worker at the exact deadline is still on time"]
+theorem onTime (now : Nat) : expired ⟨now, some now⟩ false := by
+  simp [expired]
+
 structure Worker where
   consecutiveInterruptions : Nat
   pastRunDeadline : Bool
 
-/-- The default step limit is 60 seconds and the scenario limit is 600 seconds. There is no default run limit. Start the scenario clock before start. Allow 1500 ms beyond the advertised budget for the driver to finish stopping. A pass or disagreement resets the interruption count. -/
+/-- The default step limit is 60 seconds and the scenario limit is 600 seconds. There is no default run limit. Start the scenario clock before start. An interruption discards only this worker's driver. A pass or disagreement resets only this worker's interruption count. The other workers finish their own batches independently. -/
 @[rule "Leave the remaining scripts of a worker unstarted after three consecutive interruptions or once the run deadline has passed"]
 def skip (worker : Worker) (notRun : Bool) : Prop :=
   notRun = (worker.pastRunDeadline || worker.consecutiveInterruptions ≥ 3)
@@ -56,7 +87,7 @@ structure Results where
   interrupted : Nat
   unstarted : Nat
 
-/-- Count each attempted step, including the step that disagreed or was interrupted. Start is not a step. An invalid greeting or malformed response prevents a run verdict and returns 2. -/
+/-- Add the counts from all workers. Count each attempted step, including the step that disagreed or was interrupted. Start is not a step. A concurrent group counts once. An invalid greeting or malformed response stops the affected worker. Let other workers finish, then return 2 without a run summary, even if another worker found a disagreement. -/
 @[rule "A completed run summary returns 1 for any failure, otherwise 2 for incomplete work, otherwise 0"]
 def exitStatus (results : Results) (code : Nat) : Prop :=
   code = if results.failed > 0 then 1

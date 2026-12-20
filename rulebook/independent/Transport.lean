@@ -131,7 +131,8 @@ def checkDriver (book : Book M A R N) (cmd : String) (args : Array String)
 
 def replay (book : Book M A R N) (p : Process) (title run : String)
     (steps : Array (Step A)) (stepLimit endTime : Nat)
-    (onHit : Nat → String → IO Unit := fun _ _ => pure ()) : IO Result := do
+    (onHit : Nat → String → IO Unit := fun _ _ => pure ())
+    (attempt : IO Unit := pure ()) : IO Result := do
   let ask (key : String) (payload : Json) := do
     let now ← IO.monoMsNow
     let due := min (now + stepLimit) endTime
@@ -146,6 +147,7 @@ def replay (book : Book M A R N) (p : Process) (title run : String)
       | xs => ("together","actions",toJson xs)
     let requests : List Json := alternatives.map fun (_,names) => Identity.translate run names actions
     let [payload] := requests.eraseDups | throw (IO.userError "ambiguous request")
+    attempt
     let some reply ← ask key (Json.mkObj [(field,payload),("thorough",toJson step.thorough)])
       | return .interrupted
     alternatives ← IO.ofExcept (book.advanceBound run alternatives step reply)
@@ -156,48 +158,80 @@ def replay (book : Book M A R N) (p : Process) (title run : String)
     if alternatives.isEmpty then return .failed
   return .passed
 
-def runDriver (book : Book M A R N) (cmd : String) (args : Array String)
-    (limits : Limits := {}) (only : Option String := none) : IO UInt32 := do
+structure Totals where
+  passed : Nat := 0
+  failed : Nat := 0
+  interrupted : Nat := 0
+  skipped : Nat := 0
+  steps : Nat := 0
+deriving ToJson
+
+private abbrev Job (A : Type) := (String × Array (Step A)) × Nat
+
+private def worker (book : Book M A R N) (cmd : String) (args : Array String)
+    (limits : Limits) (endRun : Option Nat) (prefixText : String)
+    (batch : Array (Job A)) : IO Totals := do
   let active ← IO.mkRef (none : Option Process)
+  let attempts ← IO.mkRef 0
   try
-    let scripts ← book.scenarios.mapM fun (title,scenario) => do
-      pure (title, ← IO.ofExcept (book.record scenario))
-    let selected := (scripts ++ book.randomScripts).zipIdx.filter fun ((title,_),_) => only.all (title.contains ·)
-    if selected.isEmpty then return 2
-    let prefixText ← prefixForRun
-    let now ← IO.monoMsNow
-    let endRun := limits.run.map (now + ·)
+    let mut passed := 0
     let mut failures := 0
     let mut interrupted := 0
     let mut consecutive := 0
-    for ((title,steps),i) in selected do
+    for ((title,steps),i) in batch do
       let now ← IO.monoMsNow
-      if consecutive ≥ 3 || endRun.any (· ≤ now) then
-        interrupted := interrupted + 1
-        break
+      if consecutive ≥ 3 || endRun.any (· < now) then break
       if (← active.get).isNone then
         let p ← IO.Process.spawn {cmd,args,stdin := .piped,stdout := .piped}
         active.set (some p)
-        greet p (book.vocabulary.getObjValD "fingerprint") (min (now + limits.step) (endRun.getD (now + limits.step)))
-      let some p ← active.get | return 2
+        greet p (book.vocabulary.getObjValD "fingerprint") ((← IO.monoMsNow) + limits.step)
+      let some p ← active.get | throw (IO.userError "missing worker process")
       let number := toString (i+1)
       let run := prefixText ++ "-" ++ String.ofList (List.replicate (3-number.length) '0') ++ number
       let endScenario := (← IO.monoMsNow) + limits.scenario
-      match ← book.replay p title run steps limits.step (min endScenario (endRun.getD endScenario)) with
+      match ← book.replay p title run steps limits.step (min endScenario (endRun.getD endScenario))
+          (attempt := attempts.modify (· + 1)) with
       | .interrupted =>
         interrupted := interrupted + 1
         consecutive := consecutive + 1
         discardProcess p
         active.set none
       | .failed => failures := failures + 1; consecutive := 0
-      | .passed => consecutive := 0
+      | .passed => passed := passed + 1; consecutive := 0
     if let some p ← active.get then shutdown p
-    return if failures > 0 then 1 else if interrupted > 0 then 2 else 0
+    return ⟨passed,failures,interrupted,batch.size - passed - failures - interrupted,← attempts.get⟩
+  finally
+    if let some p ← active.get then discardProcess p
+
+def runDriver (book : Book M A R N) (cmd : String) (args : Array String)
+    (limits : Limits := {}) (only : Option String := none) (jobs := 1)
+    (summary : Totals → IO Unit := fun _ => pure ()) : IO UInt32 := do
+  try
+    let scripts ← book.scenarios.mapM fun (title,scenario) => do
+      pure (title, ← IO.ofExcept (book.record scenario))
+    let selected := (scripts ++ book.randomScripts).zipIdx.filter fun ((title,_),_) => only.all (title.contains ·)
+    if selected.isEmpty then return 2
+    let n := min (max 1 jobs) selected.length
+    let mut batches := Array.replicate n #[]
+    for job in selected, i in [:selected.length] do
+      batches := batches.modify (i % n) (·.push job)
+    let token ← prefixForRun
+    let now ← IO.monoMsNow
+    let endRun := limits.run.map (now + ·)
+    let tasks ← batches.mapM fun batch =>
+      IO.asTask (book.worker cmd args limits endRun token batch) .dedicated
+    -- Join every worker before propagating a protocol error from any one.
+    let results ← tasks.mapM fun task => do pure (← IO.wait task)
+    let mut total : Totals := {}
+    for result in results do
+      let part ← IO.ofExcept result
+      total := ⟨total.passed + part.passed, total.failed + part.failed,
+        total.interrupted + part.interrupted, total.skipped + part.skipped, total.steps + part.steps⟩
+    summary total
+    return if total.failed > 0 then 1 else if total.interrupted + total.skipped > 0 then 2 else 0
   catch e =>
     IO.eprintln e
     return 2
-  finally
-    if let some p ← active.get then discardProcess p
 
 end Book
 end Reglur

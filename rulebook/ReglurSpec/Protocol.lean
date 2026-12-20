@@ -9,7 +9,7 @@ chapter "Talking to a driver" where
 inductive Exchange where
   | hello | start | perform | together
 
-/-- Give the greeting one step limit. No scenario has started yet. An overdue greeting ends the run with status 2. For start, perform and together, send only the remaining budget in within. Accept a reply during the extra 1500 ms. If no reply arrives, terminate the driver, interrupt this script and greet a new process before the next script. Never retry a step whose outcome is unknown. -/
+/-- Give the greeting one step limit. No scenario has started yet. An overdue greeting ends the run with status 2. For start, perform and together, send only the remaining budget in within. Input to this rule is the absolute due time in milliseconds. Even if within reaches zero, send the next request of an admitted script. Measure grace from the earliest deadline, not from sending that request. If no reply arrives, terminate the driver, interrupt this script and greet a new process before the next script. Never retry a step whose outcome is unknown. -/
 @[rule "Apply the 1500 ms grace period to budgeted requests, never to the greeting"]
 def waitLimit (input : Exchange × Nat) (milliseconds : Nat) : Prop :=
   milliseconds = input.2 + match input.1 with

@@ -7,14 +7,14 @@ open Lean
 
 structure Handle (kind : String) where
   index : Nat
-deriving DecidableEq, Repr
+deriving DecidableEq, Repr, Inhabited
 
 instance : OfNat (Handle k) n := ⟨⟨n⟩⟩
 instance : ToJson (Handle k) := ⟨fun h => Json.mkObj [("$second.handle",toJson (k,h.index))]⟩
 
 structure OwnName (kind : String) where
   text : String
-deriving DecidableEq, Repr
+deriving DecidableEq, Repr, Inhabited
 
 instance : ToJson (OwnName k) := ⟨fun n => Json.mkObj [("$second.own",n.text)]⟩
 
@@ -574,6 +574,7 @@ def schema (title : String) (ops : Array Operation) (views : Array Mark) : State
     return if op.setup then item.setObjVal! "fixture" (.bool true) else item
   let observers ← views.mapM fun v => do
     let t := (← getConstInfo v.decl).type.appArg!
+    unless isStructure (← getEnv) t.getAppFn.constName! do throwError "expected observer structure"
     return Json.mkObj [("name",v.decl.getString!),("view",← describe t)]
   let #[_,r,n] := ops[0]!.result.getAppArgs | throwError "expected outcome"
   let response ← describe r
