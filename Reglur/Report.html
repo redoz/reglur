@@ -222,6 +222,7 @@ summary:hover{color:var(--teal)}
 .explanation[inert]{grid-template-rows:0fr;opacity:0}
 .explanation>div{min-height:0;overflow:hidden}
 .reading .meaning{border-inline-start:2px solid var(--line);padding-inline-start:12px;margin:6px 0 12px}
+.meaning .row{max-width:22rem;padding:4px 0;overflow-wrap:anywhere}
 .reading ul{margin:0;padding-left:17px}
 .reading li+li{margin-top:2px}
 .reading li::marker{content:'–  ';color:#589a85}
@@ -461,12 +462,15 @@ function entity(id, alt = false) {
   const symbol = alt ? 'M12 3 2 8l10 5 10-5zM2 12l10 5 10-5M2 16l10 5 10-5' :
     'M3 5h18v14H3zM3 10h18M9 10v9';
   return `<div${anchor(id)} data-owner="${chapters.findIndex(c=>c.id===e?.chapter)}" class="node ${alt?'alt':''}"><h4>${icon(symbol)}${label(endName(id))}</h4>` +
-    (e?.fields || []).map(field => {
+    entityFields(e,anchor) + `</div>`;
+}
+function entityFields(e,fieldAnchor) {
+  return (e?.fields || []).map(field => {
       const type = new Map([['String','Text'],['Nat','Whole number'],['Bool','Yes / no'],['Int','Integer']]).get(field.type);
       const key = field.name===e.key;
-      return `<div${anchor(id+'.'+field.name)} class="row"><span>${label(key ? e.keyLabel : field.name)} ${key ? '<span class="key">ID</span>' : ''}</span>
+      return `<div${fieldAnchor(e.id+'.'+field.name)} class="row"><span>${label(key ? e.keyLabel : field.name)} ${key ? '<span class="key">ID</span>' : ''}</span>
         <span class="type">${type || words(field.type)}</span></div>`;
-    }).join('') + `</div>`;
+    }).join('');
 }
 function range({min,max}) {
   if (min===max) return min===1 ? 'Exactly 1' : `Exactly ${min}`;
@@ -723,28 +727,28 @@ function acceptance(m) {
   return `The ${term} must be one of the following:
     <ul>${m.responses.map(r=>`<li>${readingText(r)}</li>`).join('')}</ul>${table}`;
 }
-function scopedClause(c,body) {
-  let heading = readingText(c.when), explanation = '';
-  const m = c.meaning;
-  const index = m && definitionIndex.get(m.declaration);
-  if (m && c.when.endsWith(m.term) && (m.responses || index!==undefined)) {
-    const id = `meaning-${++nextPanel}`;
-    heading = readingText(c.when.slice(0,-m.term.length)) +
-      `<button type="button" class="term" aria-expanded="false" aria-controls="${id}">${escapeText(m.term)}</button>`;
-    const choices = acceptance(m);
-    const lean = index===undefined ? '' : leanBlock(definitions[index],[index]);
-    const definition = choices && lean
-      ? `<details class="formal"><summary>View Lean definition</summary>${lean}</details>` : lean;
-    explanation = explanationPanel(id,choices+definition);
-  }
-  return `<h5>${heading}:</h5><div class="scope">${explanation}${body}</div>`;
+function explainTerm(text,m) {
+  if (!m || !text.startsWith(m.preceding+m.term)) return [readingText(text),''];
+  const record = entities.find(e=>e.id===m.declaration);
+  const index = definitionIndex.get(m.declaration);
+  const english = record ? entityFields(record,()=>'') : m.explanation ? escapeText(m.explanation) : acceptance(m);
+  const lean = index===undefined ? '' : leanBlock(definitions[index],[index]);
+  if (!english && !lean) return [readingText(text),''];
+  const definition = english && lean
+    ? `<details class="formal"><summary>View Lean definition</summary>${lean}</details>` : lean;
+  const id = `meaning-${++nextPanel}`;
+  const button = `<button type="button" class="term" aria-expanded="false" aria-controls="${id}">${escapeText(m.term)}</button>`;
+  const rest = text.slice(m.preceding.length+m.term.length);
+  return [readingText(m.preceding)+button+readingText(rest),explanationPanel(id,english+definition)];
 }
 function clause(c) {
-  const lines = c.requirements.length===1 ? readingText(c.requirements[0]) :
-    `<ul>${c.requirements.map(r=>`<li>${readingText(r)}</li>`).join('')}</ul>`;
+  const [heading,panel] = explainTerm(c.when,c.when && c.meaning);
+  const sentences = c.requirements.map((r,i)=>explainTerm(r,!c.when && i===0 && c.meaning).join(''));
+  const lines = sentences.length===1 ? sentences[0] :
+    `<ul>${sentences.map(r=>`<li>${r}</li>`).join('')}</ul>`;
   const table = c.decisions.length ? decisionTable(c.decisions) : '';
-  const body = lines + table;
-  const content = c.when ? scopedClause(c,body) : body;
+  const body = panel + lines + table;
+  const content = heading ? `<h5>${heading}:</h5><div class="scope">${body}</div>` : body;
   return `<div class="clause">${content}</div>`;
 }
 function claim(x) {

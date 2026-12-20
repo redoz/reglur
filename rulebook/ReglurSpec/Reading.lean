@@ -99,6 +99,13 @@ def concise (sentences : List String) (withinLimit : Bool) : Prop :=
 def indentation (heading : String) (levels : Nat) : Prop :=
   levels = if heading.isEmpty then 0 else 1
 
+/-- In “For each” headings, expand the entity to show its fields, types and identity in declaration order. Use the same labels as the domain diagram. In a transition, expand a calculated value in the sentence that compares it. Show the checked definition. For a list count, name the collection. For a sum of natural numbers, name the collection and the field added for each entry. Count repeated entries. An empty list gives zero. Do not describe a filtered list as the entire collection.
+
+Use the declaration selected by Lean. Two terms with the same spelling can have different meanings. If the calculation is unsupported, show its Lean definition without guessing a formula. -/
+@[rule "Explain a term in place using the declaration that the statement refers to."]
+def termSource (reference : Lean.Name) (expanded : Lean.Name) : Prop :=
+  expanded = reference
+
 /-- In a condition such as “If the request is accepted”, let the reader expand the defined term in place. Use the exact declaration referenced by the condition. Keep the requirements in view. Offer the checked Lean definition and its own references. A plain input field has no definition to expand.
 
 End each expandable term with a chevron. Point it down when collapsed and up when expanded. Open and close the explanation smoothly unless the reader prefers reduced motion.

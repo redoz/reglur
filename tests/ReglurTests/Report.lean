@@ -224,12 +224,28 @@ def keepDetails (before after : DetailedQueue) : Prop :=
 def kept (before after : List Nat) : Prop := ∀ n ∈ before, n ∈ after
 def subset (before after : List Nat) : Prop := ∀ n ∈ after, n ∈ before
 
+def Queue.totalPriority (q : Queue) := (q.tickets.map (·.priority)).sum
+def Queue.openPriority (q : Queue) :=
+  ((q.tickets.filter (·.status == .openTicket)).map (·.priority)).sum
+def Queue.size (q : Queue) := q.tickets.length
+def samePriority (before after : Queue) := after.totalPriority = before.totalPriority
+def sameOpenPriority (before after : Queue) := after.openPriority = before.openPriority
+def noGrowth (before after : Queue) := after.size ≤ before.size
+
 run_meta do
   let read := fun name => do
     Reglur.Reading.describe "transition" (← getConstInfo name).value?.get!
   unless (← read ``kept).isSome && (← read ``subset).isNone do
     throwError "preservation must distinguish the old list from the new list"
   if (← read ``keepDetails).isSome then throwError "published an overlong requirement"
+  let some [total] ← read ``samePriority | throwError "missing calculated value"
+  let some [filtered] ← read ``sameOpenPriority | throwError "missing filtered value"
+  let some [count] ← read ``noGrowth | throwError "missing count"
+  unless total.meaning.bind (·.explanation) == some "Add the priority of each entry in the tickets list." &&
+      count.meaning.bind (·.explanation) == some "Count the entries in the tickets list." &&
+      filtered.meaning.map (·.declaration) == some ``Queue.openPriority &&
+      (filtered.meaning.bind (·.explanation)).isNone do
+    throwError "a filtered sum must not be explained as a sum over all tickets"
 
 run_meta do
   let read : Name → MetaM (Option Reglur.Reading.Clauses) := fun name => do

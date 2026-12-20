@@ -17,7 +17,9 @@ deriving ToJson, Inhabited
 structure Meaning where
   term : String
   declaration : Name
-  responses : Option (List String)
+  preceding : String
+  explanation : Option String := none
+  responses : Option (List String) := none
   responseTable : List Decision := []
 deriving ToJson, Inhabited
 
@@ -106,7 +108,11 @@ private def meaningOf (env : Environment) (predicate : Name) : Option Meaning :=
   let some (.defnInfo d) := env.find? predicate | none
   let .lam _ _ body _ := d.value | none
   let response := mkApp (mkConst (predicate.getPrefix ++ `response)) (mkBVar 0)
-  return ⟨words predicate, predicate, acceptedResponses env response body, []⟩
+  return { term := words predicate, declaration := predicate, preceding := "If the request is ",
+           responses := acceptedResponses env response body }
+
+private def eachEntity (entity : Name) : Meaning :=
+  { term := words entity, declaration := entity, preceding := "For each " }
 
 private def update (env : Environment) (request : Expr) (type : Name) (result : Expr) :
     Option Clauses := do
@@ -206,7 +212,7 @@ private def relatedRecords (env : Environment) (book : Expr) (outer : Domain.Col
   return [⟨s!"For each {item}", [
     s!"If the {condition} is {label}, at least one {other} must have the same {key} as the {item}.",
     s!"For any other {condition}, no {other} may have that {key}.",
-    s!"Every {other} with that {key} must match the {item}’s {names}."], [], none⟩]
+    s!"Every {other} with that {key} must match the {item}’s {names}."], [], some (eachEntity outer.entity)⟩]
 
 private def mappedField (env : Environment) (e : Expr) : Option (Name × Expr) := do
   let_expr List.map _ _ projection rows := e | none
@@ -244,7 +250,8 @@ private def invariant (env : Environment) (book body : Expr) : Option Clauses :=
   guard (inst.isAppOf ``instOfNatNat)
   let label ← enumValue env value
   let condition := s!"For each {words col.entity} with {words (← fieldOf env a property)} {label}"
-  return [⟨condition, [s!"The {words (← fieldOf env a field)} must be {← n.rawNatLit?}."], [], none⟩]
+  return [⟨condition, [s!"The {words (← fieldOf env a field)} must be {← n.rawNatLit?}."], [],
+    some (eachEntity col.entity)⟩]
 
 private def preservedFields (env : Environment) (before after body : Expr) : Option String := do
   let .forallE _ type rest _ := body | none
@@ -256,6 +263,27 @@ private def preservedFields (env : Environment) (before after body : Expr) : Opt
   let_expr And mem' fields := pair | none
   guard ((← memberOf mem' (mkBVar 0)) == after)
   return enumerate (← sharedFields env fields)
+
+private def calculation (env : Environment) (body : Expr) : Option String := do
+  if body.isAppOf ``List.length then
+    let_expr List.length _ rows := body | none
+    let col ← collection env (mkBVar 0) rows
+    return s!"Count the entries in the {words col.field} list."
+  let_expr List.sum _ add zero values := body | none
+  guard (add.isConstOf ``instAddNat)
+  let_expr Zero.ofOfNat0 _ inst := zero | none
+  guard (inst.isAppOf ``instOfNatNat)
+  let (field, rows) ← mappedField env values
+  let col ← collection env (mkBVar 0) rows
+  guard (field.getPrefix == col.entity)
+  return s!"Add the {fieldLabel env field} of each entry in the {words col.field} list."
+
+private def calculatedTerm (env : Environment) (name : Name) : Option Meaning := do
+  guard (env.getProjectionFnInfo? name |>.isNone)
+  let some (.defnInfo d) := env.find? name | none
+  let .lam _ _ body _ := d.value | none
+  let explanation := (calculation env body).filter fun s => (s.splitOn " ").length ≤ 25
+  return { term := words name, declaration := name, preceding := "The ", explanation }
 
 private def transition (env : Environment) (before after body : Expr) : Option Clauses := do
   if let some fields := preservedFields env before after body then
@@ -270,17 +298,18 @@ private def transition (env : Environment) (before after body : Expr) : Option C
         guard (memberOf check (mkBVar 0) == some (mkApp old.appFn! after))
         let label := words field
         return [⟨"", [s!"Every entry in the original {label} list must also occur in the new {label} list."], [], none⟩]
-  let fieldName (x y : Expr) : Option String := do
+  let comparison (x y : Expr) (requirement : String) : Option Clauses := do
     let .app (.const name _) base := x | none
     guard (base == after && y == mkApp x.appFn! before)
     let .forallE _ (.const type _) _ _ := (← env.find? name).type | none
     guard (name.getPrefix == type)
-    return words name
+    return [{ when := "", requirements := [s!"The {words name} must {requirement}."],
+              meaning := calculatedTerm env name }]
   match_expr (meta := false) body with
-  | Eq _ x y => return [⟨"", [s!"The {← fieldName x y} must stay the same."], [], none⟩]
+  | Eq _ x y => comparison x y "stay the same"
   | LE.le _ inst x y =>
     guard (inst.isConstOf ``instLENat)
-    return [⟨"", [s!"The {← fieldName x y} must not increase."], [], none⟩]
+    comparison x y "not increase"
   | _ => none
 
 private partial def selectedFields (env : Environment) (e : Expr) : Option (List Name) := do
