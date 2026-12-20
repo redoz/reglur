@@ -57,7 +57,7 @@ forms it exercises.
 | Generated data types | Same chapter: Freight and Studio constructors, choice matching, field names and `Copy`; Atlas and Dispatch codecs and numeric limits; Orchard, Nursery, Survey and Amendment recursion and option boundaries; Routes, Endless and Tower concrete generics and finite values; Readings and Transform type constructors; Parcels encoder selection and fidelity; Journeys and Loop mutual Lean declarations; Folders and Redirects recursion through user-defined containers | No further gap identified in these examples |
 | C# integration | [Protocol](reglur.html#chapter-ReglurSpec.Protocol): Depot driver, factory, session lifetime, cancellation, notices, concurrent dispatch and failure; Weir namespace, file selection and internal types | Probes and remaining generator diagnostics |
 | Rust integration | [Protocol](reglur.html#chapter-ReglurSpec.Protocol): Depot factory, ownership, step limits and conversation failures; Weir macro exports, direct session calls, visibility and rebuilds | Custom transports, panic reporting and macro diagnostics |
-| Domain attributes and `domain_valid%`, `domain_step%`, `domain_laws%` | [Validation](reglur.html#chapter-ReglurSpec.Validation): Aviary annotation grammar and first diagnostics, cardinalities, snapshots, histories, derived checks | Error precedence for malformed selections in the three macros |
+| Domain attributes and `domain_valid%`, `domain_step%`, `domain_laws%` | [Validation](reglur.html#chapter-ReglurSpec.Validation): Aviary annotations, Greenhouse selections and first diagnostics, cardinalities, snapshots, histories, derived checks | No further gap identified in these examples |
 | `chapter`, `declare_actions`, `declare_rulebook` | [Composition](reglur.html#chapter-ReglurSpec.Composition) and [Writing a rulebook](reglur.html#chapter-ReglurSpec.Authoring): Quay assembly, ownership, diamond imports, sibling chapter conflicts, Canal field names and term priorities | No further gap identified in these examples |
 | `action`, `fixture`, `handler`, `observer` | [Tally](reglur.html#chapter-ReglurSpec.Authoring.Worked) and [Writing a rulebook](reglur.html#chapter-ReglurSpec.Authoring): Bakery binders, defaults, handler selection, title validation, observer naming and Canal diagnostic precedence | No further gap identified in these examples |
 | Action blocks | [Behaviour](reglur.html#chapter-ReglurSpec.Behaviour): Press, Pantry and Sorting cover grouped inputs, mismatch endings, scope and error positions | Interleaving other Lean commands and declarations inside a block |
@@ -77,6 +77,22 @@ was used. The comparison now extracts Aviary from the edition, compiles
 each variant in isolation and checks the first cause, line and column.
 It exercises the published decisions separately, including conflicts
 between invalid fields, bounds, graph states, scope and duplicate roles.
+
+### Which domain selection fails first?
+
+Run `python -B cleanroom/declarations/compare_selections.py` after `./run.ps1 -Independent`.
+The [first reading](cleanroom/declarations/selection_reading.py) predicted
+the same left-to-right selection order for propositions and outside laws.
+Greenhouse showed that `domain_laws%` checks all names and roles before
+the observer's snapshot and its collections. A later unknown name can
+therefore take precedence over a missing collection. For `domain_valid%`
+and `domain_step%` the missing collection comes first.
+
+The comparison extracts Greenhouse from the reading edition and runs
+`firstSelectionIssue` and `selectionLocation` in both compilers. It
+checks the predictions against actual Lean diagnostics and exercises
+unregistered observers, ambiguous names, repeated selections, missing
+decoders and predicates without decision procedures.
 
 ### Which mistake should an author fix first?
 

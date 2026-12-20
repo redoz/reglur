@@ -196,8 +196,8 @@ def snapshotClaims (bank : Expr) (relations : Array Ident) :
     let name ← resolveGlobalConstNoOverload id
     let some (.relationship source target left right) := lookup env name
       | throwErrorAt id "`{name}` must be tagged `@[relationship ...]`"
-    let sources ← rows source
-    let targets ← rows target
+    let sources ← withRef id (rows source)
+    let targets ← withRef id (rows target)
     let rel := Lean.mkConst name
     let title (bounds : Bounds) (fromType toType : Name) :=
       s!"{name.getString!} requires {bounds.description} {toType.getString!} per {fromType.getString!}"

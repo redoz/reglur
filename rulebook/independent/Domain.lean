@@ -210,9 +210,21 @@ private def limits (bound : Json) : MetaM (Option (String × Domain.Bounds)) := 
     | some n => if n == lo then s!"exactly {lo}" else if lo == 0 then s!"at most {n}" else s!"{lo} to {n}"
   return some (text,⟨lo,hi⟩)
 
-inductive Selection where
-  | snapshot | step | laws
+private inductive Selection where
+  | snapshot | step
 deriving BEq
+
+private def selected (entries : List Mark) (id : Ident) (mode : Option Selection) :
+    Term.TermElabM Mark := do
+  let name ← resolveGlobalConstNoOverload id
+  let mark := entries.find? fun m => m.decl == name && annotationRole m.tag == `domain
+  if let some m := mark then
+    if m.tag == ``relationship && mode != some .step then return m
+    if m.tag == ``lifecycle && mode != some .snapshot then return m
+  match mode with
+  | some .snapshot => throwErrorAt id "`{name}` must be tagged `@[relationship ...]`"
+  | some .step => throwErrorAt id "`{name}` must be tagged `@[lifecycle ...]`"
+  | none => throwErrorAt id "`{name}` must be a relationship or lifecycle"
 
 structure Claim where
   title : String
@@ -222,15 +234,14 @@ structure Claim where
 private def claims (mode : Selection) (before after : Expr) (ids : Array Ident) :
     Term.TermElabM (List Claim) := do
   let type ← whnf (← inferType after)
-  unless ← isDefEq type (← inferType before) do throwError "different snapshot types"
-  let some snapshot := type.constName? | throwError "expected snapshot"
+  unless ← isDefEq type (← inferType before) do throwError "the snapshots must have the same type"
+  let snapshot := type.constName?.getD .anonymous
   let entries := (marks.getState (← getEnv)).toList
   let some book := entries.find? (fun m => m.decl == snapshot && m.tag == ``domain)
-    | throwError "expected domain"
+    | throwError "expected a snapshot tagged `@[domain]`"
   let _ ← domainFields entries book
   let mut fields := []
   let mut checks : List Claim := []
-  let mut transitions : List Claim := []
   for field in getStructureFields (← getEnv) snapshot do
     let t := (← getConstInfo (snapshot ++ field)).type.bindingBody!
     let_expr List elem := t | throwError "expected list"
@@ -244,14 +255,18 @@ private def claims (mode : Selection) (before after : Expr) (ids : Array Ident) 
       let keys ← mkAppM ``List.map #[key,mkApp rows after]
       checks := checks ++ [{ title, statement := ← mkAppM ``List.Nodup #[keys] }]
   for id in ids do
-    let name ← resolveGlobalConstNoOverload id
-    let some m := entries.find? (·.decl == name) | throwError "unknown domain declaration"
-    let data ← domainFields entries m
-    if m.tag == ``relationship && mode != .step then
+    let m ← selected entries id (some mode)
+    let name := m.decl
+    let collection := fun entity => do
+      let some result := fields.lookup entity
+        | throwErrorAt id "the domain has no collection of `{entity}`"
+      pure result
+    if mode == .snapshot then
+      let data ← domainFields entries m
       let [( _,a),(_,b)] := (← signature name).1 | throwError "expected endpoints"
       for (src,dst,key) in [(a,b,"perSource"),(b,a,"perTarget")] do
-        let some (xs,_) := fields.lookup src.constName! | throwError "absent endpoint"
-        let some (ys,_) := fields.lookup dst.constName! | throwError "absent endpoint"
+        let (xs,_) ← collection src.constName!
+        let (ys,_) ← collection dst.constName!
         let some (phrase,bounds) ← limits (data.getObjValD key) | continue
         let title := s!"{name.getString!} requires {phrase} {dst.constName!.getString!} per {src.constName!.getString!}"
         let rel := if key == "perSource" then mkConst name else
@@ -263,14 +278,13 @@ private def claims (mode : Selection) (before after : Expr) (ids : Array Ident) 
             let range := mkApp2 (mkConst ``Domain.Bounds.mk) (toExpr bounds.lower) (toExpr bounds.upper)
             mkAppM ``Domain.CountsWithin (#[range] ++ args)
         checks := checks ++ [⟨title,statement,false⟩]
-    else if m.tag == ``lifecycle && mode != .snapshot then
+    else
       let [f] := m.targets | throwError "missing field"
-      let some (rows,key) := fields.lookup f.getPrefix | throwError "absent collection"
+      let (rows,key) ← collection f.getPrefix
       let title := s!"{f.getPrefix.getString!}.{f.getString!} follows {name.getString!}"
       let result ← mkAppM ``Domain.follows #[mkConst name,key,mkConst f,mkApp rows before,mkApp rows after]
-      transitions := transitions ++ [⟨title,← mkEq result (toExpr true),true⟩]
-    else throwErrorAt id "invalid selection for this domain check"
-  return checks ++ transitions
+      checks := checks ++ [⟨title,← mkEq result (toExpr true),true⟩]
+  return checks
 
 private def conjunction (xs : List Claim) : Expr :=
   match xs with
@@ -291,12 +305,19 @@ elab "domain_step% " a:term:max b:term:max " [" ids:ident,* "]" : term => do
 
 elab "domain_laws% " observer:term:max " [" ids:ident,* "]" : term => do
   let o ← Term.elabTermAndSynthesize observer none
-  let_expr Observer _ view := (← whnf (← inferType o)) | throwError "expected observer"
+  let_expr Observer _ view := (← whnf (← inferType o))
+    | throwErrorAt observer "expected a Reglur.Observer of a domain snapshot"
+  let entries := (marks.getState (← getEnv)).toList
+  let classified ← ids.getElems.mapM fun id => do
+    return (id, (← selected entries id none).tag)
   withLocalDeclD `a view fun a => withLocalDeclD `b view fun b => do
-    let laws ← (← claims .laws a b ids.getElems).mapM fun c => do
-      let check ← mkLambdaFVars (if c.transition then #[a,b] else #[b]) (← mkDecide c.statement)
-      mkAppM (if c.transition then ``changeLaw else ``stateLaw) #[o,toExpr c.title,check]
-    mkListLit (mkConst ``Law) laws
+    let mut laws := #[]
+    for (mode,tag) in [(Selection.snapshot,``relationship),(.step,``lifecycle)] do
+      let group := (classified.filter (·.2 == tag)).map Prod.fst
+      for c in ← claims mode a b group do
+        let check ← mkLambdaFVars (if c.transition then #[a,b] else #[b]) (← mkDecide c.statement)
+        laws := laws.push (← mkAppM (if c.transition then ``changeLaw else ``stateLaw) #[o,toExpr c.title,check])
+    mkListLit (mkConst ``Law) laws.toList
 
 end Compiler
 end Reglur

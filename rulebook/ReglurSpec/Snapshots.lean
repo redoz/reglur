@@ -201,6 +201,95 @@ def lifecycleIssue (shape : LifecycleShape) : Option AnnotationIssue :=
 def lifecycleDeclaration (shape : LifecycleShape) (issue : Option AnnotationIssue) : Prop :=
   issue = lifecycleIssue shape
 
+inductive DomainUse where
+  | valid | step | laws
+deriving DecidableEq
+
+inductive SelectedName where
+  | unknown | ambiguous | other
+  | relation (source target : String) (constrained decidable : Bool)
+  | life (entity : String) (equality : Bool)
+
+structure DomainRequest where
+  use : DomainUse
+  observer : Bool
+  sameType : Bool
+  collections : Option (List (String × Bool))
+  selected : List SelectedName
+  decoder : Bool
+
+inductive SelectionIssue where
+  | observer | differentTypes | snapshot
+  | unknown (position : Nat) | ambiguous (position : Nat) | role (position : Nat)
+  | collection (position : Nat) (entity : String)
+  | equality | decision | decoder
+deriving DecidableEq
+
+inductive SelectionSite where
+  | expression | observer | item (position : Nat)
+deriving DecidableEq
+
+/-- Count from one in the original list, including repetitions, even when the law generator groups the selections by role. An expression error points at the opening macro name. Syntax errors such as a trailing comma are ordinary Lean parser errors at the unexpected token. -/
+@[rule "Point at the selected identifier for a bad name, role or missing collection. Point at the observer for a non-observer argument."]
+def selectionLocation (issue : SelectionIssue) (site : SelectionSite) : Prop :=
+  site = match issue with
+    | .unknown n | .ambiguous n | .role n | .collection n _ => .item n
+    | .observer => .observer
+    | _ => .expression
+
+def nameIssue (mode : DomainUse) (entry : SelectedName × Nat) : Option SelectionIssue :=
+  let position := entry.2 + 1
+  match entry.1 with
+  | .unknown => some (.unknown position)
+  | .ambiguous => some (.ambiguous position)
+  | .other => some (.role position)
+  | .relation .. => if mode = .step then some (.role position) else none
+  | .life .. => if mode = .valid then some (.role position) else none
+
+def requiredRows (included : List String) (entry : SelectedName × Nat) : Option SelectionIssue :=
+  let position := entry.2 + 1
+  match entry.1 with
+  | .relation a b .. =>
+    ([a,b].find? (!included.contains ·)).map (.collection position ·)
+  | .life entity equality =>
+    if !included.contains entity then some (.collection position entity)
+    else if !equality then some .equality else none
+  | _ => none
+
+def selectionIssue (request : DomainRequest) : Option SelectionIssue := Id.run do
+  let entries := request.selected.zipIdx
+  if request.use = .step && !request.sameType then return some .differentTypes
+  if request.use = .laws then
+    if !request.observer then return some .observer
+    if let some error := entries.findSome? (nameIssue .laws) then return some error
+  let some collections := request.collections | return some .snapshot
+  let rows := collections.map Prod.fst
+  if request.use ≠ .laws then
+    return entries.findSome? fun entry =>
+      (nameIssue request.use entry).orElse fun _ => requiredRows rows entry
+  let (relations,lives) := entries.partition fun e => match e.1 with
+    | .relation .. => true
+    | _ => false
+  if let some error := relations.findSome? (requiredRows rows) then return some error
+  for (_,decidable) in collections do
+    if !decidable then return some .decision
+    if !request.decoder then return some .decoder
+  if relations.any (fun e => match e.1 with
+      | .relation _ _ true false => true
+      | _ => false) then return some .decision
+  return lives.findSome? (requiredRows rows)
+
+@[rule "Check each proposition selection in order. For outside laws check all names first, then snapshot obligations, then lifecycles."]
+def firstSelectionIssue (request : DomainRequest) (issue : Option SelectionIssue) : Prop :=
+  issue = selectionIssue request
+
+run_meta do
+  Lean.addDocStringCore ``firstSelectionIssue ("Write domain_valid% snapshot [relationships], domain_step% before after [lifecycles] or domain_laws% observer [relationships and lifecycles]. Each argument is one Lean term at maximum precedence. Parenthesise a compound term. Use a comma-separated list of identifiers, possibly empty, without a trailing comma. Keep repetitions. Lean reports syntax and argument elaboration errors at their source before selection checks.\n\n" ++
+    "For a step use the first type as the expected type of the second, then require definitionally equal types. Reduce the snapshot type to weak head normal form. No collections value means the type lacks @[domain]; an empty list means a valid empty domain. For a proposition check the domain before any name. Resolve each global identifier without overloading, then check its role and required collections before moving on. Require source before target even for .any in both directions. A lifecycle needs its entity collection and decidable key and state equality.\n\n" ++
+    "For laws require an expression of type Reglur.Observer M V, registered or not. Resolve and classify every selection from left to right before checking V. Check all relationship collections in selection order before building any executable check. For each key in field order and then each constrained direction require Decidable of its obligation, then Lean.FromJson V. Each collection pairs the entity name with whether key uniqueness is decidable. An empty domain with no obligations needs neither. Only then check lifecycle collections and equality. A predicate without a decision procedure can still appear in a proposition or an unconstrained relationship.\n\n" ++
+    "A local binder does not hide a global selection. If two open namespaces supply a name, qualify it even when only one declaration has the required role. In Greenhouse, domain_valid% m [near, missing] with m : MapOnly fails at near for lack of Bed. For an observer of MapOnly, domain_laws% observer [near, missing] fails at missing first.\n\n```lean\n" ++
+    (include_str "../cleanroom/declarations/Greenhouse.lean").trimAscii.toString ++ "\n```")
+
 structure Collection where
   Entity : Type
   Key : Type
