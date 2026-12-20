@@ -9,16 +9,9 @@ using System.Threading.Tasks;
 
 namespace Sample.Rulebook;
 
-internal sealed record Run(string Id, string Scenario)
-{
-    public string Name(string plain) => $"{plain}-{Id}";
-    public string Plain(string name) => name.EndsWith("-" + Id, StringComparison.Ordinal)
-        ? name[..^(Id.Length + 1)] : name;
-}
-
 internal abstract partial class Driver
 {
-    public static int Serve(Func<Run, Driver> start) => Codec.Serve(start);
+    public static int Serve(Func<global::Reglur.Driver.Run, Driver> start) => Codec.Serve(start);
     protected CancellationToken Cancellation { get; private set; }
 
     internal JsonObject Perform(IReadOnlyList<Call> calls, bool grouped, bool thorough, long? ms)
@@ -60,17 +53,17 @@ internal abstract partial class Driver
 
 internal static partial class Codec
 {
-    private static JsonNode? Answer(JsonElement message, ref Driver? session, Func<Run, Driver> start)
+    private static JsonNode? Answer(JsonElement message, ref Driver? session, Func<global::Reglur.Driver.Run, Driver> start)
     {
         var (tag, body) = Choice(message);
         if (tag == "stop" && body.ValueKind == JsonValueKind.Undefined) return null;
         if (tag == "hello" && body.ValueKind == JsonValueKind.Object)
         {
-            return new JsonObject { ["hello"] = new JsonObject { ["protocol"] = 2, ["fingerprint"] = Fingerprint } };
+            return new JsonObject { ["hello"] = new JsonObject { ["protocol"] = 2, ["fingerprint"] = Driver.Fingerprint } };
         }
         if (tag == "start")
         {
-            var run = new Run(Text(body.GetProperty("run")), Text(body.GetProperty("scenario")));
+            var run = new global::Reglur.Driver.Run(Text(body.GetProperty("run")), Text(body.GetProperty("scenario")));
             (session as IDisposable)?.Dispose();
             session = null;
             session = start(run);
@@ -90,7 +83,7 @@ internal static partial class Codec
         return new JsonObject { [tag == "perform" ? "performed" : "performedTogether"] = report };
     }
 
-    internal static int Serve(Func<Run, Driver> start)
+    internal static int Serve(Func<global::Reglur.Driver.Run, Driver> start)
     {
         Console.InputEncoding = Console.OutputEncoding = new UTF8Encoding(false, true);
         Driver? session = null;

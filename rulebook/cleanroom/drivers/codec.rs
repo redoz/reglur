@@ -3,14 +3,15 @@ use std::collections::BTreeMap;
 use std::iter::Peekable;
 use std::str::Chars;
 
-type Result<T> = std::result::Result<T, &'static str>;
-type Fields = BTreeMap<String, Json>;
+pub type Result<T> = std::result::Result<T, &'static str>;
+pub type Fields = BTreeMap<String, Json>;
 
-enum Json {
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Json {
     Null,
     Bool(bool),
     Number(i64),
-    Text(String),
+    String(String),
     Array(Vec<Json>),
     Object(Fields),
 }
@@ -106,7 +107,7 @@ impl Parser<'_> {
         self.spaces();
         match self.0.peek().copied().ok_or("missing value")? {
             '[' | '{' if depth == 128 => Err("too deep"),
-            '"' => Ok(Json::Text(self.string()?)),
+            '"' => Ok(Json::String(self.string()?)),
             '{' => {
                 self.0.next();
                 let mut fields = Fields::new();
@@ -178,12 +179,23 @@ fn quoted(text: &str) -> String {
 }
 
 impl Json {
+    pub fn parse(line: &str) -> std::result::Result<Self, String> {
+        parse(line).map_err(String::from)
+    }
+
+    pub fn get(&self, key: &str) -> Option<&Self> {
+        match self {
+            Self::Object(fields) => fields.get(key),
+            _ => None,
+        }
+    }
+
     fn render(&self) -> String {
         match self {
             Self::Null => "null".into(),
             Self::Bool(b) => b.to_string(),
             Self::Number(n) => n.to_string(),
-            Self::Text(s) => quoted(s),
+            Self::String(s) => quoted(s),
             Self::Array(items) => format!(
                 "[{}]",
                 items.iter().map(Self::render).collect::<Vec<_>>().join(",")
@@ -197,16 +209,16 @@ impl Json {
         }
     }
 
-    fn field<T: Codec>(&self, key: &str) -> Result<T> {
+    pub fn field<T: Codec>(&self, key: &str) -> Result<T> {
         let Self::Object(fields) = self else {
             return Err("expected record");
         };
         T::read(fields.get(key).ok_or("missing field")?)
     }
 
-    fn choice(&self) -> Result<(&str, Option<&Self>)> {
+    pub fn choice(&self) -> Result<(&str, Option<&Self>)> {
         match self {
-            Self::Text(tag) => Ok((tag, None)),
+            Self::String(tag) => Ok((tag, None)),
             Self::Object(fields) if fields.len() == 1 => {
                 let (tag, body) = fields.first_key_value().ok_or("missing tag")?;
                 Ok((tag, Some(body)))
@@ -216,21 +228,21 @@ impl Json {
     }
 }
 
-trait Codec: Sized {
+pub trait Codec: Sized {
     fn read(value: &Json) -> Result<Self>;
     fn write(&self) -> Json;
 }
 
 impl Codec for String {
     fn read(value: &Json) -> Result<Self> {
-        if let Json::Text(text) = value {
+        if let Json::String(text) = value {
             Ok(text.clone())
         } else {
             Err("expected text")
         }
     }
     fn write(&self) -> Json {
-        Json::Text(self.clone())
+        Json::String(self.clone())
     }
 }
 
@@ -308,14 +320,4 @@ fn parse(line: &str) -> Result<Json> {
         return Err("trailing input");
     }
     Ok(value)
-}
-
-#[cfg(not(driver))]
-fn main() {
-    for line in std::io::stdin().lines().map_while(std::result::Result::ok) {
-        match parse(&line).and_then(|value| Payload::read(&value)) {
-            Ok(output) => println!("{}", output.write().render()),
-            Err(_) => println!("invalid"),
-        }
-    }
 }

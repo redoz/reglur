@@ -11,7 +11,7 @@ from methods import native, spelling, type_name
 here = Path(__file__).resolve().parent
 
 
-def csharp(file, outputs=None):
+def csharp(file, outputs=None, namespace="Sample.Rulebook"):
     variables = count()
 
     def convert(t, expr, reading):
@@ -49,7 +49,7 @@ def csharp(file, outputs=None):
         return "new JsonObject { " + ", ".join(pairs) + " }"
 
     yield "using System; using System.Collections.Generic; using System.Text.Json; using System.Text.Json.Nodes;"
-    yield "namespace Sample.Rulebook;"
+    yield f"namespace {namespace};"
     yield from declarations(file, "csharp")
     yield "internal static partial class Codec {"
     for name, definition in file["types"].items():
@@ -94,7 +94,7 @@ def csharp(file, outputs=None):
     yield f"private static JsonNode RoundTrip(JsonElement node) => Write{root}(Read{root}(node)); }}"
 
 
-def rust(file):
+def rust(file, *, module=False):
     def field_name(f):
         return spelling(f["name"], "rust")
 
@@ -108,8 +108,11 @@ def rust(file):
         return "Json::Object(Fields::from([" + ", ".join(entries) + "]))"
 
     yield from declarations(file, "rust")
+    if module:
+        yield "mod wire { use reglur_driver::{Codec, Fields, Json, Result};"
     for name, definition in file["types"].items():
-        yield f'impl Codec for {type_name(name, "rust")} {{'
+        path = ("super::" if module else "") + type_name(name, "rust")
+        yield f'impl Codec for {path} {{'
         yield "fn read(node: &Json) -> Result<Self> {"
         if "record" in definition:
             fields = definition["record"]
@@ -130,16 +133,19 @@ def rust(file):
                 writers.append(f"{path} {{ {pattern} }} => {value},")
             else:
                 yield f"({tag}, None) => Ok({path}),"
-                writers.append(f"{path} => Json::Text({tag}.into()),")
+                writers.append(f"{path} => Json::String({tag}.into()),")
         yield '_ => Err("invalid case") } }'
         subject = "self" if writers else "*self"
         yield f"fn write(&self) -> Json {{ match {subject} {{"
         yield from writers
         yield "} } }"
-    yield f'type Payload = {native(file["returned"], "rust")};'
+    if module:
+        yield "}"
+    else:
+        yield f'type Payload = {native(file["returned"], "rust")};'
 
 
-def build(directory, file, *, driver=None):
+def build_csharp(directory, file, *, driver=None, namespace="Sample.Rulebook"):
     (directory / "Data.csproj").write_text("""<Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>Exe</OutputType>
@@ -148,20 +154,42 @@ def build(directory, file, *, driver=None):
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
   </PropertyGroup>
 </Project>""")
-    shutil.copy(here / "Codec.cs", directory)
-    cs, rs = [], []
-    flags, cfg = [], []
+    def template(name):
+        source = (here / name).read_text(encoding="utf8")
+        (directory / name).write_text(source.replace("namespace Sample.Rulebook;", f"namespace {namespace};"),
+                                      encoding="utf8")
+    template("Codec.cs")
+    cs, outputs, flags = [], None, []
     if driver:
-        cs, rs, outputs = driver
+        cs, outputs = driver
         flags = ["-p:DefineConstants=DRIVER"]
-        cfg = ["--cfg", "driver"]
-        shutil.copy(here / "Host.cs", directory)
-    (directory / "Data.cs").write_text("\n".join([*csharp(file, outputs if driver else None), *cs]), encoding="utf-8")
+        template("Host.cs")
+        shutil.copy(here / "Run.cs", directory)
+    (directory / "Data.cs").write_text("\n".join([*csharp(file, outputs, namespace), *cs]), encoding="utf-8")
     subprocess.run(["dotnet", "build", "--nologo", "-v:q", "-p:NuGetAudit=false", *flags],
                    cwd=directory, check=True, timeout=90)
-    source = (here / "codec.rs").read_text(encoding="utf-8") + "\n" + "\n".join([*rust(file), *rs])
-    if driver:
-        source += "\n" + (here / "host.rs").read_text(encoding="utf-8")
+    return ["dotnet", "bin/Debug/net11.0/Data.dll"]
+
+
+def runtime_source():
+    return "\n".join((here / name).read_text(encoding="utf8") for name in ("codec.rs", "host.rs"))
+
+
+def runtime(directory):
+    (directory / "runtime.rs").write_text(runtime_source(), encoding="utf8")
+    lib = directory / "libreglur_driver.rlib"
+    subprocess.run(["rustc", "--edition=2021", "--crate-name", "reglur_driver", "--crate-type=rlib",
+                    "runtime.rs", "-o", lib], cwd=directory, check=True, timeout=60)
+    return lib
+
+
+def build_rust(directory, source, flags=()):
     (directory / "data.rs").write_text(source, encoding="utf-8")
-    subprocess.run(["rustc", "--edition=2021", *cfg, "data.rs"], cwd=directory, check=True, timeout=60)
-    return [["dotnet", "bin/Debug/net11.0/Data.dll"], [directory / ("data.exe" if (directory / "data.exe").exists() else "data")]]
+    subprocess.run(["rustc", "--edition=2021", *flags, "data.rs"], cwd=directory, check=True, timeout=60)
+    return [directory / ("data.exe" if (directory / "data.exe").exists() else "data")]
+
+
+def build(directory, file):
+    source = (here / "codec.rs").read_text(encoding="utf-8") + "\n" + "\n".join(rust(file))
+    source += "\n" + (here / "roundtrip.rs").read_text(encoding="utf8")
+    return [build_csharp(directory, file), build_rust(directory, source)]

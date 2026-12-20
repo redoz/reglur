@@ -413,6 +413,66 @@ def unicodeName (input : NativeName) (accepted : Bool) : Prop :=
 def escaping (input : NativeName) (nativeName : String) : Prop :=
   nativeName = identifier input.target input.role input.original
 
+structure CSharpProject where
+  rootNamespace : Option String
+  additionalFiles : List String
+
+inductive NamespaceSelection where
+  | none | invalid | generated (name : String)
+deriving DecidableEq
+
+def namespacePart (part : String) : Bool :=
+  if part.startsWith "@" then Unicode.valid (part.drop 1).toString true
+  else Unicode.valid part true && !csharpKeywords.contains part
+
+def selectedNamespace (project : CSharpProject) : NamespaceSelection :=
+  let files := project.additionalFiles.filter (·.toLower.endsWith ".rulebook.json")
+  let root := project.rootNamespace.getD ""
+  if files.isEmpty then .none
+  else if files.length > 1 then .invalid
+  else if root.isEmpty then .generated "Rulebook"
+  else if (root.splitOn ".").all namespacePart then .generated (root ++ ".Rulebook")
+  else .invalid
+
+@[rule "Put one C# vocabulary in the project's root namespace followed by Rulebook. With no root use Rulebook alone."]
+def driverNamespace (project : CSharpProject) (selection : NamespaceSelection) : Prop :=
+  selection = selectedNamespace project
+
+structure RustModule where
+  path : List String
+  types : List String
+
+def exportedPaths (input : RustModule) : List String :=
+  let types := input.types.map (identifier .rust .typeName)
+  (types ++ ["Driver", "FINGERPRINT", "session", "serve"]).map fun item =>
+    String.intercalate "::" (input.path ++ [item])
+
+@[rule "Export the Rust types, Driver, FINGERPRINT, session and serve directly in the module that invokes rulebook!"]
+def moduleExports (input : RustModule) (paths : List String) : Prop :=
+  paths.all (exportedPaths input).contains = true ∧ (exportedPaths input).all paths.contains = true
+
+structure RustImport where
+  generated : RustModule
+  parentsPublic : Bool
+  requestedPath : String
+
+/-- For a caller in a different crate, including a binary using its package's library, follow the direct path from the library root. A private enclosing module prevents this import. Ordinary explicit Rust re-exports can provide other paths. -/
+@[rule "A direct import from another crate needs a generated item and a public path through every enclosing module."]
+def directImport (request : RustImport) (available : Bool) : Prop :=
+  available = (request.parentsPublic && (exportedPaths request.generated).contains request.requestedPath)
+
+run_meta do
+  addDocStringCore ``driverNamespace ("Select AdditionalFiles by the suffix .rulebook.json, ignoring ASCII case. Ignore other files. Without a match emit nothing. Two matches in one compilation would both declare Driver: reject them, even with different paths. Use separate projects for separate books.\n\n" ++
+    "Use the effective build_property.RootNamespace visible to the analyzer. With the .NET SDK, omitting RootNamespace normally supplies the project name. An empty property or no analyzer setting supplies no prefix. Preserve each dot-separated C# identifier exactly, including an explicit @ escape. Require the C# identifier rules above for each unescaped part and require @ for a reserved keyword. Reject empty parts or invalid names before emitting source. Do not repair them. Report REGLUR001 for an invalid root or multiple files. Even North.Rulebook becomes North.Rulebook.Rulebook.\n\n" ++
+    "The generated Driver and vocabulary types are internal to the compilation. Derive from Driver in that project. Driver.Fingerprint is the vocabulary fingerprint as a public const string. The factory parameter type is Reglur.Driver.Run from the runtime. Neither the file name, the Lean namespace nor the rulebook title selects a namespace. Weir: write the vocabulary to water.rulebook.json, and set RootNamespace to North.Water in Basin.csproj.\n\n```lean\n" ++
+    (include_str "../cleanroom/drivers/Weir.lean").trimAscii.toString ++
+    "\n```\n\n```csharp\n" ++ (include_str "../cleanroom/drivers/Weir.cs").trimAscii.toString ++ "\n```")
+  addDocStringCore ``moduleExports ("Use a single string literal for the path relative to the Cargo manifest. Regenerate when the vocabulary changes. The invocation can be at crate root or inside a module. It adds no enclosing module and does not change the visibility of its parents. Use public parents for access from another crate. Separate modules may contain identical names. The path here consists of the caller's crate name and any enclosing modules; compare exports as a set.\n\n" ++
+    "FINGERPRINT is a public const &str equal to the vocabulary fingerprint. For D: Driver, session(driver: D) takes ownership and returns impl reglur_driver::Session. serve(start: impl FnMut(&reglur_driver::Run) -> D) returns std::process::ExitCode. The macro does not re-export runtime items. Import Run, Session, Json, Performed and Sighting from reglur_driver. An identically named vocabulary type belongs to the generated module.\n\n" ++
+    "Session::perform(&mut self, action: &Json, thorough: bool, limit: Option<std::time::Duration>) -> Result<Performed, String> takes the action itself without the protocol envelope. Pass the limit to Driver before decoding the action. Reject an unknown or malformed action without dispatch. On success return the same returned: Json, announced: Vec<Json> and sightings: Vec<Sighting> as for one served step. Each sighting has observer: String and view: Json.\n\n" ++
+    "Weir: in the river library use this module. The binary imports its API and calls a session directly before starting the host.\n\n```rust\npub mod north {\n    reglur_driver::rulebook!(\"water.rulebook.json\");\n}\n```\n\n```rust\n" ++
+    (include_str "../cleanroom/drivers/Weir.rs").trimAscii.toString ++ "\n```")
+
 def objectMembers := ["Equals", "ReferenceEquals", "GetHashCode", "GetType", "ToString",
   "MemberwiseClone", "Finalize"]
 

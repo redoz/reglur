@@ -2,12 +2,13 @@ using System;
 using System.IO;
 using System.Text;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.Text;
 
 namespace Reglur.Driver.Generator;
 
 /// <summary>
-/// For every <c>*.rulebook.json</c> among a project's additional files, writes the types of the
+/// For the <c>*.rulebook.json</c> among a project's additional files, writes the types of the
 /// rulebook's vocabulary and the <c>Driver</c> class to derive from, into the namespace
 /// <c>&lt;RootNamespace&gt;.Rulebook</c>.
 /// </summary>
@@ -32,12 +33,16 @@ public sealed class RulebookGenerator : IIncrementalGenerator
                 ? name
                 : null);
 
-        context.RegisterSourceOutput(files.Combine(rootNamespace), static (output, input) =>
+        context.RegisterSourceOutput(files.Collect().Combine(rootNamespace), static (output, input) =>
         {
-            var ((path, text), rootNamespace) = input;
-            var @namespace = rootNamespace is null ? "Rulebook" : rootNamespace + ".Rulebook";
+            var (books, rootNamespace) = input;
+            if (books.IsEmpty) return;
+            var (path, text) = books[0];
             try
             {
+                if (books.Length > 1)
+                    throw new VocabularyException("include only one .rulebook.json file per project");
+                var @namespace = DriverNamespace(rootNamespace);
                 var vocabulary = Vocabulary.Parse(text ?? throw new VocabularyException("it could not be read"));
                 var code = new Emitter(vocabulary, @namespace).Emit();
                 output.AddSource(Path.GetFileNameWithoutExtension(path) + ".g.cs", SourceText.From(code, Encoding.UTF8));
@@ -47,5 +52,18 @@ public sealed class RulebookGenerator : IIncrementalGenerator
                 output.ReportDiagnostic(Diagnostic.Create(Unreadable, Location.None, Path.GetFileName(path), problem.Message));
             }
         });
+    }
+
+    private static string DriverNamespace(string? root)
+    {
+        if (root is null) return "Rulebook";
+        foreach (var part in root.Split('.'))
+        {
+            var escaped = part.StartsWith("@", StringComparison.Ordinal);
+            if (!Identifiers.Valid(escaped ? part.Substring(1) : part) ||
+                (!escaped && SyntaxFacts.GetKeywordKind(part) != SyntaxKind.None))
+                throw new VocabularyException($"invalid RootNamespace '{root}'");
+        }
+        return root + ".Rulebook";
     }
 }

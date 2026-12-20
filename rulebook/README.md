@@ -55,8 +55,8 @@ forms it exercises.
 |---|---|---|
 | Driver methods | [Generating a driver](reglur.html#chapter-ReglurSpec.Protocol.Vocabulary): signatures and wire keys for Parcel and Archive; keyword escapes and host collisions for Indexing and Schema; Unicode spelling, validity and collisions for Harbour | Target-specific limits on identifier length |
 | Generated data types | Same chapter: Freight and Studio constructors, choice matching, field names and `Copy`; Atlas and Dispatch codecs and numeric limits; Orchard, Nursery, Survey and Amendment recursion and option boundaries; Routes, Endless and Tower concrete generics and finite values; Readings and Transform type constructors; Parcels encoder selection and fidelity; Journeys and Loop mutual Lean declarations; Folders and Redirects recursion through user-defined containers | No further gap identified in these examples |
-| C# integration | [Protocol](reglur.html#chapter-ReglurSpec.Protocol): Depot driver, factory, session lifetime, cancellation, notices, concurrent dispatch and failure | Namespace selection, probes and generator diagnostics |
-| Rust integration | [Protocol](reglur.html#chapter-ReglurSpec.Protocol): Depot macro, factory, ownership, step limits and conversation failures | Full module exports, custom transports, panic reporting and macro diagnostics |
+| C# integration | [Protocol](reglur.html#chapter-ReglurSpec.Protocol): Depot driver, factory, session lifetime, cancellation, notices, concurrent dispatch and failure; Weir namespace, file selection and internal types | Probes and remaining generator diagnostics |
+| Rust integration | [Protocol](reglur.html#chapter-ReglurSpec.Protocol): Depot factory, ownership, step limits and conversation failures; Weir macro exports, direct session calls, visibility and rebuilds | Custom transports, panic reporting and macro diagnostics |
 | Domain attributes and `domain_valid%`, `domain_step%`, `domain_laws%` | [Validation](reglur.html#chapter-ReglurSpec.Validation): cardinalities, snapshots, histories, derived checks | Full declaration grammar and error locations for each rejected annotation |
 | `chapter`, `declare_actions`, `declare_rulebook` | [Composition](reglur.html#chapter-ReglurSpec.Composition) and [Writing a rulebook](reglur.html#chapter-ReglurSpec.Authoring): Quay assembly, ownership, diamond imports, sibling chapter conflicts, Canal field names and term priorities | No further gap identified in these examples |
 | `action`, `fixture`, `handler`, `observer` | [Tally](reglur.html#chapter-ReglurSpec.Authoring.Worked) and [Writing a rulebook](reglur.html#chapter-ReglurSpec.Authoring): Bakery binders, defaults, handler selection, title validation, observer naming and Canal diagnostic precedence | No further gap identified in these examples |
@@ -218,6 +218,22 @@ Rust types or invalid C# nullable syntax, and Rust accepted ambiguous options.
 Lean also derived constructor tags for lists and options around a recursive
 item. The C# single-field initializer was added after the native compiler
 reported a copy-constructor conflict.
+
+### Where do generated driver names live?
+
+Run `python -B cleanroom/drivers/compare_integration.py` after `./run.ps1 -Independent`.
+Weir uses a Lean namespace, book title, vocabulary filename, project name
+and root namespace that all differ. The [first reading](cleanroom/drivers/integration.py)
+missed the SDK default for an omitted root and expected Rust to export
+`Run` instead of `session` and `FINGERPRINT`. The comparison compiles
+the published callers against each implementation, including a separate
+Rust binary using a nested library module. It also checks failed imports,
+two sibling invocations, and rebuilding after only the vocabulary changes.
+
+The independent C# generator takes the effective project settings directly.
+The [independent Cargo macro](cleanroom/drivers/rulebook.rs) invokes the
+Python vocabulary reader at build time. Its runtime and the reference
+runtime compile in separate projects.
 
 ### Can independent hosts run the same driver?
 

@@ -122,6 +122,20 @@ def observationOrder (step : ViewSchedule) (names : List String) : Prop :=
   names = ((step.observers.filter (fun o => !o.2)) ++
     (step.observers.filter (fun o => step.thorough && o.2))).map Prod.fst
 
+structure SessionAction where
+  limitMillis : Option Nat
+  validAction : Bool
+
+inductive SessionCall where
+  | limit (millis : Option Nat)
+  | dispatch
+deriving DecidableEq
+
+/-- The Rust session adapter takes an action value directly. Deliver the supplied duration, even zero or no limit, before decoding. A malformed payload or unknown action returns Err without calling a driver action, draining notices or asking observers. A valid action follows the usual observation order. This concerns entry to Session::perform, after any transport has read its envelope. -/
+@[rule "Tell the Rust driver the limit before decoding. Dispatch only a valid action."]
+def sessionCalls (step : SessionAction) (calls : List SessionCall) : Prop :=
+  calls = [.limit step.limitMillis] ++ if step.validAction then [.dispatch] else []
+
 run_meta do
   addDocStringCore ``dispatch ("The runner's sending rules and the driver's receiving rules differ. Accept exactly one command per request: the string stop or one object key (hello, start, perform or together) with an object value. Reject extra outer keys even when only one is a command. Ignore unknown fields inside a valid body. Reject an unknown command or malformed request before dispatch. Explain on standard error, send no reply for that request and exit 1. Keep earlier replies. Stop or end of input closes the session and exits 0 without a reply.\n\n" ++
     "Answer every hello object with protocol 2 and the driver's own fingerprint, even for an empty object or a different version or fingerprint. The runner decides compatibility. A host accepts start without a prior hello. Require text scenario and run. Release the previous session before calling the factory again, even for the same run. Close the last session on every exit. The runner times start; the factory receives no budget and the host ignores start.within.\n\n" ++

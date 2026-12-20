@@ -22,7 +22,47 @@ impl Run {
     }
 }
 
-fn converse<D: Driver>(mut start: impl FnMut(&Run) -> D) -> Result<()> {
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Performed {
+    pub returned: Json,
+    pub announced: Vec<Json>,
+    pub sightings: Vec<Sighting>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Sighting {
+    pub observer: String,
+    pub view: Json,
+}
+
+pub trait Session {
+    fn perform(
+        &mut self,
+        action: &Json,
+        thorough: bool,
+        limit: Option<std::time::Duration>,
+    ) -> std::result::Result<Performed, String>;
+}
+
+impl Performed {
+    fn message(self) -> Json {
+        let views = self
+            .sightings
+            .into_iter()
+            .map(|s| object([("observer", Json::String(s.observer)), ("view", s.view)]))
+            .collect();
+        object([
+            ("returned", self.returned),
+            ("announced", Json::Array(self.announced)),
+            ("sightings", Json::Array(views)),
+        ])
+    }
+}
+
+fn converse<S: Session>(
+    fingerprint: &str,
+    mut start: impl FnMut(&Run) -> S,
+) -> std::result::Result<(), String> {
     use std::io::Write;
     let mut session = None;
     for line in std::io::stdin().lines() {
@@ -33,7 +73,7 @@ fn converse<D: Driver>(mut start: impl FnMut(&Run) -> D) -> Result<()> {
                 "hello",
                 object([
                     ("protocol", Json::Number(2)),
-                    ("fingerprint", Json::Text(FINGERPRINT.into())),
+                    ("fingerprint", Json::String(fingerprint.into())),
                 ]),
             )]),
             (tag, Some(body @ Json::Object(fields))) => match tag {
@@ -44,27 +84,30 @@ fn converse<D: Driver>(mut start: impl FnMut(&Run) -> D) -> Result<()> {
                     };
                     drop(session.take());
                     session = Some(start(&run));
-                    Json::Text("started".into())
+                    Json::String("started".into())
                 }
                 "perform" => {
                     let world = session.as_mut().ok_or("no start")?;
                     let Some(Json::Bool(thorough)) = fields.get("thorough") else {
-                        return Err("expected thorough");
+                        return Err("expected thorough".into());
                     };
-                    let call = Payload::read(fields.get("action").ok_or("no action")?)?;
-                    world.limit(match fields.get("within") {
+                    let call = fields.get("action").ok_or("no action")?;
+                    let limit = match fields.get("within") {
                         None => None,
                         Some(Json::Number(n)) if *n >= 0 => {
                             Some(std::time::Duration::from_millis(*n as u64))
                         }
-                        _ => return Err("invalid budget"),
-                    });
-                    object([("performed", report(world, call, *thorough))])
+                        _ => return Err("invalid budget".into()),
+                    };
+                    object([(
+                        "performed",
+                        world.perform(call, *thorough, limit)?.message(),
+                    )])
                 }
-                "together" => return Err("concurrent groups unsupported"),
-                _ => return Err("unknown request"),
+                "together" => return Err("concurrent groups unsupported".into()),
+                _ => return Err("unknown request".into()),
             },
-            _ => return Err("unexpected request"),
+            _ => return Err("unexpected request".into()),
         };
         println!("{}", reply.render());
         std::io::stdout().flush().map_err(|_| "cannot reply")?;
@@ -72,9 +115,14 @@ fn converse<D: Driver>(mut start: impl FnMut(&Run) -> D) -> Result<()> {
     Ok(())
 }
 
-fn serve<D: Driver>(start: impl FnMut(&Run) -> D) -> std::process::ExitCode {
-    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| converse(start)))
-        .unwrap_or(Err("driver callback failed"))
+pub fn serve<S: Session>(
+    fingerprint: &str,
+    start: impl FnMut(&Run) -> S,
+) -> std::process::ExitCode {
+    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        converse(fingerprint, start)
+    }))
+    .unwrap_or_else(|_| Err("driver callback failed".into()))
     {
         Ok(()) => std::process::ExitCode::SUCCESS,
         Err(problem) => {
