@@ -80,12 +80,29 @@ def Rulebook.examples (book : Rulebook Model Action Returned Announced) :
       steps := steps.push data
     return Json.mkObj [("title", title), ("steps", .arr steps)]
 
+-- Use the common subset of JavaScript and Typst regular expressions.
+-- Match complete spans before individual identifiers; never rewrite the source.
+private def inlineCodePattern : String := String.intercalate "|" [
+  r#"`[^`\n]+`"#,
+  r#"@\[[^\]\n]+\]"#,
+  r#"\([\p{L}_][\p{L}\p{N}_ ]*:[^()\n]+\)"#,
+  r#""(?:[^"\\\n]|\\.)*""#,
+  r#"--[a-z][a-z0-9-]*"#,
+  r#"\b(?:List|Array|Option|Scenario|Gen|StateM) +(?:[\p{Lu}αβγ][\p{L}\p{N}_]*(?:\.\w+)*|\([^()\n]+\))"#,
+  r#"[\p{L}_][\p{L}\p{N}_]*(?:\.[\p{L}_][\p{L}\p{N}_]*)+[?!%]?"#,
+  r#"\.[a-z][\w]*"#,
+  r#"\b[a-zA-Z][a-zA-Z0-9]*_\w+[?!%]?"#,
+  r#"\b(?:[a-z][a-z0-9]*|[A-Z][a-z0-9]+)[A-Z]\w*[?!%]?"#,
+  r#"\b(?:Nat|Int|UInt(?:8|16|32|64)|Float|Bool|String|Char|Unit|Prop|BEq|Repr|Decidable|true|false|null)\b"#,
+  r#"[-−]?\b\d+(?:\.\d+)?(?:[eE][+-]?\d+)?\b"#]
+
 /-- Both editions publish the same declarations, evidence and model replay. -/
 def Rulebook.reportData (book : Rulebook Model Action Returned Announced) : Except String Json := do
   let chapters := book.chapters.map fun c =>
     Json.mkObj [("id", c.name.toString), ("title", c.title), ("description", c.description),
       ("parent", toJson (c.parent.map Name.toString))]
   return Json.mkObj [("name", book.name), ("generatorVersion", generatorVersion), ("chapters", toJson chapters),
+    ("inlineCodePattern", inlineCodePattern),
     ("catalog", ← Json.parse book.catalog), ("checks", toJson (book.laws.map (·.title))),
     ("checkSources", toJson (book.laws.map fun law => law.source.map Name.toString)),
     ("examples", toJson (← book.examples))]

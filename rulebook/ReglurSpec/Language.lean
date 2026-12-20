@@ -205,7 +205,7 @@ run_meta do
   Lean.addDocStringCore ``mayOmit ("Preserve ordinary Lean function defaults on generated steps and Action constructors. This includes defaults that use earlier step inputs or a tactic. Lean supplies omitted defaults at the call. Defaults do not make JSON keys optional.\n\n" ++
     "A request is a structure without parameters. Each field supplies a required step input even if it has a structure default. Register the request before its handler. At the handler attribute, require two explicit leading parameters. The model comes first, followed by the tagged request itself without a default. Either binder may be anonymous. Reject an unrelated request, a second handler or a handler that also carries a step tag.\n\n" ++
     "At declare_actions, reject a missing handler or extra handler parameters. Require a result of type Reglur.Outcome for the same model. Keep generated step names distinct and free in the assembly namespace.\n\n" ++
-    "In Bakery, sell requires both boxes and size. Change the restock binders to (whole : Nat) (sliced : Nat := whole + 1). Calling restock (whole := 1) then sends whole 1 and sliced 2. Both forms return 9. The setup title reads setup: stock 12 loaves. The sale title repeats the box count.\n\n```lean\n" ++
+    "In Bakery, `sell` requires both `boxes` and `size`. Change the `restock` binders to (whole : Nat) (sliced : Nat := whole + 1). Calling `restock (whole := 1)` then sends `whole 1` and `sliced 2`. Both forms return 9. The setup title reads `setup: stock 12 loaves`. The sale title repeats the box count.\n\n```lean\n" ++
     (include_str "../cleanroom/declarations/Bakery.lean").trimAscii.toString ++ "\n```")
 
 structure Declarations where

@@ -55,12 +55,6 @@
   }
   if links.len() > 0 { block(text(size: 9pt)[Evidence  #links.join([ · ])]) }
 }
-#let entry(code, title) = [
-  #block(width: 100%, above: 1.45em, below: 0.6em, sticky: true,
-    stroke: (top: 0.6pt + sage), inset: (top: 6pt))[
-    #grid(columns: (3.4em, 1fr), caption(code), strong(title))
-  ]#label(code)
-]
 #let section(title) = block(sticky: true, above: 1.3em, caption(upper(title)))
 #let sheet(head, widths, cells) = {
   set text(size: 10pt)
@@ -142,13 +136,21 @@
   #set par(leading: 0.42em)
   #highlight(if lang == "json" { indent-json(s) } else { s }, lang)
 ]
+#let inline-code = regex(book.inlineCodePattern)
 #let prose(s) = {
-  show regex("`[^`\n]+`"): it => {
-    let source = it.text.slice(1, -1)
+  show inline-code: it => {
+    let token = it.text
+    let source = if token.starts-with("`") { token.slice(1, -1) } else { token }
     highlight(source, "lean")
   }
   s.split("\n\n").join(parbreak())
 }
+#let entry(code, title) = [
+  #block(width: 100%, above: 1.45em, below: 0.6em, sticky: true,
+    stroke: (top: 0.6pt + sage), inset: (top: 6pt))[
+    #grid(columns: (3.4em, 1fr), caption(code), strong(prose(title)))
+  ]#label(code)
+]
 #let note(s) = {
   let start = 0
   for fence in s.matches(regex("(?ms)^```(\\w*)\\r?\\n(.*?)\\r?\\n```\\r?$")) {
@@ -225,22 +227,22 @@
     entry(codes.at(e.id), words(e.name))
     note(e.description)
     sheet(("Field", "Type"), (1fr, 1fr), e.fields.map(f => (
-      if f.name == e.key { [#words(e.keyLabel)  #caption[ID]] } else { words(f.name) }, f.type)).flatten())
+      if f.name == e.key { [#words(e.keyLabel)  #caption[ID]] } else { words(f.name) }, literal(f.type))).flatten())
   }
   let relations = owned(items("relationship"), c)
   if relations.len() > 0 {
     section("Relationships")
     sheet(("Relationship", "Per source", "Per target"), (2fr, 1fr, 1fr),
       relations.map(r => (
-        [*#r.name* #linebreak() #short(r.source) → #short(r.target) #note(r.description)],
+        [*#r.name* #linebreak() #literal(short(r.source)) → #literal(short(r.target)) #note(r.description)],
         bounds(r.perSource), bounds(r.perTarget))).flatten())
   }
   for life in owned(items("lifecycle"), c) {
     section(short(life.entity) + " · " + life.field)
     note(life.description)
-    [Start: #life.initial. Terminal states: #if life.terminal.len() == 0 { "none" } else { life.terminal.join(", ") }.]
+    [Start: #literal(life.initial). Terminal states: #if life.terminal.len() == 0 { "none" } else { life.terminal.map(literal).join(", ") }.]
     if life.edges.len() > 0 {
-      sheet(("From", "To"), (1fr, 1fr), life.edges.flatten())
+      sheet(("From", "To"), (1fr, 1fr), life.edges.flatten().map(literal))
     }
   }
 }
@@ -263,7 +265,7 @@ Domain types (T) and definitions (D) explain names in the checked statements.
   if c.id == none and not book.catalog.any(x => x.at("chapter", default: "") == none and x.kind not in ("proof", "scenario")) {
     continue
   }
-  heading(level: c.depth, c.title)
+  heading(level: c.depth, prose(c.title))
   note(c.description)
   domain(c)
   let steps = owned(actions, c)

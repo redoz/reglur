@@ -121,6 +121,7 @@ section>p,.inputs>p{font-style:italic}
 .row{justify-content:space-between;gap:7px;padding:9px 14px;font-size:.875rem}
 .row+.row{border-top:1px solid #e3e9e6}
 .type{font-size:12px;color:var(--soft);text-align:right}
+.row>.type,.life .state-value{font-family:Consolas,monospace;overflow-wrap:anywhere}
 .key{color:var(--teal);margin-left:3px;font-size:10px;vertical-align:super;letter-spacing:.6px}
 .edge{text-align:center;color:#355c59;font-size:14px;font-weight:600;position:relative}
 .edge b{position:absolute;bottom:15px;left:0;right:0}
@@ -197,7 +198,8 @@ summary:hover{color:var(--teal)}
  }
 }
 .example[open]>summary{padding-bottom:8px}
-.inside code{display:block;color:var(--soft);margin-bottom:6px}
+.inside code:not(.inline-code){display:block;color:var(--soft);margin-bottom:6px}
+.inline-code{font:.94em/1.45 Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
 .claim[open]>summary:has(+ .inside .reading){padding-bottom:10px}
 .claim>.inside{padding-left:42px}
 .evidence{margin:10px 0 0;display:grid;grid-template-columns:max-content 1fr;gap:5px 16px;line-height:1.55}
@@ -377,6 +379,7 @@ article{container-type:inline-size}
 <script>
 'use strict';
 const book = JSON.parse(document.getElementById('book').textContent);
+const inlineCode = new RegExp(book.inlineCodePattern,'gu');
 document.title = book.name==='Reglur' ? 'Reglur' : `${book.name} · Reglur`;
 const article = document.querySelector('article'), nav = document.querySelector('nav');
 const grip = document.getElementById('resize');
@@ -431,7 +434,7 @@ for (const [prefix,list] of [['R',rules],['L',laws]]) {
 function links(groups) {
   const lines = groups.filter(([,refs])=>refs.length).map(([label,refs])=>
     `<dt>${label}</dt><dd>${refs.map(({code,title})=>
-      `<a href="#${code}"><span class="serial">${code}</span><span>${escapeText(title)}</span></a>`).join('')}</dd>`);
+      `<a href="#${code}"><span class="serial">${code}</span><span>${noteText(title)}</span></a>`).join('')}</dd>`);
   return lines.length ? `<dl class="evidence">${lines.join('')}</dl>` : '';
 }
 function evidenceFor(id) {
@@ -522,7 +525,7 @@ function relationships() {
     const below = branch ? edges(branch[0],true)+edges(branch[1],true,true)+entity(branch[0].right) : '';
     return `<div class="graph${b?' chain':''}${branch?' joined':''}"><div class="pair">${entity(a.left)}
       ${edges(a)}${entity(a.right,true)}${b ? edges(b)+entity(b.right) : ''}${below}</div>
-      ${caption ? `<p class="caption">${escapeText(caption)}</p>` : ''}</div>`;
+      ${caption ? `<p class="caption">${noteText(caption)}</p>` : ''}</div>`;
   }).join('');
 }
 // Index the first worked example of each transition while comparing the model views.
@@ -599,12 +602,13 @@ function stateDiagram(life) {
   return `<svg class="diagram" style="max-width:${width}px" viewBox="${-left} ${-top} ${width} ${rows*44+top}" role="img"><title>${description}</title>${initial}${edges}${nodes}${end}</svg>`;
 }
 function lifecycle(life) {
-  const marked = (name,role) => `<strong>${label(name)}</strong><sup>${role}</sup>`;
+  const state = name => `<span class="state-value">${label(name)}</span>`;
+  const marked = (name,role) => `<strong>${state(name)}</strong><sup>${role}</sup>`;
   const links = life.edges.map(edge => illustrations.get(edge));
   const illustrated = links.some(Boolean);
   const arrow = '<svg class="arrow" viewBox="0 0 40 14" aria-hidden="true"><path d="M1 7h37m-6-5 6 5-6 5"/></svg>';
-  const rows = life.edges.map(([from,to],i) => `<tr><td>${from===life.initial ? marked(from,'Start') : label(from)}${arrow}</td>
-    <td>${life.terminal.includes(to) ? marked(to,'Final') : label(to)}</td>
+  const rows = life.edges.map(([from,to],i) => `<tr><td>${from===life.initial ? marked(from,'Start') : state(from)}${arrow}</td>
+    <td>${life.terminal.includes(to) ? marked(to,'Final') : state(to)}</td>
     ${illustrated ? `<td>${links[i] || '—'}</td>` : ''}</tr>`);
   const target = anchor(life.id);
   if (lives.filter(l=>l.stateType===life.stateType).length===1) {
@@ -782,9 +786,13 @@ function clause(c) {
   return `<div class="clause">${content}</div>`;
 }
 function noteText(text) {
-  return text.split(/(`[^`\n]+`)/g).map((part,i)=>i%2
-    ? `<span class="literal-value">${escapeText(part.slice(1,-1))}</span>`
-    : escapeText(part)).join('');
+  let html='', start=0;
+  for (const {0:part,index} of text.matchAll(inlineCode)) {
+    html+=escapeText(text.slice(start,index));
+    html+=`<code class="inline-code">${escapeText(part.startsWith('`') ? part.slice(1,-1) : part)}</code>`;
+    start=index+part.length;
+  }
+  return html+escapeText(text.slice(start));
 }
 function claim(x) {
   const blocks = (x.description || '').split(/\n\n```(lean|json|csharp|rust|text)\n([\s\S]*?)\n```(?=\n|$)/);
@@ -803,7 +811,7 @@ function claim(x) {
   const reading = x.reading ? `<div class="reading">${x.reading.map(clause).join('')}</div>` : '';
   const {code} = requirements.get(x.id);
   return `<details id="${code}" class="claim"><summary>${tag}<span class="serial">${code}</span>
-    <span>${escapeText(x.title)}</span></summary>
+    <span>${noteText(x.title)}</span></summary>
     <div class="inside">${note ? `<p>${noteText(note)}</p>`:''}${codeSample}${reading}
       <details class="formal${reading ? '' : ' fallback'}"><summary>View Lean statement</summary>${lean}</details>
       ${evidenceFor(x.id)}</div></details>`;
@@ -841,7 +849,7 @@ function grouped(list, includeActions) {
     const steps = includeActions ? actions.filter(x => x.chapter===chapter.id) : [];
     if (!claims.length && !steps.length) return '';
     const heading = chapter.id || chapters.length>1 && includeActions ?
-      `<h3>${escapeText(chapter.title)}</h3>${chapter.description?`<p>${escapeText(chapter.description)}</p>`:''}` : '';
+      `<h3>${noteText(chapter.title)}</h3>${chapter.description?`<p>${noteText(chapter.description)}</p>`:''}` : '';
     return `<div class="chapter" data-owner="${chapters.indexOf(chapter)}">${heading}` +
       (steps.length ? `<h4 class="label">Actions</h4><ol class="box numbered actions">${steps.map(s=>actionLine(s,actionIndex++)).join('')}</ol>` : '') +
       (includeActions && claims.length ? '<h4 class="label">Rules</h4>' : '') +
@@ -1048,7 +1056,7 @@ function example(ex,i) {
     if (details) rows.push(`<tr class="expanded" id="${id}-detail" hidden><td colspan="${columns.length+2}">${details}</td></tr>`);
   }
   return `<details id="E${number(i+1)}" class="example" ${i===0?'open':''}><summary><span class="serial">E${number(i+1)}</span>
-    ${escapeText(ex.title)}</summary><div class="inside journal"><table>
+    ${noteText(ex.title)}</summary><div class="inside journal"><table>
     <thead><tr><th class="label">Action</th><th class="label">Expected response</th>
     ${columns.map(c=>`<th class="track">${c.header}</th>`).join('')}</tr></thead>
     <tbody>${rows.join('')}</tbody></table>${scenarios[i]?backLinks('Illustrates',scenarios[i]):''}</div></details>`;
@@ -1070,13 +1078,13 @@ if (book.checks.length) section('checks','Checks',
   'This list shows the checks the rulebook selects for execution. It does not show run results.',
   `<ol class="box numbered checks">${book.checks.map((x,i) => {
     const ref = requirements.get(book.checkSources[i]);
-    const title = ref ? `<a href="#${ref.code}">${escapeText(x)} <span class="serial">${ref.code}</span></a>` : escapeText(x);
+    const title = ref ? `<a href="#${ref.code}">${noteText(x)} <span class="serial">${ref.code}</span></a>` : noteText(x);
     return `<li id="C${number(i+1)}"><span class="serial">C${number(i+1)}</span><span>${title}</span></li>`;
   }).join('')}</ol>`);
 if (proofs.length) section('proofs','Proofs',
   'Lean checks these theorems about the model. Expand a proof to see its assumptions and conclusion.',
   `<div class="box">${proofs.map((p,i)=>`<details class="claim" id="P${number(i+1)}">
-    <summary><span class="serial">P${number(i+1)}</span><span>${escapeText(p.title)}</span></summary>
+    <summary><span class="serial">P${number(i+1)}</span><span>${noteText(p.title)}</span></summary>
     <div class="inside">${leanBlock(p,[definitionIndex.get(p.id)])}${backLinks('Proves',p)}</div></details>`).join('')}</div>`);
 add(article,`<footer>Generated by Reglur v${escapeText(book.generatorVersion)}</footer>`);
 const tooltip = document.getElementById('lean-tip');
@@ -1157,7 +1165,7 @@ const chapterHash = c=>'chapter-'+encodeURIComponent(c.id);
 if (available.length) {
   add(nav,`<div class="chapters"><span class="label">Chapters</span>
     <a href="#whole"><span class="title">Whole book</span></a>${available.map(c=>
-      `<a href="#${chapterHash(c)}" class="${c.parent?'nested':''}"><span class="title">${escapeText(c.title)}</span></a>`).join('')}</div>`);
+      `<a href="#${chapterHash(c)}" class="${c.parent?'nested':''}"><span class="title">${noteText(c.title)}</span></a>`).join('')}</div>`);
 }
 const heading = document.createElement('header');
 heading.id='chapter-heading';
@@ -1177,7 +1185,7 @@ for (const link of sectionLinks) {
 }
 function showChapter(chapter) {
   heading.hidden = !chapter;
-  heading.innerHTML = chapter ? `<h2>${escapeText(chapter.title)}</h2><p>${escapeText(chapter.description)}</p>` : '';
+  heading.innerHTML = chapter ? `<h2>${noteText(chapter.title)}</h2><p>${noteText(chapter.description)}</p>` : '';
   for (const [el,ids] of parts) {
     el.hidden = !!chapter && ![...ids].some(id=>includes(chapter,id));
     el.classList.toggle('current',!!chapter && ids.has(chapter.id));

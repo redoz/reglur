@@ -112,7 +112,11 @@ Show parameter types in Lean functions, including functions inside an expanded d
 def parameterTypes (checked : List String) (shown : List String) : Prop :=
   shown = checked
 
-/-- In generated readings and decision tables, use monospace for numbers, enumeration values and literal strings. Give inline values a subtle background and a thin border in both light and dark themes. Use the readable label for an enumeration value. Keep the spelling, case and spaces of a string. Include the double quotes and escape special characters as in JSON. Distinguish the two by their types, even when both have the same JSON representation in an example. -/
+/-- In both editions, use the same inlineCodePattern to mark code in titles and explanatory prose. Match explicit backtick spans before individual names. Remove only the enclosing backticks. Recognise qualified names, identifiers with underscores or mixed case, annotations, command options, primitive types and literals. Leave surrounding punctuation in the body font. Never apply this pattern inside a fenced example.
+
+In domain tables, use monospace for field types, relationship endpoint types and lifecycle values. Use the body font for field labels and column headings.
+
+In generated readings and decision tables, use monospace for numbers, enumeration values and literal strings. Give inline values a subtle background and a thin border in both light and dark themes. Use the readable label for an enumeration value. Keep the spelling, case and spaces of a string. Include the double quotes and escape special characters as in JSON. Distinguish the two by their types, even when both have the same JSON representation in an example. -/
 @[rule "Literal strings must have double quotes. Enumeration values must not have quotes."]
 def literal (labelAndIsString : String × Bool) (displayed : String) : Prop :=
   displayed = if labelAndIsString.2 then (Lean.Json.str labelAndIsString.1).compress else labelAndIsString.1

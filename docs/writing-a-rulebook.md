@@ -32,7 +32,10 @@ the compiler's bundled fonts. Use the same rule and law numbers in either
 edition. In the PDF, follow evidence numbers to written examples, selected
 checks and proofs. The example tables show the model's expected response.
 The source embeds the full publication data, including observations.
-In descriptions, put inline Lean expressions between backticks. Use fenced
+Both editions recognise qualified names, mixed-case identifiers, names
+with underscores, annotations, command options and literals in prose.
+Use backticks for a complete expression or an ambiguous name such as
+`sell`. The book preserves the original title for command selection. Use fenced
 blocks labelled `lean` or `json` for longer examples. The print edition
 highlights both languages, preserves Lean indentation and indents nested
 JSON, including one-message-per-line transcripts.
