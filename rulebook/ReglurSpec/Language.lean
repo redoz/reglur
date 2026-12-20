@@ -313,7 +313,49 @@ def diagnostic (input : Expectation) (error : Option Failure) : Prop :=
     some ⟨input.title, input.completed, input.file, input.line, input.source,
       if input.directEquality then input.equalityValues else none⟩
 
+inductive Comparison where
+  | proposition | directEquality | boolean | explicitHelper
+deriving DecidableEq
+
+structure ComparisonInput where
+  form : Comparison
+  equal : Bool
+  booleanEqual : Bool
+  printable : Bool
+
+/-- In a do block expect takes a decidable Lean condition. Elaborate the whole condition with Lean's usual inference, including coercions, overloaded literals, empty lists and constructor notation on either side. Use the same decision whether or not a value has Repr. In particular, a custom BEq cannot change the truth of a = b. For a Boolean condition such as a == b check that the Boolean is true. Parentheses around the entire equality prevent the extra diagnostic but do not change the decision.
+
+The explicit helper expectEqual actual expected requires BEq and Repr and uses ==. On failure it gives expected VALUE, then but the rules give VALUE on a new line. It does not add a source location. -/
+@[rule "Decide equality as written. Printing the two values must never change the answer."]
+def comparison (input : ComparisonInput) (holdsAndShowsValues : Bool × Bool) : Prop :=
+  let holds := match input.form with
+    | .boolean | .explicitHelper => input.booleanEqual
+    | _ => input.equal
+  holdsAndShowsValues = (holds, !holds && input.printable &&
+    (input.form == .directEquality || input.form == .explicitHelper))
+
+structure PathFailure where
+  completed : Nat
+  message : String
+  orders : List (List Nat)
+  assertion : Bool
+
+@[rule "Count a completed concurrent group as one step. Show the orders leading to a failed assertion."]
+def pathMessage (failure : PathFailure) (text : String) : Prop :=
+  let orders := failure.orders.map fun order => String.intercalate ", " (order.map toString)
+  let suffix := if failure.assertion && !orders.isEmpty then
+    "\n  when the steps taken together happen in the order " ++ String.intercalate "; then " orders
+    else ""
+  text = s!"after {failure.completed} steps: {failure.message}{suffix}"
+
 run_meta do
+  Lean.addDocStringCore ``pathMessage ("Open Reglur.Scenario. For the generated Scenario type, write ordinary Lean helpers with parameters and any result X. Only a tagged scenario must return Unit. quickly (steps : Scenario X) : Scenario X preserves the result. times (count : Nat) (steps : Scenario X) : Scenario Unit discards each result. together (steps : Scenario Unit) : Scenario Unit needs BEq on the model. see observer returns Scenario View; returned returns Scenario Response and announced returns Scenario (List Notice). A stand-alone step takes the Unit result. An unconstrained binding, even let _ ← step, asks for the response. Pin the step to Scenario Unit if gathering it inside a generic helper.\n\n" ++
+    "fail (message : String) : Scenario X stops with that message. expectThat (condition : Prop) [Decidable condition] (otherwise : String := \"what was expected does not hold\") : Scenario Unit fails with otherwise when false. verify (verdict : Option String) : Scenario Unit fails on some message. expectEqual (actual expected : X) : Scenario Unit uses the comparison described above. All these failures and failed expect conditions append completed group orders, but structural errors and unavailable reads do not.\n\n" ++
+    "At the scenario attribute run from the fresh model. Stop at the first failing path. Number positions from one. Search depth first, trying the last remaining position first. Visit each model and remaining positions once per group. When all remaining actions preserve the model, append their positions in original order. Keep the first order for each distinct final model. Run the continuation in that order of discovery. For several groups retain the order for each. Check for divergent scripts only after every path succeeds; count the first path's steps and compare observation modes as well as requests.\n\n" ++
+    "Use these reasons for invalid groups: `together` cannot be used inside `together`; run fixtures separately, outside `together`; inside `together` a step cannot be asked what it handed back: that depends on which step came first; `together` needs at least two steps. If the search exceeds its limit report: the steps taken together can leave more different models on the way than can be looked at: take fewer together, or steps that get in each other's way.\n\n" ++
+    "For an unavailable read report nothing has been done yet, so nothing was handed back or the latest steps were taken together, so no one thing was handed back. For announced replace handed back with announced. For different scripts report: what this scenario does after `together` depends on which step came first, so there is no one list of steps to replay.\n\n" ++
+    "Beacon: race first tries 2, 1, leaving green. Then 1, 2 leaves red. Replacing the last expectation with expect colour = .red fails after 3 steps in order 2, 1. Calling light colour instead would make the script depend on the order.\n\n```lean\n" ++
+    (include_str "../cleanroom/scenarios/Beacon.lean").trimAscii.toString ++ "\n```")
   Lean.addDocStringCore ``scenarioShape ("After declare_actions write @[scenario \"Title\"] on a definition. Preserve the literal exactly, including empty or whitespace-only titles. @[scenario \"\"] is valid. For @[scenario] point at the closing bracket and report that a string literal was expected. An abbreviation for Scenario Unit is valid. Reject a parameter, another result type or an unrelated definition at the attribute: `@[scenario]` goes on a definition of type `Scenario Unit`.\n\n" ++
     "Check the body at declaration time from a fresh model, before declare_rulebook. Keep successful scenarios in declaration order, even when titles repeat or no actions occur. Mill records two, five, zero and one steps respectively. Only the first three steps of the second script skip slow observations.\n\n```lean\n" ++
     (include_str "../cleanroom/scenarios/Mill.lean").trimAscii.toString ++ "\n```")
@@ -350,7 +392,9 @@ structure Group where
   asksForResponse : Bool
   containsSetup : Bool
 
-/-- Gather actions without executing them until the group closes. Inside, see, returned and announced still read the state on entry. An action must discard its own response. For repetition write times 12 (readDigit : Scenario Unit) so Lean does not infer a response that times would later discard. The enclosing quickly mode at entry determines whether the whole group is thorough. -/
+/-- Gather actions without executing them until the group closes. Inside, see, returned and announced still read the state on entry. An action must discard its own response. For repetition write times 12 (readDigit : Scenario Unit) so Lean does not infer a response that times would later discard. The enclosing quickly mode at entry determines whether the whole group is thorough.
+
+During declaration reject a nested group on entry. At each gathered step reject setup before checking whether the caller asks for a response. An expectation may fail while collecting, before the group counts as a step. Only after the body succeeds check for at least two actions and then the search limit. After the group, returned and announced fail until a single step completes. Distinguish this from no action yet. -/
 @[rule "A together block needs at least two actions. Do not nest blocks, ask an action for its result inside the block or include setup."]
 def admissible (group : Group) (allowed : Bool) : Prop :=
   allowed = (group.actions ≥ 2 && !group.nested && !group.asksForResponse && !group.containsSetup)

@@ -176,7 +176,7 @@ elab_rules : command
       elabCommand (← `(
         def $step {givenBack : Type} [Reglur.Scenario.GivesBack $(first.returned) givenBack]
             $binders* : $scenarioType givenBack :=
-          Reglur.Scenario.act ($(mkIdent (`Action ++ short)) $inputs*)))
+          Reglur.Scenario.act ($(mkIdent (`Action ++ short)) $inputs*) $(quote signature.step.isFixture)))
       if let some docs := docs then
         liftCoreM <| addDocStringCore (namespaceName ++ short) docs
 

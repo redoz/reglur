@@ -86,6 +86,7 @@ structure Recording (M A R N : Type) where
   thorough : Bool := true
   setup : A → Bool
   pending : Option (List A) := none
+  orders : List (List Nat) := []
 
 -- Failure on any path invalidates the entire scenario.
 structure Paths (X : Type) where
@@ -113,11 +114,22 @@ class Consume (R X : Type) where
 instance : Consume R Unit := ⟨fun _ => (),some ()⟩
 @[default_instance] instance : Consume R R := ⟨id,none⟩
 
+private def stop (reason : String) : Scenario M A R N X := do
+  throw s!"after {(← get).steps.size} steps: {reason}"
+
+def fail (message : String) : Scenario M A R N X := do
+  let orders := (← get).orders
+  if orders.isEmpty then stop message else
+    let trace := orders.map fun xs => String.intercalate ", " (xs.map toString)
+    stop (message ++ "\n  when the steps taken together happen in the order " ++
+      String.intercalate "; then " trace)
+
 def issue [Consume R X] (action : A) : Scenario M A R N X := do
   let state ← get
   if let some actions := state.pending then
-    if state.setup action then throw "fixture inside together"
-    let some x := Consume.discarded (R := R) (X := X) | throw "response inside together"
+    if state.setup action then return ← stop "run fixtures separately, outside `together`"
+    let some x := Consume.discarded (R := R) (X := X) |
+      return ← stop "inside `together` a step cannot be asked what it handed back: that depends on which step came first"
     set {state with pending := some (action :: actions)}
     return x
   let outcome := state.perform state.model action
@@ -127,59 +139,97 @@ def issue [Consume R X] (action : A) : Scenario M A R N X := do
     steps := state.steps.push ⟨[action],state.thorough⟩ }
   return Consume.take outcome.returned
 
-def together [DecidableEq M] (body : Scenario M A R N Unit) : Scenario M A R N Unit := do
+private def explore [BEq M] (start : Recording M A R N) (actions : List A) :
+    Option (List (M × List Nat)) := Id.run do
+  let mut stack := [(start.model, actions.zipIdx 1, ([] : List Nat))]
+  let mut seen : Array (M × List Nat) := #[]
+  let mut results := #[]
+  while let (model, pending, order) :: tail := stack do
+    stack := tail
+    let positions := pending.map Prod.snd
+    if seen.contains (model, positions) then continue
+    if seen.size == 3000 then return none
+    seen := seen.push (model, positions)
+    let moves := pending.map fun (a,i) => ((start.perform model a).model, i)
+    if moves.all (·.1 == model) then
+      unless results.any (fun pair => pair.1 == model) do
+        results := results.push (model, order.reverse ++ positions)
+    else
+      for (after,i) in moves do
+        stack := (after, pending.filter (·.2 != i), i :: order) :: stack
+  return some results.toList
+
+def together [BEq M] (steps : Scenario M A R N Unit) : Scenario M A R N Unit := do
   let start ← get
-  if start.pending.isSome then throw "nested together"
+  if start.pending.isSome then return ← stop "`together` cannot be used inside `together`"
   set {start with pending := some []}
-  body
+  steps
   let actions := (← get).pending.getD [] |>.reverse
-  if actions.length < 2 then throw "too few actions"
-  let mut frontier := [(start.model, List.range actions.length)]
-  let mut finished := []
-  let mut visited := 1
-  for _ in actions do
-    let mut next := []
-    for (model, remaining) in frontier do
-      let candidates ← remaining.mapM fun i => do
-        let some a := actions[i]? | throw "invalid position"
-        pure ((start.perform model a).model, remaining.erase i)
-      if candidates.all (·.1 == model) then
-        finished := model :: finished
-        continue
-      for candidate in candidates do
-        unless next.contains candidate do
-          visited := visited + 1
-          if visited > 3000 then throw "recording search limit"
-          next := candidate :: next
-    frontier := next
-    if frontier.isEmpty then break
-  let model ← liftM (m := Paths) ⟨.ok (finished ++ frontier.map Prod.fst).eraseDups⟩
-  set {start with model, last := none, steps := start.steps.push ⟨actions,start.thorough⟩}
+  if actions.length < 2 then return ← stop "`together` needs at least two steps"
+  let some alternatives := explore start actions |
+    return ← stop "the steps taken together can leave more different models on the way than can be looked at: take fewer together, or steps that get in each other's way"
+  let (model,order) ← liftM (m := Paths) ⟨.ok alternatives⟩
+  set { start with
+    model, last := none, orders := start.orders ++ [order]
+    steps := start.steps.push ⟨actions,start.thorough⟩ }
 
-def see (o : Observer M X) : Scenario M A R N X := do
-  return o.sees (← get).model
+def see (observer : Observer M X) : Scenario M A R N X := do
+  return observer.sees (← get).model
 
-def latest : Scenario M A R N (R × List N) := do
-  let some pair := (← get).last | throw "no preceding response"
+def latest (what : String) : Scenario M A R N (R × List N) := do
+  let some pair := (← get).last |
+    if (← get).orders.isEmpty then stop s!"nothing has been done yet, so nothing was {what}"
+    else stop s!"the latest steps were taken together, so no one thing was {what}"
   return pair
 
-def returned : Scenario M A R N R := Prod.fst <$> latest
-def announced : Scenario M A R N (List N) := Prod.snd <$> latest
+def returned : Scenario M A R N R := Prod.fst <$> latest "handed back"
+def announced : Scenario M A R N (List N) := Prod.snd <$> latest "announced"
 
-def quickly (s : Scenario M A R N X) : Scenario M A R N X := do
+def quickly (steps : Scenario M A R N X) : Scenario M A R N X := do
   let previous := (← get).thorough
   modify fun state => {state with thorough := false}
-  let result ← s
+  let result ← steps
   modify fun state => {state with thorough := previous}
   return result
 
-def times (count : Nat) (s : Scenario M A R N X) : Scenario M A R N Unit := do
-  for _ in [:count] do discard s
+def times (count : Nat) (steps : Scenario M A R N X) : Scenario M A R N Unit := do
+  for _ in [:count] do discard steps
 
-def requireThat (ok : Bool) : Scenario M A R N Unit := do
-  unless ok do throw s!"expectation failed after {(← get).steps.size} steps"
+def expectThat (condition : Prop) [Decidable condition]
+    (otherwise := "what was expected does not hold") : Scenario M A R N Unit :=
+  if condition then pure () else fail otherwise
 
-macro "expect " condition:term : term => `(requireThat (decide $condition))
+def expectEqual [BEq X] [Repr X] (actual expected : X) : Scenario M A R N Unit :=
+  if actual == expected then pure ()
+  else fail s!"expected {repr expected}\nbut the rules give {repr actual}"
+
+def verify (verdict : Option String) : Scenario M A R N Unit :=
+  verdict.elim (pure ()) fail
+
+class Details (T : Type) where
+  render : T → T → String
+
+instance (priority := low) : Details X := ⟨fun _ _ => ""⟩
+instance [Repr X] : Details X :=
+  ⟨fun x y => s!"\n  expected:       {repr y}\n  the rules give: {repr x}"⟩
+
+def equality [Details X] (whereAt : String) (x y : X) [Decidable (x = y)] :
+    Scenario M A R N Unit :=
+  if x = y then pure () else fail (whereAt ++ Details.render x y)
+
+elab "expect_location% " text:str : term => do
+  let pos := (← getFileMap).toPosition ((← getRef).getPos?.getD 0)
+  let file := (System.FilePath.mk (← getFileName)).fileName.getD ""
+  return toExpr s!"{file}:{pos.line}: expect {text.getString}"
+
+syntax "expect " term : doElem
+macro_rules
+  | `(doElem| expect $p) => do
+    let location ← withRef p `(expect_location% $(quote (p.raw.reprint.getD "").trimAscii.toString))
+    match p with
+    | `($x = $y) => `(doElem| equality $location $x $y)
+    | _ => `(doElem| expectThat $p $location)
+
 end Scenario
 
 structure View (M : Type) where
@@ -355,12 +405,18 @@ def randomScripts (book : Book M A R N) : List (String × Array (Step A)) :=
     let actions := book.generate pick book.start i book.shortest book.longest
     (s!"random {i}",actions.toArray.map fun a => ⟨[a],true⟩)
 
-def record (book : Book M A R N) (body : Scenario M A R N Unit) :
+def recordFrom (body : Scenario M A R N Unit) (start : M)
+    (perform : M → A → Outcome M R N) (setup : A → Bool) :
     Except String (Array (Step A)) := do
-  let paths ← (body.run {model := book.start, perform := book.perform, setup := book.isFixture}).run
+  let paths ← (body.run {model := start, perform, setup}).run
   let (_,state) :: rest := paths | throw "empty scenario search"
-  unless rest.all (·.2.steps == state.steps) do throw "different scripts after together"
+  unless rest.all (·.2.steps == state.steps) do
+    throw s!"after {state.steps.size} steps: what this scenario does after `together` depends on which step came first, so there is no one list of steps to replay"
   return state.steps
+
+def record (book : Book M A R N) (body : Scenario M A R N Unit) :
+    Except String (Array (Step A)) :=
+  recordFrom body book.start book.perform book.isFixture
 
 def check (book : Book M A R N) : IO Unit := do
   for (title, body) in book.scenarios do
@@ -614,12 +670,31 @@ partial def conclusions (targets : List Name) (e : Expr) : List Name :=
       conclusions targets term.appFn!.appArg! ++ conclusions targets term.appArg!
     else term.getAppFn.constName?.toList.filter targets.contains
 
+private def scenarioError {M A R N : Type} [DecidableEq A] (body : Scenario M A R N Unit)
+    (start : M) (perform : M → A → Outcome M R N) (setup : A → Bool) : Option String :=
+  match Book.recordFrom body start perform setup with
+  | .error msg => some msg
+  | .ok _ => none
+
+private unsafe def evaluateScenario (decl : Name) : CoreM (Option String) := MetaM.run' do
+  for d in Sugar.declaredExt.getState (← getEnv) do
+    let call ← try
+      mkAppM ``scenarioError #[mkConst decl, mkConst d.start, mkConst d.perform,
+        mkConst (d.action.getPrefix ++ `isFixture)]
+    catch _ => continue
+    return ← evalExpr (Option String) (← inferType call) call
+  throwError "`@[scenario]` goes on a definition of type `Scenario Unit`"
+
+@[implemented_by evaluateScenario]
+private opaque checkScenario (decl : Name) : CoreM (Option String)
+
 initialize
   for tag in [``action, ``fixture, ``handler, ``observer, ``scenario, ``transition, ``«invariant»,
       ``illustrates, ``rule, ``evidence, ``entity] do
     registerBuiltinAttribute {
       name := Name.mkSimple tag.getString!
       descr := "single-book declaration"
+      applicationTime := if [``scenario, ``illustrates].contains tag then .afterCompilation else .afterTypeChecking
       add := fun decl stx scope => do
         unless scope == .global do throwError "expected global declaration"
         let literal := stx.getArgs.findSome? fun arg =>
@@ -627,6 +702,9 @@ initialize
         let title := literal.getD ""
         let mut targets := []
         let prior := marks.getState (← getEnv)
+        if tag == ``scenario then
+          if let some error ← checkScenario decl then
+            throwError "the rules do not meet the scenario \"{title}\"\n{error}"
         if [``observer, ``scenario, ``entity].contains tag &&
             prior.any (fun m => m.decl == decl && annotationRole m.tag == annotationRole tag) then
           throwError "conflicting {annotationRole tag} annotations for `{decl}`"

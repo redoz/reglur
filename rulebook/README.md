@@ -61,7 +61,7 @@ forms it exercises.
 | `chapter`, `declare_actions`, `declare_rulebook` | [Composition](reglur.html#chapter-ReglurSpec.Composition) and [Writing a rulebook](reglur.html#chapter-ReglurSpec.Authoring): Quay assembly, ownership, diamond imports, sibling chapter conflicts, field conflicts and first errors | Precedence between multiple invalid Lean terms |
 | `action`, `fixture`, `handler`, `observer` | [Tally](reglur.html#chapter-ReglurSpec.Authoring.Worked) and [Writing a rulebook](reglur.html#chapter-ReglurSpec.Authoring): Bakery binders, defaults, handler selection, title validation and observer naming | Diagnostic precedence for multiple simultaneous mistakes |
 | Action blocks | [Behaviour](reglur.html#chapter-ReglurSpec.Behaviour): Press, Pantry and Sorting cover grouped inputs, mismatch endings, scope and error positions | Interleaving other Lean commands and declarations inside a block |
-| `scenario`, `expect`, reads, `times`, `quickly`, `together` | [Recording](reglur.html#chapter-ReglurSpec.Recording) and [Concurrency](reglur.html#chapter-ReglurSpec.Execution.Concurrency): Mill and Board | General helper signatures, overloaded equality and complete concurrent failure diagnostics |
+| `scenario`, `expect`, reads, `times`, `quickly`, `together` | [Recording](reglur.html#chapter-ReglurSpec.Recording) and [Concurrency](reglur.html#chapter-ReglurSpec.Execution.Concurrency): Mill, Board and Beacon cover helper signatures, equality and concurrent failures | Diagnostics for malformed Lean helper bodies |
 | `rule`, `invariant`, `transition`, `rules_for%`, `laws_for%` | [Writing a rulebook](reglur.html#chapter-ReglurSpec.Authoring) and [Composition](reglur.html#chapter-ReglurSpec.Composition): Scale predicate shapes, decision inference, Toll import conflicts and selection errors | Ambiguous unqualified Lean names |
 | `illustrates`, `evidence` | [Evidence](reglur.html#chapter-ReglurSpec.Evidence) and [Composition](reglur.html#chapter-ReglurSpec.Composition): Scale proof conclusions, axiom dependencies, Toll ownership and late annotations | Conflicts between invalid links and unrelated assembly errors |
 | Pickers, handles and own names | [Exploration](reglur.html#chapter-ReglurSpec.Exploration) and [Identity](reglur.html#chapter-ReglurSpec.Execution.Identity): sampling, binding and translation | Empty generator inputs, generated driver lookup APIs and malformed identity values |
@@ -340,6 +340,15 @@ The first reader rejected an empty title and required printable values for
 equality. Reference comparisons showed both restrictions were wrong. The
 published rule now distinguishes a missing literal from an empty one and
 explains when a failed equality includes the two values.
+
+Run `python -B cleanroom/scenarios/compare_helpers.py` after `./run.ps1 -Independent`.
+Beacon checks the two full compilers against the same published source.
+The [first reading](cleanroom/scenarios/helper_reading.py) predicted that
+setup inside a concurrent group fails at declaration. Both compilers originally
+accepted it there. The independent compiler deferred other failures too.
+The reference also let a custom `BEq` change an `expect x = y` verdict when
+`Repr` was available. Beacon distinguishes that proposition from `x == y`
+and checks which order explains a failure after several groups.
 
 ### Can another compiler build this rulebook?
 

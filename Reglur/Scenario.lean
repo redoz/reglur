@@ -132,12 +132,14 @@ instance {Returned : Type} : GivesBack Returned Returned := ⟨id, none⟩
 
 /-- Carry out one action, and give back what it handed back. Inside
 `together` the action is only noted, to be carried out with the others. -/
-def act {α : Type} [GivesBack Returned α] (action : Action) :
+def act {α : Type} [GivesBack Returned α] (action : Action) (isFixture := false) :
     Scenario Model Action Returned Announced α :=
   fun perform progress =>
     match progress.gathering with
     | some gathered =>
-      match @GivesBack.unasked Returned α _ with
+      if isFixture then
+        .error ⟨progress.steps.size, "run fixtures separately, outside `together`"⟩
+      else match @GivesBack.unasked Returned α _ with
       | some nothing => .ok [(nothing, { progress with gathering := some (gathered.push action) })]
       | none =>
         .error { afterSteps := progress.steps.size,
@@ -276,9 +278,10 @@ def check (what : String) (holds : Bool) : Option String :=
 
 /-- The answer to an expectation that two values are the same. When they are
 not, it shows both. -/
-def checkEqual {α : Type} [BEq α] [Repr α] (what : String) (actual expected : α) :
+def checkEqual {α : Type} [Repr α] (what : String) (actual expected : α)
+    [Decidable (actual = expected)] :
     Option String :=
-  if actual == expected then none
+  if actual = expected then none
   else some s!"{what}\n  expected:       {repr expected}\n  the rules give: {repr actual}"
 
 /-- Do something without consulting the slow observers. For long setups. -/

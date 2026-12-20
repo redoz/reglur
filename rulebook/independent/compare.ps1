@@ -11,7 +11,7 @@ try {
     if ($LASTEXITCODE) { throw "Build the rulebook first: $vectors" }
     @($vectors)[-1] | Set-Content "$target/vectors.json" -Encoding utf8NoBOM
     $env:LEAN_PATH = $target
-    & $lean Second.lean -o "$target/Second.olean"
+    & $lean "$PSScriptRoot/Second.lean" -o "$target/Second.olean"
     if ($LASTEXITCODE) { throw 'Second compiler failed' }
     $stock = Get-Content Stock.lean -Raw
     $journal = Get-Content Journal.lean -Raw
