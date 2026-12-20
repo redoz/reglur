@@ -107,7 +107,13 @@ chapter "Reading checked statements" where
 
 /-- In HTML, a collapsed rule or law shows its number, title and any law label. Expand it to read the notes, samples, generated requirements and evidence. Use “View Lean statement” inside the expanded item to reveal the checked statement, even when there is no generated reading.
 
-Show parameter types in Lean functions, including functions inside an expanded definition. For example, write `fun (request : Request) (effect : Effect) => …`. Use the types from the checked expression. Locate references in the text with the annotations in place. -/
+Show parameter types in Lean functions, including functions inside an expanded definition. Use the types from the checked expression. Locate references in the text with the annotations in place.
+
+This example shows the types of both the request and its effect.
+
+```lean
+fun (request : Request) (effect : Effect) => …
+``` -/
 @[rule "The Lean view must show the type of each function parameter."]
 def parameterTypes (checked : List String) (shown : List String) : Prop :=
   shown = checked
