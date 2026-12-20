@@ -34,6 +34,12 @@ def Participants.notifications (people : Participants Action Announced)
     (notices : List Announced) : List Notification :=
   notices.map people.notification
 
+/-- Possible next requests, not their consequences. History is oldest first. -/
+structure Process (Model Action : Type) where
+  title : String
+  limit : Nat
+  choices : Model → List Action → List (String × Action)
+
 /-- A rulebook describes how a system should behave, apart from the code that
 implements it. The real system is the system under test, or SUT. The author supplies four types:
 
@@ -80,6 +86,7 @@ structure Rulebook (Model Action Returned Announced : Type) where
   /-- Reader-facing metadata captured while the Lean environment is available. -/
   catalog : String := "[]"
   participants : Option (Participants Action Announced) := none
+  processes : List (Process Model Action) := []
 
 variable {Model Action Returned Announced : Type}
 

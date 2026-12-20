@@ -108,6 +108,20 @@ def Rulebook.holdScript (book : Rulebook Model Action Returned Announced) (drive
     before := after
   return (count, none)
 
+/-- Indices of the checks that apply, in declaration order. -/
+def Rulebook.checkModelStep (book : Rulebook Model Action Returned Announced)
+    (context action : String) (seen : Seen) : Except String (List Nat) := do
+  let mut applied := []
+  for law in book.laws, i in [0:book.laws.length] do
+    match law.check seen with
+    | .ok (some false) =>
+      throw s!"{context} ({action}): the rules break the law \"{law.title}\""
+    | .error problem =>
+      throw s!"{context}: the law \"{law.title}\" could not read the step: {problem}"
+    | .ok (some true) => applied := i :: applied
+    | .ok none => pure ()
+  return applied.reverse
+
 /-- Hold the rules themselves to the laws: every script, with what the rules
 give at each step in place of what a SUT shows. A law the rules break is
 either a mistake in the rules or a law that says too much. Returns one line
@@ -137,13 +151,8 @@ def Rulebook.rulesBreakLaws (book : Rulebook Model Action Returned Announced) : 
           returned := if let #[single] := responses then single else Json.arr responses,
           announced := Json.arr announced.toArray,
           before := before, after := after }
-      for ⟨title, law, _⟩ in book.laws do
-        match law seen with
-        | .ok (some false) =>
-          return some s!"\"{script.name}\", step {count} ({book.describeStep step}): the rules break the law \"{title}\""
-        | .error problem =>
-          return some s!"\"{script.name}\", step {count}: the law \"{title}\" could not read the step: {problem}"
-        | .ok _ => pure ()
+      if let .error problem := book.checkModelStep s!"\"{script.name}\", step {count}" (book.describeStep step) seen then
+        return some problem
       before := after
     return none
 

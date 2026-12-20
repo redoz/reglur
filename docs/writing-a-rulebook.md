@@ -187,6 +187,42 @@ Check `participants.notifications (← announced)` in a scenario to verify
 the recipients and messages. The runner compares the original announcements
 when the driver reports them. An unknown announcement list cannot confirm delivery.
 
+### What could happen?
+
+Open [Business processes](../examples/appointments/appointments.html#processes)
+and choose **Jane requests 09:00 tomorrow**. Follow **59 minutes pass**, then
+**One more minute passes**. Jane receives a reminder. She can still cancel.
+Try the same sequence with today's appointment to see why the response differs.
+
+After `declare_actions`, define the choices for a process. For example:
+
+```lean
+def cancellation : Reglur.Process Model Action where
+  title := "Who can cancel?"
+  limit := 2
+  choices model history :=
+    match history, model.bookings with
+    | [], _ => [("Jane requests 09:00 today", .book "Jane" (halfHourAt 9 0))]
+    | _, [b] => [("Jane asks to cancel", .cancel "Jane" b.number),
+                 ("Omar asks to cancel", .cancel "Omar" b.number)]
+    | _, _ => []
+```
+
+Set `processes := [cancellation]` alongside `participants` in `declare_rulebook`.
+Each pair supplies a reader-facing label and a typed action. Use the model
+to refer to values such as the booking number. Let the existing handlers
+decide the responses and announcements. Reglur checks every displayed branch
+against the selected laws when publishing either edition.
+
+Each path starts fresh. Returning `[]` ends a path. You can offer the same
+action at a later step. The limit bounds the number of steps on each path;
+keep the menu small because every choice can lead to more choices.
+
+**No example** means no written scenario starts with those exact actions and
+inputs in that order. Select an example to highlight its longest matching
+prefix. A simultaneous group ends the match. The diagram does not generate
+driver runs or claim to cover inputs outside the declared choices.
+
 ## The author's side, in Lean
 
 ### 1. The model

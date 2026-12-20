@@ -311,6 +311,32 @@ pre [data-tip]:is(:hover,:focus-visible){background:#d6e8df}
 .interaction-note{text-align:center;margin:0 0 12px}
 .journal .route{display:block;margin:4px 0}
 .journal .delivery{color:var(--blue);font-weight:400}
+.process{container-type:inline-size}
+.process h3{margin-top:1.2em}
+.process-tools{display:flex;align-items:center;gap:12px;flex-wrap:wrap;font-size:13px;margin:12px 0;color:var(--soft)}
+.process-tools select{max-width:100%;font:inherit;background:var(--paper);color:var(--ink);border:1px solid var(--line);border-radius:4px;padding:6px;min-width:0;flex:1}
+.process-map{display:grid;grid-template-columns: minmax(205px,31%) minmax(0,1fr);gap:18px;align-items:start}
+.fork{border-block:1px solid var(--line);max-height:70vh;overflow:auto;padding-right:4px}
+.fork button{width:100%;text-align:left;display:block;font-size:13px;padding:8px;color:var(--ink);border-radius:4px}
+.fork small{display:block;color:var(--soft);font-size:12px}
+.fork .outcome{color:var(--teal);font-size:12px}
+.fork .printed{display:none}
+.fork button:hover,.fork .on-path{background:var(--pale)}
+.fork [aria-current]{box-shadow:inset 3px 0 var(--teal);font-weight:600}
+.fork .gap small{color:var(--blue);font-weight:600}
+.fork .children{border-left:1px solid var(--line);padding-left:6px;margin-left:9px}
+.process-diagram{min-width:0;overflow:auto}
+.process-diagram .business{min-width:calc(var(--lanes) * 125px);font-size:14px}
+.process-diagram .flow-note{margin-inline:0}
+.process-diagram .flow-note>summary{font-size:12px}
+.process-diagram .flow-note a{display:block;padding:3px 0}
+.process-diagram .view{font-size:13px;padding:8px}
+.process-diagram pre{white-space:pre-wrap}
+.process-status{font-size:13px;color:var(--soft);text-align:center;margin:10px 0}
+@container (max-width:640px){
+ .process-map{grid-template-columns:minmax(0,1fr)}
+ .fork{max-height:32vh}
+}
 .journal table{width:100%;border-collapse:collapse;text-align:left;font-size:inherit;line-height:1.45}
 .journal th,.step td{padding:10px;vertical-align:middle}
 .journal th{color:var(--soft);vertical-align:bottom;border-bottom:1px solid var(--line)}
@@ -395,7 +421,11 @@ article{container-type:inline-size}
  [data-theme=dark] pre [data-tip]:is(:hover,:focus-visible){background:#354a45}
 }
 @media print{
- .sequence,.example-mode{display:none}
+  .sequence,.example-mode{display:none}
+  .process-map{display:block}.process-diagram,.process-tools select{display:none}
+  .fork{max-height:none;overflow:visible}.fork button{break-inside:avoid}
+  .fork .on-path{background:none}.fork [aria-current]{box-shadow:none}
+  .fork .printed{display:block}
  .journal{overflow:visible}.journal table,.step button{font-size:9pt}.journal .track,.step td:first-child,.response{min-width:0}
   .journal .expanded[hidden]{display:table-row}.step button:before{display:none}
  aside,summary:after,#lean-tip{display:none}main{padding:0}body{display:block;font-size:11pt;background:white}
@@ -1218,6 +1248,97 @@ article.addEventListener('click',event=>{
   const row = event.target.closest('.step[data-expand]');
   if (row) expandRow(row,row.nextElementSibling.hidden);
 });
+function processMap(process,index) {
+  const root = document.getElementById(`process-${index}`);
+  const nodes = [];
+  function tree(choices,ancestors) {
+    return choices.map(branch=>{
+      const id = nodes.length;
+      const path = [...ancestors,id];
+      nodes.push({branch,path});
+      const examples = branch.examples.map(n=>'E'+number(n)).join(', ');
+      const notices = branch.interaction.notifications.map(n=>`${participantName(n.recipient)}: ${escapeText(n.message)}`);
+      return `<button data-branch="${id}" class="${examples?'':'gap'}">${escapeText(branch.label)}
+        <span class="outcome"> → ${processResponse(branch,process.responseCases)}</span>
+        <span class="printed">${notices.join('<br>')}</span>
+        <small>${examples || 'No example'}</small></button>`+
+        (branch.choices.length?`<div class="children">${tree(branch.choices,path)}</div>`:'');
+    }).join('');
+  }
+  const outline = tree(process.choices,[]);
+  const illustrated = book.examples.flatMap((ex,i)=>nodes.some(n=>n.branch.examples.includes(i+1))?
+    [`<option value="${i+1}">E${number(i+1)} · ${escapeText(ex.title)}</option>`]:[]);
+  root.innerHTML = `<h3>${escapeText(process.title)}</h3>
+    <div class="process-tools"><span>${nodes.filter(n=>!n.branch.examples.length).length} of ${nodes.length} branches without an example</span>
+    ${illustrated.length?`<select aria-label="Highlight an example"><option value="">Explore freely</option>${illustrated.join('')}</select>`:''}</div>
+    <div class="process-map"><div class="fork">${outline}</div>
+    <div class="process-diagram" aria-live="polite"></div></div>`;
+  const buttons = [...root.querySelectorAll('[data-branch]')];
+  const select = root.querySelector('select');
+  const diagram = root.querySelector('.process-diagram');
+  function show(id) {
+    const {path,branch} = nodes[id];
+    buttons.forEach((b,i)=>{
+      b.classList.toggle('on-path',path.includes(i));
+      if (id===i) b.setAttribute('aria-current','step'); else b.removeAttribute('aria-current');
+    });
+    const steps = path.map(i=>{
+      const b = nodes[i].branch;
+      const checks = b.checks.map(j=>{
+        const rule = requirements.get(book.checkSources[j]);
+        const code = rule?.code ?? 'C'+number(j+1);
+        return `<a href="#${code}">${code} · ${noteText(rule?.title ?? book.checks[j])}</a>`;
+      }).join('');
+      const refs = b.examples.map(n=>`<a href="#E${number(n)}">E${number(n)} · ${escapeText(book.examples[n-1].title)}</a>`).join('');
+      const details = `<div class="view">${refs || 'No written example follows this path.'}${checks}
+        <details class="formal"><summary>Request and expected response</summary>
+        <pre>${highlightJson(b.action)}</pre><pre>${highlightJson(b.response)}</pre></details></div>`;
+      return {interaction:b.interaction,action:escapeText(b.label),response:processResponse(b,process.responseCases),
+        summary:[`Details · ${b.checks.length} checks`],details};
+    });
+    const example = select?.value && book.examples[+select.value-1];
+    const end = example && example.steps.length>path.length ?
+      `The first ${path.length} of ${example.steps.length} steps match. <a href="#E${number(+select.value)}">Read the full example</a>` :
+      path.length===process.limit ? `Step limit reached (${process.limit})` :
+      branch.choices.length?'Choose an indented alternative to continue.':'No further choices in this process.';
+    diagram.innerHTML = sequenceDiagram(steps)+`<div class="process-status">${end}</div>`;
+  }
+  root.querySelector('.fork').addEventListener('click',event=>{
+    const b = event.target.closest('button');
+    if (!b) return;
+    if (select) select.value='';
+    show(+b.dataset.branch);
+  });
+  if (select) select.onchange=()=>{
+    const id = select.value ? nodes.findLastIndex(n=>n.branch.examples.includes(+select.value)) : 0;
+    show(id);
+    buttons[id].scrollIntoView({block:'nearest'});
+  };
+  show(0);
+}
+function processResponse(b,cases) {
+  const r = b.response;
+  if (r && typeof r==='object' && !Array.isArray(r) && Object.keys(r).length===1) {
+    const [tag,fields] = Object.entries(r)[0];
+    const variant = cases.find(c=>c.name===tag);
+    if (variant && fields && typeof fields==='object') {
+      const extra = variant.fields.map(({name,type})=>{
+        const v = fields[name];
+        if (Array.isArray(v)) return `${label(name)}: ${value(v.length)}`;
+        if (type.handle) return `${label(name)}: ${value(v.$handle.index)}`;
+        return value(v,type==='string');
+      });
+      return value(tag)+(extra.length?' · '+extra.join(', '):'');
+    }
+  }
+  return value(r,b.stringResponse);
+}
+if (book.processes.length) {
+  section('processes','Business processes',
+    'Choose any branch to see the sequence it requires. Indented choices follow their parent. These are selected possibilities, not every possible input.',
+    book.processes.map((_,i)=>`<div class="process" id="process-${i}"></div>`).join(''));
+  book.processes.forEach(processMap);
+}
 if (book.examples.length) section('examples','Examples',
   'Each example starts fresh. Follow the arrows from top to bottom or switch to the table. Expand a step to inspect the details.',
   `<div class="box">${examples}</div>`);

@@ -63,6 +63,45 @@ private def report := { Fixtures.rulebook with name := unsafeTitle }.report
   html.contains "\\u003c/script>" && html.contains "setup: an account with 100"
 #guard !{ Fixtures.rulebook with scenarios := [("mixed", Fixtures.concurrentSetup)] }.report.isOk
 
+private def spend : Fixtures.Scenario Unit := do
+  let _ ← Fixtures.withdraw 60
+  let _ ← Fixtures.withdraw 60
+  pure ()
+
+private def spending : Reglur.Process Fixtures.Model Fixtures.Action where
+  title := "Spend twice"
+  limit := 2
+  choices _ _ := [("Withdraw 60", .withdraw 60), ("Withdraw 40", .withdraw 40)]
+
+private def wallet := { Fixtures.rulebook with
+  start := Fixtures.Model.mk 100
+  participants := some { system := "Bank", requester := fun _ => some { role := "Customer" },
+                         notification := fun notice => nomatch notice }
+  processes := [spending]
+  scenarios := [("Spend twice", spend)] }
+
+-- Each sibling gets the same opening balance. An identical second request
+-- made after a different first request does not illustrate the same branch.
+#guard Id.run do
+  let .ok data := wallet.reportData | return false
+  let children := fun (x : Json) => x.getObjValAs? (List Json) "choices"
+  let .ok [process] := data.getObjValAs? (List Json) "processes" | return false
+  let .ok [sixty, forty] := children process | return false
+  let .ok [refused, _] := children sixty | return false
+  let .ok [paid, _] := children forty | return false
+  return refused.getObjValD "response" == .str "insufficientFunds" &&
+    paid.getObjValD "response" == .str "paid" &&
+    refused.getObjValD "examples" == toJson [1] && paid.getObjValD "examples" == .arr #[] &&
+    paid.getObjValD "choices" == .arr #[] && wallet.scripts.length == 1
+
+#guard !{ wallet with participants := none }.reportData.isOk
+#guard !{ wallet with processes := [{ spending with choices := fun _ _ => [("Setup", .givenAccount 10)] }] }.reportData.isOk
+#guard !{ wallet with processes := [{ spending with choices := fun _ _ =>
+  [("Once", .withdraw 10), ("Again", .withdraw 10)] }] }.reportData.isOk
+-- The law fails only on an unillustrated path. It must still block publication.
+#guard !{ wallet with laws := [Reglur.Law.ofCheck "No forties" fun seen =>
+  .ok (some (seen.action != some (toJson (Fixtures.Action.withdraw 40))))] }.reportData.isOk
+
 -- A title cannot end the data literal or introduce a second Typst command.
 private def printBook := { Fixtures.rulebook with name := "\")\n#panic(\"oops\")\\#[] €" }
 #guard printBook.typstReport.toOption.any fun source => Id.run do

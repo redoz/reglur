@@ -74,14 +74,14 @@ def stateLaw (title : String) (holds : Seen → Bool) : Reglur.Law :=
   Reglur.Law.ofCheck title fun seen => do return some (holds (← Seen.read seen.after))
 
 /-- A law about one step. It has nothing to say about steps taken together. -/
-def stepLaw (title : String) (holds : Step → Bool) : Reglur.Law :=
+def stepLaw (title : String) (holds : Step → Option Bool) : Reglur.Law :=
   (Reglur.Law.ofCheck title fun seen => do
     let some action := seen.action | return none
     let announced ← if seen.announced.isNull then pure [] else fromJson? seen.announced
     let step : Step :=
       { action := ← fromJson? action, returned := ← fromJson? seen.returned,
         announced := announced, before := ← Seen.read seen.before, after := ← Seen.read seen.after }
-    return some (holds step))
+    return holds step)
 
 /-- Whether every pair in a list, earlier and later, is as it should be. -/
 def allPairs {α : Type} (holds : α → α → Bool) : List α → Bool
@@ -112,12 +112,12 @@ def alwaysLaws : List Reglur.Law := [
   stepLaw "always: a refusal changes nothing and announces nothing" fun step =>
     match step.returned with
     | .refused _ => step.after == step.before && step.announced.isEmpty
-    | _ => true,
+    | _ => none,
 
   stepLaw "always: searching changes nothing and announces nothing" fun step =>
     match step.action with
     | .search .. => step.after == step.before && step.announced.isEmpty
-    | _ => true,
+    | _ => none,
 
   stepLaw "always: the clock moves only by waiting, and by as much as was waited" fun step =>
     match step.action with
@@ -145,7 +145,7 @@ def alwaysLaws : List Reglur.Law := [
             slot.day == day && slot.length == length && notBefore ≤ slot.start
               && slot.start % quarter == 0 && opens ≤ slot.start && slot.finish ≤ closes
               && step.before.now ≤ slot.begins && step.before.free slot
-    | _, _ => true,
+    | _, _ => none,
 
   stepLaw "always: a notice is about a booking that is there, and goes to its customer" fun step =>
     step.announced.all fun notice =>
@@ -178,7 +178,7 @@ def exactlyLaws : List Reglur.Law := [
     | .search day length notBefore =>
       if !validLength length then step.returned == .refused .invalidLength
       else step.returned == .offered ((step.before.openings day length notBefore).take offers)
-    | _ => true,
+    | _ => none,
 
   stepLaw "exactly: a slot is booked when nothing is wrong with it, and refused for the first thing that is" fun step =>
     match step.action with
@@ -189,7 +189,7 @@ def exactlyLaws : List Reglur.Law := [
         step.announced == [.confirmationSent number customer]
           && step.after.bookings.length == step.before.bookings.length + 1
       | none, _ => false
-    | _ => true,
+    | _ => none,
 
   stepLaw "exactly: a booking is cancelled by its customer before it starts, and refused otherwise" fun step =>
     match step.action with
@@ -203,7 +203,7 @@ def exactlyLaws : List Reglur.Law := [
           step.returned == .cancelled
             && step.announced == [.cancellationSent number customer]
             && step.after.bookings == step.before.bookings.filter (·.number != number)
-    | _ => true,
+    | _ => none,
 
   stepLaw "exactly: waiting sends the reminders that fall due, earliest appointment first" fun step =>
     match step.action with
@@ -213,7 +213,7 @@ def exactlyLaws : List Reglur.Law := [
           && booking.slot.begins ≤ step.before.now + minutes + reminderNotice
       step.returned == .waited
         && step.announced == due.map fun booking => .reminderSent booking.number booking.customer
-    | _ => true,
+    | _ => none,
 
   stateLaw "exactly: the front desk shows today's earliest quarter hour that can still be booked" fun seen =>
     seen.frontDesk.nextOpening
