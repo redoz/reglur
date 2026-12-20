@@ -47,6 +47,10 @@ internal sealed class Emitter(Vocabulary vocabulary, string @namespace)
 
         foreach (var type in vocabulary.Types)
         {
+            if (type.Key == "Driver")
+            {
+                throw new VocabularyException("the type name \"Driver\" is reserved for the generated driver");
+            }
             Line(0, "");
             switch (type.Value)
             {
@@ -54,6 +58,7 @@ internal sealed class Emitter(Vocabulary vocabulary, string @namespace)
                     Line(0, $"internal sealed record {type.Key}({Parameters(record.Fields, pascal: true)});");
                     break;
                 case ChoiceDef { IsPlain: true } choice:
+                    CheckDistinct(type.Key, choice.Cases.Select(one => Pascal(one.Name)));
                     Line(0, $"internal enum {type.Key}");
                     Line(0, "{");
                     foreach (var one in choice.Cases)
@@ -64,6 +69,7 @@ internal sealed class Emitter(Vocabulary vocabulary, string @namespace)
                     Line(0, "}");
                     break;
                 case ChoiceDef choice:
+                    CheckDistinct(type.Key, choice.Cases.Select(one => CaseName(type.Key, one)));
                     Line(0, $"/// <summary>Exactly one of its cases. A <c>switch</c> over them needs no default.</summary>");
                     Line(0, $"internal closed record {type.Key}");
                     Line(0, "{");
@@ -284,7 +290,7 @@ internal sealed class Emitter(Vocabulary vocabulary, string @namespace)
         {
             var arguments = string.Join(", ", action.Fields.Select(input =>
                 Read(input.Type, $"{Wire}.Field(inputs, {Quote(input.Name)})", 0)));
-            Line(3, $"{Quote(action.Name)} => {Pascal(action.Name)}({arguments}),");
+            Line(3, $"{CasePattern(action, "action")} => {Pascal(action.Name)}({arguments}),");
         }
 
         Line(3, "_ => throw new global::Reglur.Driver.DriverException($\"This driver's vocabulary has no action '{name}'.\"),");
@@ -420,7 +426,7 @@ internal sealed class Emitter(Vocabulary vocabulary, string @namespace)
                         Line(2, "{");
                         foreach (var one in choice.Cases)
                         {
-                            Line(3, $"{Quote(one.Name)} => new {Qualified(name)}.{CaseName(name, one)}({Arguments(one.Fields, "fields")}),");
+                            Line(3, $"{CasePattern(one, "node")} => new {Qualified(name)}.{CaseName(name, one)}({Arguments(one.Fields, "fields")}),");
                         }
 
                         Line(3, $"_ => throw new global::Reglur.Driver.DriverException($\"'{{name}}' is not a {name}.\"),");
@@ -517,8 +523,28 @@ internal sealed class Emitter(Vocabulary vocabulary, string @namespace)
 
     private string Qualified(string name) => $"global::{@namespace}.{name}";
 
-    private string Parameters(IReadOnlyList<Field> fields, bool pascal) =>
-        string.Join(", ", fields.Select(field => $"{Type(field.Type)} {(pascal ? Pascal(field.Name) : Parameter(field.Name))}"));
+    // Wire.Case returns null fields for both "tag" and {"tag":null}. Only the string is fieldless.
+    private static string CasePattern(Case one, string node) =>
+        one.Fields.Count == 0 ? $"{Quote(one.Name)} when {node} is {Nodes}.JsonValue" : Quote(one.Name);
+
+    private static void CheckDistinct(string owner, IEnumerable<string> names)
+    {
+        var seen = new HashSet<string>();
+        foreach (var name in names)
+        {
+            if (!seen.Add(name))
+            {
+                throw new VocabularyException($"two members of {owner} generate the same name \"{name}\"");
+            }
+        }
+    }
+
+    private string Parameters(IReadOnlyList<Field> fields, bool pascal)
+    {
+        var names = fields.Select(field => pascal ? Pascal(field.Name) : Parameter(field.Name)).ToArray();
+        CheckDistinct("the parameter list", names);
+        return string.Join(", ", fields.Select((field, i) => $"{Type(field.Type)} {names[i]}"));
+    }
 
     /// <summary>A case's own name, moved aside if it would be the name of the type it is inside.</summary>
     private static string CaseName(string type, Case one) =>
@@ -532,7 +558,7 @@ internal sealed class Emitter(Vocabulary vocabulary, string @namespace)
             if (word.Length == 0) continue;
             member.Append(char.ToUpperInvariant(word[0])).Append(word, 1, word.Length - 1);
         }
-        if (member.Length == 0 || char.IsDigit(member[0]))
+        if (member.Length == 0 || char.IsDigit(member[0]) || name.EndsWith("?", System.StringComparison.Ordinal))
         {
             throw new VocabularyException($"\"{name}\" does not give a valid C# member name");
         }

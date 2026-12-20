@@ -65,6 +65,53 @@ def interfaceShape (file : Json) : Prop :=
 inductive Target where
   | csharp | rust
 
+inductive Construction where
+  | positionalRecord | enumeration | closedRecord
+  | namedStruct | variants
+deriving DecidableEq
+
+structure DataType where
+  target : Target
+  caseSizes : Option (List Nat)
+
+@[rule "A C# choice needs a closed record if any case has fields. Rust uses an enum for every choice."]
+def construction (input : DataType) (shape : Construction) : Prop :=
+  shape = match input.target, input.caseSizes with
+    | .csharp, none => .positionalRecord
+    | .csharp, some sizes => if sizes.all (· == 0) then .enumeration else .closedRecord
+    | .rust, none => .namedStruct
+    | .rust, some _ => .variants
+
+structure SelectedCase where
+  tag : String
+  parts : List (String × Json)
+
+@[rule "Use a string for a fieldless case. Otherwise put its named fields under exactly one original case name."]
+def choiceEncoding (selected : SelectedCase) (encoded : Json) : Prop :=
+  (encoded == if selected.parts.isEmpty then Json.str selected.tag
+    else Json.mkObj [(selected.tag, Json.mkObj selected.parts)]) = true
+
+/-- Reject an unknown type reference at any nesting depth or a definition with more than one shape. Driver is reserved for the generated class or trait. Reject anonymous fields and trailing question marks. Within a record or a case require distinct generated fields. Within a choice require distinct generated cases, including after any suffix is added. Do not silently drop, merge or number them. -/
+@[rule "Keep every field or case distinguishable after conversion to the target language"]
+def distinctMembers (generated : List String) (accepted : Bool) : Prop :=
+  accepted = decide generated.Nodup
+
+run_meta do
+  addDocStringCore ``construction ("Take the type name from the types table. A record has a record entry, not a list of case sizes. For a choice count the fields of each case in order. Preserve field and case order. At declare_actions Lean derives Repr, DecidableEq and Inhabited for Action. At least one action must supply a constructor Lean can inhabit. Freight derives Inhabited for its input types.\n\n" ++
+    "C# 15: emit an internal sealed positional record. For a choice use an internal enum if every case is fieldless. Otherwise emit an internal closed record with an internal sealed nested record for each case, even fieldless ones. Use PascalCase for properties and cases. If a nested record would have its enclosing type's name, append Case. Construct a fieldless nested record with new and empty parentheses.\n\n" ++
+    "Freight: Ticket.ticket becomes Ticket.TicketCase. The wire tag remains ticket. Priority.next_day becomes Priority.NextDay.\n\n```lean\n" ++
+    (include_str "../cleanroom/drivers/Freight.lean").trimAscii.toString ++
+    "\n```\n\nC# construction and exhaustive matching:\n\n```csharp\n" ++
+    (include_str "../cleanroom/drivers/Freight.cs").trimAscii.toString ++
+    "\n```\n\nRust construction and exhaustive matching:\n\n```rust\n" ++
+    (include_str "../cleanroom/drivers/Freight.rs").trimAscii.toString ++ "\n```")
+  addDocStringCore ``choiceEncoding ("A record is an object. Read by original field name, not position. Write every field. Option.none is null, never a missing key. Read lists in order. Reject missing fields, wrong types, unknown or differently cased tags and multiple tags. Reject an object for a fieldless case, even with an empty or null payload. Actions use the same encoding. Apply these rules recursively to requests, responses, notices and views.\n\n" ++
+    "Rust: emit a public struct with public snake_case fields or a public enum with PascalCase variants. Use unit variants for empty cases and named fields otherwise, even for one field. Escape keywords such as type with r#. Append an underscore to self, Self, super or crate when raw identifiers cannot be used. Derive Debug, Clone, PartialEq and Eq. Add Copy only when every field of every case permits it. Numbers and booleans permit it, options follow their item and named types follow their fields. Text, handles, lists and recursive cycles prevent Copy.\n\n" ++
+    "Studio: the Swatch record contains a list of Ink choices. Ink is Copy but Swatch is not. The field type is Type in C# and r#type in Rust.\n\n```lean\n" ++
+    (include_str "../cleanroom/drivers/Studio.lean").trimAscii.toString ++
+    "\n```\n\nC#:\n\n```csharp\n" ++ (include_str "../cleanroom/drivers/Studio.cs").trimAscii.toString ++
+    "\n```\n\nRust:\n\n```rust\n" ++ (include_str "../cleanroom/drivers/Studio.rs").trimAscii.toString ++ "\n```")
+
 structure Member where
   target : Target
   name : String

@@ -54,7 +54,7 @@ forms it exercises.
 | Surface | Published evidence | Remaining gaps |
 |---|---|---|
 | Driver methods | [Generating a driver](reglur.html#chapter-ReglurSpec.Protocol.Vocabulary): types, signatures, spelling, collisions and wire keys for Parcel and Archive | Unicode case conversion, keyword lists, invalid target identifiers and collisions with runtime helpers |
-| Generated data types | Same chapter: records, choices, handles, optional values and references | Concrete constructor and case APIs; reserved words, duplicate target names, recursive types, nested options and integer range failures |
+| Generated data types | Same chapter: Freight and Studio constructors, choice matching, field names, `Copy`, JSON and invalid declarations | Recursive layout, nested options, complete reserved-word handling and numeric limits for each target |
 | C# integration | [Protocol](reglur.html#chapter-ReglurSpec.Protocol): requests, budgets and concurrent groups | Project inputs, namespace selection, generated base members, driver factory, notice collection, cancellation and generator diagnostics |
 | Rust integration | [Generating a driver](reglur.html#chapter-ReglurSpec.Protocol.Vocabulary): trait, native collections and concurrency limit | Macro invocation and file resolution, module exports, ownership, error types, host entry point and diagnostics |
 | Domain attributes and `domain_valid%`, `domain_step%`, `domain_laws%` | [Validation](reglur.html#chapter-ReglurSpec.Validation): cardinalities, snapshots, histories, derived checks | Full declaration grammar and error locations for each rejected annotation |
@@ -65,6 +65,21 @@ forms it exercises.
 | `rule`, `invariant`, `transition`, `rules_for%`, `laws_for%` | [Behaviour](reglur.html#chapter-ReglurSpec.Behaviour) and [Decisions](reglur.html#chapter-ReglurSpec.Decisions): selection, composition and resolution | Full binder restrictions, inference failures and undecidable bodies |
 | `illustrates`, `evidence` | [Evidence](reglur.html#chapter-ReglurSpec.Evidence): declaration identity and proof discovery | Unsupported theorem shapes and precise errors for invalid links |
 | Pickers, handles and own names | [Exploration](reglur.html#chapter-ReglurSpec.Exploration) and [Identity](reglur.html#chapter-ReglurSpec.Execution.Identity): sampling, binding and translation | Empty generator inputs, generated driver lookup APIs and malformed identity values |
+
+### Can another generator supply the same data types?
+
+Run `python -B cleanroom/drivers/compare_types.py` after `./run.ps1` with
+.NET 11 and Rust installed. The [type generator](cleanroom/drivers/declarations.py)
+reads vocabulary JSON only. The comparison extracts Freight and Studio
+from the HTML and compiles the published C# and Rust consumers against
+both sets of declarations. It then sends Lean's serialized samples to the
+reference drivers and compares responses and notices. Only the reference
+drivers supply wire codecs in this exercise.
+
+The first attempt missed C# closed records and the `Case` suffix, and Rust's
+conditional `Copy`. The comparison also found that the C# driver accepted
+`{"pending":{}}` for the fieldless case `"pending"`. Both drivers now
+require the string.
 
 ### Where do names change?
 

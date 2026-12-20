@@ -688,12 +688,14 @@ function clause(c) {
   return heading + lines + table;
 }
 function claim(x) {
-  const blocks = (x.description || '').split(/\n\n```(lean|json)\n([\s\S]*?)\n```(?=\n|$)/);
+  const blocks = (x.description || '').split(/\n\n```(lean|json|csharp|rust)\n([\s\S]*?)\n```(?=\n|$)/);
   const note = blocks[0];
   let codeSample = '';
   for (let i=1; i<blocks.length; i+=3) {
     const text = blocks[i+1];
-    codeSample += `<pre>${blocks[i]==='lean' ? highlightLean(text,[],[]) : highlightJsonText(text)}</pre>`;
+    const code = blocks[i]==='lean' ? highlightLean(text,[],[]) :
+      blocks[i]==='json' ? highlightJsonText(text) : escapeText(text);
+    codeSample += `<pre>${code}</pre>`;
     const caption = blocks[i+2].trim();
     if (caption) codeSample += `<p>${escapeText(caption)}</p>`;
   }

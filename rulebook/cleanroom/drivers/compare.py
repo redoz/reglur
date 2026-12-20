@@ -92,6 +92,12 @@ def exchange(directory, fingerprint):
                                 capture_output=True, timeout=30)
         if result.returncode or [json.loads(line) for line in result.stdout.splitlines()] != replies:
             raise ValueError(f"{command}: {result.stderr}\n{result.stdout}")
+        malformed = {"perform": {"action": {"scan2DLabel": None}, "thorough": True, "within": 5000}}
+        bad = "".join(json.dumps(m) + "\n" for m in [*messages[:2], malformed, "stop"])
+        rejected = subprocess.run(command, cwd=directory, input=bad, encoding="utf-8",
+                                  capture_output=True, timeout=30)
+        if not rejected.returncode or [json.loads(line) for line in rejected.stdout.splitlines()] != replies[:2]:
+            raise ValueError(f"{command}: expected a string for an action with no inputs")
     print("Both drivers: greeting, fixture, actions, input keys, notices and observer display name matched")
 
 

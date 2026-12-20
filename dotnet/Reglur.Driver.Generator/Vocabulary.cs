@@ -122,18 +122,18 @@ internal sealed class Vocabulary
         foreach (var entry in Entries(Get(file, "types"), "\"types\""))
         {
             var definition = Entries(entry.Value, $"the type \"{entry.Key}\"");
-            if (definition.TryGetValue("record", out var fields))
+            if (definition.Count == 1 && definition.TryGetValue("record", out var fields))
             {
                 types[entry.Key] = new RecordDef(Fields(fields));
             }
-            else if (definition.TryGetValue("choice", out var cases))
+            else if (definition.Count == 1 && definition.TryGetValue("choice", out var cases))
             {
                 types[entry.Key] = new ChoiceDef(
                     [.. Items(cases, "a choice").Select(one => ReadCase(one, "fields"))]);
             }
             else
             {
-                throw new VocabularyException($"the type \"{entry.Key}\" is neither a record nor a choice");
+                throw new VocabularyException($"the type \"{entry.Key}\" needs exactly one of \"record\" or \"choice\"");
             }
         }
 
