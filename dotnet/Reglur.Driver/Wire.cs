@@ -58,6 +58,9 @@ public static class Wire
 
     public static JsonNode Node(int number) => JsonValue.Create(number);
 
+    public static JsonNode NaturalNode(int number) =>
+        number >= 0 ? Node(number) : throw new DriverException($"Cannot write {number} as a natural number.");
+
     public static JsonNode Node(bool flag) => JsonValue.Create(flag);
 
     public static JsonNode Node(string text) =>

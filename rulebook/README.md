@@ -54,7 +54,7 @@ forms it exercises.
 | Surface | Published evidence | Remaining gaps |
 |---|---|---|
 | Driver methods | [Generating a driver](reglur.html#chapter-ReglurSpec.Protocol.Vocabulary): types, signatures, spelling, collisions and wire keys for Parcel and Archive | Unicode case conversion, keyword lists, invalid target identifiers and collisions with runtime helpers |
-| Generated data types | Same chapter: Freight and Studio constructors, choice matching, field names, `Copy`, JSON and invalid declarations | Recursive layout, nested options, complete reserved-word handling and numeric limits for each target |
+| Generated data types | Same chapter: Freight and Studio constructors, choice matching, field names, `Copy` and invalid declarations; Atlas and Dispatch codecs, numeric limits and rejection | Recursive layout, nested options and complete reserved-word handling |
 | C# integration | [Protocol](reglur.html#chapter-ReglurSpec.Protocol): requests, budgets and concurrent groups | Project inputs, namespace selection, generated base members, driver factory, notice collection, cancellation and generator diagnostics |
 | Rust integration | [Generating a driver](reglur.html#chapter-ReglurSpec.Protocol.Vocabulary): trait, native collections and concurrency limit | Macro invocation and file resolution, module exports, ownership, error types, host entry point and diagnostics |
 | Domain attributes and `domain_valid%`, `domain_step%`, `domain_laws%` | [Validation](reglur.html#chapter-ReglurSpec.Validation): cardinalities, snapshots, histories, derived checks | Full declaration grammar and error locations for each rejected annotation |
@@ -65,6 +65,24 @@ forms it exercises.
 | `rule`, `invariant`, `transition`, `rules_for%`, `laws_for%` | [Behaviour](reglur.html#chapter-ReglurSpec.Behaviour) and [Decisions](reglur.html#chapter-ReglurSpec.Decisions): selection, composition and resolution | Full binder restrictions, inference failures and undecidable bodies |
 | `illustrates`, `evidence` | [Evidence](reglur.html#chapter-ReglurSpec.Evidence): declaration identity and proof discovery | Unsupported theorem shapes and precise errors for invalid links |
 | Pickers, handles and own names | [Exploration](reglur.html#chapter-ReglurSpec.Exploration) and [Identity](reglur.html#chapter-ReglurSpec.Execution.Identity): sampling, binding and translation | Empty generator inputs, generated driver lookup APIs and malformed identity values |
+
+### Can independent codecs exchange the same values?
+
+Run `python -B cleanroom/drivers/compare_codecs.py` after `./run.ps1`.
+It compiles Atlas and Dispatch from the reading edition. The independent
+[generator](cleanroom/drivers/codecgen.py) reads their vocabulary and emits
+native readers and writers using .NET's JSON library and a standalone Rust
+parser. Neither executable links a Reglur runtime. The comparison sends
+the same JSON to each codec and to a reference driver that returns and
+announces its input. It checks decoded values, including list order, rather
+than object key order or the choice of Unicode escapes.
+
+The initial readers missed Windows console encoding and Rust's treatment
+of `-0`. Comparison exposed different validation of ignored fields and a
+C# writer that emitted negative naturals. The revised checks cover those
+cases, including malformed JSON inside ignored objects. Request depth,
+driver exit status and invalid SUT output are checked on the reference
+drivers; the standalone codecs process individual values.
 
 ### Can another generator supply the same data types?
 

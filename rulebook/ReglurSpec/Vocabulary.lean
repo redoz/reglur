@@ -65,6 +65,55 @@ def interfaceShape (file : Json) : Prop :=
 inductive Target where
   | csharp | rust
 
+inductive NumberKind where
+  | natural | signed
+
+structure IntegerInput where
+  target : Target
+  kind : NumberKind
+  token : String
+
+def integerValue (input : IntegerInput) : Option Int := do
+  let value ← input.token.toInt?
+  guard (input.token == toString value || input.token == "-0")
+  match input.kind, input.target with
+  | .signed, _ => guard (-2147483648 ≤ value && value ≤ 2147483647)
+  | .natural, .csharp => guard (0 ≤ value && value ≤ 2147483647)
+  | .natural, .rust => guard (0 ≤ value && value ≤ 4294967295)
+  return value
+
+@[rule "Read a whole number only if its spelling and range are valid for the target type"]
+def numberReading (input : IntegerInput) (result : Option Int) : Prop :=
+  result = integerValue input
+
+#guard integerValue ⟨.rust, .natural, "-0"⟩ == some 0
+#guard integerValue ⟨.csharp, .natural, "2147483648"⟩ == none
+#guard integerValue ⟨.rust, .natural, "2147483648"⟩ == some 2147483648
+#guard integerValue ⟨.csharp, .signed, "1e2"⟩ == none
+
+structure ObjectKeys where
+  required : List String
+  supplied : List String
+
+@[rule "Require every declared key once, including optional fields. Ignore additional fields only after validating the JSON."]
+def recordKeys (keys : ObjectKeys) (accepted : Bool) : Prop :=
+  accepted = true ↔ keys.supplied.Nodup ∧ ∀ key ∈ keys.required, key ∈ keys.supplied
+
+/-- This is the driver's exit status, not the runner's verdict. On an invalid request do not call the action. On an invalid response or notice do not report partial results. The scenario may already have changed the system under test. -/
+@[rule "On a codec error, stop the driver with status 1, explain on standard error and send no reply for that request"]
+def codecFailure (error : String) (exitAndReply : Nat × Option Json) : Prop :=
+  error ≠ "" ∧ exitAndReply.1 = 1 ∧ exitAndReply.2.isNone
+
+run_meta do
+  addDocStringCore ``numberReading ("Use one UTF-8 JSON value per line. A number token consists of an optional minus and decimal digits. Reject leading zeros except for zero itself. Read -0 as zero and write 0. Never coerce text, a Boolean, a fraction or an exponent to an integer. In requests every number must fit a signed 64-bit integer, even in an extra field.\n\n" ++
+    "Check the vocabulary type on both input and output. Signed integers range from -2147483648 to 2147483647. Naturals start at zero and end at 2147483647 in C# and 4294967295 in Rust. In particular C# must not write a negative int for a natural. Never wrap, clamp or round.\n\n" ++
+    "Atlas: a map sheet contains rows of marks. A null stop is distinct from a point with null altitude. Keep every row, empty list, repeated mark and position in order. The three samples must return and announce exactly the supplied sheet.\n\n```lean\n" ++
+    (include_str "../cleanroom/drivers/Atlas.lean").trimAscii.toString ++ "\n```")
+  addDocStringCore ``recordKeys ("Check the entire request before reading the declared fields. Permit at most 128 nested objects and arrays counting the outer request. Decode escapes before comparing keys. Reject duplicate keys in every object, including unrecognized objects. Accept literal Unicode or equivalent escapes, combining surrogate pairs and rejecting isolated surrogates. Preserve the decoded text without case folding or normalization.\n\n" ++
+    "Read record and case fields by exact name in any order. Ignore extra valid fields and omit them when writing. A choice still needs exactly one tag. Null represents an absent option. A present option uses the unwrapped item. An empty list, an empty string and a fieldless case are present values. Do not treat a missing key as null.\n\n" ++
+    "Dispatch: compare a delivery with no following stops (null) to a delivery with an explicitly empty list ([]). The nested address can be a string tag or a case with its own fields.\n\n```lean\n" ++
+    (include_str "../cleanroom/drivers/Dispatch.lean").trimAscii.toString ++ "\n```")
+
 inductive Construction where
   | positionalRecord | enumeration | closedRecord
   | namedStruct | variants

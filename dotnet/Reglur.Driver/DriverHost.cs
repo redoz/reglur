@@ -63,8 +63,8 @@ public static class DriverHost
     /// </param>
     public static int Serve(string? fingerprint, Func<Run, ISession> start)
     {
-        var utf8 = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
-        using var requests = new StreamReader(Console.OpenStandardInput(), utf8);
+        var utf8 = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
+        using var requests = new StreamReader(Console.OpenStandardInput(), utf8, detectEncodingFromByteOrderMarks: false);
         using var answers = new StreamWriter(Console.OpenStandardOutput(), utf8);
         using var reached = new Reached();
         return Serve(fingerprint, start, requests, answers, Console.Error, reached);
@@ -113,7 +113,7 @@ public static class DriverHost
                 CancellationTokenSource? limit = null;
                 try
                 {
-                    var request = JsonNode.Parse(line) ?? throw new DriverException("The request is null.");
+                    var request = ReadRequest(line);
                     if (request is JsonValue word)
                     {
                         switch (Wire.Text(word))
@@ -216,9 +216,56 @@ public static class DriverHost
 
             return 0;
         }
+        catch (DecoderFallbackException problem)
+        {
+            errors.WriteLine($"Expected a UTF-8 request: {problem.Message}");
+            return 1;
+        }
         finally
         {
             (session as IDisposable)?.Dispose();
+        }
+    }
+
+    private static JsonNode ReadRequest(string line)
+    {
+        var root = JsonElement.Parse(line, new JsonDocumentOptions { AllowDuplicateProperties = false, MaxDepth = 128 });
+        Validate(root);
+        return root.ValueKind switch
+        {
+            JsonValueKind.Object => JsonObject.Create(root)!,
+            JsonValueKind.String => JsonValue.Create(root.GetString())!,
+            _ => throw new DriverException("Expected a request object or command string."),
+        };
+    }
+
+    // Validate before selecting fields: a driver must not accept malformed JSON in an unused branch.
+    private static void Validate(JsonElement value, bool step = false, bool root = true)
+    {
+        switch (value.ValueKind)
+        {
+            case JsonValueKind.Object:
+                foreach (var property in value.EnumerateObject())
+                {
+                    if (step && property.NameEquals("within") && property.Value.ValueKind == JsonValueKind.Number &&
+                        !property.Value.TryGetInt64(out _))
+                    {
+                        throw InvalidLimit(property.Value.GetRawText());
+                    }
+                    Validate(property.Value, root && (property.NameEquals("perform") || property.NameEquals("together")), root: false);
+                }
+                break;
+            case JsonValueKind.Array:
+                foreach (var item in value.EnumerateArray())
+                {
+                    Validate(item, root: false);
+                }
+                break;
+            case JsonValueKind.Number when !value.TryGetInt64(out _):
+                throw new DriverException("Expected a signed 64-bit integer.");
+            case JsonValueKind.String:
+                _ = value.GetString(); // Check escaped surrogate pairs.
+                break;
         }
     }
 
@@ -246,10 +293,11 @@ public static class DriverHost
 
         return within is JsonValue value && value.TryGetValue<long>(out var milliseconds) && milliseconds >= 0
             ? milliseconds
-            : throw new DriverException(
-                "Expected \"within\" to be a whole number of milliseconds that is 0 or more, " +
-                $"got {within?.ToJsonString() ?? "null"}.");
+            : throw InvalidLimit(within?.ToJsonString() ?? "null");
     }
+
+    private static DriverException InvalidLimit(string value) =>
+        new($"Expected \"within\" to be a whole number of milliseconds that is 0 or more, got {value}.");
 
     /// <summary>What is cancelled once that long has passed, or nothing if there is no limit.</summary>
     private static CancellationTokenSource? Limit(long? within)
@@ -262,7 +310,11 @@ public static class DriverHost
         var limit = new CancellationTokenSource();
 
         // A timer cannot wait longer than this, which is some 49 days. A longer limit is as good as none.
-        if (milliseconds <= uint.MaxValue - 1)
+        if (milliseconds == 0)
+        {
+            limit.Cancel();
+        }
+        else if (milliseconds <= uint.MaxValue - 1)
         {
             limit.CancelAfter(TimeSpan.FromMilliseconds(milliseconds));
         }

@@ -465,6 +465,8 @@ internal sealed class Emitter(Vocabulary vocabulary, string @namespace)
     {
         switch (type)
         {
+            case Simple { Name: "nat" }:
+                return $"{Wire}.NaturalNode({value})";
             case Simple or Handle:
                 return $"{Wire}.Node({value})";
             case ListOf list:

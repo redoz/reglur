@@ -60,18 +60,20 @@ def independent(directory, name, file):
                    cwd=directory, check=True, timeout=60)
 
 
-def drivers(directory, name, file):
+def drivers(directory, name, file, *, echo=False):
     (directory / "sample.rulebook.json").write_text(json.dumps(file), encoding="utf-8")
     [action] = file["actions"]
     ty = file["returned"]["ref"]
-    shutil.copy(here / f"{name}.cs", directory)
+    if not echo:
+        shutil.copy(here / f"{name}.cs", directory)
+    result = "item" if echo else f"{name}.Copy(item)"
     (directory / "Program.cs").write_text(f"""using Sample.Rulebook;
 return Driver.Serve(_ => new Session());
 sealed class Session : Driver
 {{
     protected override {ty} {spelling(action["name"], "csharp")}({ty} item)
     {{
-        var result = {name}.Copy(item);
+        var result = {result};
         Announce(result);
         return result;
     }}
@@ -80,12 +82,12 @@ sealed class Session : Driver
     csharp(directory)
     rust(directory)
     (directory / "src").mkdir()
-    consumer = (here / f"{name}.rs").read_text(encoding="utf-8")
+    consumer = f"use sample::{ty};" if echo else (here / f"{name}.rs").read_text(encoding="utf-8")
     (directory / "src/main.rs").write_text(consumer + f"""
 struct Session(Vec<{ty}>);
 impl sample::Driver for Session {{
     fn {spelling(action["name"], "rust")}(&mut self, item: {ty}) -> {ty} {{
-        let result = copy(item);
+        let result = {"item" if echo else "copy(item)"};
         self.0.push(result.clone());
         result
     }}
