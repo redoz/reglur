@@ -62,9 +62,23 @@ forms it exercises.
 | `action`, `fixture`, `handler`, `observer` | [Tally](reglur.html#chapter-ReglurSpec.Authoring.Worked) and [Writing a rulebook](reglur.html#chapter-ReglurSpec.Authoring): Bakery binders, defaults, handler selection, title validation, observer naming and Canal diagnostic precedence | No further gap identified in these examples |
 | Action blocks | [Behaviour](reglur.html#chapter-ReglurSpec.Behaviour): Press, Pantry and Sorting cover grouped inputs, mismatch endings, scope and error positions | Interleaving other Lean commands and declarations inside a block |
 | `scenario`, `expect`, reads, `times`, `quickly`, `together` | [Recording](reglur.html#chapter-ReglurSpec.Recording) and [Concurrency](reglur.html#chapter-ReglurSpec.Execution.Concurrency): Mill, Board and Beacon cover helper signatures, equality and concurrent failures | Diagnostics for malformed Lean helper bodies |
-| `rule`, `invariant`, `transition`, `rules_for%`, `laws_for%` | [Writing a rulebook](reglur.html#chapter-ReglurSpec.Authoring) and [Composition](reglur.html#chapter-ReglurSpec.Composition): Scale predicate shapes, decision inference, Toll import conflicts and selection errors | Ambiguous unqualified Lean names |
+| `rule`, `invariant`, `transition`, `rules_for%`, `laws_for%` | [Writing a rulebook](reglur.html#chapter-ReglurSpec.Authoring) and [Composition](reglur.html#chapter-ReglurSpec.Composition): Scale predicate shapes, Canopy name resolution, decision inference, Toll import conflicts and selection errors | No further gap identified in these examples |
 | `illustrates`, `evidence` | [Evidence](reglur.html#chapter-ReglurSpec.Evidence) and [Composition](reglur.html#chapter-ReglurSpec.Composition): Scale proof conclusions, axiom dependencies, Toll ownership, late annotations and Canal link error priority | No further gap identified in these examples |
 | Pickers, handles and own names | [Exploration](reglur.html#chapter-ReglurSpec.Exploration) and [Identity](reglur.html#chapter-ReglurSpec.Execution.Identity): sampling, binding, translation, Pressroom markers, law decoders and malformed reports | Empty generator inputs and generated driver lookup APIs |
+
+### Which declaration does a short requirement name select?
+
+Run `python -B cleanroom/declarations/compare_requirement_names.py` after
+`./run.ps1 -Independent`. The [first reading](cleanroom/declarations/name_reading.py)
+of the 325-entry edition borrowed global lookup from domain selections.
+Both compilers agreed with those predictions. Further examples distinguished
+root names from enclosing names and checked selective opens, protected
+declarations, renaming, exports and competing aliases.
+
+The comparison extracts Canopy from the edition. For each selection it
+checks the canonical rule or law identity or the first diagnostic's cause
+and position. For ambiguous names it also compares the set of qualified
+alternatives against the published lookup rules.
 
 ### When is a domain declaration valid?
 

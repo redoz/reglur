@@ -206,6 +206,69 @@ Unfold the selected declaration once at its binders. Infer Decidable for that bo
 @[invariant "Select declarations by name, never twice in one selection. Sharing a title does not make two declarations identical."]
 def selection (names : List Lean.Name) : Prop := names.Nodup
 
+inductive AccessPath where
+  | ordinary | protectedName | explicitName | hidden
+deriving DecidableEq
+
+structure Candidate where
+  declaration : Lean.Name
+  path : AccessPath := .ordinary
+
+structure RequirementLookup where
+  enclosing : List (List Candidate)
+  opened : List Candidate
+  root : List Candidate
+
+inductive NameResolution where
+  | unknown | ambiguous | selected (declaration : Lean.Name)
+deriving DecidableEq
+
+def visibleNames (paths : List Candidate) : List Lean.Name :=
+  paths.filterMap fun c => match c.path with
+    | .ordinary | .explicitName => some c.declaration
+    | .protectedName | .hidden => none
+
+def candidates (scope : RequirementLookup) : List Lean.Name :=
+  let localMatches := (scope.enclosing.map visibleNames).find? (!·.isEmpty)
+  (localMatches.getD (visibleNames (scope.opened ++ scope.root))).eraseDups
+
+def resolveRequirement (scope : RequirementLookup) : NameResolution :=
+  match candidates scope with
+    | [] => .unknown
+    | [name] => .selected name
+    | _ => .ambiguous
+
+@[rule "Resolve a requirement to one global declaration before checking its role or type. Several paths to the same declaration count once."]
+def requirementName (scope : RequirementLookup) (result : NameResolution) : Prop :=
+  result = resolveRequirement scope
+
+run_meta do
+  Lean.addDocStringCore ``requirementName ("Use Lean global constant resolution without overloading for each identifier in rules_for% and laws_for% (Lean.resolveGlobalConstNoOverload). Local binders are not candidates. For ordinary unqualified identifiers, inspect non-root enclosing namespaces from innermost outwards. Stop at the first with visible matches, including exported aliases. Otherwise combine opened names and root-level matches. Neither opening order nor a selective open breaks a tie.\n\n" ++
+    "Use the names visible at the selection site. A plain open omits protected declarations. An explicit open of a protected name can bring it into scope. Hiding removes only that route; renaming gives a new spelling. Count an export or rename as a path to the original qualified name. A separately defined abbrev is a new declaration. Use relative qualification to narrow the search or _root_.Canopy.Forest.yieldOf to start at the root.\n\n" ++
+    "When no declaration matches, report an unknown constant. When several distinct declarations match, report ambiguity with the qualified alternatives. Point at that identifier. Do not filter by annotations, observer view, expected type, decision procedure or previously selected names. Do not retry an outer namespace after a role error. A repeated spelling or alias of a uniquely selected declaration fails the duplicate check at its second occurrence.\n\n" ++
+    "Canopy: after open Forest Orchard, neither yieldOf nor capacity alone identifies a requirement. Qualifying both preserves the distinct sources in the order written.\n\n```lean\n" ++
+    (include_str "../cleanroom/declarations/Canopy.lean").trimAscii.toString ++ "\n```")
+
+structure RequirementChoice where
+  lookup : RequirementLookup
+  eligible : Bool
+  seen : List Lean.Name
+
+inductive SelectionResult where
+  | unknown | ambiguous | wrongRole | duplicate | chosen (name : Lean.Name)
+deriving DecidableEq
+
+/-- Start with a well-formed observer for laws. Finish each identifier before starting the next. After unique resolution check competing annotations, then require a rule for rules_for% or an invariant or transition for laws_for%. Here eligible describes that role for a declaration without conflicting annotations. Continue with view, decision and type checks only for a chosen name. -/
+@[rule "An ambiguous name fails before the annotation and duplicate checks, even if one candidate was already selected."]
+def requirementChoice (input : RequirementChoice) (result : SelectionResult) : Prop :=
+  result = match resolveRequirement input.lookup with
+    | .unknown => .unknown
+    | .selected name =>
+      if !input.eligible then .wrongRole
+      else if input.seen.contains name then .duplicate
+      else .chosen name
+    | .ambiguous => .ambiguous
+
 inductive RequirementKind where
   | decision | state | change
 deriving DecidableEq
