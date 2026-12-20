@@ -3,7 +3,7 @@ import ReglurSpec.Rulebooks
 namespace ReglurSpec.Behaviour
 
 chapter "Actions, rules and laws" where
-  description := "An action says what someone can ask for. A rule constrains an answer. The model predicts what the action returns, what it announces and what changes. A law states what must hold whenever it applies."
+  description := "An action says what someone can ask for. A rule constrains an answer. The model specifies the expected response, announcements and changes. A law states what must hold whenever it applies."
 
 structure Decision where
   alternatives : List String

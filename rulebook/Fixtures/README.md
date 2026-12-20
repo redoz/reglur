@@ -27,14 +27,14 @@ On Windows add `.exe` to the driver path.
 
 ## What counts as evidence?
 
-- The [rules and scenarios](Shop/Validation.lean) predict answers
+- The [rules and scenarios](Shop/Validation.lean) determine the expected responses
   using ordinary lists. They do not call the validator. Five written stories
   and 150 seeded examples exercise both sides of the bounds.
 - The [driver](Shop/Driver.lean) is a separate Lean program. It imports the
   [wire types](Shop/Domain.lean), not the rules. It calls the actual
   `domain_valid%` expressions and reports the verdicts, including after
   reversing each collection and changing prices.
-- The [outside laws](Shop/Laws.lean) check the observed answers
+- The [outside laws](Shop/Laws.lean) check the actual responses
   directly. For instance, imposing more bounds cannot repair a snapshot
   with duplicate identities.
 - Lean checks two proofs in the driver for **every** shop: the unrestricted
@@ -45,6 +45,6 @@ On Windows add `.exe` to the driver path.
   does not count.
 
 For the next capability, start with the promise and a failing example.
-Keep the prediction independent of the code being checked. Retain the
+Determine the expected response independently of the code being checked. Retain the
 [direct Lean tests](../../tests/ReglurTests/) too: a mistake in the runner
 could otherwise hide a mistake in the system it is checking.

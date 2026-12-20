@@ -5,7 +5,7 @@ import Fixtures.Warehouse
 
 namespace ReglurSpec.Publication
 
-structure Prediction where
+structure RecordedStep where
   setup : Bool
   concurrent : Bool
   earlierGroup : Bool
@@ -16,9 +16,9 @@ structure ExampleStep where
   hasResponse : Bool
   views : List String
 
-/-- Every example starts at the initial model. Show the written steps and mark setup. Preserve structured inputs omitted from the title, with their original JSON. Display observations before and after each ordinary action. A prediction is not a successful run. -/
-@[rule "After the first concurrent group, do not publish one order as the prediction. Omit setup views and skip slow views on quick steps."]
-def predictions (step : Prediction) (shown : ExampleStep) : Prop :=
+/-- Every example starts at the initial model. Show the written steps and mark setup. Preserve structured inputs omitted from the title, with their original JSON. Display observations before and after each ordinary action. Label the model's answer “Expected response” in examples and decision tables. The actual response comes from the driver. -/
+@[rule "From the first concurrent group onwards, omit expected responses and views. Omit setup views and skip slow views on quick steps."]
+def exampleContents (step : RecordedStep) (shown : ExampleStep) : Prop :=
   shown.hasResponse = (!step.concurrent && !step.earlierGroup) ∧
     shown.views = if shown.hasResponse && !step.setup then
       (step.observers.filter fun o => step.thorough || !o.2).map Prod.fst else []
@@ -103,14 +103,14 @@ def indentation (heading : String) (levels : Nat) : Prop :=
 
 End each expandable term with a chevron. Point it down when collapsed and up when expanded. Open and close the explanation smoothly unless the reader prefers reduced motion.
 
-For membership in a fixed list or a disjunction of equality tests, name the responses in declaration order. Require the same request's predicted response and ordinary equality throughout. If any branch is unsupported, show the definition without a partial list. -/
+For membership in a fixed list or a disjunction of equality tests, name the responses in declaration order. Require the same request's expected response and ordinary equality throughout. If any branch is unsupported, show the definition without a partial list. -/
 @[rule "Explain acceptance with all the permitted responses, without leaving the rule."]
 def acceptance (alternatives : List (Option String)) (shown : Option (List String)) : Prop :=
   shown = alternatives.mapM id
 
-/-- Expand “predicted response” inside the explanation of acceptance. Read the response definition itself, without a particular rule's restriction on the requested status. Include missing records, refusals and successes. Show conditions in decision order. If the full decision cannot be read, offer the Lean definition instead. -/
-@[rule "Use the first matching condition to explain the predicted response."]
-def prediction (rows : List (Bool × String)) (response : Option String) : Prop :=
+/-- Expand “expected response” inside the explanation of acceptance. Read the response definition itself, without a particular rule's restriction on the requested status. Include missing records, refusals and successes. Show conditions in decision order. If the full decision cannot be read, offer the Lean definition instead. -/
+@[rule "Use the first matching condition to explain the expected response."]
+def expectedResponse (rows : List (Bool × String)) (response : Option String) : Prop :=
   response = (rows.find? Prod.fst).map Prod.snd
 
 structure Translation where
@@ -190,7 +190,7 @@ private def readings (catalog : String) : Json := Id.run do
   let .ok [first, other] := data.getObjValAs? (List Json) "Warehouse.Access.statusOnly" | return false
   let meaning := first.getObjValD "meaning"
   let .ok responses := meaning.getObjValAs? (List String) "responses" | return false
-  let .ok rows := meaning.getObjValAs? (List Json) "prediction" | return false
+  let .ok rows := meaning.getObjValAs? (List Json) "responseTable" | return false
   let answers := rows.map fun row => row.getObjValD "response"
   return meaning.getObjValD "declaration" == .str "Warehouse.Access.Request.accepted" &&
     answers.head? == some (.str "“Missing”") && answers.contains (.str "“Occupied”") &&
@@ -288,7 +288,7 @@ def verify (catalog : Array Json) : Except String Unit := do
         let result : Execution.Result := ⟨1, completed, finding⟩
         letI : Decidable (Execution.verdict result status) := by unfold Execution.verdict; infer_instance
         unless decide (priority branches output) == decide (Execution.verdict result status) do
-          throw "the published verdict table changes the required response"
+          throw "the published verdict table changes the expected response"
 
 end English
 end ReglurSpec.Publication

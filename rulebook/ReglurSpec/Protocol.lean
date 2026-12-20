@@ -225,32 +225,32 @@ example : stop (toJson (Request.stop : Request Json)) none := ⟨rfl, rfl⟩
 
 open Execution.Observations
 
-private def agrees (group : Bool) (prediction : Prediction) (report : Report) : Bool :=
+private def agrees (group : Bool) (outcome : ExpectedOutcome) (report : Report) : Bool :=
   let key := if group then "performedTogether" else "performed"
   let values := fun xs : List String => if group then toJson xs else toJson xs.head?
   let views := report.observations.map fun v =>
     Json.mkObj [("observer", v.observer), ("view", v.value)]
   let body := Json.mkObj [("returned", values report.responses),
     ("announced", toJson report.announcements), ("sightings", toJson views)]
-  let expected := prediction.observations.map fun v => (v.observer, Json.str v.value)
+  let expected := outcome.observations.map fun v => (v.observer, Json.str v.value)
   let answer := Json.mkObj [(key, body)]
-  let accepted := match checkAnswer [] (values prediction.responses) (toJson prediction.announcements)
+  let accepted := match checkAnswer [] (values outcome.responses) (toJson outcome.announcements)
       expected answer key with
     | .ok (_, none) => true
     | _ => false
-  accepted == agreement.permits prediction report &&
+  accepted == agreement.permits outcome report &&
     (readReport (expected.map Prod.fst) answer key (if group then some 2 else none)).isOk ==
-      decide (readable ⟨prediction.responses.length, expected.map Prod.fst⟩ answer)
+      decide (readable ⟨outcome.responses.length, expected.map Prod.fst⟩ answer)
 
 #guard [true, false].all fun group =>
   let a : Observation := ⟨"balance", "100"⟩
   let b : Observation := ⟨"owner", "Jane"⟩
   let responses := if group then ["ok", "refused"] else ["ok"]
-  let prediction : Prediction := ⟨responses, ["first", "second"], [a, b]⟩
+  let outcome : ExpectedOutcome := ⟨responses, ["first", "second"], [a, b]⟩
   [responses, ["refused"]].all fun returned =>
     [none, some [], some ["first", "second"], some ["second", "first"]].all fun notices =>
       [[a,b], [b,a], [a], [a,a,b], [a,b,⟨"extra","x"⟩], [a,⟨"owner","Joe"⟩]].all fun views =>
-        agrees group prediction ⟨returned, notices, views⟩
+        agrees group outcome ⟨returned, notices, views⟩
 
 structure ProbeProject where
   enabled : Bool

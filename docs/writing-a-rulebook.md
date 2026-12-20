@@ -97,7 +97,7 @@ letter). The fields become named inputs for scenarios and drivers. The
 optional title uses those names in reports.
 
 Write the [rules](declarative-rules.md) against that request. When you need
-to execute scenarios, supply the model's prediction separately:
+to execute scenarios, supply the expected outcome separately:
 
 ```lean
 @[handler]

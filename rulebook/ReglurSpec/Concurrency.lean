@@ -12,13 +12,13 @@ structure Completion where
 
 /-- Number requests from zero in written order. Execute one permutation of those positions sequentially, passing each resulting model to the next action. Use the same order to explain every part of the report. Record one script only if all orders meet every expectation and yield identical steps, including the thorough flags. -/
 @[rule "Use each position once. Return responses in request order, announcements in execution order and observations from the final model."]
-def groupPrediction (execution : List Completion × List Observation) (prediction : Prediction) : Prop :=
+def groupOutcome (execution : List Completion × List Observation) (outcome : ExpectedOutcome) : Prop :=
   let order := execution.1
   order.length ≥ 2 ∧ (order.map (·.position)).Perm (List.range order.length) ∧
-    prediction.responses.length = order.length ∧
-    (∀ item ∈ order, prediction.responses[item.position]? = some item.response) ∧
-    prediction.announcements = order.flatMap (·.announcements) ∧
-    prediction.observations = execution.2
+    outcome.responses.length = order.length ∧
+    (∀ item ∈ order, outcome.responses[item.position]? = some item.response) ∧
+    outcome.announcements = order.flatMap (·.announcements) ∧
+    outcome.observations = execution.2
 
 structure BoardEvidence where
   notices : Option (List Nat)
@@ -63,7 +63,7 @@ private def writeOrder (reverse : Bool) : List Completion :=
   let writes := [Completion.mk 0 "4" ["4"], Completion.mk 1 "7" ["7"]]
   if reverse then writes.reverse else writes
 
--- Check both orders using the generated action dispatcher. The prediction
+-- Check both orders using the generated action dispatcher. The model
 -- must not move returned values along with their announcements.
 #guard [false,true].all fun reverse =>
   let order := writeOrder reverse
@@ -71,11 +71,11 @@ private def writeOrder (reverse : Bool) : List Completion :=
   let (_,responses,notices,model) := Board.rulebook.foresee
     {model := Board.rulebook.start, names := []} step (order.map (·.position))
   let view := [Observation.mk "board" (toString model.digit)]
-  let prediction : Prediction := ⟨(responses.getArr?.toOption.getD #[]).toList.map Json.compress,
+  let outcome : ExpectedOutcome := ⟨(responses.getArr?.toOption.getD #[]).toList.map Json.compress,
     (notices.getArr?.toOption.getD #[]).toList.map Json.compress, view⟩
   let expected := (order,[Observation.mk "board" (if reverse then "4" else "7")])
-  letI : Decidable (groupPrediction expected prediction) := by
-    unfold groupPrediction; infer_instance
-  decide (groupPrediction expected prediction)
+  letI : Decidable (groupOutcome expected outcome) := by
+    unfold groupOutcome; infer_instance
+  decide (groupOutcome expected outcome)
 
 end ReglurSpec.Execution.Concurrency

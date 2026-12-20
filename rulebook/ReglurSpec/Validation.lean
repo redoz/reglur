@@ -89,12 +89,12 @@ theorem answer_is_forced (book : DomainDefinition) (response : Response) :
     exact valid ⟨names refused, relations refused, fields refused, fun r hr =>
       ⟨(ends refused r hr).1, (ends refused r hr).2, limits refused r hr⟩⟩
 
-def prediction (book : DomainDefinition) : Response :=
+def expectedResponse (book : DomainDefinition) : Response :=
   if book.wellFormed then .accepted else .rejected
 
-@[evidence "The predicted response satisfies all six requirements for any domain"]
-theorem prediction_correct (book : DomainDefinition) :
-    let response := prediction book
+@[evidence "The expected response satisfies all six requirements for any domain"]
+theorem expectedResponse_correct (book : DomainDefinition) :
+    let response := expectedResponse book
     entityNames book response ∧ identityField book response ∧ relationshipNames book response ∧
       endpoints book response ∧ bounds book response ∧ accept book response :=
   (answer_is_forced book _).mpr rfl
@@ -106,7 +106,7 @@ deriving DecidableEq
 
 @[handler]
 def Model.checkDomain (model : Model) (request : Validation.Validate) : Reglur.Outcome Model Response Reglur.Silent :=
-  { model, returned := Validation.prediction request.book, announced := [] }
+  { model, returned := Validation.expectedResponse request.book, announced := [] }
 
 @[handler]
 def Model.decideChapter (model : Model) (request : Decisions.Resolve) : Reglur.Outcome Model Response Reglur.Silent :=

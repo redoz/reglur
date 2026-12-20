@@ -85,14 +85,14 @@ theorem deadline (budget : Budget) (now : Nat) :
 
 namespace Observations
 chapter "What counts as agreement" where
-  description := "A model predicts the response, the announcements and what each observer can see. A quick step omits slow observers. An ordinary step includes them again."
+  description := "The model specifies the expected response, announcements and observations. The driver reports the actual response, announcements and observations. A quick step omits slow observers. An ordinary step includes them again."
 
 structure Observation where
   observer : String
   value : String
 deriving DecidableEq
 
-structure Prediction where
+structure ExpectedOutcome where
   responses : List String
   announcements : List String
   observations : List Observation
@@ -105,18 +105,18 @@ structure Report where
 deriving DecidableEq
 
 @[rule "Match each response to its request, even when the actions finish in another order"]
-def responses (prediction : Prediction) (report : Report) : Prop :=
-  report.responses = prediction.responses
+def responses (expected : ExpectedOutcome) (report : Report) : Prop :=
+  report.responses = expected.responses
 
 @[rule "When the driver reports announcements, their contents and order must agree"]
-def announcements (prediction : Prediction) (report : Report) : Prop :=
-  ∀ supplied ∈ report.announcements.toList, supplied = prediction.announcements
+def announcements (expected : ExpectedOutcome) (report : Report) : Prop :=
+  ∀ supplied ∈ report.announcements.toList, supplied = expected.announcements
 
-@[rule "Require exactly one sighting per requested observer, with its predicted value. Reject other observers."]
-def observations (prediction : Prediction) (report : Report) : Prop :=
+@[rule "Require exactly one sighting per requested observer, with its expected value. Reject other observers."]
+def observations (expected : ExpectedOutcome) (report : Report) : Prop :=
   (report.observations.map (·.observer)).Nodup ∧
-  (∀ view ∈ prediction.observations, view ∈ report.observations) ∧
-  (∀ view ∈ report.observations, view ∈ prediction.observations)
+  (∀ view ∈ expected.observations, view ∈ report.observations) ∧
+  (∀ view ∈ report.observations, view ∈ expected.observations)
 
 def agreement := rules_for% [responses, announcements, observations]
 
@@ -136,24 +136,24 @@ chapter "Taking actions together" where
   description := "Several actions can form one step. The rules must allow at least one order that explains everything the system showed, including what happens later."
 
 structure Replay where
-  histories : List (List Prediction)
+  histories : List (List ExpectedOutcome)
   reports : List Report
 
-def explains (reports : List Report) (history : List Prediction) : Prop :=
+def explains (reports : List Report) (history : List ExpectedOutcome) : Prop :=
   history.length = reports.length ∧
     ∀ pair ∈ history.zip reports, agreement.permits pair.1 pair.2 = true
 
-instance (reports : List Report) (history : List Prediction) : Decidable (explains reports history) := by
+instance (reports : List Report) (history : List ExpectedOutcome) : Decidable (explains reports history) := by
   unfold explains
   infer_instance
 
 /-- Two different orders cannot each explain part of a run if neither explains the whole run. -/
 @[rule "Keep exactly the histories that explain all observations so far"]
-def consistent (replay : Replay) (remaining : List (List Prediction)) : Prop :=
+def consistent (replay : Replay) (remaining : List (List ExpectedOutcome)) : Prop :=
   ∀ history ∈ replay.histories, history ∈ remaining ↔ explains replay.reports history
 
 @[rule "Do not introduce a history the model never allowed"]
-def possible (replay : Replay) (remaining : List (List Prediction)) : Prop :=
+def possible (replay : Replay) (remaining : List (List ExpectedOutcome)) : Prop :=
   ∀ history ∈ remaining, history ∈ replay.histories
 
 end Concurrency

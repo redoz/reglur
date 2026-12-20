@@ -30,7 +30,7 @@ def conflict (request : Resolve) (response : Response) : Prop :=
 
 def rules := rules_for% [ambiguous, inclusion, omission, conflict]
 
-/-- Predict the answer without calling the resolver under test. -/
+/-- Determine the expected response without calling the resolver under test. -/
 def Resolve.answer (request : Resolve) : Response :=
   match request.requirements with
   | [] => .ambiguous
@@ -44,8 +44,8 @@ theorem answer_is_forced (request : Resolve) (response : Response) :
     simp [ambiguous, inclusion, omission, conflict, Resolve.answer]
   all_goals split <;> simp_all
 
-@[evidence "The predicted decision satisfies all four requirements for any list"]
-theorem prediction (request : Resolve) :
+@[evidence "The expected response satisfies all four requirements for any list"]
+theorem expectedResponse_correct (request : Resolve) :
     ambiguous request request.answer ∧ inclusion request request.answer ∧
     omission request request.answer ∧ conflict request request.answer :=
   (answer_is_forced request _).mpr rfl

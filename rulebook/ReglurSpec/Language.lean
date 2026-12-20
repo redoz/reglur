@@ -749,7 +749,7 @@ def reset (_previous : List Binding) (initial : List Binding) : Prop :=
 def translated (input : Names × String × Nat) (sent : String) : Prop :=
   sent = (input.1.lookup input.2).getD s!"?{input.2.1}-{input.2.2}"
 
-/-- Apply the same substitution recursively to requests and predictions. Do not add a suffix to ordinary String fields. Reports without a run identifier show the author's original text. -/
+/-- Apply the same substitution recursively to requests and expected outcomes. Do not add a suffix to ordinary String fields. Reports without a run identifier show the author's original text. -/
 @[rule "Mark an own name with a hyphen and the run identifier"]
 def own (input : String × String) (sent : String) : Prop :=
   sent = if input.2.isEmpty then input.1 else s!"{input.1}-{input.2}"

@@ -4,7 +4,7 @@ import DriverProtocol
 /-!
 Use the registered relationships to check the definition's own references
 and keys. Use the same identity and bounds checks as the attribute handlers.
-The driver never imports `ReglurSpec.Validation` or its prediction.
+The driver never imports `ReglurSpec.Validation` or its expected response function.
 -/
 
 open ReglurSpec Reglur.Domain

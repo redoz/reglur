@@ -59,7 +59,8 @@ Try **Reversing the
 requirements cannot resolve a conflict**. Neither order gives one rule
 priority over the other. Then open **Accept a range of 1 to 1 but reject a
 range of 2 to 1** and expand the two rows to inspect the actual declarations.
-The responses in the book are the model's predictions.
+The model supplies the expected response in each example. The driver reports
+the actual response during a run.
 
 Follow the **Illustrates** link from the conflict example. The rule links
 to its executable check and to the proof for every list of requirements.
@@ -82,19 +83,19 @@ one entity. Those references are themselves two Reglur relationships,
    `DomainDefinition` at build time.
 2. [The validation rules](ReglurSpec/Validation.lean) describe when to accept
    a domain and when to reject it. `answer_is_forced` proves that, for any
-   domain, exactly the predicted response satisfies these requirements.
+   domain, only the expected response satisfies these requirements.
    Lean also checks that the reflected
    domain includes its own entity and relationship declarations and satisfies
    that predicate. The scenarios also try altered copies with missing fields,
    missing endpoints, duplicate names and impossible bounds.
 3. [The driver](Driver.lean) runs Reglur's `domain_valid%` on those
    definitions. It uses the same field and bounds checks as the annotation
-   handlers. It does not import the rulebook's prediction.
+   handlers. It does not import the function that computes the expected response.
 4. [The decision rules](ReglurSpec/Decisions.lean) ask whether to include a
    chapter. With both inclusion and omission available, the requirements can
    force one answer, allow either, or conflict. A second `answer_is_forced`
    proof covers every list of these requirements. The driver uses Reglur's
-   `Rules.resolve` on the two alternatives, independently of that prediction.
+   `Rules.resolve` on the two alternatives, independently of the expected response.
 5. [The book](ReglurSpec.lean) applies the matching rules to each observed
    action and response. These are the checks listed in the HTML edition.
    The build also checks that the domain at the end of the book is still

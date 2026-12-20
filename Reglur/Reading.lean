@@ -18,7 +18,7 @@ structure Meaning where
   term : String
   declaration : Name
   responses : Option (List String)
-  prediction : List Decision := []
+  responseTable : List Decision := []
 deriving ToJson, Inhabited
 
 structure Clause where
@@ -770,7 +770,7 @@ private def decisionTable (env : Environment) (request effect body : Expr) : Rea
       (pairTable env request defaultResponse outer col key key' a b).run
   | _, _ => failure
 
-private def prediction (env : Environment) (request : Expr) (m : Meaning) : ReadM (List Decision) := do
+private def responseTable (env : Environment) (request : Expr) (m : Meaning) : ReadM (List Decision) := do
   guard m.responses.isSome
   let name := m.declaration.getPrefix ++ `response
   let some (.defnInfo d) := env.find? name | failure
@@ -791,8 +791,8 @@ private def translate (kind : String) (value : Expr) : MetaM (Option Clauses) :=
       if let some reading := rule env request effect body then
         let clauses ← reading.mapM fun c => do
           let some m := c.meaning | return c
-          let some rows ← (prediction env request m).run | return c
-          return { c with meaning := some { m with prediction := rows } }
+          let some rows ← (responseTable env request m).run | return c
+          return { c with meaning := some { m with responseTable := rows } }
         return some clauses
       (decisionTable env request effect body).run
     | _, _ => return none

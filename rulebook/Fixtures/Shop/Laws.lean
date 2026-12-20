@@ -4,7 +4,7 @@ namespace ShopFixture
 
 open Lean
 
-/-- These checks use the answers we observed, never the rulebook's prediction. -/
+/-- These checks use actual responses, not the rulebook's expected responses. -/
 def law (title : String) (holds : Snapshot → Verdicts → Bool) : Reglur.Law :=
   (Reglur.Law.ofCheck title fun seen => do
     let some action := seen.action | return none

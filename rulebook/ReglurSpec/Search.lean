@@ -90,7 +90,7 @@ structure Generation where
   longest : Nat
   seed : Nat
 
-/-- Without pickAction there are no random scripts. The default randomScenarios is zero. Otherwise use seeds 0 through randomScenarios − 1 and titles “random 0”, “random 1”, and so on. Consume the length draw even for a fixed length. Continue that stream to pick from the fresh model, apply the prediction and pick from the resulting model. Record each action as a separate thorough step. -/
+/-- Without pickAction there are no random scripts. The default randomScenarios is zero. Otherwise use seeds 0 through randomScenarios − 1 and titles “random 0”, “random 1”, and so on. Consume the length draw even for a fixed length. Continue that stream to pick from the fresh model, apply the expected outcome and pick from the resulting model. Record each action as a separate thorough step. -/
 @[rule "Default to 5 through 34 steps. Include shortest and exclude longest. If longest is not greater, use shortest."]
 def length (settings : Generation) (steps : Nat) : Prop :=
   ∃ initial result, initialise settings.seed initial ∧
@@ -235,7 +235,7 @@ def foldedSteps (steps : List String) : List String :=
   runs.map fun (step, count) =>
     if count = 1 then "  " ++ step else s!"  times {count} ({step})"
 
-@[rule "Fold consecutive identical calls before the final step. Check its predicted response separately."]
+@[rule "Fold consecutive identical calls before the final step. Check its expected response separately."]
 def suggestedScenario (s : Suggestion) (lines : List String) : Prop :=
   let first := s.targets.headD ""
   let words := (first.map fun c => if c.isAlphanum then c else ' ').splitOn " "

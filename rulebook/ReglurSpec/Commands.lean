@@ -133,17 +133,17 @@ def exitStatus (results : Results) (code : Nat) : Prop :=
 def runSummary (counts : Nat × Nat) (text : String) : Prop :=
   text.contains s!"{counts.1} scenarios, {counts.2} passed" = true
 
-/-- A script keeps every law only if it completes without a violation. Count it once however many laws were selected. A driver reports what happened. Model-only checks describe what the rules predict. -/
+/-- A script keeps every law only if it completes without a violation. Count it once however many laws were selected. A driver reports what happened. Model-only checks use expected outcomes. -/
 @[rule "Report how many scripts kept every selected law against the driver"]
 def lawSummary (kept : Nat) (text : String) : Prop :=
   text.contains s!"{kept} kept every law" = true
 
 /-- Without a driver, return 0 when all scripts keep every law, 1 for a violation, and 2 when no laws were selected. Show at most the first ten counterexamples, but count all scripts in the summary. -/
-@[rule "Report how many scripts the rules predict will keep or break a law"]
+@[rule "Report how many scripts keep or break a law in the model"]
 def modelSummary (counts : Nat × Nat) (text : String) : Prop :=
   text.contains s!"the rules keep every law in {counts.1}, and break one in {counts.2}" = true
 
-/-- laws checks model predictions. laws [--only TEXT] [--step-seconds N] DRIVER [ARGS] checks actual observations for every script. Compare setup with the model, then evaluate selected laws on business steps without requiring agreement with the model. No selected laws gives status 2. Stop after three interrupted scripts in total in driver law mode. -/
+/-- laws checks expected outcomes in the model. laws [--only TEXT] [--step-seconds N] DRIVER [ARGS] checks actual observations for every script. Compare setup with the model, then evaluate selected laws on business steps without requiring agreement with the model. No selected laws gives status 2. Stop after three interrupted scripts in total in driver law mode. -/
 @[rule "Report only the first broken law in each script, in step order and then selection order. Skip inapplicable checks."]
 def firstBroken (steps : List (List (String × Option Bool))) (broken : Option String) : Prop :=
   broken = (steps.flatten.find? fun check => check.2 == some false).map Prod.fst
@@ -172,7 +172,7 @@ def gauge (levels : Option Nat × Option Nat) (results : List LawFinding) : Prop
     | _ => [.interrupted, .interrupted]
 
 run_meta do
-  Lean.addDocStringCore ``gauge ("Start with 5 litres. If the gauge reads 12 then 11, both readings are within capacity, but the second pour lost water. Compare 11 with the observed 12, not the predicted 7. A first reading of 25 breaks two laws. Report only capacity unless the reader selected a different set of checks.\n\n```lean\n" ++
+  Lean.addDocStringCore ``gauge ("Start with 5 litres. If the gauge reads 12 then 11, both readings are within capacity, but the second pour lost water. Compare 11 with the observed 12, not the expected 7. A first reading of 25 breaks two laws. Report only capacity unless the reader selected a different set of checks.\n\n```lean\n" ++
     (include_str "../Fixtures/Reservoir.lean").trimAscii.toString ++ "\n```")
 
 private def gaugeChecks (levels : Option Nat × Option Nat) : Bool := Id.run do

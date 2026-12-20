@@ -35,8 +35,9 @@ the single-file edition here with `lake exe banking report banking.html`.
 
 `givenAccount` seeds a fresh account number. Funding the account is setup,
 so it doesn't count as money created by a transfer. The [model](Banking/Model.lean)
-predicts each step. The [C# driver](csharp/Banking.Driver/Program.cs) calls
-a separate [in-memory bank](csharp/Banking.Driver/Bank.cs) and reports the
+defines the expected response and ledger changes for each step.
+The [C# driver](csharp/Banking.Driver/Program.cs) calls a separate
+[in-memory bank](csharp/Banking.Driver/Bank.cs) and reports the actual response and
 whole ledger in setup order. Keep amounts and resulting balances within the
 driver's signed 32-bit range; Lean's natural numbers have no such limit.
 

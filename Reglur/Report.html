@@ -707,19 +707,19 @@ function readingText(text) {
   return escapeText(text).replace(/“([^”]*)”|"(?:\\.|[^"\\])*"/g,
     (token,choice)=>`<span class="literal-value">${choice ?? token}</span>`);
 }
-function decisionTable(rows,heading='Required response') {
+function decisionTable(rows) {
   return `<table class="decisions">
-    <thead><tr><th class="label">Condition</th><th class="label">${heading}</th></tr></thead>
+    <thead><tr><th class="label">Condition</th><th class="label">Expected response</th></tr></thead>
     <tbody>${rows.map(d=>`<tr><td>${readingText(d.condition)}</td><td>${readingText(d.response)}</td></tr>`).join('')}</tbody></table>`;
 }
 function acceptance(m) {
   if (!m.responses) return '';
-  const id = `prediction-${++nextPanel}`;
-  const term = m.prediction.length
-    ? `<button type="button" class="term" aria-expanded="false" aria-controls="${id}">predicted response</button>`
-    : 'predicted response';
-  const table = m.prediction.length ? explanationPanel(id,
-    `Use the first condition that applies.${decisionTable(m.prediction,'Predicted response')}`) : '';
+  const id = `expected-response-${++nextPanel}`;
+  const term = m.responseTable.length
+    ? `<button type="button" class="term" aria-expanded="false" aria-controls="${id}">expected response</button>`
+    : 'expected response';
+  const table = m.responseTable.length ? explanationPanel(id,
+    `Use the first condition that applies.${decisionTable(m.responseTable)}`) : '';
   return `The ${term} must be one of the following:
     <ul>${m.responses.map(r=>`<li>${readingText(r)}</li>`).join('')}</ul>${table}`;
 }
@@ -1010,7 +1010,7 @@ function example(ex,i) {
   }
   return `<details id="E${number(i+1)}" class="example" ${i===0?'open':''}><summary><span class="serial">E${number(i+1)}</span>
     ${escapeText(ex.title)}</summary><div class="inside journal"><table>
-    <thead><tr><th class="label">Action</th><th class="label">Response</th>
+    <thead><tr><th class="label">Action</th><th class="label">Expected response</th>
     ${columns.map(c=>`<th class="track">${c.header}</th>`).join('')}</tr></thead>
     <tbody>${rows.join('')}</tbody></table>${scenarios[i]?backLinks('Illustrates',scenarios[i]):''}</div></details>`;
 }
@@ -1025,7 +1025,7 @@ article.addEventListener('click',event=>{
   if (row) expandRow(row,row.nextElementSibling.hidden);
 });
 if (book.examples.length) section('examples','Examples',
-  'Each example starts fresh. Expand a row to see the setup or the changes predicted by the model.',
+  'Each example starts fresh. Expand a row to see the setup or the expected changes.',
   `<div class="box">${examples}</div>`);
 if (book.checks.length) section('checks','Checks',
   'These checks are selected for execution. The list includes checks derived from the domain. It is not a test result.',
