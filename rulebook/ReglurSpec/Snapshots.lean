@@ -38,7 +38,7 @@ structure Direction where
   bounds : Cardinality
   matchesPerEntity : List Nat
 
-/-- Count related targets for each source, including sources with zero matches. Then reverse the predicate and apply the other bounds per target. The two arguments of a relationship are explicit entities and the result is a proposition. Specify bounds by argument name in order. -/
+/-- Count matching entries for each source, including sources with zero matches. Count repeated entries separately, even for exactly one. Key uniqueness is a separate check. Then reverse the predicate and apply the other bounds per target. The two arguments of a relationship are explicit entities and the result is a proposition. Specify bounds by argument name in order. -/
 @[invariant "Both bounds are inclusive. No upper bound means no maximum. An empty source collection satisfies its direction."]
 def cardinality (direction : Direction) : Prop :=
   ∀ count ∈ direction.matchesPerEntity, direction.bounds.minimum ≤ count ∧
@@ -55,13 +55,13 @@ structure Selection where
   directions : List Cardinality
   lifecycles : Nat
 
-/-- domain_laws% observer [selections] checks keys and selected relationship bounds on the after-view. A many-to-one relationship requires exactly one target per source and imposes no reverse bound. Each selected lifecycle compares both views. -/
+/-- domain_laws% observer [selections] checks keys in snapshot field order, then relationships, then lifecycles. Keep selection order within each group. For each relationship check per source before per target. Use the after-view. A many-to-one relationship requires exactly one target per source and imposes no reverse bound. Each selected lifecycle compares both views. Prefix each title with the observer display name and a colon. Derived checks have no source requirement: use null in checkSources. -/
 @[rule "Generate one check per key, one per constrained direction and one per selected lifecycle"]
 def checks (selection : Selection) (count : Nat) : Prop :=
   count = selection.collections + selection.lifecycles +
     (selection.directions.filter fun b => b.minimum != 0 || b.maximum.isSome).length
 
-/-- domain_step% before after [lifecycles] requires snapshots of the same domain type and checks only the selected lifecycles. Check snapshot validity separately. A disappeared identity creates no obligation. Reappearance after absence counts as creation. -/
+/-- domain_step% before after [lifecycles] requires snapshots of the same domain type and checks only the selected lifecycles. Check snapshot validity separately. If a key occurs more than once in the earlier snapshot, every matching record must permit the change. A disappeared identity creates no obligation. Reappearance after absence counts as creation. -/
 @[transition "A new identity starts in the initial state. A continuing identity may stay still or take one declared transition."]
 def progress (before after : List Execution.Run) : Prop :=
   ∀ current ∈ after,
@@ -71,7 +71,8 @@ def progress (before after : List Execution.Run) : Prop :=
 
 -- Exercise every state pair, including disappearance and creation with a reused number.
 private def runs : List (List Execution.Run) :=
-  [] :: [Execution.Status.waiting, .running, .notRun, .failed, .cutShort, .passed].flatMap fun status =>
+  [] :: [⟨1,"script",.waiting,1,0⟩,⟨1,"script",.passed,1,0⟩] ::
+  [Execution.Status.waiting, .running, .notRun, .failed, .cutShort, .passed].flatMap fun status =>
     [1,2].map fun number => [⟨number,"script",status,1,0⟩]
 
 instance (before after : List Execution.Run) : Decidable (progress before after) := by

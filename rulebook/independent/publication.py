@@ -51,6 +51,114 @@ def lines(data):
     return json.dumps(data, ensure_ascii=False, indent=2, sort_keys=True).splitlines()
 
 
+def check_domain(source, module):
+    """Compare every derived check, including the ones after the first failure."""
+    if module == "Reglur":
+        call = """law.check {
+          action := none, returned := .null, announced := .null,
+          before := old, after := new}"""
+    else:
+        source = source.replace("import Reglur", "import Publication")
+        call = "law.check old new"
+    source += """
+open Library Lean
+def samples : List Catalogue :=
+  let branch : Branch := ⟨1,[1],1,⟨0,none⟩⟩
+  let copy : Copy := ⟨1,1,.available,0,0⟩
+  [⟨[],[]⟩, ⟨[branch],[]⟩, ⟨[],[copy]⟩, ⟨[branch,branch],[copy]⟩,
+   ⟨[branch],[copy,copy]⟩, ⟨[branch],[copy,{copy with number := 2},{copy with number := 2}]⟩,
+   ⟨[branch],List.replicate 9 copy⟩, ⟨[branch],[copy]⟩,
+   ⟨[branch],[copy,{copy with stage := .retired}]⟩,
+   ⟨[branch],[{copy with stage := .retired},copy]⟩,
+   ⟨[branch],[{copy with stage := .lent}]⟩, ⟨[branch],[{copy with stage := .retired}]⟩]
+#eval do
+  let mut results := #[]
+  for a in samples do
+    for b in samples do
+      let old := [(catalogue.name,toJson a)]
+      let new := [(catalogue.name,toJson b)]
+      for law in rulebook.laws do
+        let value ← IO.ofExcept (CHECK)
+        results := results.push (toJson value)
+  IO.println (Json.arr results).compress
+""".replace("CHECK", call)
+    output = invoke(reference if module == "Reglur" else build, ["--stdin"], source)
+    return json.loads(output.splitlines()[-1])
+
+
+def rejected(source, module):
+    if module != "Reglur":
+        source = source.replace("import Reglur", "import Publication")
+        source += "\nnamespace Library\npublish_edition\nend Library\n"
+    path = reference if module == "Reglur" else build
+    result = subprocess.run([lean, "--stdin"], cwd=here, env=dict(os.environ, LEAN_PATH=str(path)),
+                            input=source, capture_output=True, text=True, encoding="utf-8", timeout=90)
+    return result.returncode == 1 and "error" in result.stdout
+
+
+def compare_domain(source):
+    left = check_domain(source, "Second")
+    right = check_domain(source, "Reglur")
+    if left != right or len(left) != 1008 or not all({True, False} == set(left[i::7]) for i in range(7)):
+        raise ValueError("Domain checks differ or a check lacks a positive or negative control")
+    print("Library: 7 derived checks matched across 144 snapshot pairs")
+    variants = [
+        ("entity number", "entity missingKey"),
+        ("@[entity code]", "@[value, entity code]"),
+        ("@[value]\nstructure Limit", "@[value]\nstructure Parametric (α : Type) where\n  entry : α\n\nstructure Limit"),
+        ("copies : List Copy", "copies : List Nat"),
+        ("between 0 8", "between 9 8"),
+        ("per earlier", "per other"),
+        ("copies : List Copy", "copies : List Copy\n  duplicates : List Copy"),
+        ("(.available,.lent), ", ""),
+        ("terminal := [.retired]", "terminal := [.retired,.lent]"),
+    ]
+    # Remove unrelated uses and compile the reduced book before changing it.
+    base = (source.split('@[invariant "Identify every copy"]')[0] + "end Lending\n" +
+            source[source.index("inductive Answer"):source.index("namespace Intake")] +
+            source[source.index("structure Model"):source.index("@[observer]")] +
+            '\ndeclare_rulebook "Library"\nend Library\n')
+    for module in ("Second", "Reglur"):
+        if rejected(base, module):
+            raise ValueError(f"{module} rejected the valid control")
+    for old, new in variants:
+        if old not in base:
+            raise ValueError(f"Library no longer contains {old}")
+        bad = base.replace(old, new)
+        for module in ("Second", "Reglur"):
+            if not rejected(bad, module):
+                raise ValueError(f"{module} did not reject {new!r} in place of {old!r}")
+    print(f"Library: both publishers rejected {len(variants)} invalid declarations")
+
+
+def compare_readings(source):
+    # Change the checked propositions without changing their titles.
+    changes = [
+        ("b.units + r.amount = a.units", "b.units = a.units + r.amount"),
+        ("b.number,b.zone,b.status", "b.zone,b.number,b.status"),
+        ("length + 1", "length + 2"),
+        ("r.target ≠ .removed", "r.target ≠ .removed ∧ r.number = 2"),
+        ("b.number = r.number then", "b.number = r.number + 1 then"),
+        ("s.amount = o.amount", "s.amount = o.reference"),
+    ]
+    for old, new in changes:
+        if old not in source:
+            raise ValueError(f"Warehouse no longer contains {old}")
+        source = source.replace(old, new)
+    source = source.replace("Warehouse", "Depot")
+    actual = publish("Depot", source, "Second")
+    expected = publish("Depot", source, "Reglur")
+    if actual != expected:
+        raise ValueError("\n".join(difflib.unified_diff(lines(expected), lines(actual), n=1)))
+    readings = {x["name"]: x["reading"] for x in actual["catalog"] if "reading" in x}
+    for name in ("append", "access", "statusOnly", "matching"):
+        if readings[name] is not None:
+            raise ValueError(f"Expected Lean fallback for {name}")
+    if not readings["stable"] or "must increase" not in readings["units"][0]["requirements"][1]:
+        raise ValueError("The reading did not follow the changed proposition")
+    print("Depot: 2 changed readings and 4 Lean fallbacks matched")
+
+
 def navigation(browser, name, module):
     """Follow chapter links and compare the rendered destinations in every scope."""
     from playwright.sync_api import sync_playwright
@@ -63,6 +171,7 @@ def navigation(browser, name, module):
         .filter(h=>/[#/][RLECP]\\d+$/.test(h)).sort();
     }
     return {sections:all('article section:not([hidden])').map(s=>s.id),
+      transitions:all('#domain a').map(a=>a.hash).filter(h=>h.includes('step-')).sort(),
       contents:all('nav a').map(a=>a.hash),links};
     }"""
     with sync_playwright() as pw:
@@ -72,6 +181,11 @@ def navigation(browser, name, module):
         page.on("pageerror", lambda e: errors.append(str(e)))
         page.goto((build / f"{name}-{module}.html").as_uri())
         result = {"#whole": page.evaluate(probe)}
+        if name == "Library":
+            link = page.locator('#domain a[href="#step-1-1"]').first
+            link.evaluate("a=>{for(let p=a.parentElement;p;p=p.parentElement) if(p.matches('details')) p.open=true}")
+            link.click(timeout=5000)
+            page.wait_for_selector("#step-1-1", state="visible", timeout=5000)
         for link in page.locator("nav .chapters a").all():
             target = link.get_attribute("href")
             link.click()
@@ -90,10 +204,10 @@ if __name__ == "__main__":
     parser.add_argument("--browser", help="Path to a Chromium browser for offline navigation checks")
     args = parser.parse_args()
     build.mkdir(parents=True, exist_ok=True)
-    for module in ("Second", "Publication"):
+    for module in ("Second", "Domain", "Readings", "Effects", "Publication"):
         invoke(build, [module + ".lean", "-o", build / (module + ".olean")])
     failed = False
-    for name in ("Dispatch", "Garden", "Signal"):
+    for name in ("Library", "Warehouse", "Dispatch", "Garden", "Signal"):
         source = (here.parent / f"Fixtures/{name}.lean").read_text(encoding="utf-8")
         actual = publish(name, source, "Second")
         expected = publish(name, source, "Reglur")
@@ -106,5 +220,8 @@ if __name__ == "__main__":
             failed = True
         else:
             print(name, len(actual["catalog"]), "catalog entries,", len(actual["chapters"]),
-                  "chapters,", len(actual["examples"]), "examples match")
+                  "chapters,", len(actual["examples"]), "examples,",
+                  sum(bool(x.get("reading")) for x in actual["catalog"]), "readings match")
+    compare_domain((here.parent / "Fixtures/Library.lean").read_text(encoding="utf-8"))
+    compare_readings((here.parent / "Fixtures/Warehouse.lean").read_text(encoding="utf-8"))
     sys.exit(int(failed))

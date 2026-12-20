@@ -1,5 +1,7 @@
 import ReglurSpec.Validation
 import Fixtures.Garden
+import Fixtures.Library
+import Fixtures.Warehouse
 
 namespace ReglurSpec.Publication
 
@@ -62,6 +64,17 @@ def referenceEnd (throughTerm : String) (offset : Nat) : Prop :=
 def transitions (declared rows : List (String × String)) : Prop :=
   rows = declared
 
+/-- In the catalog put entities, relationships and lifecycles together in Lean NameMap order. A value or snapshot supplies types and collections, not a separate diagram item. An entity lists fields in declaration order. Use the field name for its key and split words for its label. Qualify “number” with the entity name. A lifecycle names its entity, field and state type. Record initial, terminal and edges with constructor names. A link to an illustrated edge uses #step-I-J, counting examples and steps from one. -/
+@[rule "Link a change of state only when the observations concern the same identity"]
+def illustratesChange (edge : String × String)
+    (observations : (String × String) × (String × String)) : Prop :=
+  observations.1.1 = observations.2.1 ∧ observations.1.2 = edge.1 ∧ observations.2.2 = edge.2
+
+/-- A relationship names the qualified source and target types, with perSource and perTarget bounds. Record the lower bound as min and the upper bound as max, using null for no maximum. A relationship may also appear as a referenced definition under the same id. -/
+@[rule "Order relationships by the first source field in declaration order used in the predicate. Put predicates using no source field last."]
+def sourceOrder (fields : List String × List String) (index : Nat) : Prop :=
+  index = fields.1.findIdx fields.2.contains
+
 namespace English
 chapter "Reading checked statements" where
   description := "Publish the author's title and the checked Lean statement together. Derive a reading from the entire elaborated expression when its meaning can be preserved. English helps a reviewer read the requirement. Lean decides what it means."
@@ -78,6 +91,13 @@ def complete (statement : Translation) (reading : Option (List String)) : Prop :
 @[rule "Describe forward membership as inclusion, never as equality of the two lists"]
 def inclusion (field : String) (sentence : String) : Prop :=
   sentence = s!"Every entry in the original {field} list must also occur in the new {field} list."
+
+/-- In a transition, read after.field ≤ before.field for natural numbers as “must not increase”. Equality preserves the field. For lists, a requirement for each original entry to have a match with the same named fields does not preserve the other fields, the order or the number of entries. One new entry can witness several original entries. -/
+@[rule "Preserving selected fields requires a match for every original entry, without requiring the same position"]
+def retained (original : List (List String)) (result : List (List String)) : Prop :=
+  ∀ fields ∈ original, ∃ entry ∈ result, entry = fields
+
+example : retained [["Main"],["Main"]] [["Main"]] := by simp [retained]
 
 #guard Id.run do
   let .ok catalog := (Lean.Json.parse Garden.rulebook.catalog).bind Lean.Json.getArr? | return false
@@ -100,6 +120,75 @@ def priority (rows : List Branch) (response : Option String) : Prop :=
   response = (rows.find? (·.condition)).map (·.response)
 
 open Lean
+
+structure Alternatives where
+  states : List String
+  permitted : List String
+
+/-- Read a match on a looked-up record by treating absence separately. For a present record, specialise the match for each current state and each requested state allowed by the enclosing condition. Use constructor order, not the order of the patterns. Keep the condition on the table. Where one combination needs an extra test, put the more specific row first. For two lookups, combine missing cases only if they have the same answer. -/
+@[rule "List current states first and only the permitted requested states within each current state"]
+def combinations (input : Alternatives) (rows : List (String × String)) : Prop :=
+  rows = input.states.flatMap fun current =>
+    (input.states.filter input.permitted.contains).map (current,·)
+
+@[rule "Every requested state offered in the table satisfies the enclosing guard"]
+def allowedRow (input : Alternatives) (pair : String × String) : Prop :=
+  pair.2 ∈ input.permitted
+
+@[evidence "Enumerating the filtered constructor pairs excludes every disallowed request"]
+theorem guarded (input : Alternatives) (rows : List (String × String)) (ok : combinations input rows)
+    (pair : String × String) (shown : pair ∈ rows) : allowedRow input pair := by
+  unfold combinations at ok
+  rw [ok] at shown
+  simp only [List.mem_flatMap, List.mem_map, List.mem_filter, List.contains_iff_mem] at shown
+  obtain ⟨_, _, _, ⟨_, allowed⟩, rfl⟩ := shown
+  exact allowed
+
+private def readings (catalog : String) : Json := Id.run do
+  let .ok entries := (Json.parse catalog).bind Json.getArr? | return .null
+  return Json.mkObj (entries.toList.filterMap fun e =>
+    if (e.getObjVal? "reading").isOk then
+      some ((e.getObjValAs? String "id").toOption.get!,e.getObjValD "reading")
+    else none)
+
+private def accessRows : Option (List (String × String)) := do
+  let data := readings Warehouse.rulebook.catalog
+  let [clause] ← (data.getObjValAs? (List Json) "Warehouse.Access.access").toOption | none
+  guard (clause.getObjValD "when" == .str "If the requested status is not “Removed”")
+  let first :: rows ← (clause.getObjValAs? (List Json) "decisions").toOption | none
+  guard (first.getObjValD "condition" == .str "No bin has the specified bin number")
+  rows.mapM fun row => do
+    let text ← (row.getObjValAs? String "condition").toOption
+    let ["The current status is ",current," and the requested status is ",target,""] :=
+      (text.replace "”" "“").splitOn "“" | none
+    return (current,target)
+
+#guard accessRows.any fun pairs =>
+  let states : Alternatives := ⟨["Open bin","Sealed","Removed"],["Open bin","Sealed"]⟩
+  letI : Decidable (combinations states pairs) := by unfold combinations; infer_instance
+  decide (combinations states pairs)
+
+structure RecordChange where
+  earlier : List String
+  entry : String
+
+@[rule "An append keeps the entire original list in order and adds exactly one record at the end"]
+def appended (change : RecordChange) (result : List String) : Prop :=
+  result = change.earlier ++ [change.entry]
+
+run_meta do
+  addDocStringCore ``appended ("Only say “exactly one” for equality with the old list followed by a singleton. Check the number against the old length plus one and each copied field against the request. Equality of mapped tuples preserves the key sequence and the named fields, not every field. In a paired change, match old and new records by key. Read new + amount = old as a decrease, new = old + amount as an increase. Keep the otherwise branch. For a conditional update name the changed field, untouched fields and collections, and the result on refusal.\n\nWarehouse: source and generated readings\n\n```lean\n" ++
+    (include_str "../Fixtures/Warehouse.lean").trimAscii.toString ++ "\n```\n\n```json\n" ++
+    (readings Warehouse.rulebook.catalog).pretty ++ "\n```")
+
+@[rule "A required match means at least one related record. A condition on every match does not imply a unique match."]
+def related (condition : Bool) (matchesFound : List Bool) : Prop :=
+  (condition = true ↔ matchesFound ≠ []) ∧ ∀ agrees ∈ matchesFound, agrees = true
+
+run_meta do
+  addDocStringCore ``related ("Recognise uniqueness from Nodup on a mapped field. Distinguish membership in the same record from a match in another collection. Read a minimum compared with a maximum defaulting to that minimum as a limit only if set. For response ≠ refusal → condition, say that failure of the condition requires refusal. The converse is not required. In a choice list distinguish empty, both present, and one present with the other absent. Each reading contains ordered clauses with when, requirements and decisions. A null reading means show Lean directly.\n\nLibrary: source and generated readings\n\n```lean\n" ++
+    (include_str "../Fixtures/Library.lean").trimAscii.toString ++ "\n```\n\n```json\n" ++
+    (readings Library.rulebook.catalog).pretty ++ "\n```")
 
 -- Check the actual reading of the run verdict against the checked statement,
 -- including combinations where more than one condition is true.

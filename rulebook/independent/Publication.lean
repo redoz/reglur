@@ -1,14 +1,9 @@
-import Second
+import Effects
 
 namespace Reglur.Publication
 open Lean Elab Command Meta Compiler
 
-def words (s : String) : String := Id.run do
-  let mut result := ""
-  for c in s.toList do
-    if c.isUpper && !result.isEmpty then result := result.push ' '
-    result := result.push (if c == '_' then ' ' else c.toLower)
-  return result
+open English
 
 def owner (chapters : List Mark) (id : Name) : Option Name :=
   let candidates := chapters.filter fun c => c.decl != id && c.decl.isPrefixOf id
@@ -23,17 +18,6 @@ private partial def conclusions (targets : List Name) (e : Expr) : List Name :=
     if e.isAppOf ``And then conclusions targets e.appFn!.appArg! ++ conclusions targets e.appArg!
     else e.getAppFn.constName?.toList.filter targets.contains
 
-private def projected (env : Environment) (input e : Expr) : Option String := do
-  let .app (.const field _) arg := e.consumeMData | none
-  guard (arg == input && (env.getProjectionFnInfo? field).isSome)
-  return words field.getString!
-
-private def choice (env : Environment) (e : Expr) : Option String := do
-  let .const n _ := e.consumeMData | none
-  let some (.ctorInfo ctor) := env.find? n | none
-  guard (ctor.numFields == 0)
-  return "“" ++ (words n.getString!).capitalize ++ "”"
-
 private partial def table (env : Environment) (input e : Expr) : Option (List Json) := do
   let row := fun (condition response : String) =>
     Json.mkObj [("condition",condition),("response",response)]
@@ -45,7 +29,7 @@ private partial def table (env : Environment) (input e : Expr) : Option (List Js
     return row s!"The {subject} is {object}" (← choice env yes) :: (← table env input no)
   return [row "Otherwise" (← choice env e)]
 
-private partial def preserved (env : Environment) (before after e : Expr) : Option (List String) := do
+private def preserved (env : Environment) (before after e : Expr) : Option (List String) := do
   if let .forallE _ _ (.forallE _ test claim _) _ := e then
     let_expr Membership.mem _ _ inst old x := test | none
     let_expr Membership.mem _ _ other new y := claim | none
@@ -56,19 +40,34 @@ private partial def preserved (env : Environment) (before after e : Expr) : Opti
     let key ← projected env before old
     guard (new == mkApp old.appFn! after)
     return [s!"Every entry in the original {key} list must also occur in the new {key} list."]
-  let_expr Eq _ lhs rhs := e | none
+  let relation ← if e.isAppOf ``Eq then some "stay the same" else do
+    let_expr LE.le _ inst _ _ := e | none
+    guard (inst.isConstOf ``instLENat)
+    pure "not increase"
+  let lhs := e.appFn!.appArg!
+  let rhs := e.appArg!
   let field ← projected env after lhs
   guard (rhs == mkApp lhs.appFn! before)
-  return [s!"The {field} must stay the same."]
+  return [s!"The {field} must {relation}."]
 
 private def reading (kind : String) (e : Expr) : MetaM Json :=
   lambdaTelescope e fun args body => do
+    if let #[a] := args then
+      if let some result := English.state (← getEnv) a body then return toJson [result]
     let #[a,b] := args | return .null
     let clause := fun (lines : List String) (rows : List Json) =>
       toJson [Json.mkObj [("when",""),("requirements",toJson lines),("decisions",toJson rows)]]
     if kind == "transition" then
       if let some lines := preserved (← getEnv) a b body then return clause lines []
+      if let some (_,old,p) := each body then
+        if let some (new,fields) := existsIn p then
+          if old == a && new == b then
+            if let some labels := sameFields (← getEnv) fields then
+              return toJson [English.clause "For each original entry"
+                [s!"The new list must contain an entry with the same {enumerate labels}."]]
     if kind == "rule" then
+      if let some result ← English.effects a b body then return result
+      if let some result := English.response (← getEnv) a b body then return toJson [result]
       let_expr Eq _ result expression := body | return .null
       unless result == b && expression.isAppOf ``ite do return .null
       if let some rows := table (← getEnv) a expression then
@@ -95,7 +94,7 @@ private def statement (root : Name) (expr : Expr) : MetaM (List (String × Json)
   let refs := (positions root pretty.infos text).2
   return [("statement",text.stripTags),("refs",toJson refs)]
 
-def catalog (root : Name) (all : Array Mark) (laws : List Name) (view : Option Name) : MetaM Json := do
+def catalog (root : Name) (all : Array Mark) (laws : List Name) : MetaM Json := do
   let env ← getEnv
   let entries := all.toList.filter (root.isPrefixOf ·.decl)
   let chapters := (entries.filter (·.tag == `chapterMark)).mergeSort fun a b => Name.lt a.decl b.decl
@@ -106,18 +105,26 @@ def catalog (root : Name) (all : Array Mark) (laws : List Name) (view : Option N
   let requirements := sort (kinds "rule") ++ sort (kinds "transition" ++ kinds "invariant")
   let ops ← operations all
   let mut items := #[]
-  for m in kinds "entity" ++ kinds "action" ++ requirements ++ kinds "evidence" ++ kinds "scenario" do
+  let domain := entries.filter fun m =>
+    ["entity","value","relationship","domain","lifecycle"].contains m.tag.getString!
+  for m in sort domain ++ kinds "action" ++ requirements ++ kinds "evidence" ++ kinds "scenario" do
     let id := m.decl
     let kind := if m.tag.getString! == "evidence" then "proof" else m.tag.getString!
     let note := (← findDocString? env id).getD ""
     let mut fields : List (String × Json) := [("id",id.toString),("kind",kind),
       ("name",id.getString!),("description",note.trimAscii.toString),
       ("chapter",toJson ((owner chapters id).map Name.toString))]
+    if domain.any (·.decl == id) then
+      let extra ← domainFields entries m
+      if kind == "value" || kind == "domain" then continue
+      if let .obj obj := extra then fields := fields ++ obj.toList
     if kind == "entity" then
       let (params,_) ← signature (id ++ `mk)
       let columns ← params.mapM fun (key,t) => do
         return Json.mkObj [("name",key),("type",(← ppExpr t).pretty)]
-      fields := fields ++ [("fields",toJson columns),("key",m.note),("keyLabel",words m.note)]
+      let label := if m.note == "number" then words id.getString! ++ " number" else words m.note
+      fields := fields ++ [("fields",toJson columns),("key",m.note),("keyLabel",label)]
+    else if kind == "relationship" || kind == "lifecycle" then pure ()
     else if kind == "action" then
       let short := if isStructure env id then id.getString!.decapitalize else id.getString!
       let some op := ops.find? (·.name == short) | throwError "missing action"
@@ -140,7 +147,8 @@ def catalog (root : Name) (all : Array Mark) (laws : List Name) (view : Option N
   let mut pending := #[]
   let mut seen : NameSet := {}
   for item in items do
-    seen := seen.insert (item.getObjValD "id").getStr?.toOption.get!.toName
+    if ![Json.str "relationship",.str "lifecycle"].contains (item.getObjValD "kind") then
+      seen := seen.insert (item.getObjValD "id").getStr?.toOption.get!.toName
     for (_,name) in (item.getObjValAs? (List (Nat × String)) "refs").toOption.getD [] do
       pending := pending.push name.toName
   let mut helpers := #[]
@@ -157,17 +165,13 @@ def catalog (root : Name) (all : Array Mark) (laws : List Name) (view : Option N
     for (_,name) in (item.getObjValAs? (List (Nat × String)) "refs").toOption.getD [] do
       pending := pending.push name.toName
   let (declarations,scenarios) := items.partition (·.getObjValD "kind" != .str "scenario")
-  let titles ← laws.mapM fun law => do
-    let some m := requirements.find? (·.decl == law) | throwError "missing check"
-    return m.title
   return Json.mkObj [("chapters",toJson chapterData),("catalog",.arr (declarations ++ helpers ++ scenarios)),
-    ("checkSources",toJson (laws.map Name.toString)),("checks",toJson titles),
-    ("view",toJson (view.map Name.getString!))]
+    ("checkSources",toJson (laws.map Name.toString))]
 
 elab "publish_edition" : command => do
   let root ← getCurrNamespace
-  let some (all,laws,view) := (assemblies.getState (← getEnv)).find? root | throwError "no book"
-  let data ← liftTermElabM (catalog root all laws view)
+  let some (all,laws) := (assemblies.getState (← getEnv)).find? root | throwError "no book"
+  let data ← liftTermElabM (catalog root all laws)
   emit s!"def publication : Lean.Json := (Lean.Json.parse {reprStr data.compress}).toOption.get!"
 
 end Reglur.Publication
@@ -176,6 +180,10 @@ namespace Reglur.Book
 open Lean
 
 private def caption (templates : List Json) (action : Json) : String × Option Json := Id.run do
+  if let .str name := action then
+    let some entry := templates.find? (fun x => x.getObjValD "kind" == .str "action" &&
+        x.getObjValD "title" == .str name) | return (action.compress,none)
+    return ((entry.getObjValAs? String "template").toOption.getD action.compress,none)
   let .ok obj := action.getObj? | return (action.compress,none)
   let [(name,inputs)] := obj.toList | return (action.compress,none)
   let some entry := templates.find? (fun x => x.getObjValD "kind" == .str "action" &&
@@ -193,14 +201,11 @@ private def caption (templates : List Json) (action : Json) : String × Option J
 def edition [DecidableEq A] [ToJson A] [ToJson R] (book : Book M A R N)
     (publication : Json) : Except String Json := do
   let items ← publication.getObjValAs? (List Json) "catalog"
-  let mut data := (← publication.getObj?).erase "view"
+  let mut data ← publication.getObj?
   data := data.insert "name" (book.vocabulary.getObjValD "rulebook")
-  let titles ← publication.getObjValAs? (List String) "checks"
-  if let .ok key := publication.getObjValAs? String "view" then
-    let views ← book.vocabulary.getObjValAs? (List Json) "observers"
-    let some v := views.find? (·.getObjValD "name" == .str key) | throw "missing observer"
-    let display ← v.getObjValAs? String "shownAs"
-    data := data.insert "checks" (toJson (titles.map (display ++ ": " ++ ·)))
+  data := data.insert "checks" (toJson (book.laws.map (·.title)))
+  if publication.getObjValD "checkSources" == .arr #[] then
+    data := data.insert "checkSources" (toJson (book.laws.map fun _ => Json.null))
   let mut examples := #[]
   for (title,scenario) in book.scenarios do
     let mut model := book.start

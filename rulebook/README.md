@@ -144,11 +144,21 @@ predictions and evidence targets.
 two conclusions under a third requirement as a hypothesis. [Garden](Fixtures/Garden.lean)
 distinguishes keeping every old entry from forbidding additions, and includes
 setup, a slow observer and concurrent planting. Signal checks a book without
-chapters. These cover a subset of the English readings and domain notation.
+chapters.
+
+[Library](Fixtures/Library.lean) adds values, entities, directional bounds,
+a snapshot and a lifecycle. The comparison evaluates all seven derived checks
+on 144 pairs of snapshots, including repeated keys, and checks rejection of
+invalid declarations. [Warehouse](Fixtures/Warehouse.lean) covers guarded
+decisions, related records, updates, transfers and appends. A second version
+changes the propositions under the same titles to check arithmetic direction
+and fallback to Lean. The comparisons establish agreement for these sources;
+they do not cover every Lean expression or arbitrary combinations of checks.
 
 With the Python `playwright` package installed, add `--browser PATH` pointing
 to a Chromium executable. This also follows chapter links in both offline
-editions and compares visible sections, item codes and evidence destinations.
+editions, compares visible sections, item codes and evidence destinations,
+and follows the loan transition to the step that illustrates it.
 
 ## Reading the evidence
 

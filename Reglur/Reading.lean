@@ -223,6 +223,9 @@ private def preservedFields (env : Environment) (before after body : Expr) : Opt
   return enumerate (← sharedFields env fields)
 
 private def transition (env : Environment) (before after body : Expr) : Option Clauses := do
+  if let some fields := preservedFields env before after body then
+    return [⟨"For each original entry",
+      [s!"The new list must contain an entry with the same {fields}."], []⟩]
   if let .forallE _ _ rest _ := body then
     if let some (mem, check) := implication rest then
       if memberOf mem (mkBVar 0) == some before && memberOf check (mkBVar 0) == some after then
@@ -232,9 +235,6 @@ private def transition (env : Environment) (before after body : Expr) : Option C
         guard (memberOf check (mkBVar 0) == some (mkApp old.appFn! after))
         let label := words field
         return [⟨"", [s!"Every entry in the original {label} list must also occur in the new {label} list."], []⟩]
-  if let some fields := preservedFields env before after body then
-    return [⟨"For each original entry",
-      [s!"The new list must contain an entry with the same {fields}."], []⟩]
   let fieldName (x y : Expr) : Option String := do
     let .app (.const name _) base := x | none
     guard (base == after && y == mkApp x.appFn! before)

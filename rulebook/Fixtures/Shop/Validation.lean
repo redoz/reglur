@@ -20,7 +20,7 @@ private def unique (numbers : List Nat) : Bool :=
 
 def expected (shop : Snapshot) : Verdicts :=
   let distinct := unique shop.orders && unique (shop.lines.map (·.id))
-  let owned := shop.lines.all fun line => shop.orders.contains line.orderNumber
+  let owned := shop.lines.all fun line => shop.orders.count line.orderNumber == 1
   let attached := distinct && owned
   let inRange := shop.orders.all fun order =>
     let lines := shop.lines.filter (·.orderNumber == order)
@@ -65,6 +65,9 @@ def identity : Scenario Unit := do
 def duplicateOrders : Scenario Unit := do
   let result ← validate { orders := [1, 1], lines := [] }
   expect !result.unrestricted
+  let ambiguous ← validate { orders := [1, 1], lines := [⟨1, 1, 10⟩] }
+  expect ambiguous.violations = ["orders: Order.number is unique",
+    "orders: bounded requires exactly 1 Order per Line"]
 
 @[scenario "an orphan line fails even if every order has enough lines"]
 def orphan : Scenario Unit := do

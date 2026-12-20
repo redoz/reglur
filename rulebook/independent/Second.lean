@@ -391,7 +391,7 @@ deriving Inhabited
 
 initialize marks : EnvExtension (Array Mark) ← registerEnvExtension (pure #[])
 
-initialize assemblies : EnvExtension (NameMap (Array Mark × List Name × Option Name)) ←
+initialize assemblies : EnvExtension (NameMap (Array Mark × List Name)) ←
   registerEnvExtension (pure {})
 
 syntax (name := action) &"action" (ppSpace str)? : attr
@@ -590,15 +590,16 @@ def complete {M : Type} (text : String) (views : List (View M)) : Json := Id.run
   let body := file.setObjVal! "observers" (toJson entries)
   return body.setObjVal! "fingerprint" (.str (toString (hash body.compress)))
 
+syntax selection := ("laws_for% " <|> "domain_laws% ") ident "[" ident,* "]"
 syntax "declare_rulebook " str (" where "
-    (&"laws" " := " "laws_for% " ident "[" ident,+ "]")?
+    (&"laws" " := " selection)?
     (&"pickAction" " := " ident)?
     (&"randomScenarios" " := " num)?
     (&"shortest" " := " num)?
     (&"longest" " := " num)?)? : command
 
 elab_rules : command
-| `(declare_rulebook $title:str $[where $[laws := laws_for% $obName:ident [$ids:ident,*]]?
+| `(declare_rulebook $title:str $[where $[laws := $checks:selection]?
     $[pickAction := $picker:ident]? $[randomScenarios := $count:num]?
     $[shortest := $lo:num]? $[longest := $hi:num]?]?) => do
   let all := marks.getState (← getEnv)
@@ -616,24 +617,30 @@ elab_rules : command
   let viewList := views.toList.map fun v => s!"Reglur.view {v.decl}"
   let scripts := (all.filter (·.tag == ``scenario)).toList.map fun s =>
     s!"({reprStr s.title},{s.decl})"
-  let mut laws := #[]
+  let mut laws := "[]"
   let mut sources := []
-  if let some names := ids.join then
-    let some o := obName.join | throwError "missing observer"
-    for id in names.getElems do
+  if let some names := checks.join then
+    let o := names.raw[1]
+    let derived := names.raw[0][0].getAtomVal == "domain_laws%"
+    let mut terms := #[]
+    for id in names.raw[3].getSepArgs do
       let law ← liftTermElabM (Elab.realizeGlobalConstNoOverloadWithInfo id)
+      if derived then
+        terms := terms.push law.toString
+        continue
       sources := sources ++ [law]
       let some mark := all.find? (·.decl == law) | throwError "unknown law"
       unless [``transition,``«invariant»].contains mark.tag do throwError "expected law"
       let (constructor,args) := if mark.tag == ``transition then ("changeLaw","a b") else ("stateLaw","b")
-      laws := laws.push s!"Reglur.{constructor} {o.getId} {reprStr mark.title} (fun {args} => @decide ({law} {args}) (by unfold {law}; infer_instance))"
+      terms := terms.push s!"Reglur.{constructor} {o.getId} {reprStr mark.title} (fun {args} => @decide ({law} {args}) (by unfold {law}; infer_instance))"
+    laws := (if derived then s!"domain_laws% {o.getId} " else "") ++
+      "[" ++ String.intercalate "," terms.toList ++ "]"
   emit s!"def observed : List (Reglur.View {model}) := [{String.intercalate "," viewList}]"
   let pick := (picker.join.map fun p => "some " ++ p.getId.toString).getD "none"
   let settings := s!"{pick}, {(count.join.map (·.getNat)).getD 0}, {(lo.join.map (·.getNat)).getD 5}, {(hi.join.map (·.getNat)).getD 35}"
-  emit s!"def rulebook : Reglur.Book {model} Action ({reply}) ({notices}) := ⟨Reglur.Compiler.complete {reprStr file.compress} observed, initialModel, perform, observed, [{String.intercalate "," scripts}], isFixture, [{String.intercalate "," laws.toList}], {settings}⟩"
+  emit s!"def rulebook : Reglur.Book {model} Action ({reply}) ({notices}) := ⟨Reglur.Compiler.complete {reprStr file.compress} observed, initialModel, perform, observed, [{String.intercalate "," scripts}], isFixture, {laws}, {settings}⟩"
   let root ← getCurrNamespace
-  let selected ← obName.join.mapM fun o => liftTermElabM (Elab.realizeGlobalConstNoOverloadWithInfo o)
-  modifyEnv fun env => assemblies.modifyState env (·.insert root (all,sources,selected))
+  modifyEnv fun env => assemblies.modifyState env (·.insert root (all,sources))
 
 end Compiler
 end Reglur

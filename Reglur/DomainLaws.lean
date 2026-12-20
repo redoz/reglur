@@ -20,9 +20,11 @@ def follows {Entity Key State : Type} [DecidableEq Key] [DecidableEq State]
     (life : Lifecycle State) (key : Entity → Key) (state : Entity → State)
     (before after : List Entity) : Bool :=
   after.all fun current =>
-    match before.find? (fun old => decide (key old = key current)) with
-    | none => decide (state current = life.initial)
-    | some old => decide (state old = state current ∨ life.Allows (state old) (state current))
+    let matchesKey := fun old => decide (key old = key current)
+    if before.any matchesKey then
+      before.all fun old => !matchesKey old ||
+        decide (state old = state current ∨ life.Allows (state old) (state current))
+    else decide (state current = life.initial)
 
 def snapshotLaw {Model View : Type} [FromJson View] (observer : Observer Model View)
     (title : String) (holds : View → Bool) : Law :=

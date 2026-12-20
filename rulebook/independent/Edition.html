@@ -38,7 +38,7 @@ const checks=book.checks.map((title,i)=>{
   return {title,kind:'check',chapter:byId.get(id)?.chapter,targets:id?[id]:[]};
 });
 const groups=[
-  ['domain','Domain model','',kind('entity')],
+  ['domain','Domain model','',[...kind('entity'),...kind('relationship'),...kind('lifecycle')]],
   ['rules','Actions & rules','A',grouped(kind('action'))],
   ['rules','Actions & rules','R',grouped(kind('rule'))],
   ['laws','Laws','L',grouped([...kind('invariant'),...kind('transition')])],
@@ -50,6 +50,8 @@ const parts=[],sections=new Map();
 for(const [id,title,prefix,items] of groups) items.forEach((item,i)=>{
   item.code=prefix?prefix+String(i+1).padStart(2,'0'):item.id;
   item.owners=[item.chapter];
+  if(item.kind==='lifecycle') item.owners.push(byId.get(item.entity)?.chapter);
+  if(item.kind==='relationship') item.owners.push(byId.get(item.source)?.chapter,byId.get(item.target)?.chapter);
   if(item.kind==='proof') item.owners.push(...item.targets.map(t=>byId.get(t)?.chapter));
   if(item.kind==='scenario') item.example=book.examples[i];
   item.section=id;
@@ -59,6 +61,35 @@ for(const [id,title,prefix,items] of groups) items.forEach((item,i)=>{
 node(article,'h1',book.name);
 const heading=node(article,'header');
 const anchors=[];
+function bound({min,max}){
+  if(min===max) return 'Exactly '+min;
+  return max===null?min+' or more':min+' to '+max;
+}
+function witness(life,from,to){
+  const key=byId.get(life.entity).key;
+  for(const [i,example] of book.examples.entries()){
+    for(const [j,step] of example.steps.entries()){
+      for(const {before,after} of step.views||[]){
+        for(const [name,rows] of Object.entries(before)){
+          if(!Array.isArray(rows)||!Array.isArray(after[name])) continue;
+          if(rows.some(a=>a?.[life.field]===from&&Object.hasOwn(a,key)&&
+            after[name].some(b=>b?.[life.field]===to&&JSON.stringify(a[key])===JSON.stringify(b[key]))))
+            return {code:`step-${i+1}-${j+1}`,owners:[kind('scenario')[i].chapter],text:step.text};
+        }
+      }
+    }
+  }
+}
+function transitions(parent,life){
+  const label=s=>s+(life.initial===s?' START':'')+(life.terminal.includes(s)?' FINAL':'');
+  const table=node(parent,'table');
+  for(const [from,to] of life.edges){
+    const row=node(table,'tr');
+    node(row,'td',label(from));node(row,'td','→');node(row,'td',label(to));
+    const step=witness(life,from,to);
+    if(step) anchors.push([node(node(row,'td'),'a',step.text),step]);
+  }
+}
 function lean(parent,item,path=[]){
   node(parent,'pre',item.statement);
   for(const id of new Set(item.refs.map(r=>r[1]))){
@@ -73,10 +104,16 @@ function render(parent,x){
   const entry=node(parent,'details','',{id:x.code});
   x.el=entry;
   const summary=node(entry,'summary');
-  if(x.kind!=='entity') node(summary,'span',x.code,{class:'serial'});
+  if(x.section!=='domain') node(summary,'span',x.code,{class:'serial'});
   node(summary,'span',x.template||x.title||x.name);
   const body=node(entry,'div');
   if(x.description) node(body,'p',x.description);
+  if(x.kind==='relationship'){
+    const a=byId.get(x.source).name,b=byId.get(x.target).name;
+    node(body,'p',`${bound(x.perSource)} ${b} per ${a}`);
+    node(body,'p',`${bound(x.perTarget)} ${a} per ${b}`);
+  }
+  if(x.kind==='lifecycle') transitions(body,x);
   if(x.fields) for(const f of x.fields) node(body,'p',f.name+': '+f.type+(x.key===f.name?' (key)':''));
   for(const c of x.reading||[]){
     if(c.when) node(body,'p',c.when);
@@ -94,8 +131,8 @@ function render(parent,x){
     if(x.reading) node(block,'summary','View Lean');
     lean(block,x);
   }
-  for(const step of x.example?.steps||[]){
-    const row=node(body,'details');
+  for(const [j,step] of (x.example?.steps||[]).entries()){
+    const row=node(body,'details','',{id:`step-${book.examples.indexOf(x.example)+1}-${j+1}`});
     node(row,'summary',step.text);
     node(row,'pre',JSON.stringify(step,null,2));
   }
@@ -159,7 +196,11 @@ function show(){
     else a.removeAttribute('aria-current');
   }
   const target=document.getElementById(fragment||page);
-  if(target?.matches('details')) target.open=true;
+  if(target?.matches('details')){
+    target.open=true;
+    const outer=target.parentElement.closest('details');
+    if(outer) outer.open=true;
+  }
   if(target) target.scrollIntoView(); else scrollTo(0,0);
 }
 addEventListener('hashchange',show);

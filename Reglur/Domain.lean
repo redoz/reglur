@@ -150,11 +150,11 @@ initialize registerBuiltinAttribute {
     record name kind (.domain collections)
 }
 
-/-- Every source has a target, and no other target also matches it. -/
+/-- Exactly one matching entry per source, independently of key uniqueness. -/
 def ManyToOne {α β : Type} (rel : α → β → Prop) (sources : List α) (targets : List β) : Prop :=
-  ∀ x ∈ sources, ∃ y ∈ targets, rel x y ∧ ∀ z ∈ targets, rel x z → z = y
+  CountsWithin ⟨1, some 1⟩ rel sources targets
 
-instance {α β : Type} (rel : α → β → Prop) [∀ x y, Decidable (rel x y)] [DecidableEq β]
+instance {α β : Type} (rel : α → β → Prop) [∀ x y, Decidable (rel x y)]
     (sources : List α) (targets : List β) : Decidable (ManyToOne rel sources targets) := by
   unfold ManyToOne
   infer_instance
