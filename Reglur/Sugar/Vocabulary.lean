@@ -267,12 +267,22 @@ def describeRulebook (title : String) (declared : Declared) (observers : Array N
     let returnedType ← describe returned
     let announcedType ← if (← whnfR announced).isConstOf ``Reglur.Silent then pure Json.null
       else describe announced
-    let observerDescriptions ← observers.mapM fun observer => do
+    let mut observerDescriptions := #[]
+    let mut codes := #[]
+    let mut displays := #[]
+    for observer in observers do
       let (_, view) ← observerTypes observer
       let shown ← whnf (← mkAppM ``Reglur.Observer.name #[mkConst observer])
       let .lit (.strVal shownName) := shown
         | throwError "the name of the observer `{observer}` must be written out as text"
+      if shownName.trimAscii.isEmpty then throwError "an observer needs a nonblank display name"
+      if codes.contains observer.getString! then throwError "duplicate observer name `{observer.getString!}`"
+      if displays.contains shownName then throwError "duplicate observer display name {repr shownName}"
+      codes := codes.push observer.getString!
+      displays := displays.push shownName
       let slow ← whnf (← mkAppM ``Reglur.Observer.slow #[mkConst observer])
+      unless slow.isConstOf ``Bool.true || slow.isConstOf ``Bool.false do
+        throwError "the slow flag of `{observer}` must reduce to true or false"
       let viewType ← describe view
       let .ok viewLabel := viewType.getObjValAs? String "ref"
         | throwError "what the observer `{observer}` sees must be a structure"
@@ -280,9 +290,9 @@ def describeRulebook (title : String) (declared : Declared) (observers : Array N
         | throwError "what the observer `{observer}` sees could not be described"
       if (viewDescription.getObjVal? "record").toOption.isNone then
         throwError "what the observer `{observer}` sees must be a structure"
-      return Json.mkObj [
+      observerDescriptions := observerDescriptions.push (Json.mkObj [
         ("name", observer.getString!), ("shownAs", shownName),
-        ("slow", slow.isConstOf ``Bool.true), ("view", viewType)]
+        ("slow", slow.isConstOf ``Bool.true), ("view", viewType)])
     checkFinite (← get)
     let types := Json.mkObj ((← get).toList.map fun (label, _, description) => (label, description))
     return Json.mkObj [

@@ -141,6 +141,12 @@ def Model.select (model : Model) (slot : Nat) : Outcome :=
         model := after }
 ```
 
+Use explicit named inputs after the model. A default on a function input
+lets the scenario omit it; the driver still receives the resulting value.
+For a request structure, supply every field in the scenario call, even a
+field with a structure default. A title can repeat or omit input names.
+Use the exact name inside braces, without extra spaces.
+
 After the last action comes one line:
 
 ```lean
@@ -200,6 +206,10 @@ deriving Repr, DecidableEq
       available := model.stock.map (· > 0),
       exactChangeOnly := model.exactChangeOnly }
 ```
+
+Here `display` names the generated method before language-specific conversion.
+`the customer display` identifies sightings. Keep each kind of name unique
+within the book. An observer is regular unless you set `slow := true`.
 
 The vending machine has two more: the service panel, and a slow one that looks
 again after the machine has been saved and started from the file.

@@ -23,6 +23,49 @@ def implementation (signature : Signature) : Prop :=
     signature.handlers = (if signature.requestStructure then 1 else 0) ∧
     ∀ name ∈ signature.placeholders, name ≠ "" ∧ name ∈ signature.inputs
 
+structure StepInput where
+  requestField : Bool
+  hasDefault : Bool
+
+structure InputBinder where
+  name : String
+  explicit : Bool
+  fixedType : Bool
+  defaultReadsModel : Bool
+
+/-- Use global attributes. For an action function or fixture, put the named model type first, then the step inputs. The model binder may be anonymous. Expand grouped binders in order. At declare_actions reject implicit, strict implicit and instance binders, including an implicit model. A step input needs a name and a type independent of earlier values. Request fields follow the same input rules. -/
+@[rule "Use explicit inputs with distinct names and fixed types. An input default cannot read the model."]
+def stepBinders (inputs : List InputBinder) (accepted : Bool) : Prop :=
+  accepted = (decide (inputs.map InputBinder.name).Nodup && inputs.all fun b =>
+    !b.name.isEmpty && b.explicit && b.fixedType && !b.defaultReadsModel)
+
+@[rule "Only a default on a function input lets the caller omit that input. Always send its value."]
+def mayOmit (input : StepInput) (allowed : Bool) : Prop :=
+  allowed = (!input.requestField && input.hasDefault)
+
+/-- Write a literal after action or fixture, or omit it. Preserve an explicit empty title. In a title, braces delimit an exact decoded input name. Do not trim it or treat doubled braces as an escape. Reject malformed or unknown placeholders at the attribute, including the model and the handler's request parameter. Repetition and omission are valid. At each occurrence insert the original input value once: strings without quotes, other ordinary values as compact JSON. Do not interpret braces in a value. Without a title show the encoded action, without quotes for a fieldless case. Prefix setup with `setup: `. Fixtures have titles in examples but no action entry in the catalog. -/
+@[rule "Each opening brace starts one named input. Reject unmatched braces and unknown inputs."]
+def validTitle (declaration : List String × String) (accepted : Bool) : Prop :=
+  let parts := declaration.2.splitOn "{"
+  accepted = (!parts.head!.contains '}' && parts.tail.all fun part =>
+    match part.splitOn "}" with
+    | [key, _] => !key.isEmpty && declaration.1.contains key
+    | _ => false)
+
+/-- Write a closed definition of type Reglur.Observer Model View. The view must be a record. Reducible aliases for the observer or the view are valid. Give name and sees explicitly. At assembly use Lean weak-head reduction: name must yield a string literal, and slow must yield true or false. A definition equal to a literal works. Do not run code such as string concatenation to compute the name. Omitting slow means false. Use the last component of the declaration for the vocabulary name and the exact name string for shownAs and sightings. A namespace does not disambiguate equal short names.
+
+At declare_rulebook check only the observers selected for this model for collisions. Reject an empty or ASCII-whitespace-only display name. Compare original names exactly, including case and surrounding spaces. Check code names and display names separately. A slow observer cannot reuse a regular observer's name. -/
+@[rule "Give each observer a distinct code name and a distinct nonblank display name."]
+def observerNames (names : List (String × String)) (accepted : Bool) : Prop :=
+  accepted = (decide (names.map Prod.fst).Nodup && decide (names.map Prod.snd).Nodup &&
+    names.all fun pair => !pair.2.trimAscii.isEmpty)
+
+run_meta do
+  Lean.addDocStringCore ``mayOmit ("Preserve ordinary Lean function defaults on generated steps and Action constructors, including a default that uses earlier step inputs or a tactic. Lean supplies omitted defaults at the call. Defaults do not make JSON keys optional.\n\n" ++
+    "A request is a structure without parameters. Each field supplies a required step input even if it has a structure default. Register the request before its handler. At the handler attribute require two explicit leading parameters: the model and the tagged request itself, without a default. Either binder may be anonymous. Reject an unrelated request, a second handler or a handler also tagged as a step. At declare_actions reject a missing handler, extra handler parameters or a result other than Reglur.Outcome for the same model. Keep generated step names distinct and free in the assembly namespace.\n\n" ++
+    "Bakery: sell requires both boxes and size. Change the restock binders to (whole : Nat) (sliced : Nat := whole + 1). Calling restock (whole := 1) then sends whole 1 and sliced 2. Both forms return 9. The setup title reads setup: stock 12 loaves. The sale title repeats the box count.\n\n```lean\n" ++
+    (include_str "../cleanroom/declarations/Bakery.lean").trimAscii.toString ++ "\n```")
+
 structure Declarations where
   model : String
   steps : List String

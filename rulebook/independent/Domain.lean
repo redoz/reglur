@@ -94,7 +94,7 @@ initialize
           else
             targets := [pair[0][2].getId,pair[1][2].getId]
             note := (toJson [← bound pair[0],← bound pair[1]]).compress
-        modifyEnv fun env => marks.addEntry env ⟨tag,decl,"",targets,note⟩
+        modifyEnv fun env => marks.addEntry env ⟨tag,decl,"",targets,note,false⟩
     }
 
 private partial def listItems (e : Expr) : MetaM (List Expr) := do

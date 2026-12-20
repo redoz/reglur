@@ -153,7 +153,7 @@ def catalog (root : Name) (all : Array Mark) : MetaM Json := do
     else if kind == "action" then
       let short := if isStructure env id then requestStep id.getString! else id.getString!
       let some op := ops.find? (·.name == short) | throwError "missing action"
-      fields := fields ++ [("title",toJson short),("template",toJson (if m.title.isEmpty then none else some m.title)),
+      fields := fields ++ [("title",toJson short),("template",toJson m.template),
         ("inputs",toJson (op.input.map Prod.fst))]
     else
       fields := fields ++ [("title",toJson m.title)]
@@ -203,28 +203,27 @@ end Reglur.Publication
 namespace Reglur.Book
 open Lean
 
-private def caption (templates : List Json) (action : Json) : String × Option Json := Id.run do
+private def caption (templates : List (String × String)) (action : Json) : String × Option Json := Id.run do
   if let .str name := action then
-    let some entry := templates.find? (fun x => x.getObjValD "kind" == .str "action" &&
-        x.getObjValD "title" == .str name) | return (action.compress,none)
-    return ((entry.getObjValAs? String "template").toOption.getD action.compress,none)
+    return ((templates.lookup name).getD name,none)
   let .ok obj := action.getObj? | return (action.compress,none)
   let [(name,inputs)] := obj.toList | return (action.compress,none)
-  let some entry := templates.find? (fun x => x.getObjValD "kind" == .str "action" &&
-      x.getObjValD "title" == .str name) | return (action.compress,none)
-  let .ok pattern := entry.getObjValAs? String "template" | return (action.compress,none)
-  let mut text := pattern
-  let mut extra := false
-  for (key,value) in (inputs.getObj?.toOption.get!).toList do
-    let token := "{" ++ key ++ "}"
-    if pattern.contains token then
-      text := text.replace token (value.getStr?.toOption.getD value.compress)
-    else extra := true
-  return (text,if extra then some inputs else none)
+  let .ok args := inputs.getObj? | return (action.compress,none)
+  let template := templates.lookup name
+  let mut text := action.compress
+  if let some pattern := template then
+    let parts := pattern.splitOn "{"
+    text := parts.head!
+    for part in parts.tail do
+      let [key, rest] := part.splitOn "}" | return (action.compress,none)
+      let value := inputs.getObjValD key
+      text := text ++ value.getStr?.toOption.getD value.compress ++ rest
+  let extra := args.toList.filter fun (_,value) =>
+    (value.getArr?.isOk || value.getObj?.isOk) && !(template.isSome && text.contains value.compress)
+  return (text,if extra.isEmpty then none else some (Json.mkObj extra))
 
 def edition [DecidableEq A] [ToJson A] [ToJson R] (book : Book M A R N)
     (publication : Json) : Except String Json := do
-  let items ← publication.getObjValAs? (List Json) "catalog"
   let mut data ← publication.getObj?
   data := data.insert "name" (book.file.getObjValD "rulebook")
   data := data.insert "checks" (toJson (book.laws.map (·.title)))
@@ -235,18 +234,18 @@ def edition [DecidableEq A] [ToJson A] [ToJson R] (book : Book M A R N)
     let mut predictable := true
     let mut rows := #[]
     for step in ← book.record scenario do
-      let captions := step.actions.map fun a => caption items (toJson a)
+      let captions := step.actions.map fun a => caption book.templates (toJson a)
       let setup := step.actions.any book.isFixture
       let text := match captions with
         | [(s,_)] => (if setup then "setup: " else "") ++ s
         | _ => "together: " ++ String.intercalate " | " (captions.map Prod.fst)
       let mut row := Json.mkObj [("text",text),("setup",toJson setup)]
-      if let [(_,some inputs)] := captions then row := row.setObjVal! "inputs" inputs
       if let [a] := step.actions then
         if predictable then
           let out := book.perform model a
           row := row.setObjVal! "response" (toJson out.returned)
           unless setup do
+            if let [(_,some inputs)] := captions then row := row.setObjVal! "inputs" inputs
             let views := book.observers.filterMap fun v =>
               if v.slow && !step.thorough then none else
                 some (Json.mkObj [("name",v.name),("before",v.observe model),("after",v.observe out.model)])

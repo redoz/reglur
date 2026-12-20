@@ -59,12 +59,26 @@ forms it exercises.
 | Rust integration | [Protocol](reglur.html#chapter-ReglurSpec.Protocol): Depot macro, factory, ownership, step limits and conversation failures | Full module exports, custom transports, panic reporting and macro diagnostics |
 | Domain attributes and `domain_valid%`, `domain_step%`, `domain_laws%` | [Validation](reglur.html#chapter-ReglurSpec.Validation): cardinalities, snapshots, histories, derived checks | Full declaration grammar and error locations for each rejected annotation |
 | `chapter`, `declare_actions`, `declare_rulebook` | [Composition](reglur.html#chapter-ReglurSpec.Composition) and [Writing a rulebook](reglur.html#chapter-ReglurSpec.Authoring): assembly, ownership and diamond imports | Repeated and unknown fields, conflicting declarations and diagnostic precedence |
-| `action`, `fixture`, `handler`, `observer` | [Tally](reglur.html#chapter-ReglurSpec.Authoring.Worked) and [Writing a rulebook](reglur.html#chapter-ReglurSpec.Authoring): inputs and handler selection | Accepted binder forms, default arguments, title errors, observer defaults and duplicate display names |
+| `action`, `fixture`, `handler`, `observer` | [Tally](reglur.html#chapter-ReglurSpec.Authoring.Worked) and [Writing a rulebook](reglur.html#chapter-ReglurSpec.Authoring): Bakery binders, defaults, handler selection, title validation and observer naming | Diagnostic precedence for multiple simultaneous mistakes |
 | Action blocks | [Behaviour](reglur.html#chapter-ReglurSpec.Behaviour): Press and Pantry | Grouped inputs, other pattern failure branches, name capture and block error locations |
 | `scenario`, `expect`, reads, `times`, `quickly`, `together` | [Recording](reglur.html#chapter-ReglurSpec.Recording) and [Concurrency](reglur.html#chapter-ReglurSpec.Execution.Concurrency): Mill and Board | General helper signatures, overloaded equality and complete concurrent failure diagnostics |
 | `rule`, `invariant`, `transition`, `rules_for%`, `laws_for%` | [Behaviour](reglur.html#chapter-ReglurSpec.Behaviour) and [Decisions](reglur.html#chapter-ReglurSpec.Decisions): selection, composition and resolution | Full binder restrictions, inference failures and undecidable bodies |
 | `illustrates`, `evidence` | [Evidence](reglur.html#chapter-ReglurSpec.Evidence): declaration identity and proof discovery | Unsupported theorem shapes and precise errors for invalid links |
 | Pickers, handles and own names | [Exploration](reglur.html#chapter-ReglurSpec.Exploration) and [Identity](reglur.html#chapter-ReglurSpec.Execution.Identity): sampling, binding and translation | Empty generator inputs, generated driver lookup APIs and malformed identity values |
+
+### Which declaration inputs become steps and sightings?
+
+Run `python -B cleanroom/declarations/compare.py` after `./run.ps1 -Independent`.
+The [first reading](cleanroom/declarations/reading.py) expected all step
+inputs to be required. Both compilers preserved function defaults but
+required fields even when a request structure had defaults. The independent
+compiler lost fixture titles and accepted an unrelated handler. Neither
+compiler rejected duplicate display names, making sightings ambiguous.
+
+The comparison extracts Bakery from the published book. It checks the
+vocabulary, recorded actions, catalog and examples, including exact title
+substitution and the distinction between absent and empty titles. Invalid
+variants cover registration, action generation, scenario calls and assembly.
 
 ### What if recursion crosses a user-defined container?
 

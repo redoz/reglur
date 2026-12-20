@@ -320,6 +320,7 @@ structure Book (M A R N : Type) where
   observers : List (View M)
   scenarios : List (String × Program M A R N)
   isFixture : A → Bool
+  templates : List (String × String) := []
   laws : List Law := []
   pickAction : Option (M → Gen A) := none
   randomScenarios : Nat := 0
@@ -507,7 +508,10 @@ structure Mark where
   title : String
   targets : List Name := []
   note : String := ""
+  hasTitle : Bool := false
 deriving Inhabited
+
+def Mark.template (m : Mark) : Option String := if m.hasTitle then some m.title else none
 
 -- Lean supplies each imported module once, including shared dependencies.
 initialize marks : SimplePersistentEnvExtension Mark (Array Mark) ←
@@ -537,8 +541,31 @@ elab_rules : command
   let name ← getCurrNamespace
   if title.getString.trimAscii.isEmpty || (marks.getState (← getEnv)).any
       (fun m => m.tag == `chapterMark && m.decl == name) then throwError "invalid chapter"
-  let entry : Mark := ⟨`chapterMark, name, title.getString, [], (desc.map (·.getString)).getD ""⟩
+  let entry : Mark := { tag := `chapterMark, decl := name, title := title.getString,
+                        note := (desc.map (·.getString)).getD "" }
   modifyEnv fun env => marks.addEntry env entry
+
+private def validateStep (tag decl : Name) (title : String) : CoreM Unit := do
+  let info ← getConstInfo decl
+  let (signature, skip) ← match info with
+    | .inductInfo family => do
+      if tag == ``fixture then throwError "a fixture needs a setup function"
+      unless isStructure (← getEnv) decl && family.numParams == 0 && family.levelParams.isEmpty do
+        throwError "an action declaration needs a structure without parameters"
+      pure ((← getConstInfo family.ctors.head!).type, 0)
+    | _ => pure (info.type, 1)
+  let mut t := signature
+  let mut names := #[]
+  while let .forallE key _ body _ := t.consumeMData do
+    names := names.push key
+    t := body
+  let inputs := names.toList.drop skip
+  let parts := title.splitOn "{"
+  if parts.head!.contains '}' then throwError "unmatched closing brace in title"
+  for part in parts.tail do
+    let [key, _] := part.splitOn "}" | throwError "unbalanced braces in title"
+    if key.isEmpty then throwError "empty placeholder in title"
+    unless inputs.contains (Name.mkSimple key) do throwError "the title mentions an unknown input `{key}`"
 
 initialize
   for tag in [``action, ``fixture, ``handler, ``observer, ``scenario, ``transition, ``«invariant»,
@@ -548,9 +575,24 @@ initialize
       descr := "single-book declaration"
       add := fun decl stx scope => do
         unless scope == .global do throwError "expected global declaration"
-        let title := (stx.getArgs.findSome? fun arg =>
-          arg.isStrLit? <|> arg.getArgs.findSome? Syntax.isStrLit?).getD ""
+        let literal := stx.getArgs.findSome? fun arg =>
+          arg.isStrLit? <|> arg.getArgs.findSome? Syntax.isStrLit?
+        let title := literal.getD ""
         let mut targets := []
+        if [``action, ``fixture, ``handler].contains tag then
+          let prior := marks.getState (← getEnv)
+          if prior.any (fun m => m.decl == decl && [``action,``fixture,``handler].contains m.tag) then
+            throwError "a declaration cannot have multiple step or handler roles"
+          if tag == ``handler then
+            let .defnInfo fn ← getConstInfo decl | throwError "a handler must be a definition"
+            let .forallE _ _ (.forallE _ (.const request _) _ .default) .default := fn.type
+              | throwError "a handler takes the model and an `@[action]` request"
+            unless isStructure (← getEnv) request && prior.any (fun m => m.decl == request && m.tag == ``action) do
+              throwError "`{request}` must be a structure tagged `@[action]`"
+            if prior.any (fun m => m.tag == ``handler && m.targets.contains request) then
+              throwError "`{request}` already has a handler"
+            targets := [request]
+          else validateStep tag decl title
         if tag == ``illustrates then
           for id in stx[2].getSepArgs do
             let target ← resolveGlobalConstNoOverload id
@@ -562,7 +604,7 @@ initialize
           for ax in ← collectAxioms decl do
             unless [``propext,``Classical.choice,``Quot.sound].contains ax do throwError "unsupported axiom"
         let note := if tag == ``entity then stx[1].getId.toString else ""
-        modifyEnv fun env => marks.addEntry env ⟨tag,decl,title,targets,note⟩
+        modifyEnv fun env => marks.addEntry env ⟨tag,decl,title,targets,note,literal.isSome⟩
     }
 
 def emit (source : String) : CommandElabM Unit := do
@@ -577,7 +619,10 @@ def signature (name : Name) : MetaM (Fields × Expr) := do
   forallTelescope type fun args result => do
     let fields ← args.toList.mapM fun arg => do
       let binding ← arg.fvarId!.getDecl
-      return (binding.userName.getString!,binding.type)
+      let key := match binding.userName with
+        | .str _ name => name
+        | _ => ""
+      return (key,binding.type)
     return (fields, ← whnfR result)
 
 def render (e : Expr) : MetaM String := do
@@ -590,6 +635,7 @@ structure Operation where
   call : String
   setup : Bool
   result : Expr
+  binders : String
 deriving Inhabited
 
 -- A name is data in the vocabulary but may be a keyword when parsed as Lean source.
@@ -610,6 +656,27 @@ def requestStep (name : String) : String :=
   | c :: tail => String.ofList (initials.getD c [c.toLower] ++ tail)
   | [] => name
 
+-- Render defaults while earlier parameters still have their original names.
+-- The vocabulary needs only the underlying types, never the default expressions.
+private def stepInputs (decl : Name) (request : Bool) : MetaM (Fields × String) := do
+  forallTelescope (← getConstInfo decl).type fun args _ => do
+    let mut fields := []
+    let mut binders := []
+    for arg in args, i in [:args.size] do
+      let b ← arg.fvarId!.getDecl
+      unless b.binderInfo == .default do throwError "step inputs must be explicit"
+      if !request && i == 0 then continue
+      if b.userName.hasMacroScopes then throwError "every step input needs a name"
+      let .str _ key := b.userName | throwError "every step input needs a name"
+      if (fields.lookup key).isSome then throwError "step inputs must have distinct names"
+      let ty := b.type.consumeTypeAnnotations
+      if ty.hasFVar then throwError "every step input needs a fixed type"
+      if !request && b.type.containsFVar args[0]!.fvarId! then
+        throwError "an input default cannot read the model"
+      fields := (key,ty) :: fields
+      binders := s!"({asBinder key} : {← render b.type})" :: binders
+    return (fields.reverse, String.intercalate " " binders.reverse)
+
 def operations (all : Array Mark) : MetaM (Array Operation) := do
   let handlers ← (all.filter (·.tag == ``handler)).mapM fun h => do
     let (args, ret) ← signature h.decl
@@ -620,23 +687,24 @@ def operations (all : Array Mark) : MetaM (Array Operation) := do
     unless [``action,``fixture].contains step.tag do continue
     let name := step.decl.getString!
     let setup := step.tag == ``fixture
-    let op ← if isStructure (← getEnv) step.decl then do
+    let (model, op) ← if isStructure (← getEnv) step.decl then do
         if setup then throwError "a fixture must be a function"
-        let #[( _,h,_,ret)] := handlers.filter (fun t => t.1 == mkConst step.decl)
+        let #[( _,h,model,ret)] := handlers.filter (fun t => t.1 == mkConst step.decl)
           | throwError "expected exactly one handler for {name}"
-        let (fields,_) ← signature (step.decl ++ `mk)
+        let ctor := (← getConstInfoInduct step.decl).ctors.head!
+        let (fields,binders) ← stepInputs ctor true
         let values := arguments fields
-        pure (Operation.mk (requestStep name) fields s!"{h} __prior ({step.decl}.mk {values})" false ret)
+        pure (model, Operation.mk (requestStep name) fields s!"{h} __prior ({ctor} {values})" false ret binders)
       else do
-        let (_ :: fields, ret) ← signature step.decl | throwError "missing model"
+        let ((_,model) :: _, ret) ← signature step.decl | throwError "missing model"
+        let (fields,binders) ← stepInputs step.decl false
         let values := arguments fields
-        pure (Operation.mk name fields s!"{step.decl} __prior {values}" setup ret)
-    let parts := step.title.splitOn "{"
-    if parts.head!.contains '}' then throwError "unbalanced title"
-    for part in parts.drop 1 do
-      let [key, _] := part.splitOn "}" | throwError "unbalanced title"
-      unless (op.input.map Prod.fst).contains key do throwError "unknown placeholder {key}"
+        pure (model, Operation.mk name fields s!"{step.decl} __prior {values}" setup ret binders)
     unless op.result.isAppOfArity ``Outcome 3 do throwError "expected Outcome"
+    unless model.isConst && (← isDefEq model op.result.getAppArgs[0]!) do
+      throwError "expected the same named model for the first input and outcome"
+    if ops.any (fun (other : Operation) => other.name == op.name) then
+      throwError "the steps must have distinct names"
     ops := ops.push op
   return ops
 
@@ -666,9 +734,7 @@ elab_rules : command
   let mut steps := #[]
   for op in ops do
     unless ← liftTermElabM (isDefEq op.result first.result) do throwError "inconsistent outcome"
-    let params ← op.input.mapM fun (key,type) => do
-      return s!"({asBinder key} : {← liftTermElabM (render type)})"
-    let args := String.intercalate " " params
+    let args := op.binders
     let ctor := asBinder op.name
     let pattern := "." ++ ctor ++ " " ++ arguments op.input
     cases := cases ++ s!"  | {ctor} {args}\n"
@@ -690,7 +756,7 @@ elab_rules : command
   let sources := members.filter (·.tag != ``handler)
   let descriptors := (sources.zip ops).map fun (source,op) =>
     let ctor := if isStructure env source.decl then some (source.decl ++ `mk) else none
-    let title := if source.title.isEmpty then none else some source.title
+    let title := source.template
     Sugar.TaggedAction.mk source.decl (Name.mkSimple op.name) (op.input.map (Name.mkSimple ·.1)) ctor title op.setup
   let entry : Sugar.Declared :=
     ⟨descriptors,model.constName!,root ++ `Action,root ++ `perform,fresh,members.map (·.decl)⟩
@@ -774,10 +840,24 @@ def schema (title : String) (ops : Array Operation) (views : Array Mark) : State
       field key (← describe t)
     let item := Json.mkObj [("name",op.name),("inputs",toJson inputs)]
     return if op.setup then item.setObjVal! "fixture" (.bool true) else item
-  let observers ← views.mapM fun v => do
-    let t := (← getConstInfo v.decl).type.appArg!
-    unless isStructure (← getEnv) t.getAppFn.constName! do throwError "expected observer structure"
-    return Json.mkObj [("name",v.decl.getString!),("view",← describe t)]
+  let mut codes : List String := []
+  let mut names : List String := []
+  let mut observers := #[]
+  for v in views do
+    let t ← whnfR (← whnfR (← getConstInfo v.decl).type).appArg!
+    let .lit (.strVal display) ← whnf (← mkAppM ``Observer.name #[mkConst v.decl])
+      | throwError "the observer name must be written out as text"
+    let flag ← whnf (← mkAppM ``Observer.slow #[mkConst v.decl])
+    unless flag.isConstOf ``Bool.true || flag.isConstOf ``Bool.false do
+      throwError "the slow flag must reduce to true or false"
+    if display.trimAscii.isEmpty then throwError "an observer needs a nonblank display name"
+    if names.contains display then throwError "duplicate observer display name"
+    if codes.contains v.decl.getString! then throwError "duplicate observer name"
+    names := display :: names
+    codes := v.decl.getString! :: codes
+    let some record := t.getAppFn.constName? | throwError "expected observer structure"
+    unless isStructure (← getEnv) record do throwError "expected observer structure"
+    observers := observers.push (Json.mkObj [("name",v.decl.getString!),("view",← describe t)])
   let #[_,r,n] := ops[0]!.result.getAppArgs | throwError "expected outcome"
   let response ← describe r
   let notice ← describe n
@@ -853,7 +933,7 @@ private def selectedMarks (root : Name) : MetaM (Sugar.Declared × Array Mark) :
   for m in all do
     if [``action,``fixture,``handler].contains m.tag then continue
     else if m.tag == ``observer then
-      let_expr Observer observed _ := (← getConstInfo m.decl).type | throwError "expected observer"
+      let_expr Observer observed _ := ← whnfR (← getConstInfo m.decl).type | throwError "expected observer"
       unless ← isDefEq observed model do continue
     else if m.tag == ``scenario || m.tag == ``illustrates then
       unless ← isDefEq (← getConstInfo m.decl).type scenarioType do continue
@@ -972,7 +1052,9 @@ elab_rules : command
       emit s!"deriving instance Lean.ToJson for {declared.action}"
   provideEncoder state r
   provideEncoder state n
-  for v in views do provideEncoder state (← getConstInfo v.decl).type.appArg!
+  for v in views do
+    let ty ← liftTermElabM (whnfR (← getConstInfo v.decl).type)
+    provideEncoder state ty.appArg!
   let model ← liftTermElabM (render m)
   let reply ← liftTermElabM (render r)
   let notices ← liftTermElabM (render n)
@@ -995,6 +1077,7 @@ elab_rules : command
   let chapters ← if publish then parse "book_chapters%" else `([])
   let observed := mkIdent (root ++ `observed)
   let fixture := mkIdent (declared.action.getPrefix ++ `isFixture)
+  let templates := declared.steps.toList.filterMap fun s => s.title.map (s.short.getString!, ·)
   elabCommand (← `(def $(mkIdent `rulebook) : $type := {
     file := Reglur.Compiler.complete $(quote file.compress) $observed
     start := $(mkIdent declared.start)
@@ -1002,6 +1085,7 @@ elab_rules : command
     observers := $observed
     scenarios := [$scripts,*]
     isFixture := $fixture
+    templates := $(quote templates)
     laws := $laws
     pickAction := $pick
     randomScenarios := $(quote ((count.join.map (·.getNat)).getD 0))

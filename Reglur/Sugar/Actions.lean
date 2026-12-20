@@ -76,20 +76,32 @@ def signatureOf (step : TaggedAction) : MetaM ActionSignature := do
   forallTelescope info.type fun inputs result => do
     let some model := inputs[0]?
       | throwError "the rule `{rule}` must take the model as its first input"
+    unless (← model.fvarId!.getDecl).binderInfo == .default do
+      throwError "the model of `{rule}` must be an explicit input"
     let .const modelName _ := (← inferType model).consumeMData
       | throwError "the first input of `{rule}` must be the model, a type with a name"
-    let (``Reglur.Outcome, #[_, returned, announced]) := (← whnfR result).getAppFnArgs
+    let (``Reglur.Outcome, #[outModel, returned, announced]) := (← whnfR result).getAppFnArgs
       | throwError "the rule `{rule}` must give back a `Reglur.Outcome`"
+    unless ← isDefEq outModel (← inferType model) do
+      throwError "the outcome of `{rule}` must use the input model"
     let namedInput := fun (input : Expr) => do
       let declaration ← input.fvarId!.getDecl
+      unless declaration.binderInfo == .default do
+        throwError "every input of the rule `{rule}` must be explicit"
       if declaration.userName.hasMacroScopes then
         throwError "every input of the rule `{rule}` needs a name"
+      if declaration.type.consumeTypeAnnotations.hasFVar then
+        throwError "every input of the rule `{rule}` needs a fixed type"
+      if step.requestCtor.isNone && declaration.type.containsFVar model.fvarId! then
+        throwError "an input default of `{rule}` cannot read the model"
       return (mkIdent declaration.userName, ← typeAsWritten declaration.type)
     let named ← match step.requestCtor with
       | none => (inputs.extract 1 inputs.size).mapM namedInput
       | some ctor => do
         unless inputs.size == 2 do throwError "a handler takes only the model and the action request"
         forallTelescope (← getConstInfo ctor).type fun fields _ => fields.mapM namedInput
+    unless (named.toList.map (·.1.getId)).Nodup do
+      throwError "the inputs of `{rule}` must have distinct names"
     return { step, rule, model := modelName, returned := ← typeAsWritten returned,
              announced := ← typeAsWritten announced, inputs := named }
 
@@ -104,6 +116,8 @@ elab_rules : command
     let signatures := signatures.filter fun signature => !alreadyDeclared.contains signature.model
     let some first := signatures[0]?
       | throwError "there are no rules tagged `@[action]` to gather"
+    unless (signatures.toList.map (·.step.short)).Nodup do
+      throwError "the steps must have distinct names"
     if let some other := signatures.find? (·.model != first.model) then
       throwError "the rules `{first.rule}` and `{other.rule}` are about different models"
     let namespaceName ← getCurrNamespace
