@@ -462,6 +462,31 @@ def unicodeName (input : NativeName) (accepted : Bool) : Prop :=
 def escaping (input : NativeName) (nativeName : String) : Prop :=
   nativeName = identifier input.target input.role input.original
 
+/-- Jetty: neither generator imposes a length cutoff on a valid spelling. Preserve the complete wire key, even when removing underscores shortens a C# method or adding underscores lengthens a Rust method. Do not truncate, hash or reject a name solely for its length. Rust has no Reglur byte budget. Native compilation is a separate step. -/
+@[rule "Length alone does not disqualify an identifier during source generation."]
+def generatorSpelling (input : NativeName) (emitted : Option (String × String)) : Prop :=
+  emitted = if validName input then
+    some (identifier input.target input.role input.original, input.original) else none
+
+structure MetadataName where
+  role : NameUse
+  /-- Final C# identifier after conversion and any Case suffix. -/
+  spelling : String
+  /-- Effective generated namespace, including Rulebook. -/
+  generatedNamespace : String
+
+/-- At .NET 11 compilation, measure the final metadata spelling in UTF-8 bytes, not characters, UTF-16 units or bytes in the JSON file. Exclude source escapes. For a top-level type count the namespace and separating dot. For a method, input, enum member or nested choice case count just its own name. For a record property include its compiler-generated backing field: the angle brackets and k__BackingField cost 17 bytes. This also covers fields of a mixed choice case. Private dispatch details must not impose the property limit on action parameters.
+
+Jetty: 341 copies of 港 fit as a method, 342 do not. In Sample.Rulebook a type can occupy 1007 bytes. A property fits in 1006 bytes, but a parameter can use all 1023. An oversized emitted name causes compiler error CS7013, not generator diagnostic REGLUR001. Check every name, including Driver and Codec. Do not count display text or wire keys. -/
+@[rule "Each C# metadata name must fit in 1023 UTF-8 bytes."]
+def metadataLength (input : MetadataName) (fits : Bool) : Prop :=
+  let name := (input.spelling.dropPrefix "@").toString
+  let longest := match input.role with
+    | .typeName => input.generatedNamespace.replace "@" "" ++ "." ++ name
+    | .field => "<" ++ name ++ ">k__BackingField"
+    | _ => name
+  fits = decide (longest.utf8ByteSize ≤ 1023)
+
 structure CSharpProject where
   rootNamespace : Option String
   additionalFiles : List String

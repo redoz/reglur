@@ -53,7 +53,7 @@ forms it exercises.
 
 | Surface | Published evidence | Remaining gaps |
 |---|---|---|
-| Driver methods | [Generating a driver](reglur.html#chapter-ReglurSpec.Protocol.Vocabulary): signatures and wire keys for Parcel and Archive; keyword escapes and host collisions for Indexing and Schema; Unicode spelling, validity and collisions for Harbour | Target-specific limits on identifier length |
+| Driver methods | [Generating a driver](reglur.html#chapter-ReglurSpec.Protocol.Vocabulary): signatures and wire keys for Parcel and Archive; keyword escapes and host collisions for Indexing and Schema; Unicode spelling, validity and collisions for Harbour; Jetty metadata limits | No further gap identified in these examples |
 | Generated data types | Same chapter: Freight and Studio constructors, choice matching, field names and `Copy`; Atlas and Dispatch codecs and numeric limits; Orchard, Nursery, Survey and Amendment recursion and option boundaries; Routes, Endless and Tower concrete generics and finite values; Readings and Transform type constructors; Parcels encoder selection and fidelity; Journeys and Loop mutual Lean declarations; Folders and Redirects recursion through user-defined containers | No further gap identified in these examples |
 | C# integration | [Protocol](reglur.html#chapter-ReglurSpec.Protocol): Depot driver, factory, session lifetime, cancellation, notices, concurrent dispatch and failure; Weir namespace, file selection and internal types; Silo compiler probes and reporting; Lake vocabulary and naming diagnostics | No further gap identified in these examples |
 | Rust integration | [Protocol](reglur.html#chapter-ReglurSpec.Protocol): Depot factory, ownership, step limits and conversation failures; Weir macro arguments, diagnostics, exports, direct session calls, visibility and rebuilds; Meter custom streams and panic reporting; Rainfall competing naming errors | No further gap identified in these examples |
@@ -399,6 +399,14 @@ conditional `Copy`. The comparison also found that the C# driver accepted
 require the string.
 
 ### Where do names change?
+
+Run `python -B cleanroom/drivers/compare_jetty.py` after `./run.ps1 -Independent`.
+The [first reading](cleanroom/drivers/jetty_reading.py) predicted successful
+generation and compilation. Both generators preserved long wire keys, but
+.NET rejected metadata names over 1023 UTF-8 bytes. The independent C#
+driver also turned action inputs into private properties, imposing a shorter
+limit than the parameter itself. Jetty checks all five roles and calls both
+C# and both Rust drivers with the original keys.
 
 Run `python -B cleanroom/drivers/compare_unicode.py` after `./run.ps1 -Independent`.
 Use Python 3.13 for the independent Unicode 15.1 reader. It checks the

@@ -24,7 +24,7 @@ def generate(file, *, rust_only=False, csharp_only=False):
         raise ValueError("no actions")
     cs.append("internal JsonNode? Invoke(Call call) => Codec.EncodeResult(call switch {")
     plain = all(not case["fields"] for case in cases)
-    for case in cases:
+    for i, case in enumerate(cases):
         if not csharp_only:
             tag = spelling(case["name"], "rust", variant=True)
             args = [f"arg{i}" for i in range(len(case["fields"]))]
@@ -34,8 +34,8 @@ def generate(file, *, rust_only=False, csharp_only=False):
         if rust_only:
             continue
         tag = spelling(case["name"], "csharp")
-        props = ", ".join("item." + spelling(f["name"], "csharp") for f in case["fields"])
-        cs.append(f'Call.{tag}{" item" if props else ""} => {tag}({props}),')
+        props = ", ".join(f"item.Arg{j}" for j in range(len(case["fields"])))
+        cs.append(f'Call.Step{i}{" item" if props else ""} => {tag}({props}),')
     if plain:
         cs.append("_ => throw new JsonException(),")
     cs.append("});")

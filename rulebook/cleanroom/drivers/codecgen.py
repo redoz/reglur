@@ -13,6 +13,18 @@ here = Path(__file__).resolve().parent
 
 def csharp(file, outputs=None, namespace="Sample.Rulebook"):
     variables = count()
+    wire = object()  # Internal key, never supplied by a JSON vocabulary.
+    if outputs is not None:
+        # Dispatch records are private. Their backing fields must not shorten
+        # the metadata budget of the driver's public parameter names.
+        cases = [{"name": f"Step{i}", wire: action["name"],
+                  "fields": [{"name": f"Arg{j}", "type": field["type"], wire: field["name"]}
+                             for j, field in enumerate(action["inputs"])]}
+                 for i, action in enumerate(file["actions"])]
+        file = {**file, "types": {**file["types"], "Call": {"choice": cases}}}
+
+    def key(item):
+        return json.dumps(item.get(wire, item["name"]))
 
     def convert(t, expr, reading):
         ty = native(t, "csharp")
@@ -38,14 +50,14 @@ def csharp(file, outputs=None, namespace="Sample.Rulebook"):
         raise ValueError(t)
 
     def args(fields, node):
-        return ", ".join(convert(f["type"], f'{node}.GetProperty({json.dumps(f["name"])})', True)
+        return ", ".join(convert(f["type"], f'{node}.GetProperty({key(f)})', True)
                          for f in fields)
 
     def record(fields, owner):
         pairs = []
         for field in fields:
             prop = owner + "." + spelling(field["name"], "csharp")
-            pairs.append(f'[{json.dumps(field["name"])}] = {convert(field["type"], prop, False)}')
+            pairs.append(f'[{key(field)}] = {convert(field["type"], prop, False)}')
         return "new JsonObject { " + ", ".join(pairs) + " }"
 
     yield "using System; using System.Collections.Generic; using System.Text.Json; using System.Text.Json.Nodes;"
@@ -69,7 +81,7 @@ def csharp(file, outputs=None, namespace="Sample.Rulebook"):
         yield "var (tag, body) = Choice(node); return (tag, body.ValueKind) switch {"
         writers = []
         for case in definition["choice"]:
-            tag = json.dumps(case["name"])
+            tag = key(case)
             member = spelling(case["name"], "csharp")
             if not plain and member == name:
                 member += "Case"
