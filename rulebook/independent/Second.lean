@@ -389,7 +389,12 @@ structure Mark where
   note : String := ""
 deriving Inhabited
 
-initialize marks : EnvExtension (Array Mark) ← registerEnvExtension (pure #[])
+-- Lean supplies each imported module once, including shared dependencies.
+initialize marks : SimplePersistentEnvExtension Mark (Array Mark) ←
+  registerSimplePersistentEnvExtension {
+    addImportedFn := Array.flatten
+    addEntryFn := Array.push
+  }
 
 initialize assemblies : EnvExtension (NameMap (Array Mark × List Name)) ←
   registerEnvExtension (pure {})
@@ -413,7 +418,7 @@ elab_rules : command
   if title.getString.trimAscii.isEmpty || (marks.getState (← getEnv)).any
       (fun m => m.tag == `chapterMark && m.decl == name) then throwError "invalid chapter"
   let entry : Mark := ⟨`chapterMark, name, title.getString, [], (desc.map (·.getString)).getD ""⟩
-  modifyEnv fun env => marks.modifyState env (·.push entry)
+  modifyEnv fun env => marks.addEntry env entry
 
 initialize
   for tag in [``action, ``fixture, ``handler, ``observer, ``scenario, ``transition, ``«invariant»,
@@ -437,7 +442,7 @@ initialize
           for ax in ← collectAxioms decl do
             unless [``propext,``Classical.choice,``Quot.sound].contains ax do throwError "unsupported axiom"
         let note := if tag == ``entity then stx[1].getId.toString else ""
-        modifyEnv fun env => marks.modifyState env (·.push ⟨tag,decl,title,targets,note⟩)
+        modifyEnv fun env => marks.addEntry env ⟨tag,decl,title,targets,note⟩
     }
 
 def emit (source : String) : CommandElabM Unit := do
@@ -501,7 +506,17 @@ syntax "declare_actions" (&"starting" &"from" term)? : command
 
 elab_rules : command
 | `(declare_actions $[starting from $initial]?) => do
-  let ops ← liftTermElabM (operations (marks.getState (← getEnv)))
+  let all := marks.getState (← getEnv)
+  let sets := all.filter (·.tag == `actionSet)
+  let taken := sets.toList.flatMap (·.targets)
+  let models := sets.map (·.note)
+  let available ← liftTermElabM <| all.filterM fun m => do
+    if taken.contains m.decl then return false
+    if [``action,``fixture,``handler].contains m.tag && !isStructure (← getEnv) m.decl then
+      let .forallE _ model _ _ := (← getConstInfo m.decl).type | throwError "expected model"
+      if let some name := model.constName? then return !models.contains name.toString
+    return true
+  let ops ← liftTermElabM (operations available)
   let some first := ops[0]? | throwError "no actions"
   let #[model,reply,notice] := first.result.getAppArgs | throwError "expected outcome"
   let m ← liftTermElabM (render model)
@@ -529,6 +544,9 @@ elab_rules : command
   let start := initial.bind (·.raw.reprint)
   emit ("def initialModel : " ++ m ++ " := " ++ start.getD "{}")
   for step in steps do emit step
+  let members := available.filter fun m => [``action,``fixture,``handler].contains m.tag
+  let entry : Mark := ⟨`actionSet,← getCurrNamespace,"",members.toList.map (·.decl),model.constName!.toString⟩
+  modifyEnv fun env => marks.addEntry env entry
 
 structure Schema where
   types : Json := Json.mkObj []
@@ -591,6 +609,39 @@ def complete {M : Type} (text : String) (views : List (View M)) : Json := Id.run
   return body.setObjVal! "fingerprint" (.str (toString (hash body.compress)))
 
 syntax selection := ("laws_for% " <|> "domain_laws% ") ident "[" ident,* "]"
+
+private def selectedMarks (root : Name) : MetaM (Name × Array Mark) := do
+  let all := marks.getState (← getEnv)
+  let sets := all.filter (·.tag == `actionSet)
+  let some chosen := sets.find? (·.decl == root) <|> (if sets.size == 1 then sets[0]? else none)
+    | throwError "expected one action set"
+  -- The consumer can reach a shared module earlier than the action module did.
+  -- Preserve the order of the already generated constructors.
+  let steps ← chosen.targets.toArray.mapM fun name => do
+    let some m := all.find? (fun m => m.decl == name && [``action,``fixture,``handler].contains m.tag)
+      | throwError "missing step {name}"
+    return m
+  let some first := (← operations steps)[0]? | throwError "no actions"
+  let #[model,reply,notice] := first.result.getAppArgs | throwError "expected outcome"
+  let scenarioType := mkAppN (mkConst ``Reglur.Scenario)
+    #[model,mkConst (chosen.decl ++ `Action),reply,notice,mkConst ``Unit]
+  let mut chapters : NameSet := {}
+  let mut selected := steps
+  for m in all do
+    if [``action,``fixture,``handler,`actionSet].contains m.tag then continue
+    else if m.tag == ``observer then
+      let_expr Observer observed _ := (← getConstInfo m.decl).type | throwError "expected observer"
+      unless ← isDefEq observed model do continue
+    else if m.tag == ``scenario || m.tag == ``illustrates then
+      unless ← isDefEq (← getConstInfo m.decl).type scenarioType do continue
+      unless m.targets.all (root.isPrefixOf ·) do throwError "illustration outside the book"
+    else if m.tag == `chapterMark then
+      unless root.isPrefixOf m.decl && m.decl != root do continue
+      if chapters.contains m.decl then throwError "duplicate chapter {m.decl}"
+      chapters := chapters.insert m.decl
+    selected := selected.push m
+  return (chosen.decl,selected)
+
 syntax "declare_rulebook " str (" where "
     (&"laws" " := " selection)?
     (&"pickAction" " := " ident)?
@@ -602,14 +653,16 @@ elab_rules : command
 | `(declare_rulebook $title:str $[where $[laws := $checks:selection]?
     $[pickAction := $picker:ident]? $[randomScenarios := $count:num]?
     $[shortest := $lo:num]? $[longest := $hi:num]?]?) => do
-  let all := marks.getState (← getEnv)
+  let root ← getCurrNamespace
+  let (actionRoot,all) ← liftTermElabM (selectedMarks root)
+  let generated := fun (n : Name) => (actionRoot ++ n).toString
   let ops ← liftTermElabM (operations all)
   if ops.isEmpty then throwError "no actions"
   let views := all.filter (·.tag == ``observer)
   let (file,state) ← liftTermElabM ((schema title.getString ops views).run {})
   for name in state.deriveNames do
     emit s!"deriving instance Lean.ToJson for {name}"
-  emit "deriving instance Lean.ToJson for Action"
+  emit s!"deriving instance Lean.ToJson for {generated `Action}"
   let #[m,r,n] := ops[0]!.result.getAppArgs | throwError "expected outcome"
   let model ← liftTermElabM (render m)
   let reply ← liftTermElabM (render r)
@@ -638,8 +691,7 @@ elab_rules : command
   emit s!"def observed : List (Reglur.View {model}) := [{String.intercalate "," viewList}]"
   let pick := (picker.join.map fun p => "some " ++ p.getId.toString).getD "none"
   let settings := s!"{pick}, {(count.join.map (·.getNat)).getD 0}, {(lo.join.map (·.getNat)).getD 5}, {(hi.join.map (·.getNat)).getD 35}"
-  emit s!"def rulebook : Reglur.Book {model} Action ({reply}) ({notices}) := ⟨Reglur.Compiler.complete {reprStr file.compress} observed, initialModel, perform, observed, [{String.intercalate "," scripts}], isFixture, {laws}, {settings}⟩"
-  let root ← getCurrNamespace
+  emit s!"def rulebook : Reglur.Book {model} {generated `Action} ({reply}) ({notices}) := ⟨Reglur.Compiler.complete {reprStr file.compress} observed, {generated `initialModel}, {generated `perform}, observed, [{String.intercalate "," scripts}], {generated `isFixture}, {laws}, {settings}⟩"
   modifyEnv fun env => assemblies.modifyState env (·.insert root (all,sources))
 
 end Compiler

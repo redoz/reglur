@@ -32,28 +32,7 @@ try {
         $actual = $second | & $lean --stdin
         if ($LASTEXITCODE) { throw "$case (second):`n$($actual -join "`n")" }
         $env:LEAN_PATH = (Resolve-Path '../../.lake/build/lib/lean').Path
-        $reference = $source + @"
-
-open Lean
-#eval show IO Unit from do
-  let book := $name.rulebook
-  let vocabulary ← IO.ofExcept (Json.parse book.vocabulary.get!)
-  let mut scripts := #[]
-  for script in book.scripts do
-    let mut model := book.start
-    let mut steps := #[]
-    for step in script.steps do
-      let (_,response,notices,next) := book.foresee {model, names := []} step (List.range step.actions.length)
-      let views := book.observers.filterMap fun v =>
-        if v.slow && !step.thorough then none else
-          some (Json.mkObj [("observer",v.name),("view",v.sees next)])
-      steps := steps.push (Json.mkObj [("actions",toJson step.actions),("thorough",toJson step.thorough),
-        ("setup",toJson (step.actions.any book.isFixture)),("returned",response),("announced",notices),("sightings",toJson views)])
-      model := next
-    scripts := scripts.push (Json.mkObj [("name",script.name),("steps",.arr steps)])
-  IO.println (Json.mkObj [("vocabulary",vocabulary),("scripts",.arr scripts),
-    ("broken",toJson (!book.rulesBreakLaws.isEmpty))]).compress
-"@
+        $reference = $source + "`n" + (Get-Content Reference.lean.in -Raw).Replace('BOOK', $name)
         $expected = $reference | & $lean --stdin
         if ($LASTEXITCODE) { throw "$case (reference):`n$($expected -join "`n")" }
         $a = @($actual)[-1]

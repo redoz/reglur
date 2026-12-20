@@ -9,6 +9,30 @@ def owner (chapters : List Mark) (id : Name) : Option Name :=
   let candidates := chapters.filter fun c => c.decl != id && c.decl.isPrefixOf id
   (candidates.find? fun c => candidates.all (·.decl.isPrefixOf c.decl)).map (·.decl)
 
+def references (entries chapters : List Mark) (subject : Name) : MetaM (List Name) := do
+  let mut result : NameSet := {}
+  for m in entries do
+    unless ["action","fixture","observer","scenario","entity","value","domain","relationship",
+        "lifecycle","rule","invariant","transition"].contains m.tag.getString! do continue
+    unless owner chapters m.decl == some subject do continue
+    let info ← getConstInfo m.decl
+    let extra := match info with
+      | .inductInfo i => i.ctors
+      | _ => []
+    for name in m.decl :: extra do
+      for ref in (← getConstInfo name).getUsedConstantsAsSet.toList do
+        if let some other := owner chapters ref then
+          if other != subject then result := result.insert other
+  return result.toList.mergeSort Name.lt
+
+elab "chapter_references%" : term => do
+  let root ← getCurrNamespace
+  let some (all,_) := (assemblies.getState (← getEnv)).find? root | throwError "no book"
+  let chapters := (all.filter (·.tag == `chapterMark)).toList
+  let data ← chapters.mapM fun c => do
+    return (c.decl.toString,(← references all.toList chapters c.decl).map Name.toString)
+  return toExpr data
+
 private partial def conclusions (targets : List Name) (e : Expr) : List Name :=
   match e with
   | .forallE _ _ body _ => conclusions targets body
@@ -96,7 +120,8 @@ private def statement (root : Name) (expr : Expr) : MetaM (List (String × Json)
 
 def catalog (root : Name) (all : Array Mark) (laws : List Name) : MetaM Json := do
   let env ← getEnv
-  let entries := all.toList.filter (root.isPrefixOf ·.decl)
+  let entries := all.toList.filter fun m =>
+    root.isPrefixOf m.decl || [``action,``scenario,``illustrates].contains m.tag
   let chapters := (entries.filter (·.tag == `chapterMark)).mergeSort fun a b => Name.lt a.decl b.decl
   let chapterData := chapters.map fun c => Json.mkObj [("title",c.title),("id",c.decl.toString),
     ("description",c.note),("parent",toJson ((owner chapters c.decl).map Name.toString))]

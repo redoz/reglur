@@ -131,6 +131,25 @@ places files and exit statuses in `.lake/independent/search/`. The search
 checks cover discovery and replay, not the formatting of suggested Lean
 source. See [Exploring behaviour](reglur.html#chapter-ReglurSpec.Exploration).
 
+### Can another compiler assemble separately imported chapters?
+
+Run `python independent/modules.py` after `lake build`. The harness extracts
+the eight Lean source blocks from the published chapter and checks them
+against the [Harbor files](Fixtures/Harbor/Book.lean). Each compiler builds
+the extracted modules in separate processes with
+its own object directory under `.lake/independent/modules/`. A final consumer
+imports the assembled book. The comparison covers the complete catalog and
+its evidence links, direct chapter references, domain decisions, vocabulary,
+recorded requests, responses, announcements, observations and law verdicts.
+
+The two paths through Sailing and Return share a Registry. Review reaches
+Return without going through Actions. Importing Review first must not change
+the already declared actions, even when it changes the order in which the
+consumer sees the original declarations. Importing Arrivals first does
+change the script order. Weather supplies a different model with the same
+step and observer names. See [Rulebook composition](reglur.html#chapter-ReglurSpec.Composition)
+for the source of each Harbor module.
+
 ### Can another compiler produce the same domain propositions?
 
 Run `python independent/propositions.py` after `lake build`. [Fleet](Fixtures/Fleet.lean)

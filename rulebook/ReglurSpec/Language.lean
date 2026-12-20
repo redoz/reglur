@@ -28,12 +28,16 @@ structure Declarations where
   observers : List (String × String)
   scenarios : List (String × String)
 
-/-- declare_actions gathers the visible steps for models not yet assembled. Require one model, common response and announcement types, and at least one step. Generate Action with a case per step, perform, Scenario, one callable step per case and Model.fresh. Use the model's field defaults unless declare_actions starting from specifies another value. Write calls with several inputs using named arguments. Lean also accepts positional arguments in declaration order. -/
+/-- declare_actions gathers the visible steps for models not yet assembled. Require one model, common response and announcement types, and at least one step. Generate Action with a case per step, perform, Scenario, one callable step per case and Model.fresh. Use the model's field defaults unless declare_actions starting from specifies another value. Write calls with several inputs using named arguments. Lean also accepts positional arguments in declaration order.
+
+Fix the action order here, including when a request and its handler come from different files. Use the request's position. Preserve this order in the vocabulary and catalog even when another import path reaches a step earlier. In Harbor, importing Review first reaches Return before Sailing, but the constructors remain depart, arrive. -/
 @[rule "Keep step names unique and preserve declaration order in Action"]
 def actionCases (input : Declarations) (cases : List String) : Prop :=
   cases.Nodup ∧ cases = input.steps
 
-/-- declare_rulebook "Title" selects the actions declared in the current namespace, otherwise the only declared set. Reject ambiguity. Derive missing ToJson instances at the boundary. The optional where block supplies laws, pickAction, randomScenarios, shortest and longest. Later declarations do not enter an assembled book. -/
+/-- declare_rulebook "Title" selects the actions declared in the current namespace, otherwise the only declared set. Reject ambiguity. Derive missing ToJson instances at the boundary. The optional where block supplies laws, pickAction, randomScenarios, shortest and longest. Later declarations do not enter an assembled book.
+
+Gather observers and scenarios at this point, even from namespaces outside the book if they use its model. A scenario outside the book has no chapter. An illustration must target a requirement inside the book. Importing an unrelated assembled model with identically named steps or observers does not add them. In Harbor, importing Arrivals before Departures reverses the two scripts without changing the action vocabulary. -/
 @[rule "Gather the visible observers and scenarios for this model in declaration order"]
 def gather (input : Declarations) (members : List String × List String) : Prop :=
   members.1 = (input.observers.filter (·.2 == input.model)).map Prod.fst ∧

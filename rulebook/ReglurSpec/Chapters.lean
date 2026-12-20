@@ -1,4 +1,5 @@
 import ReglurSpec.Domain
+import Fixtures.Harbor.Book
 
 namespace ReglurSpec.Composition
 
@@ -36,7 +37,33 @@ abbrev Contents := List ChapterDefinition
 def Assembly.inScope (input : Assembly) : Contents :=
   input.declared.filter fun c => input.root != c.name && input.root.isPrefixOf c.name
 
-/-- A declaration at book level is shared. A helper namespace does not create a chapter. Ownership affects where an item appears, never whether a requirement applies. -/
+structure Imports where
+  paths : List (List Lean.Name)
+  localDeclarations : List Lean.Name
+
+@[rule "Include a shared dependency once, at its first occurrence, before declarations that depend on it"]
+def visible (input : Imports) (declarations : List Lean.Name) : Prop :=
+  declarations = input.paths.flatten.eraseDups ++ input.localDeclarations
+
+run_meta do
+  let files := [
+    ("Registry", include_str "../Fixtures/Harbor/Registry.lean"),
+    ("Sailing", include_str "../Fixtures/Harbor/Sailing.lean"),
+    ("Return", include_str "../Fixtures/Harbor/Return.lean"),
+    ("Actions", include_str "../Fixtures/Harbor/Actions.lean"),
+    ("Departures", include_str "../Fixtures/Harbor/Departures.lean"),
+    ("Arrivals", include_str "../Fixtures/Harbor/Arrivals.lean"),
+    ("Review", include_str "../Fixtures/Harbor/Review.lean"),
+    ("Book", include_str "../Fixtures/Harbor/Book.lean")]
+  let examples := files.map fun (name, source) =>
+    s!"Fixtures/Harbor/{name}.lean\n\n```lean\n{source.trimAscii}\n```"
+  Lean.addDocStringCore ``visible ("Visit Lean imports from left to right, dependencies first. Each path here lists the declarations reached through one direct import. Preserve declaration order within each module. Two paths to the same module bring in one copy of its annotations. Two distinct modules declaring the same chapter in the book are an error, even with identical titles. Distinct chapter names may share a title. Reopening a namespace adds declarations without repeating chapter.\n\n" ++
+    String.intercalate "\n\n" examples)
+
+example : visible ⟨[[`Registry,`Sailing],[`Registry,`Return]], [`Actions]⟩
+    [`Registry,`Sailing,`Return,`Actions] := by unfold visible; decide
+
+/-- Resolve owners when assembling the book, including for declarations written before their chapter or its parent. A declaration at book level is shared. A helper namespace does not create a chapter. Ownership affects where an item appears, never whether a requirement applies. -/
 @[rule "Assign each declaration to its nearest enclosing chapter, or to the whole book if there is none"]
 def ownership (input : Contents × Lean.Name) (owner : Option Lean.Name) : Prop :=
   let candidates := (input.1.map (·.name)).filter fun n => n != input.2 && n.isPrefixOf input.2
@@ -44,7 +71,7 @@ def ownership (input : Contents × Lean.Name) (owner : Option Lean.Name) : Prop 
   | none => candidates = []
   | some name => name ∈ candidates ∧ ∀ ancestor ∈ candidates, ancestor.isPrefixOf name
 
-/-- Inspect the direct Lean references of actions, observers, scenarios, domain declarations (including constructors), rules and laws. Map the referenced declarations to their owners. Do not follow references transitively. -/
+/-- Inspect the direct Lean references of actions, observers, scenarios, domain declarations (including constructors), rules and laws. Map the referenced declarations to their owners. Do not follow references transitively. An evidence link does not itself add a chapter dependency. In Harbor, Review proves a Registry invariant but has no outgoing chapter reference. -/
 @[rule "List distinct references to other chapters in Lean name order. Omit shared and same-chapter references."]
 def references (input : Lean.Name × List (Option Lean.Name)) (listed : List Lean.Name) : Prop :=
   listed = ((input.2.filterMap id).filter (· != input.1)).eraseDups.mergeSort Lean.Name.lt
@@ -71,6 +98,16 @@ def placeChapters (input : Assembly) (contents : Contents) : Prop :=
   wellFormed input.root contents
 
 def assemblyRules := rules_for% [includeChapters, onlyDeclared, placeChapters]
+
+private def harbor := Harbor.rulebook
+#guard harbor.chapters.map (·.name) ==
+  [`Harbor.Registry,`Harbor.Review,`Harbor.Voyages,`Harbor.Voyages.Outbound]
+#guard harbor.chapters.map (·.references) == [[],[],[`Harbor.Registry],[`Harbor.Registry]]
+#guard harbor.chapters[3]?.bind (·.parent) == some `Harbor.Voyages
+#guard harbor.ownerOf ``Harbor.Voyages.Outbound.Policy.startsAlongside == some `Harbor.Voyages.Outbound
+#guard harbor.ownerOf ``Harbor.Voyages.arrive == some `Harbor.Voyages
+#guard harbor.scripts.map (·.name) == ["One departure per voyage","A return keeps the berth"]
+#guard harbor.rulesBreakLaws.isEmpty
 
 -- Read the input before assembly, independently of the finished book.
 open Lean in
