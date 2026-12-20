@@ -8,8 +8,8 @@ def john := 202
 def savings := 303
 
 def twoAccounts : Scenario Unit := do
-  givenAccount (number := jane) (owner := "Jane") (balance := 100)
-  givenAccount (number := john) (owner := "John") (balance := 50)
+  givenAccount (accountNumber := jane) (owner := "Jane") (balance := 100)
+  givenAccount (accountNumber := john) (owner := "John") (balance := 50)
 
 namespace Transfers
 
@@ -17,7 +17,7 @@ namespace Transfers
   illustrates [decision, exactAmount, recordTransfer, conservesMoney]]
 def payment : Scenario Unit := do
   twoAccounts
-  givenAccount (number := savings) (owner := "Jane") (balance := 400)
+  givenAccount (accountNumber := savings) (owner := "Jane") (balance := 400)
   let result ← transfer (source := jane) (destination := john) (amount := 30) (reference := 1)
   expect result = .transferred
   let book ← see ledger
@@ -95,8 +95,8 @@ def invalidRequests : Scenario Unit := do
 @[scenario "Closed takes precedence over insufficient funds, and a closed account cannot receive money",
   illustrates [decision, closedAccountsAreEmpty]]
 def closedAtEitherEnd : Scenario Unit := do
-  givenAccount (number := jane) (owner := "Jane") (balance := 0)
-  givenAccount (number := john) (owner := "John") (balance := 50)
+  givenAccount (accountNumber := jane) (owner := "Jane") (balance := 0)
+  givenAccount (accountNumber := john) (owner := "John") (balance := 50)
   let result ← closeAccount jane
   expect result = .closed
   let outgoing ← transfer (source := jane) (destination := john) (amount := 1) (reference := 1)
@@ -130,7 +130,7 @@ def incomingDuringHold : Scenario Unit := do
 
 @[scenario "Even an empty account must be released before it can close", illustrates [holds, decision]]
 def releaseBeforeClosing : Scenario Unit := do
-  givenAccount (number := jane) (owner := "Jane") (balance := 0)
+  givenAccount (accountNumber := jane) (owner := "Jane") (balance := 0)
   let early ← releaseHold jane
   expect early = .notOnHold
   placeHold jane

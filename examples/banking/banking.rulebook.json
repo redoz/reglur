@@ -1,7 +1,7 @@
 {"types":
  {"Transaction":
   {"record":
-   [{"type": "nat", "name": "number"},
+   [{"type": "nat", "name": "transactionNumber"},
     {"type": "nat", "name": "source"},
     {"type": "nat", "name": "destination"},
     {"type": "nat", "name": "amount"},
@@ -43,7 +43,7 @@
   "Customer": {"record": [{"type": "string", "name": "name"}]},
   "Account":
   {"record":
-   [{"type": "nat", "name": "number"},
+   [{"type": "nat", "name": "accountNumber"},
     {"type": "string", "name": "owner"},
     {"type": "nat", "name": "balance"},
     {"type": {"ref": "Status"}, "name": "status"}]}},
@@ -55,12 +55,13 @@
    "slow": false,
    "shownAs": "ledger",
    "name": "ledger"}],
- "fingerprint": "10869759999398913001",
+ "fingerprint": "6975296360353779767",
  "announced": null,
  "actions":
- [{"name": "placeHold", "inputs": [{"type": "nat", "name": "number"}]},
-  {"name": "releaseHold", "inputs": [{"type": "nat", "name": "number"}]},
-  {"name": "closeAccount", "inputs": [{"type": "nat", "name": "number"}]},
+ [{"name": "placeHold", "inputs": [{"type": "nat", "name": "accountNumber"}]},
+  {"name": "releaseHold", "inputs": [{"type": "nat", "name": "accountNumber"}]},
+  {"name": "closeAccount",
+   "inputs": [{"type": "nat", "name": "accountNumber"}]},
   {"name": "transfer",
    "inputs":
    [{"type": "nat", "name": "source"},
@@ -69,7 +70,7 @@
     {"type": "nat", "name": "reference"}]},
   {"name": "givenAccount",
    "inputs":
-   [{"type": "nat", "name": "number"},
+   [{"type": "nat", "name": "accountNumber"},
     {"type": "string", "name": "owner"},
     {"type": "nat", "name": "balance"}],
    "fixture": true}]}

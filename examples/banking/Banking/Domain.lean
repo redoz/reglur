@@ -15,9 +15,9 @@ inductive Status where
   | active | hold | closed
 deriving Repr, DecidableEq, Lean.FromJson
 
-@[entity number]
+@[entity accountNumber]
 structure Account where
-  number : AccountNumber
+  accountNumber : AccountNumber
   owner : String
   balance : EuroCents
   status : Status := .active
@@ -31,9 +31,9 @@ def ownership (account : Account) (customer : Customer) : Prop :=
 instance (a : Account) (c : Customer) : Decidable (ownership a c) :=
   inferInstanceAs (Decidable (a.owner = c.name))
 
-@[entity number]
+@[entity transactionNumber]
 structure Transaction where
-  number : Nat
+  transactionNumber : Nat
   source : AccountNumber
   destination : AccountNumber
   amount : EuroCents
@@ -43,18 +43,18 @@ deriving Repr, DecidableEq, Lean.FromJson
 /-- Each transaction debits one source account. -/
 @[relationship .manyToOne]
 def debit (transaction : Transaction) (account : Account) : Prop :=
-  transaction.source = account.number
+  transaction.source = account.accountNumber
 
 /-- Each transaction credits one destination account. -/
 @[relationship .manyToOne]
 def credit (transaction : Transaction) (account : Account) : Prop :=
-  transaction.destination = account.number
+  transaction.destination = account.accountNumber
 
 instance (t : Transaction) (a : Account) : Decidable (debit t a) :=
-  inferInstanceAs (Decidable (t.source = a.number))
+  inferInstanceAs (Decidable (t.source = a.accountNumber))
 
 instance (t : Transaction) (a : Account) : Decidable (credit t a) :=
-  inferInstanceAs (Decidable (t.destination = a.number))
+  inferInstanceAs (Decidable (t.destination = a.accountNumber))
 
 @[lifecycle Account.status]
 def accountLife : Reglur.Lifecycle Status where
@@ -84,12 +84,12 @@ deriving Repr, DecidableEq, Lean.FromJson
 /-- A receipt names the requested source account, which may be unknown. -/
 @[relationship (per receipt := .atMost 1) (per account := .any)]
 def source (receipt : Receipt) (account : Account) : Prop :=
-  receipt.source = account.number
+  receipt.source = account.accountNumber
 
 /-- The requested destination may also be unknown. -/
 @[relationship (per receipt := .atMost 1) (per account := .any)]
 def destination (receipt : Receipt) (account : Account) : Prop :=
-  receipt.destination = account.number
+  receipt.destination = account.accountNumber
 
 /-- Each transaction matches one receipt by payment reference. A refusal has no transaction. -/
 @[relationship (per transaction := .exactly 1) (per receipt := .atMost 1)]
@@ -97,10 +97,10 @@ def payment (transaction : Transaction) (receipt : Receipt) : Prop :=
   transaction.reference = receipt.reference
 
 instance (r : Receipt) (a : Account) : Decidable (source r a) :=
-  inferInstanceAs (Decidable (r.source = a.number))
+  inferInstanceAs (Decidable (r.source = a.accountNumber))
 
 instance (r : Receipt) (a : Account) : Decidable (destination r a) :=
-  inferInstanceAs (Decidable (r.destination = a.number))
+  inferInstanceAs (Decidable (r.destination = a.accountNumber))
 
 instance (t : Transaction) (r : Receipt) : Decidable (payment t r) :=
   inferInstanceAs (Decidable (t.reference = r.reference))
@@ -113,8 +113,8 @@ structure Ledger where
   receipts : List Receipt := []
 deriving Repr, DecidableEq, Lean.FromJson
 
-def Ledger.account (book : Ledger) (number : AccountNumber) : Option Account :=
-  book.accounts.find? (·.number == number)
+def Ledger.account (book : Ledger) (accountNumber : AccountNumber) : Option Account :=
+  book.accounts.find? (·.accountNumber == accountNumber)
 
 def Ledger.total (book : Ledger) : EuroCents :=
   (book.accounts.map (·.balance)).sum
@@ -128,17 +128,17 @@ namespace Accounts
 chapter "Account status" where
   description := "A hold is temporary. Closing an account is permanent."
 
-@[action "place a hold on account {number}"]
+@[action "place a hold on account {accountNumber}"]
 structure PlaceHold where
-  number : AccountNumber
+  accountNumber : AccountNumber
 
-@[action "release the hold on account {number}"]
+@[action "release the hold on account {accountNumber}"]
 structure ReleaseHold where
-  number : AccountNumber
+  accountNumber : AccountNumber
 
-@[action "close account {number}"]
+@[action "close account {accountNumber}"]
 structure CloseAccount where
-  number : AccountNumber
+  accountNumber : AccountNumber
 
 end Accounts
 

@@ -79,10 +79,37 @@ namespace English
 chapter "Reading checked statements" where
   description := "Publish the author's title and the checked Lean statement together. Derive a reading from the entire elaborated expression when its meaning can be preserved. English helps a reviewer read the requirement. Lean decides what it means.\n\nUse controlled English inspired by ASD-STE100. Give each sentence one purpose. Use the same domain term for the same concept. Name the subject. Use active verbs and put a condition before its result. Use a table for alternatives. These conventions do not claim full ASD-STE100 compliance."
 
+/-- Show parameter types in Lean functions, including functions inside an expanded definition. For example, write `fun (request : Request) (effect : Effect) => …`. Use the types from the checked expression. Locate references in the text with the annotations in place. -/
+@[rule "Show the type of each function parameter in the Lean view."]
+def parameterTypes (checked : List String) (shown : List String) : Prop :=
+  shown = checked
+
+/-- In generated readings and decision tables, use monospace for enumeration values and literal strings. Use the readable label for an enumeration value. Keep the spelling, case and spaces of a string. Include the double quotes and escape special characters as in JSON. Distinguish the two by their types, even when both have the same JSON representation in an example. -/
+@[rule "Quote literal strings. Leave enumeration values unquoted."]
+def literal (labelAndIsString : String × Bool) (displayed : String) : Prop :=
+  displayed = if labelAndIsString.2 then (Lean.Json.str labelAndIsString.1).compress else labelAndIsString.1
+
 /-- Generated requirements describe expected behaviour. Limit each descriptive sentence to 25 words. For this check count nonempty space-separated words, including words in domain names. Check each bullet separately. A heading or a table cell is not a sentence. If a reading exceeds the limit, use a shorter complete reading or show the Lean statement. Never remove a condition or shorten a domain name to fit. -/
 @[rule "Keep generated requirements short without losing any part of the checked statement."]
 def concise (sentences : List String) (withinLimit : Bool) : Prop :=
   withinLimit = sentences.all fun s => decide (((s.splitOn " ").filter (!·.isEmpty)).length ≤ 25)
+
+/-- Put a condition or “For each” heading on its own line with a colon. Indent its requirements and decision table together, including a single sentence. Align the next heading, including “Otherwise”, with the preceding heading. Leave unconditional statements at the original level. Use the clause structure, not punctuation in the English text, to determine the scope. -/
+@[rule "Indent the statements that depend on a heading by one level."]
+def indentation (heading : String) (levels : Nat) : Prop :=
+  levels = if heading.isEmpty then 0 else 1
+
+/-- In a condition such as “If the request is accepted”, let the reader expand the defined term in place. Use the exact declaration referenced by the condition. Keep the requirements in view. Offer the checked Lean definition and its own references. A plain input field has no definition to expand.
+
+For membership in a fixed list or a disjunction of equality tests, name the responses in declaration order. Require the same request's predicted response and ordinary equality throughout. If any branch is unsupported, show the definition without a partial list. -/
+@[rule "Explain acceptance with all the permitted responses, without leaving the rule."]
+def acceptance (alternatives : List (Option String)) (shown : Option (List String)) : Prop :=
+  shown = alternatives.mapM id
+
+/-- Expand “predicted response” inside the explanation of acceptance. Read the response definition itself, without a particular rule's restriction on the requested status. Include missing records, refusals and successes. Show conditions in decision order. If the full decision cannot be read, offer the Lean definition instead. -/
+@[rule "Use the first matching condition to explain the predicted response."]
+def prediction (rows : List (Bool × String)) (response : Option String) : Prop :=
+  response = (rows.find? Prod.fst).map Prod.snd
 
 structure Translation where
   recognised : List (Option String)
@@ -155,6 +182,19 @@ private def readings (catalog : String) : Json := Id.run do
     if (e.getObjVal? "reading").isOk then
       some ((e.getObjValAs? String "id").toOption.get!,e.getObjValD "reading")
     else none)
+
+#guard Id.run do
+  let data := readings Warehouse.rulebook.catalog
+  let .ok [first, other] := data.getObjValAs? (List Json) "Warehouse.Access.statusOnly" | return false
+  let meaning := first.getObjValD "meaning"
+  let .ok responses := meaning.getObjValAs? (List String) "responses" | return false
+  let .ok rows := meaning.getObjValAs? (List Json) "prediction" | return false
+  let answers := rows.map fun row => row.getObjValD "response"
+  return meaning.getObjValD "declaration" == .str "Warehouse.Access.Request.accepted" &&
+    answers.head? == some (.str "“Missing”") && answers.contains (.str "“Occupied”") &&
+    answers.contains (.str "“Sealed”") && answers.contains (.str "“Opened”") &&
+    other.getObjValD "meaning" == .null &&
+    (rules_for% [acceptance]).permits [some "“Sealed”", some "“Opened”"] (some responses)
 
 private def accessRows : Option (List (String × String)) := do
   let data := readings Warehouse.rulebook.catalog

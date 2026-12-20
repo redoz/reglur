@@ -99,6 +99,11 @@ run_meta do
   let data ← Reglur.Sugar.catalogFor `ReglurTests.Report [] #[] #[]
   let helpers := (data.getArr?.toOption.getD #[]).filter (·.getObjValD "kind" == .str "definition")
   let ids := helpers.map (·.getObjValD "id")
+  let some helper := helpers.find? (·.getObjValD "id" == .str (``Request.result).toString)
+    | throwError "missing result definition"
+  let .ok text := helper.getObjValAs? String "statement" | throwError "missing definition text"
+  unless text.contains "(r : Request)" && text.contains "(t : Ticket)" do
+    throwError "expected types for the request and mapped ticket: {text}"
   for name in [``Request.result, ``Merge.refusal, ``Queue.ticket] do
     unless ids.count (.str name.toString) == 1 do throwError "expected one definition of {name}"
   for name in [``Request.alsoReassign, ``Queue.tickets, ``Ticket.code] do
@@ -106,6 +111,7 @@ run_meta do
   let read : Name → MetaM (Option Reglur.Reading.Clauses) := fun name => do
     Reglur.Reading.describe "rule" (← getConstInfo name).value?.get!
   let some [yes, no] ← read ``reprioritise | throwError "expected both branches of a ticket update"
+  if yes.meaning.isSome then throwError "an input flag does not define acceptance"
   unless yes.requirements.any (·.contains "requested priority") &&
       no.requirements == ["The queue must stay the same."] do
     throwError "the reading lost the changed field or the unchanged branch"
@@ -176,6 +182,9 @@ def extraConstraint (board : Board) (response : Reply) : Prop :=
 def directDecision (ticket : Ticket) (response : Reply) : Prop :=
   response = if ticket.status = .allocated then .merged else .unknown
 
+def textDecision (ticket : Ticket) (response : String) : Prop :=
+  response = if ticket.status = .allocated then "Merged" else "not \"Merged\""
+
 def constrainedDecision (ticket : Ticket) (response : Reply) : Prop :=
   ticket.priority = 1 → response = if ticket.status = .allocated then .merged else .unknown
 
@@ -229,6 +238,9 @@ run_meta do
   let some [direct] ← read ``directDecision | throwError "expected a direct decision table"
   unless direct.decisions.map (·.response) == ["“Merged”", "“Unknown”"] do
     throwError "lost the default response"
+  let some [text] ← read ``textDecision | throwError "expected a string decision"
+  unless text.decisions.map (·.response) == ["\"Merged\"", "\"not \\\"Merged\\\"\""] do
+    throwError "lost the distinction between an enumeration and literal text"
   if (← read ``constrainedDecision).isSome then throwError "dropped the outer condition"
   unless choice.when == "If the list of choices includes “Allocated” but not “Open ticket”" do
     throwError "lost a negative membership condition"

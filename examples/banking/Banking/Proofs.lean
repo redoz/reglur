@@ -4,25 +4,25 @@ namespace Banking
 
 private theorem other_account (accounts : List Account) (source destination : AccountNumber)
     (different : source ≠ destination) (change : EuroCents → EuroCents) :
-    (adjust source change accounts).find? (·.number == destination) =
-      accounts.find? (·.number == destination) := by
+    (adjust source change accounts).find? (·.accountNumber == destination) =
+      accounts.find? (·.accountNumber == destination) := by
   induction accounts with
   | nil => rfl
   | cons a rest ih =>
-    by_cases h : a.number = source
+    by_cases h : a.accountNumber = source
     · simp [adjust, h, different]
     · simp [adjust, h, List.find?_cons, ih]
 
 private def sum (accounts : List Account) := (accounts.map (·.balance)).sum
 
-private theorem change_in_total (accounts : List Account) (number : AccountNumber)
+private theorem change_in_total (accounts : List Account) (accountNumber : AccountNumber)
     (change : EuroCents → EuroCents) (a : Account)
-    (found : accounts.find? (·.number == number) = some a) :
-    sum (adjust number change accounts) + a.balance = sum accounts + change a.balance := by
+    (found : accounts.find? (·.accountNumber == accountNumber) = some a) :
+    sum (adjust accountNumber change accounts) + a.balance = sum accounts + change a.balance := by
   induction accounts with
   | nil => simp at found
   | cons first rest ih =>
-    by_cases h : first.number = number
+    by_cases h : first.accountNumber = accountNumber
     · simp [h] at found
       subst a
       simp [sum, adjust, h, Nat.add_right_comm]

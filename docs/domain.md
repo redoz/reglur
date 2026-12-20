@@ -22,9 +22,9 @@ structure Customer where
   name : String
 deriving DecidableEq
 
-@[entity number]
+@[entity accountNumber]
 structure Account where
-  number : Nat
+  accountNumber : Nat
   owner : Nat
   balance : Money
 deriving DecidableEq
@@ -46,8 +46,8 @@ end Banking
 - `@[value]` names a domain type with no separate identity. Use ordinary
   Lean equality. This annotation records the distinction for tools; it adds
   no constraints.
-- `@[entity number]` names the field that identifies an account. Compare
-  `a.number = b.number` for identity and `a = b` for equality of the whole
+- `@[entity accountNumber]` names the field that identifies an account. Compare
+  `a.accountNumber = b.accountNumber` for identity and `a = b` for equality of the whole
   record. Account numbers must be unique within a snapshot. Whether a number
   may ever be reused is a separate law about the history of the bank.
 - `@[relationship .manyToOne]` gives the direction by argument order. Each

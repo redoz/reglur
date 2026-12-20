@@ -51,22 +51,22 @@ def refusalIsHarmless (request : Request) (effect : Effect) : Prop :=
 def exactAmount (request : Request) (effect : Effect) : Prop :=
   effect.returned = .transferred →
     ∀ a ∈ request.before.accounts, ∃ b ∈ effect.after.accounts,
-      a.number = b.number ∧
-      (if a.number = request.source then b.balance + request.amount = a.balance
-       else if a.number = request.destination then b.balance = a.balance + request.amount
+      a.accountNumber = b.accountNumber ∧
+      (if a.accountNumber = request.source then b.balance + request.amount = a.balance
+       else if a.accountNumber = request.destination then b.balance = a.balance + request.amount
        else b.balance = a.balance)
 
 @[rule "A transfer cannot change the customers, account identities, owners or statuses"]
 def sameAccounts (request : Request) (effect : Effect) : Prop :=
   effect.after.customers = request.before.customers ∧
-  effect.after.accounts.map (fun a => (a.number, a.owner, a.status)) =
-    request.before.accounts.map (fun a => (a.number, a.owner, a.status))
+  effect.after.accounts.map (fun a => (a.accountNumber, a.owner, a.status)) =
+    request.before.accounts.map (fun a => (a.accountNumber, a.owner, a.status))
 
 @[rule "Record each successful transfer as one transaction, only on the first request"]
 def recordTransfer (request : Request) (effect : Effect) : Prop :=
   effect.returned = .transferred →
     effect.after.transactions = request.before.transactions ++
-      [{ number := request.before.transactions.length + 1,
+      [{ transactionNumber := request.before.transactions.length + 1,
          source := request.source, destination := request.destination, amount := request.amount,
          reference := request.reference }]
 
@@ -97,12 +97,12 @@ end Transfers
 namespace Accounts
 
 structure Request where
-  number : AccountNumber
+  accountNumber : AccountNumber
   target : Status
   before : Ledger
 
 def Request.response (request : Request) : Response :=
-  match request.before.account request.number with
+  match request.before.account request.accountNumber with
   | none => .unknownAccount
   | some a => match a.status, request.target with
     | .closed, _ => .accountClosed
@@ -126,7 +126,7 @@ def Request.accepted (request : Request) : Bool :=
 def Request.result (request : Request) : Ledger :=
   if request.accepted then
     { request.before with accounts := request.before.accounts.map fun a =>
-        if a.number = request.number then { a with status := request.target } else a }
+        if a.accountNumber = request.accountNumber then { a with status := request.target } else a }
   else request.before
 
 @[rule "Change only the requested account’s status. A refusal changes nothing."]

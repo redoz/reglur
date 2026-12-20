@@ -206,8 +206,13 @@ summary:hover{color:var(--teal)}
 .checks a{color:inherit;text-decoration:none}
 :is(.claim,.example,.checks li):target{scroll-margin-top:12vh}
 .reading{line-height:1.5;color:color-mix(in srgb,var(--ink) 65%,var(--soft));margin:0 0 10px}
-.reading h5{font:inherit;font-weight:600;color:var(--ink);margin:12px 0 4px}
-.reading h5:first-child{margin-top:0}
+.literal-value{font:0.96em/1.45 Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
+.reading .clause+.clause{margin-top:12px}
+.reading h5{font:inherit;font-weight:600;color:var(--ink);margin:0 0 4px;break-after:avoid}
+.reading .scope{margin-inline-start:clamp(12px,2vw,22px)}
+.reading .term{display:inline-block;font:inherit;padding:0;color:var(--teal);text-decoration:underline dotted;text-underline-offset:3px}
+.reading .term:hover,.reading .term[aria-expanded=true]{text-decoration-style:solid}
+.reading .meaning{border-inline-start:2px solid var(--line);padding-inline-start:12px;margin:6px 0 12px}
 .reading ul{margin:0;padding-left:17px}
 .reading li+li{margin-top:2px}
 .reading li::marker{content:'–  ';color:#589a85}
@@ -393,7 +398,7 @@ const items = kind => book.catalog.filter(x => x.kind === kind);
 const entities = items('entity'), relations = items('relationship'), lives = items('lifecycle');
 const rules = items('rule'), actions = items('action'), laws = [...items('invariant'), ...items('transition')];
 const escapeText = text => String(text).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
-const words = text => escapeText(String(text).replace(/([a-z])([A-Z])/g,'$1 $2').replaceAll('_',' '));
+const words = text => escapeText(String(text).replace(/([a-z])([A-Z])/g,(_,a,b)=>a+' '+b.toLowerCase()).replaceAll('_',' '));
 const label = text => words(text).replace(/^./, c => c.toUpperCase());
 const number = n => String(n).padStart(2,'0');
 const endName = name => name.split('.').pop();
@@ -678,14 +683,57 @@ article.addEventListener('click',event=>{
   button.setAttribute('aria-expanded',String(open));
   button.dataset.tip = `${open?'Hide':'Show'} definition of ${entry.id}`;
 });
+article.addEventListener('click',event=>{
+  const term = event.target.closest('button.term');
+  if (!term) return;
+  const panel = document.getElementById(term.getAttribute('aria-controls'));
+  panel.hidden = !panel.hidden;
+  term.setAttribute('aria-expanded',String(!panel.hidden));
+});
+// Generated readings mark enum labels with curly quotes and JSON strings with straight quotes.
+function readingText(text) {
+  return escapeText(text).replace(/“([^”]*)”|"(?:\\.|[^"\\])*"/g,
+    (token,choice)=>`<span class="literal-value">${choice ?? token}</span>`);
+}
+function decisionTable(rows,heading='Required response') {
+  return `<table class="decisions">
+    <thead><tr><th class="label">Condition</th><th class="label">${heading}</th></tr></thead>
+    <tbody>${rows.map(d=>`<tr><td>${readingText(d.condition)}</td><td>${readingText(d.response)}</td></tr>`).join('')}</tbody></table>`;
+}
+function acceptance(m) {
+  if (!m.responses) return '';
+  const id = `prediction-${++nextPanel}`;
+  const term = m.prediction.length
+    ? `<button type="button" class="term" aria-expanded="false" aria-controls="${id}">predicted response</button>`
+    : 'predicted response';
+  const table = m.prediction.length ? `<div id="${id}" class="meaning" hidden>
+    Use the first condition that applies.${decisionTable(m.prediction,'Predicted response')}</div>` : '';
+  return `The ${term} must be one of the following:
+    <ul>${m.responses.map(r=>`<li>${readingText(r)}</li>`).join('')}</ul>${table}`;
+}
+function scopedClause(c,body) {
+  let heading = readingText(c.when), explanation = '';
+  const m = c.meaning;
+  const index = m && definitionIndex.get(m.declaration);
+  if (m && c.when.endsWith(m.term) && (m.responses || index!==undefined)) {
+    const id = `meaning-${++nextPanel}`;
+    heading = readingText(c.when.slice(0,-m.term.length)) +
+      `<button type="button" class="term" aria-expanded="false" aria-controls="${id}">${escapeText(m.term)}</button>`;
+    const choices = acceptance(m);
+    const lean = index===undefined ? '' : leanBlock(definitions[index],[index]);
+    const definition = choices && lean
+      ? `<details class="formal"><summary>View Lean definition</summary>${lean}</details>` : lean;
+    explanation = `<div class="meaning" id="${id}" hidden>${choices}${definition}</div>`;
+  }
+  return `<h5>${heading}:</h5><div class="scope">${explanation}${body}</div>`;
+}
 function clause(c) {
-  const heading = c.when ? `<h5>${escapeText(c.when)}</h5>` : '';
-  const lines = !c.when && c.requirements.length===1 ? escapeText(c.requirements[0]) :
-    `<ul>${c.requirements.map(r=>`<li>${escapeText(r)}</li>`).join('')}</ul>`;
-  const table = c.decisions.length ? `<table class="decisions">
-    <thead><tr><th class="label">Condition</th><th class="label">Required response</th></tr></thead>
-    <tbody>${c.decisions.map(d=>`<tr><td>${escapeText(d.condition)}</td><td>${escapeText(d.response)}</td></tr>`).join('')}</tbody></table>` : '';
-  return heading + lines + table;
+  const lines = c.requirements.length===1 ? readingText(c.requirements[0]) :
+    `<ul>${c.requirements.map(r=>`<li>${readingText(r)}</li>`).join('')}</ul>`;
+  const table = c.decisions.length ? decisionTable(c.decisions) : '';
+  const body = lines + table;
+  const content = c.when ? scopedClause(c,body) : body;
+  return `<div class="clause">${content}</div>`;
 }
 function claim(x) {
   const blocks = (x.description || '').split(/\n\n```(lean|json|csharp|rust)\n([\s\S]*?)\n```(?=\n|$)/);
@@ -715,7 +763,13 @@ function actionLine(step,index) {
   for (let i=1;i<parts.length;i+=2) {
     const key = parts[i];
     const preceding = parts[i-1];
-    const match = entities.find(e => e.key===key && e.keyLabel!==key &&
+    const noun = entities.find(e => e.key===key)?.name.toLowerCase();
+    if (noun && (` ${preceding}`).toLowerCase().endsWith(` ${noun} `) &&
+        words(key).toLowerCase().startsWith(noun+' ')) {
+      parts[i-1] = preceding.slice(0,-noun.length-1);
+      continue;
+    }
+    const match = entities.find(e => e.key===key && e.keyLabel.endsWith(' '+key) &&
       (` ${preceding}${key}`).toLowerCase().endsWith(` ${e.keyLabel.toLowerCase()}`));
     if (match) {
       parts[i-1] = preceding.slice(0,key.length-match.keyLabel.length);
@@ -747,13 +801,14 @@ if (actions.length || rules.length) section('rules','Actions &amp; rules',
 if (laws.length) section('laws','Laws',
   'Some promises hold at every observation. Others compare what we see before and after a step.',grouped(laws,false));
 
-function value(v) {
-  return typeof v==='string' ? label(v) : escapeText(JSON.stringify(v));
+function value(v,isString=false) {
+  if (typeof v!=='string') return escapeText(JSON.stringify(v));
+  return `<span class="literal-value">${isString?escapeText(JSON.stringify(v)):label(v)}</span>`;
 }
 function fieldValue(field,v) {
   if (field.type==='EuroCents' && Number.isSafeInteger(v) && v>=0)
     return `€${Math.floor(v/100)}.${number(v%100)}`;
-  return value(v)+(field.type==='Cents'?' cents':'');
+  return value(v,field.type==='String')+(field.type==='Cents'?' cents':'');
 }
 function viewChanges(view,stepLink) {
   const changes = [];
@@ -930,7 +985,7 @@ function example(ex,i) {
     } else {
       for (const [name,input] of Object.entries(step.inputs||{})) {
         if (Array.isArray(input) && input.every(v=>typeof v==='string')) {
-          action += `: ${input.length ? input.map(v=>`“${label(v)}”`).join(', ') : 'None'}`;
+          action += `: ${input.length ? input.map(v=>value(v,step.stringLists?.includes(name))).join(', ') : 'None'}`;
         } else details += inputDetails(name,input);
       }
       details += (step.views||[]).map(view=>viewChanges(view,link)).join('');
@@ -938,7 +993,7 @@ function example(ex,i) {
     }
     const control = details ? `<button aria-controls="${id}-detail" aria-expanded="false">${action}</button>` : action;
     rows.push(`<tr id="${id}" class="step${step.setup?' setup':''}"${details?' data-expand':''}>
-      <td>${control}</td><td class="response">${!step.setup && step.response!=null?value(step.response):''}</td>${values}</tr>`);
+      <td>${control}</td><td class="response">${!step.setup && step.response!=null?value(step.response,step.stringResponse):''}</td>${values}</tr>`);
     if (details) rows.push(`<tr class="expanded" id="${id}-detail" hidden><td colspan="${columns.length+2}">${details}</td></tr>`);
   }
   return `<details id="E${number(i+1)}" class="example" ${i===0?'open':''}><summary><span class="serial">E${number(i+1)}</span>

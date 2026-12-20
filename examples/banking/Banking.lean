@@ -21,9 +21,9 @@ def retryChecks := Transfers.retryRules.onAction ledger fun action before => do
 
 def statusChecks := Accounts.rules.onAction ledger fun (action : Action) before =>
   match action with
-  | .placeHold number => some ⟨number, .hold, before⟩
-  | .releaseHold number => some ⟨number, .active, before⟩
-  | .closeAccount number => some ⟨number, .closed, before⟩
+  | .placeHold accountNumber => some ⟨accountNumber, .hold, before⟩
+  | .releaseHold accountNumber => some ⟨accountNumber, .active, before⟩
+  | .closeAccount accountNumber => some ⟨accountNumber, .closed, before⟩
   | _ => none
 
 declare_rulebook "Bank transfers" where
@@ -47,9 +47,9 @@ theorem conservation (start : Ledger) (actions : List Action)
       cases a with
       | transfer source destination amount reference =>
         exact transfer_conserves_money start ⟨source, destination, amount, reference⟩
-      | placeHold number => exact status_change_conserves_money ⟨number, .hold, start⟩
-      | releaseHold number => exact status_change_conserves_money ⟨number, .active, start⟩
-      | closeAccount number => exact status_change_conserves_money ⟨number, .closed, start⟩
+      | placeHold accountNumber => exact status_change_conserves_money ⟨accountNumber, .hold, start⟩
+      | releaseHold accountNumber => exact status_change_conserves_money ⟨accountNumber, .active, start⟩
+      | closeAccount accountNumber => exact status_change_conserves_money ⟨accountNumber, .closed, start⟩
       | givenAccount =>
         change true = false at ordinary
         contradiction

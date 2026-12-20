@@ -117,7 +117,8 @@ private partial def references (root : Name) (infos : SubExpr.PosMap Elab.Info)
       modify fun (pos, refs) => (pos, refs.push (pos, decl))
 
 private def statement (root : Name) (value : Expr) : MetaM (Json × Array Name) := do
-  let ⟨fmt, infos⟩ ← Meta.ppExprWithInfos value
+  let ⟨fmt, infos⟩ ← withOptions (·.setBool `pp.funBinderTypes true) do
+    Meta.ppExprWithInfos value
   -- Break long records at Lean's indentation points before the browser
   -- has to wrap the last field all the way back to the left margin.
   let text := Widget.TaggedText.prettyTagged fmt (w := 88)

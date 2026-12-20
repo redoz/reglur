@@ -22,7 +22,9 @@ variable [BEq Action] [ToJson Action] [ToJson Returned]
 /-- Only written examples belong in the reading edition. Once a concurrent
 group has several possible histories, don't display one as the prediction. -/
 def Rulebook.examples (book : Rulebook Model Action Returned Announced) :
-    Except String (List Json) :=
+    Except String (List Json) := do
+  let vocabulary := (book.vocabulary.bind fun s => (Json.parse s).toOption).getD Json.null
+  let actions := (vocabulary.getObjValAs? (List Json) "actions").toOption.getD []
   book.recorded.mapM fun (title, result) => do
     let .ok script := result | throw s!"cannot publish a failing scenario: {title}"
     let mut model := some book.start
@@ -35,16 +37,25 @@ def Rulebook.examples (book : Rulebook Model Action Returned Announced) :
         let out := book.perform before action
         model := some out.model
         data := data.setObjVal! "response" (toJson out.returned)
+        if vocabulary.getObjValD "returned" == .str "string" then
+          data := data.setObjVal! "stringResponse" true
         if !book.isFixture action then
           -- Keep structured inputs available even when the action's title
           -- omits them. Scalar inputs normally appear in the sentence itself.
           if let .obj cases := toJson action then
-            if let [(_, .obj args)] := cases.toList then
+            if let [(name, .obj args)] := cases.toList then
               let structured := args.toList.filter fun (_, input) =>
                 (input.getArr?.isOk || input.getObj?.isOk) &&
                   !(book.title action).any (·.contains input.compress)
               unless structured.isEmpty do
                 data := data.setObjVal! "inputs" (Json.mkObj structured)
+                if let some action := actions.find? (·.getObjValD "name" == .str name) then
+                  let inputs := (action.getObjValAs? (List Json) "inputs").toOption.getD []
+                  let strings := inputs.filterMap fun input => do
+                    guard ((input.getObjValD "type").getObjValD "list" == .str "string")
+                    (input.getObjValAs? String "name").toOption
+                  unless strings.isEmpty do
+                    data := data.setObjVal! "stringLists" (toJson strings)
           let views := book.observers.filterMap fun observer =>
             if observer.slow && !step.thorough then none else
               some (Json.mkObj [("name", observer.name), ("before", observer.sees before),

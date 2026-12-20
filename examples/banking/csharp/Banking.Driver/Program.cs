@@ -9,9 +9,9 @@ internal sealed class BankDriver(bool shortTransfer, bool omitHistory, bool payT
 {
     private readonly Bank _bank = new();
 
-    protected override Response GivenAccount(int number, string owner, int balance)
+    protected override Response GivenAccount(int accountNumber, string owner, int balance)
     {
-        _bank.Seed(new(number, owner, balance));
+        _bank.Seed(new(accountNumber, owner, balance));
         return Response.Ready;
     }
 
@@ -24,9 +24,9 @@ internal sealed class BankDriver(bool shortTransfer, bool omitHistory, bool payT
         return Report(_bank.Transfer(source, destination, amount, reference), Response.Transferred);
     }
 
-    protected override Response PlaceHold(int number) => Report(_bank.SetHold(number, true), Response.HoldPlaced);
-    protected override Response ReleaseHold(int number) => Report(_bank.SetHold(number, false), Response.HoldReleased);
-    protected override Response CloseAccount(int number) => Report(_bank.Close(number), Response.Closed);
+    protected override Response PlaceHold(int accountNumber) => Report(_bank.SetHold(accountNumber, true), Response.HoldPlaced);
+    protected override Response ReleaseHold(int accountNumber) => Report(_bank.SetHold(accountNumber, false), Response.HoldReleased);
+    protected override Response CloseAccount(int accountNumber) => Report(_bank.Close(accountNumber), Response.Closed);
 
     protected override View.Ledger Ledger() => new(
         [.. _bank.Accounts.Select(a => a.Owner).Distinct().Select(name => new Customer(name))],
