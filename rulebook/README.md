@@ -53,7 +53,7 @@ forms it exercises.
 
 | Surface | Published evidence | Remaining gaps |
 |---|---|---|
-| Driver methods | [Generating a driver](reglur.html#chapter-ReglurSpec.Protocol.Vocabulary): signatures and wire keys for Parcel and Archive; keyword escapes, ASCII identifiers and host collisions for Indexing and Schema | Unicode case conversion and identifier validity |
+| Driver methods | [Generating a driver](reglur.html#chapter-ReglurSpec.Protocol.Vocabulary): signatures and wire keys for Parcel and Archive; keyword escapes and host collisions for Indexing and Schema; Unicode spelling, validity and collisions for Harbour | Target-specific limits on identifier length |
 | Generated data types | Same chapter: Freight and Studio constructors, choice matching, field names and `Copy`; Atlas and Dispatch codecs and numeric limits; Orchard, Nursery, Survey and Amendment recursion and option boundaries; Routes, Endless and Tower concrete generics and finite values | Higher-order parameters, user-provided encoders and mutual Lean declarations |
 | C# integration | [Protocol](reglur.html#chapter-ReglurSpec.Protocol): Depot driver, factory, session lifetime, cancellation, notices, concurrent dispatch and failure | Namespace selection, probes and generator diagnostics |
 | Rust integration | [Protocol](reglur.html#chapter-ReglurSpec.Protocol): Depot macro, factory, ownership, step limits and conversation failures | Full module exports, custom transports, panic reporting and macro diagnostics |
@@ -152,6 +152,25 @@ conditional `Copy`. The comparison also found that the C# driver accepted
 require the string.
 
 ### Where do names change?
+
+Run `python -B cleanroom/drivers/compare_unicode.py` after `./run.ps1 -Independent`.
+Use Python 3.13 for the independent Unicode 15.1 reader. It checks the
+published decisions for all five roles, then compares both Lean compilers,
+generated native signatures, wire exchanges and generator diagnostics.
+The [table generator](../tools/identifier_data.py) produces the reference
+data in `unicode/`. The independent driver reader uses Python's own operations
+directly. The independent Lean compiler uses a [separate list of initial
+letters](independent/initials.py) with their lowercase spellings. The two
+share a Unicode database version, not a spelling algorithm.
+
+The initial reading predicted full case expansion and NFC, but missed the
+C# basic multilingual plane limit and allowed invisible joiners. Both Lean
+compilers had put quotation marks in some field names even though the JSON
+encoder omitted them. The reference compiler also reparsed quoted action
+names. Neither compiler initially lowered the first letter of `Þing`,
+so the generated step collided with its own request structure. The Rust
+generator let subscript digits reach the compiler, and C# did not expand
+`ß` to `SS`.
 
 Run `python -B cleanroom/drivers/compare.py` after `./run.ps1` with .NET 11
 and Cargo installed. It extracts Parcel and Archive from the published

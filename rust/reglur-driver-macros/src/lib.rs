@@ -14,6 +14,7 @@ mod generate;
 #[allow(dead_code)]
 mod json;
 mod names;
+mod unicode;
 mod vocabulary;
 
 const USAGE: &str = "rulebook! takes one thing: the path of a vocabulary file, in quotes, \

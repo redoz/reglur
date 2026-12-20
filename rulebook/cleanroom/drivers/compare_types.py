@@ -79,7 +79,7 @@ sealed class Session : Driver
         return result;
     }}
 }}
-""")
+""", encoding="utf-8")
     csharp(directory)
     rust(directory)
     (directory / "src").mkdir()

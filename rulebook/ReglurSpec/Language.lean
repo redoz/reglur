@@ -1,12 +1,13 @@
 import ReglurSpec.Execution
+import ReglurSpec.Unicode
 
 namespace ReglurSpec.Authoring
 
-/-- Take the last component of the declaration name. For a request structure lowercase only the first character: URLLine becomes uRLLine. For a function keep the spelling of the last component. The handler name and the words in the title do not name a step. -/
+/-- Take the last component of the declaration name. For a request structure apply the full unconditional Unicode 15.1 lowercase mapping to the first scalar only: URLLine becomes uRLLine, Þing becomes þing and İD becomes i followed by U+0307 and D. For a function keep the spelling of the last component. Use decoded names in the catalog and title placeholders: a field «港» is referenced as {港}. The handler name and the words in the title do not name a step. -/
 @[rule "Use the same short name for the scenario call, action case and vocabulary entry"]
 def stepName (declaration : Lean.Name × Bool) (name : String) : Prop :=
   let short := declaration.1.getString!
-  name = if declaration.2 then short.decapitalize else short
+  name = if declaration.2 then Unicode.lowerInitial short else short
 
 structure Signature where
   requestStructure : Bool

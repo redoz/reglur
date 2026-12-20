@@ -151,7 +151,7 @@ def catalog (root : Name) (all : Array Mark) : MetaM Json := do
       fields := fields ++ [("fields",toJson columns),("key",m.note),("keyLabel",label)]
     else if kind == "relationship" || kind == "lifecycle" then pure ()
     else if kind == "action" then
-      let short := if isStructure env id then id.getString!.decapitalize else id.getString!
+      let short := if isStructure env id then requestStep id.getString! else id.getString!
       let some op := ops.find? (·.name == short) | throwError "missing action"
       fields := fields ++ [("title",toJson short),("template",toJson (if m.title.isEmpty then none else some m.title)),
         ("inputs",toJson (op.input.map Prod.fst))]

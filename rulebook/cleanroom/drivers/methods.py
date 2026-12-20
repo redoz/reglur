@@ -1,7 +1,7 @@
 """Generate driver method declarations from vocabulary JSON alone."""
 import json
-import re
 import sys
+import unicodedata
 
 CSHARP_KEYWORDS = set("""
 abstract as base bool break byte case catch char checked class const continue decimal default
@@ -22,9 +22,19 @@ trait true try type typeof unsafe unsized use virtual where while yield
 """.split())
 
 
-def identifier(name, target):
-    if not re.fullmatch(r"[a-zA-Z_][a-zA-Z_0-9]*", name) or (target == "rust" and name == "_"):
+def validate(name, target):
+    def allowed(c):
+        cat = unicodedata.category(c)
+        return c == "_" or cat.startswith("L") or cat in ("Nl", "Mn", "Mc", "Nd")
+
+    if (not name.isidentifier() or not unicodedata.is_normalized("NFC", name) or
+            not all(map(allowed, name)) or (target == "rust" and name == "_") or
+            (target == "csharp" and any(ord(c) > 0xffff for c in name))):
         raise ValueError(f"invalid identifier: {name!r}")
+
+
+def identifier(name, target):
+    validate(name, target)
     if target == "csharp":
         return "@" + name if name in CSHARP_KEYWORDS else name
     if name in {"self", "Self", "crate", "super"}:
@@ -38,12 +48,18 @@ def type_name(name, target):
     return identifier(name, target)
 
 
-def spelling(name, target):
-    words = re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", name)
-    words = re.sub(r"([A-Z])([A-Z][a-z])", r"\1_\2", words).split("_")
-    if target == "rust":
-        return identifier("_".join(word.lower() for word in words), target)
-    return identifier("".join(word[:1].upper() + word[1:] for word in words), target)
+def spelling(name, target, *, variant=False):
+    validate(name, target)
+    if target == "rust" and not variant:
+        parts = []
+        for i, char in enumerate(name):
+            prev = name[i-1] if i else ""
+            if char.isupper() and (prev.islower() or prev.isdecimal() or
+                                   prev.isupper() and name[i+1:i+2].islower()):
+                parts.append("_")
+            parts.append(char.lower())
+        return identifier("".join(parts), target)
+    return identifier("".join(word[:1].upper() + word[1:] for word in name.split("_")), target)
 
 
 def native(t, target, *, box=(), shadow=()):

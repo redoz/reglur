@@ -1,4 +1,5 @@
 //! Turning the names in a vocabulary file into Rust names.
+use crate::unicode;
 
 /// Words that cannot be used as a name without `r#` in some edition of Rust.
 const KEYWORDS: &[&str] = &[
@@ -29,12 +30,7 @@ pub fn type_name(name: &str) -> Result<String, String> {
 }
 
 fn identifier(original: &str, name: String) -> Result<String, String> {
-    let mut characters = name.chars();
-    let starts_well = characters
-        .next()
-        .is_some_and(|first| first == '_' || first.is_alphabetic());
-    let continues_well = characters.all(|rest| rest == '_' || rest.is_alphanumeric());
-    if !starts_well || !continues_well || name == "_" {
+    if !unicode::valid(original) || !unicode::valid(&name) {
         return Err(format!(
             "the name {original:?} cannot be made into a Rust name"
         ));
@@ -52,19 +48,19 @@ fn snake_case(name: &str) -> String {
     let characters: Vec<char> = name.chars().collect();
     let mut snake = String::new();
     for (index, &character) in characters.iter().enumerate() {
-        if character.is_uppercase() && index > 0 {
-            let before = characters[index - 1];
-            let ends_a_word = before.is_lowercase() || before.is_numeric();
+        if unicode::kind(character) == 'U' && index > 0 {
+            let before = unicode::kind(characters[index - 1]);
+            let ends_a_word = matches!(before, 'L' | 'D');
             // The S of `HTTPServer`.
-            let ends_capitals = before.is_uppercase()
+            let ends_capitals = before == 'U'
                 && characters
                     .get(index + 1)
-                    .is_some_and(|after| after.is_lowercase());
+                    .is_some_and(|after| unicode::kind(*after) == 'L');
             if ends_a_word || ends_capitals {
                 snake.push('_');
             }
         }
-        snake.extend(character.to_lowercase());
+        unicode::push_case(&mut snake, character, false);
     }
     snake
 }
@@ -74,7 +70,7 @@ fn pascal_case(name: &str) -> String {
     for word in name.split('_') {
         let mut characters = word.chars();
         if let Some(first) = characters.next() {
-            pascal.extend(first.to_uppercase());
+            unicode::push_case(&mut pascal, first, true);
             pascal.push_str(characters.as_str());
         }
     }

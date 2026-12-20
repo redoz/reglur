@@ -34,7 +34,7 @@ def titlePieces (title : String) : Except String (Array TitlePiece) := do
     | '{', some _ => throw "a `{` inside `{...}`"
     | '}', some name =>
       if name.isEmpty then throw "an empty `{}`"
-      pieces := pieces.push (.input name.toName)
+      pieces := pieces.push (.input (Name.mkSimple name))
       input := none
     | '}', none => throw "a `}` with no `{` before it"
     | other, some name => input := some (name.push other)
@@ -108,6 +108,25 @@ how the action reads in a report. Each `{...}` names one of the rule's inputs. -
 syntax (name := action) "action" (ppSpace str)? : attr
 syntax (name := fixture) &"fixture" (ppSpace str)? : attr
 
+-- Lean's String.decapitalize handles ASCII only. Preserve the rest of the
+-- declaration literally, including characters requiring Lean quotation.
+private def lowerInitials : Std.HashMap Char String := Id.run do
+  let mut table : Std.HashMap Char String := {}
+  for row in (include_str "../../unicode/identifiers.txt").splitOn "\n" do
+    let [first,last,_,_,_,lower] := row.trimAscii.toString.splitOn " " | continue
+    if lower == "0" then continue
+    for n in [first.toNat!:last.toNat! + 1] do
+      let chars := match lower.splitOn "," with
+        | [delta] => [Char.ofNat (Int.ofNat n + delta.toInt!).toNat]
+        | values => values.map fun v => Char.ofNat v.toNat!
+      table := table.insert (Char.ofNat n) (String.ofList chars)
+  return table
+
+private def requestName (name : String) : Name :=
+  match name.toList with
+  | c :: rest => Name.mkSimple (lowerInitials.getD c (String.singleton c) ++ String.ofList rest)
+  | [] => Name.anonymous
+
 private def registerStep (isFixture : Bool) (rule : Name) (stx : Syntax)
     (kind : AttributeKind) : CoreM Unit := do
     unless kind == .global do
@@ -129,8 +148,8 @@ private def registerStep (isFixture : Bool) (rule : Name) (stx : Syntax)
         unless isStructure (← getEnv) rule && ind.numParams == 0 && ind.levelParams.isEmpty do
           throwError "an action declaration needs a structure without parameters"
         let ctor := ind.ctors.head!
-        pure (rule.getString!.decapitalize.toName, inputNames (← getConstInfo ctor).type, some ctor)
-      | _ => pure (rule.getString!.toName, (inputNames info.type).drop 1, none)
+        pure (requestName rule.getString!, inputNames (← getConstInfo ctor).type, some ctor)
+      | _ => pure (Name.mkSimple rule.getString!, (inputNames info.type).drop 1, none)
     if let some title := title then
       match titlePieces title with
       | .error problem => throwError "the title {repr title} has {problem}"

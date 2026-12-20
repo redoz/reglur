@@ -598,9 +598,9 @@ internal sealed class Emitter(Vocabulary vocabulary, string @namespace)
         foreach (var word in name.Split('_'))
         {
             if (word.Length == 0) continue;
-            member.Append(char.ToUpperInvariant(word[0])).Append(word, 1, word.Length - 1);
+            member.Append(Identifiers.Capital(word[0])).Append(word, 1, word.Length - 1);
         }
-        if (!SyntaxFacts.IsValidIdentifier(member.ToString()))
+        if (!Identifiers.Valid(name) || !Identifiers.Valid(member.ToString()))
         {
             throw new VocabularyException($"\"{name}\" does not give a valid C# member name");
         }
@@ -612,7 +612,7 @@ internal sealed class Emitter(Vocabulary vocabulary, string @namespace)
 
     private static string Identifier(string name)
     {
-        if (!SyntaxFacts.IsValidIdentifier(name))
+        if (!Identifiers.Valid(name))
         {
             throw new VocabularyException($"\"{name}\" is not a valid C# identifier");
         }

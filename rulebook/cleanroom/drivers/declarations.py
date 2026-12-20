@@ -2,7 +2,7 @@
 import json
 import sys
 
-from methods import OBJECT_MEMBERS, identifier, native, spelling, type_name
+from methods import OBJECT_MEMBERS, native, spelling, type_name
 from generic import require_finite
 
 RECORD_MEMBERS = OBJECT_MEMBERS | {"Clone", "EqualityContract", "PrintMembers", "Deconstruct"}
@@ -129,7 +129,7 @@ def declarations(file, target):
             continue
         cases = definition["choice"]
         distinct(c["name"] for c in cases)
-        tags = [identifier(spelling(c["name"], "csharp"), target) for c in cases]
+        tags = [spelling(c["name"], target, variant=True) for c in cases]
         distinct(tags)
         if cs and all(not c["fields"] for c in cases):
             yield f"internal enum {declared} {{ {', '.join(tags)} }}"

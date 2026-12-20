@@ -151,7 +151,7 @@ def variants(original):
         yield f"inputs {inputs}", file, rejected
 
 
-def matrix(original):
+def matrix(original, cases=variants):
     with TemporaryDirectory() as temp:
         d = Path(temp)
         path = d / "sample.rulebook.json"
@@ -159,7 +159,7 @@ def matrix(original):
         csharp(d)
         rust(d)
         count = 0
-        for label, file, rejected in variants(original):
+        for label, file, rejected in cases(original):
             path.write_text(json.dumps(file))
             for target, command in [("csharp", ["dotnet", "build", "--no-restore", "-v:q"]),
                                     ("rust", ["cargo", "check", "--offline", "--lib"])]:

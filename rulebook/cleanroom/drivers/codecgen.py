@@ -6,7 +6,7 @@ import shutil
 import subprocess
 
 from declarations import declarations, needs_initializer
-from methods import identifier, native, spelling, type_name
+from methods import native, spelling, type_name
 
 here = Path(__file__).resolve().parent
 
@@ -122,7 +122,7 @@ def rust(file):
         for case in definition["choice"]:
             fields = case["fields"]
             tag = json.dumps(case["name"], ensure_ascii=False)
-            path = "Self::" + identifier(spelling(case["name"], "csharp"), "rust")
+            path = "Self::" + spelling(case["name"], "rust", variant=True)
             if fields:
                 yield f'({tag}, Some(body)) => Ok({path} {{ {members(fields, "body")} }}),'
                 pattern = ", ".join(map(field_name, fields))

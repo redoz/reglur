@@ -129,10 +129,11 @@ partial def describe (type : Expr) : DescribeM Json := do
           if declaration.userName.hasMacroScopes then
             throwError "every part of `{constructor}` needs a name, so that a driver can \
               tell them apart"
-          if declaration.userName.toString.endsWith "?" then
+          let key : String := declaration.userName.getString!
+          if key.endsWith "?" then
             throwError "the part `{declaration.userName}` of `{constructor}` has a name ending \
               in `?`, which Lean writes as JSON in a way of its own: name it without the `?`"
-          return Json.mkObj [("name", declaration.userName.toString),
+          return Json.mkObj [("name", key),
                              ("type", ← describe declaration.type)]
         return (constructor.getString!, fields)
       let description :=

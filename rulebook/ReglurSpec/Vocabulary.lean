@@ -1,4 +1,5 @@
 import ReglurSpec.Protocol
+import ReglurSpec.Unicode
 
 namespace ReglurSpec.Protocol.Vocabulary
 open Lean
@@ -268,18 +269,10 @@ structure Member where
   name : String
   shownAs : Option String
 
-private def snake (previous : Char) : List Char → List Char
-  | [] => []
-  | c :: rest =>
-    let boundary := previous.isLower || previous.isDigit ||
-      (previous.isUpper && rest.head?.any Char.isLower)
-    let suffix := c.toLower :: snake c rest
-    if c.isUpper && boundary then '_' :: suffix else suffix
-
 def methodStem (target : Target) (name : String) : String :=
   match target with
-  | .csharp => String.join ((name.splitOn "_").map String.capitalize)
-    | .rust => String.ofList (snake '_' name.toList)
+  | .csharp => String.join ((name.splitOn "_").map Unicode.capitalize)
+  | .rust => String.ofList (Unicode.snake "" name.toList)
 
 inductive NameUse where
   | typeName | method | input | field | variant
@@ -296,11 +289,14 @@ def rustKeywords := ("abstract as async await become box break const continue do
   "false final fn for gen if impl in let loop macro match mod move mut override priv pub ref return " ++
   "static struct trait true try type typeof unsafe unsized use virtual where while yield").splitOn " "
 
-def identifier (target : Target) (role : NameUse) (name : String) : String :=
-  let stem := match target, role with
+def nativeStem (target : Target) (role : NameUse) (name : String) : String :=
+  match target, role with
     | _, .typeName | .csharp, .input => name
     | _, .variant => methodStem .csharp name
     | _, _ => methodStem target name
+
+def identifier (target : Target) (role : NameUse) (name : String) : String :=
+  let stem := nativeStem target role name
   match target with
     | .csharp =>
       if csharpKeywords.contains stem ||
@@ -314,6 +310,15 @@ structure NativeName where
   target : Target
   role : NameUse
   original : String
+
+def validName (input : NativeName) : Bool :=
+  let stem := nativeStem input.target input.role input.original
+  let csharp := match input.target with | .csharp => true | .rust => false
+  Unicode.valid input.original csharp && Unicode.valid stem csharp && (csharp || stem != "_")
+
+@[rule "Accept a name only if the original and the converted identifier are valid and already in canonical form."]
+def unicodeName (input : NativeName) (accepted : Bool) : Prop :=
+  accepted = validName input
 
 @[rule "Apply keyword escapes after converting the name for its role. Keep the original spelling in JSON."]
 def escaping (input : NativeName) (nativeName : String) : Prop :=
@@ -336,7 +341,8 @@ structure MethodSet where
 @[rule "An action, fixture or observer cannot hide another driver method or a reserved host member."]
 def availableMethods (input : MethodSet) (accepted : Bool) : Prop :=
   let generated := input.names.map (identifier input.target .method)
-  accepted = decide (generated ++ hostMembers input.target input.notices).Nodup
+  accepted = (input.names.all (fun n => validName ⟨input.target, .method, n⟩) &&
+    decide (generated ++ hostMembers input.target input.notices).Nodup)
 
 #guard identifier .rust .method "Match" == "r#match"
 #guard identifier .rust .variant "self" == "Self_"
@@ -348,6 +354,13 @@ def driverNames (member : Member) (methodAndWire : String × String) : Prop :=
   methodAndWire = (identifier member.target .method member.name, member.shownAs.getD member.name)
 
 run_meta do
+  addDocStringCore ``unicodeName ("Use Unicode 15.1. Take the decoded identifier from Lean: «港» names 港. Lean quotation marks are syntax. Preserve the exact scalar sequence in the vocabulary and JSON. Do not normalize wire keys or impose native identifier restrictions on display names or data. Reject invalid names in the target generator, not at rulebook assembly.\n\n" ++
+    "Check the original and the converted stem before adding keyword escapes. Both must be in NFC. Reject rather than repair decomposed spellings. Start with underscore or an XID_Start character of category L or Nl. Continue with these or XID_Continue characters of category Nd, Mn or Mc. C# only accepts characters through U+FFFF. Rust also accepts supplementary characters. Neither accepts format controls, subscript digits or emoji. Rust rejects a lone underscore.\n\n" ++
+    "Use full, unconditional Unicode case mappings on each scalar independently. No locale, case folding or final-sigma context. PascalCase uppercases the first scalar of each nonempty underscore-separated part, even if it expands: ßeta becomes SSeta. For snake_case use Uppercase, Lowercase and decimal digit (Nd) on the original neighbours to detect the same boundaries as in ASCII. Lowercase every scalar: ΣΟΣ becomes σοσ and İ becomes i followed by U+0307. Uncased letters such as 港 leave word boundaries unchanged.\n\n" ++
+    "Compare final names exactly within their scope. For example, Þing and þing collide in both languages; ßeta and sSeta collide as C# methods only. Harbour uses the literal keys γραμμήID and 港.\n\n```lean\n" ++
+    (include_str "../cleanroom/drivers/Harbour.lean").trimAscii.toString ++
+    "\n```\n\nC#: SkráFerð receives a Ferð.\n\n```csharp\n" ++ (include_str "../cleanroom/drivers/Harbour.cs").trimAscii.toString ++
+    "\n```\n\nRust: skrá_ferð receives a Ferð.\n\n```rust\n" ++ (include_str "../cleanroom/drivers/Harbour.rs").trimAscii.toString ++ "\n```")
   addDocStringCore ``escaping ("Preserve type names and C# input names. Apply PascalCase to cases in both languages and to C# methods and properties. Use snake_case for Rust methods, fields and inputs. Compare keywords case-sensitively. Apply the same escape to every declaration and use, including references inside containers. Neither an escape nor a suffix changes a wire key, case tag or observer display name.\n\n" ++
     "Prefix these C# keywords with @: " ++ String.intercalate ", " csharpKeywords ++
     ". Also prefix record, file, required and scoped when naming a type. Leave contextual input names such as async unchanged.\n\n" ++

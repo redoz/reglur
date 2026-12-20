@@ -85,6 +85,11 @@ Rust method `r#match` receives an action tagged `match`, and the C# input
 conversion. See [Generating a driver](../rulebook/reglur.html#chapter-ReglurSpec.Protocol.Vocabulary)
 for the keyword lists and reserved names in each scope.
 
+For example, `«港»` in Lean is `港` in both the vocabulary and the message.
+`skráFerð` becomes `SkráFerð` in C# and `skrá_ferð` in Rust. Both generators
+require NFC before and after case conversion and reject collisions. They
+never rewrite data or display names to satisfy identifier rules.
+
 Do not put an option immediately inside another option: `none` and
 `some none` would both be `null`. Use a named choice to distinguish them.
 An optional list of optional values is valid: `null`, `[]` and `[null]`

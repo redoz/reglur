@@ -150,8 +150,8 @@ def catalogFor (root : Name) (chapters : List Chapter) (steps : Array TaggedActi
   for step in steps do
     unless step.isFixture do
       items := items.push (← entry step.declaration (Json.mkObj [
-        ("kind", "action"), ("title", step.short.toString), ("template", toJson step.title),
-        ("inputs", toJson (step.inputs.map Name.toString))]))
+        ("kind", "action"), ("title", step.short.getString!), ("template", toJson step.title),
+        ("inputs", toJson (step.inputs.map Name.getString!))]))
   let mut pending := #[]
   let mut seen : NameSet := {}
   for step in steps do seen := seen.insert step.declaration

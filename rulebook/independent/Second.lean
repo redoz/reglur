@@ -577,7 +577,7 @@ def signature (name : Name) : MetaM (Fields × Expr) := do
   forallTelescope type fun args result => do
     let fields ← args.toList.mapM fun arg => do
       let binding ← arg.fvarId!.getDecl
-      return (binding.userName.toString,binding.type)
+      return (binding.userName.getString!,binding.type)
     return (fields, ← whnfR result)
 
 def render (e : Expr) : MetaM String := do
@@ -598,6 +598,18 @@ private def asBinder (key : String) : String := "«" ++ key ++ "»"
 private def arguments (fields : Fields) : String :=
   String.intercalate " " (fields.map (asBinder ·.1))
 
+-- Each line from initials.py pairs one non-ASCII scalar with its full lowercase spelling.
+private def initials : Std.HashMap Char (List Char) :=
+  ((include_str "initials.txt").splitOn "\n").foldl (fun pairs line =>
+    match line.trimAscii.toString.toList with
+    | first :: lower => pairs.insert first lower
+    | [] => pairs) {}
+
+def requestStep (name : String) : String :=
+  match name.toList with
+  | c :: tail => String.ofList (initials.getD c [c.toLower] ++ tail)
+  | [] => name
+
 def operations (all : Array Mark) : MetaM (Array Operation) := do
   let handlers ← (all.filter (·.tag == ``handler)).mapM fun h => do
     let (args, ret) ← signature h.decl
@@ -614,7 +626,7 @@ def operations (all : Array Mark) : MetaM (Array Operation) := do
           | throwError "expected exactly one handler for {name}"
         let (fields,_) ← signature (step.decl ++ `mk)
         let values := arguments fields
-        pure (Operation.mk name.decapitalize fields s!"{h} __prior ({step.decl}.mk {values})" false ret)
+        pure (Operation.mk (requestStep name) fields s!"{h} __prior ({step.decl}.mk {values})" false ret)
       else do
         let (_ :: fields, ret) ← signature step.decl | throwError "missing model"
         let values := arguments fields
@@ -679,7 +691,7 @@ elab_rules : command
   let descriptors := (sources.zip ops).map fun (source,op) =>
     let ctor := if isStructure env source.decl then some (source.decl ++ `mk) else none
     let title := if source.title.isEmpty then none else some source.title
-    Sugar.TaggedAction.mk source.decl op.name.toName (op.input.map (·.1.toName)) ctor title op.setup
+    Sugar.TaggedAction.mk source.decl (Name.mkSimple op.name) (op.input.map (Name.mkSimple ·.1)) ctor title op.setup
   let entry : Sugar.Declared :=
     ⟨descriptors,model.constName!,root ++ `Action,root ++ `perform,fresh,members.map (·.decl)⟩
   modifyEnv fun env => Sugar.declaredExt.addEntry env entry
@@ -731,7 +743,7 @@ partial def describe (type : Expr) : StateT Schema MetaM Json := do
     let applied := mkAppN (mkConst ctor type.getAppFn.constLevels!) type.getAppArgs
     let fields ← forallTelescope (← inferType applied) fun args _ => args.mapM fun arg => do
       let binder ← arg.fvarId!.getDecl
-      field binder.userName.toString (← describe binder.type)
+      field binder.userName.getString! (← describe binder.type)
     alternatives := (fields.toList.filterMap fun f =>
       ((f.getObjValD "type").getObjValAs? String "ref").toOption) :: alternatives
     cases := cases.push (Json.mkObj [("name",ctor.getString!),("fields",toJson fields)])
