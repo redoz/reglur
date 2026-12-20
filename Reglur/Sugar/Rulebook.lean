@@ -67,11 +67,16 @@ elab_rules : command
       assigned := name.getId :: assigned
       options := options.push (← `(Lean.Parser.Term.structInstField| $name:ident := $value))
 
+    liftCoreM <| checkAnnotations fun role name =>
+      [`requirement, `proof, `domain].contains role && namespaceName.isPrefixOf name
     let (observers, scenarios, returned, announced, views) ← liftTermElabM do
       let observers ← (observerExt.getState (← getEnv)).filterM fun observer =>
         return (← observerTypes observer).1 == declared.model
       let scenarios ← (scenarioExt.getState (← getEnv)).filterM fun (scenario, _) =>
         return (← scenarioModel scenario) == declared.model
+      checkAnnotations fun role name =>
+        (role == `observer && observers.contains name) ||
+        ([`scenario, `illustration].contains role && scenarios.any (·.1 == name))
       let (returned, announced) ← outcomeTypes declared
       let views ← observers.mapM fun observer => return (← observerTypes observer).2
       return (observers, scenarios, returned, announced, views)

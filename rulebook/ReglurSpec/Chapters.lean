@@ -65,6 +65,38 @@ run_meta do
 example : visible ⟨[[`Registry,`Sailing],[`Registry,`Return]], [`Actions]⟩
     [`Registry,`Sailing,`Return,`Actions] := by unfold visible; decide
 
+inductive Role where
+  | requirement | proof | domain | scenario | illustration | observer | step | handler
+deriving DecidableEq
+
+structure Annotation where
+  role : Role
+  declaration : Lean.Name
+deriving DecidableEq
+
+def firstConflict (assignments : List Annotation) : Option Annotation := Id.run do
+  let mut seen := []
+  for assignment in assignments do
+    if seen.contains assignment then return some assignment
+    seen := assignment :: seen
+  return none
+
+@[rule "One annotation per role and declaration. Reject the first repeated assignment, even when both titles agree."]
+def competing (visibleAssignments : List Annotation) (problem : Option Annotation) : Prop :=
+  problem = firstConflict visibleAssignments
+
+run_meta do
+  let modules := [("Base", include_str "../cleanroom/declarations/Toll/Base.lean"),
+                  ("East", include_str "../cleanroom/declarations/Toll/East.lean"),
+                  ("West", include_str "../cleanroom/declarations/Toll/West.lean"),
+                  ("Book", include_str "../cleanroom/declarations/Toll/Book.lean")]
+  Lean.addDocStringCore ``competing ("A global Lean attribute can describe a declaration imported from another module. Identify the declaration by its resolved Lean name. Its chapter follows that name, never the module or namespace that added the annotation. One shared import contributes once. Two independent assignments conflict even if the annotations are identical. Neither branch overrides the other.\n\n" ++
+    "Check visible duplicates at the later attribute. Independent branches may each compile. At their first joint use check only the relevant assignments, in dependency-first import order. Report the role and qualified declaration of the first repeat at the consuming command. For rules_for% and laws_for% check each selected name at its identifier before using its annotation. The requirement role covers rule, invariant and transition together. A proof has its own role. Domain annotations share another role.\n\n" ++
+    "At declare_actions check visible step assignments before signatures. Action, fixture and handler compete on the function they annotate. Also allow only one handler per request. At declare_rulebook check field names first. Next check requirements, proofs and domain annotations under the book namespace. Then check scenario, illustration and observer assignments selected for this model, even outside the namespace. A scenario and its illustrates list occupy different roles. Repeated targets inside one list do not constitute a second assignment.\n\n" ++
+    "Toll: both roads import Base. Charges owns the rule, proof and scenario. West can register the theorem because it already concludes paid. At assembly inspect the conclusions again: East has also tagged charged, so the proof links to paid and charged in that order. Reversing the imports does not change those links. Adding attribute [transition \"Unchanged\"] Toll.Charges.charged to West instead creates a requirement conflict at declare_rulebook.\n\n" ++
+    String.intercalate "\n\n" (modules.map fun (name, source) =>
+      s!"Toll/{name}.lean\n\n```lean\n{source.trimAscii}\n```"))
+
 /-- Resolve owners when assembling the book, including for declarations written before their chapter or its parent. A declaration at book level is shared. A helper namespace does not create a chapter. Ownership affects where an item appears, never whether a requirement applies. -/
 @[rule "Assign each declaration to its nearest enclosing chapter, or to the whole book if there is none"]
 def ownership (input : Contents × Lean.Name) (owner : Option Lean.Name) : Prop :=

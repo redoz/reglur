@@ -62,9 +62,22 @@ forms it exercises.
 | `action`, `fixture`, `handler`, `observer` | [Tally](reglur.html#chapter-ReglurSpec.Authoring.Worked) and [Writing a rulebook](reglur.html#chapter-ReglurSpec.Authoring): Bakery binders, defaults, handler selection, title validation and observer naming | Diagnostic precedence for multiple simultaneous mistakes |
 | Action blocks | [Behaviour](reglur.html#chapter-ReglurSpec.Behaviour): Press, Pantry and Sorting cover grouped inputs, mismatch endings, scope and error positions | Interleaving other Lean commands and declarations inside a block |
 | `scenario`, `expect`, reads, `times`, `quickly`, `together` | [Recording](reglur.html#chapter-ReglurSpec.Recording) and [Concurrency](reglur.html#chapter-ReglurSpec.Execution.Concurrency): Mill and Board | General helper signatures, overloaded equality and complete concurrent failure diagnostics |
-| `rule`, `invariant`, `transition`, `rules_for%`, `laws_for%` | [Writing a rulebook](reglur.html#chapter-ReglurSpec.Authoring): Scale predicate shapes, decision inference and selection errors | Competing annotations introduced in separate imports |
-| `illustrates`, `evidence` | [Evidence](reglur.html#chapter-ReglurSpec.Evidence): Scale proof conclusions, axiom dependencies, link ordering and scope | Requirements annotated between proof registration and assembly |
+| `rule`, `invariant`, `transition`, `rules_for%`, `laws_for%` | [Writing a rulebook](reglur.html#chapter-ReglurSpec.Authoring) and [Composition](reglur.html#chapter-ReglurSpec.Composition): Scale predicate shapes, decision inference, Toll import conflicts and selection errors | Ambiguous unqualified Lean names |
+| `illustrates`, `evidence` | [Evidence](reglur.html#chapter-ReglurSpec.Evidence) and [Composition](reglur.html#chapter-ReglurSpec.Composition): Scale proof conclusions, axiom dependencies, Toll ownership and late annotations | Conflicts between invalid links and unrelated assembly errors |
 | Pickers, handles and own names | [Exploration](reglur.html#chapter-ReglurSpec.Exploration) and [Identity](reglur.html#chapter-ReglurSpec.Execution.Identity): sampling, binding and translation | Empty generator inputs, generated driver lookup APIs and malformed identity values |
+
+### Which module owns an annotation?
+
+Run `python -B cleanroom/declarations/compare_imports.py` after `./run.ps1 -Independent`.
+Toll compiles each road separately against the same base module. The
+[first reading](cleanroom/declarations/import_reading.py) predicted rejection
+of competing titles. The reference originally kept the last title while the
+independent compiler published both. Both published duplicate proof entries.
+
+The comparison extracts all four modules from the edition. It checks the
+catalog in both import orders, shared imports, a proof whose second conclusion
+is tagged on another branch, and the first conflict by role, qualified name
+and source position. It also checks that unrelated books can still assemble.
 
 ### When does a proposition need a decision procedure?
 

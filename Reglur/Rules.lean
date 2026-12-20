@@ -91,6 +91,7 @@ initialize registerBuiltinAttribute {
       | throwError "a rule must take an input and a possible answer and return Prop"
     if answer.hasLooseBVars || !info.levelParams.isEmpty then
       throwError "a rule needs fixed input and answer types"
+    assignAnnotation `requirement name
     modifyEnv (ruleExt.addEntry · (name, title.getString))
 }
 
@@ -100,6 +101,7 @@ elab "rules_for% " "[" ids:ident,+ "]" : term => do
   let mut names := #[]
   for id in ids.getElems do
     let name ← resolveGlobalConstNoOverload id
+    withRef id <| checkAnnotations fun role n => role == `requirement && n == name
     let some title := (ruleExt.getState (← getEnv)).find? name
       | throwErrorAt id "`{name}` must be tagged `@[rule \"...\"]`"
     if names.contains name then throwErrorAt id "`{name}` is already in this decision"

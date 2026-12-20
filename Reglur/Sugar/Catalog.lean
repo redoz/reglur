@@ -32,6 +32,7 @@ initialize registerBuiltinAttribute {
       let target ← Elab.realizeGlobalConstNoOverloadWithInfo id
       unless requirement env target do throwErrorAt id "expected a rule or law"
       return target
+    assignAnnotation `illustration name
     modifyEnv (illustrations.addEntry · (name, targets))
 }
 
@@ -68,6 +69,7 @@ initialize registerBuiltinAttribute {
     for axiomName in ← collectAxioms name do
       unless [``propext, ``Classical.choice, ``Quot.sound].contains axiomName do
         throwError "proof depends on `{axiomName}`"
+    assignAnnotation `proof name
     modifyEnv (proofs.addEntry · (name, title.getString))
 }
 

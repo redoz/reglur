@@ -30,6 +30,7 @@ private def registerLaw (kind : LawKind) (name : Name) (title : String)
       throwError "a transition must take the same view type before and after"
   | .invariant, _ => throwError "an invariant must take one view and return Prop"
   | .transition, _ => throwError "a transition must take two views and return Prop"
+  assignAnnotation `requirement name
   modifyEnv (lawExt.addEntry · (name, { title, kind }))
 
 initialize registerBuiltinAttribute {
@@ -58,6 +59,7 @@ elab "laws_for% " observer:term:max " [" ids:ident,+ "]" : term => do
   let mut names := #[]
   for id in ids.getElems do
     let name ← resolveGlobalConstNoOverload id
+    withRef id <| checkAnnotations fun role n => role == `requirement && n == name
     let some law := (lawExt.getState (← getEnv)).find? name
       | throwErrorAt id "`{name}` must be tagged `@[invariant ...]` or `@[transition ...]`"
     if names.contains name then throwErrorAt id "`{name}` is already selected"

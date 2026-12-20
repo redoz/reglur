@@ -83,6 +83,7 @@ initialize registerBuiltinAttribute {
       | throwError "`@[scenario]` needs a title: `@[scenario \"what this shows\"]`"
     if let some problem ← (scenarioProblem? declaration).run' then
       throwError "the rules do not meet the scenario \"{title.getString}\"\n{problem}"
+    assignAnnotation `scenario declaration
     modifyEnv (scenarioExt.addEntry · (declaration, title.getString))
 }
 

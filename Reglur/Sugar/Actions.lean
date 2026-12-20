@@ -111,6 +111,7 @@ syntax (name := declareActions)
 
 elab_rules : command
   | `($[$doc:docComment]? declare_actions $[starting from $start?]?) => do
+    liftCoreM <| checkAnnotations fun role _ => role == `step || role == `handler
     let alreadyDeclared := (declaredExt.getState (← getEnv)).map (·.model)
     let tagged := actionExt.getState (← getEnv)
     let signatures ← liftTermElabM do tagged.mapM fun step => signatureOf step

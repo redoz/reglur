@@ -571,6 +571,27 @@ private def validateStep (tag decl : Name) (title : String) : CoreM Unit := do
 
 private def predicateTags := [``rule, ``«invariant», ``transition]
 
+def annotationRole (tag : Name) : Name :=
+  if predicateTags.contains tag then `requirement
+  else if [``action, ``fixture, ``handler].contains tag then `step
+  else if tag == ``illustrates then `illustration
+  else if tag == ``evidence then `proof
+  else if tag == ``observer then `observer
+  else if tag == ``scenario then `scenario
+  else if ["value", "entity", "domain", "lifecycle", "relationship"].contains tag.getString! then `domain
+  else tag
+
+private def uniqueAnnotations (entries : Array Mark) (roles : List Name) : MetaM Unit := do
+  let mut seen : Std.HashSet (Name × Name) := {}
+  for entry in entries do
+    let role := annotationRole entry.tag
+    unless roles.contains role do continue
+    let keys := if entry.tag == ``handler then [(role,entry.decl), (`handler,entry.targets.head!)]
+                else [(role,entry.decl)]
+    for key in keys do
+      if seen.contains key then throwError "conflicting {key.1} annotations for `{key.2}`"
+      seen := seen.insert key
+
 private def validatePredicate (tag decl : Name) : CoreM Unit := do
   let .defnInfo d ← getConstInfo decl | throwError "expected a definition"
   unless d.levelParams.isEmpty do throwError "expected fixed types"
@@ -606,6 +627,9 @@ initialize
         let title := literal.getD ""
         let mut targets := []
         let prior := marks.getState (← getEnv)
+        if [``observer, ``scenario, ``entity].contains tag &&
+            prior.any (fun m => m.decl == decl && annotationRole m.tag == annotationRole tag) then
+          throwError "conflicting {annotationRole tag} annotations for `{decl}`"
         if predicateTags.contains tag then
           if title.trimAscii.isEmpty then throwError "expected a nonblank title"
           if prior.any (fun m => m.decl == decl && predicateTags.contains m.tag) then
@@ -750,6 +774,7 @@ syntax (docComment)? "declare_actions" (&"starting" &"from" term)? : command
 elab_rules : command
 | `($[$_doc:docComment]? declare_actions $[starting from $initial]?) => do
   let all := marks.getState (← getEnv)
+  liftTermElabM (uniqueAnnotations all [`step])
   let sets := Sugar.declaredExt.getState (← getEnv)
   let models := sets.map (·.model)
   let tagged := all.filter fun m => [``action,``fixture].contains m.tag
@@ -924,6 +949,7 @@ private def selections (ids : Array Ident) (tags : List Name)
   let mut result := #[]
   for id in ids do
     let name ← Elab.realizeGlobalConstNoOverloadWithInfo id
+    withRef id <| uniqueAnnotations (all.filter (·.decl == name)) [`requirement]
     let some m := all.find? (fun m => m.decl == name && tags.contains m.tag)
       | throwErrorAt id "wrong requirement annotation"
     if seen.contains name then throwErrorAt id "already selected"
@@ -961,6 +987,7 @@ elab "laws_for% " o:term:max " [" ids:ident,+ "]" : term => do
 
 private def selectedMarks (root : Name) (chosen : Sugar.Declared) : MetaM (Array Mark) := do
   let all := marks.getState (← getEnv)
+  uniqueAnnotations (all.filter (root.isPrefixOf ·.decl)) [`requirement, `proof, `domain]
   -- The consumer can reach a shared module earlier than the action module did.
   -- Preserve the order of the already generated constructors.
   let steps ← chosen.members.mapM fun name => do
@@ -980,12 +1007,15 @@ private def selectedMarks (root : Name) (chosen : Sugar.Declared) : MetaM (Array
       unless ← isDefEq observed model do continue
     else if m.tag == ``scenario || m.tag == ``illustrates then
       unless ← isDefEq (← getConstInfo m.decl).type scenarioType do continue
-      unless m.targets.all (root.isPrefixOf ·) do throwError "illustration outside the book"
     else if m.tag == `chapterMark then
       unless root.isPrefixOf m.decl && m.decl != root do continue
       if chapters.contains m.decl then throwError "duplicate chapter {m.decl}"
       chapters := chapters.insert m.decl
     selected := selected.push m
+  uniqueAnnotations selected [`observer, `scenario, `illustration]
+  for m in selected do
+    if m.tag == ``illustrates && !m.targets.all (root.isPrefixOf ·) then
+      throwError "illustration outside the book"
   return selected
 
 private def canEncode (t : Expr) : CommandElabM Bool :=

@@ -1,4 +1,4 @@
-import Lean
+import Reglur.Annotations
 
 /-!
 # What the sugar remembers
@@ -159,6 +159,7 @@ private def registerStep (isFixture : Bool) (rule : Name) (stx : Syntax)
             unless inputs.contains name do
               throwError "the title mentions `{name}`, which is not an input of this rule: \
                 its inputs are {inputs}"
+    assignAnnotation `step rule
     modifyEnv (actionExt.addEntry · { declaration := rule, short, inputs, requestCtor, title, isFixture })
 
 initialize registerBuiltinAttribute {
@@ -184,6 +185,8 @@ initialize registerBuiltinAttribute {
       throwError "a handler cannot also be a scenario step"
     if let some (_, other) := (handlerExt.getState (← getEnv)).find? (·.1 == request) then
       throwError "`{request}` already has a handler: `{other}`"
+    assignAnnotation `step handler
+    assignAnnotation `handler request
     modifyEnv (handlerExt.addEntry · (request, handler))
 }
 
@@ -199,6 +202,7 @@ initialize registerBuiltinAttribute {
   add := fun observer _ kind => do
     unless kind == .global do
       throwError "`@[observer]` cannot be local or scoped"
+    assignAnnotation `observer observer
     modifyEnv (observerExt.addEntry · observer)
 }
 

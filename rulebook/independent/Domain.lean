@@ -83,6 +83,8 @@ initialize
       descr := "describe the domain"
       add := fun decl stx scope => do
         unless scope == .global do throwError "expected global declaration"
+        if (marks.getState (← getEnv)).any (fun m => m.decl == decl && annotationRole m.tag == `domain) then
+          throwError "conflicting domain annotations for `{decl}`"
         let mut targets := []
         let mut note := ""
         if tag == ``lifecycle then targets := [← resolveGlobalConstNoOverload stx[1]]

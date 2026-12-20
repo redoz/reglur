@@ -1,5 +1,6 @@
 import Lean
 import Reglur.Cardinality
+import Reglur.Annotations
 
 /-!
 # The domain of a rulebook
@@ -42,6 +43,7 @@ def record (name : Name) (kind : AttributeKind) (decl : Declaration) : CoreM Uni
   unless kind == .global do throwError "domain annotations cannot be local or scoped"
   if (lookup (← getEnv) name).isSome then
     throwError "`{name}` already has a domain annotation"
+  assignAnnotation `domain name
   modifyEnv (registry.addEntry · (name, decl))
 
 private def checkType (name : Name) : CoreM Unit := do
