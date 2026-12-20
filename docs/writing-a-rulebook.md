@@ -38,7 +38,7 @@ highlights both languages, preserves Lean indentation and indents nested
 JSON, including one-message-per-line transcripts.
 
 Both editions identify the generator as
-`VERSION+lean.LEAN_VERSION.sha.COMMIT`. The commit is the full Git SHA of
+`VERSION+lean.LEAN_VERSION.sha.COMMIT`. The commit is the short Git SHA of
 Reglur when the report module was compiled. A `.dirty` suffix indicates
 staged, unstaged or untracked changes in that checkout. Ignored files
 do not count. If Git metadata is unavailable,

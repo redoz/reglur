@@ -25,7 +25,7 @@ private def generatorVersion : String := by
             let output ← IO.Process.output { cmd := "git", cwd := some root, args }
             return if output.exitCode == 0 then some output.stdout.trimAscii.toString else none
           catch _ => return none
-        if let some sha ← git #["rev-parse", "--verify", "HEAD"] then
+        if let some sha ← git #["rev-parse", "--short=7", "HEAD"] then
           metadata := metadata ++ ".sha." ++ sha
           if let some status ← git #["status", "--porcelain", "--untracked-files=normal"] then
             unless status.isEmpty do metadata := metadata ++ ".dirty"
