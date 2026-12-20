@@ -136,7 +136,7 @@
   #set par(leading: 0.42em)
   #syntax(if lang == "json" { indent-json(s) } else { s }, lang)
 ]
-#let inline-background(body) = highlight(fill: rgb("#e9f1ee"), extent: 1.2pt, body)
+#let inline-background(body) = highlight(fill: rgb("#ededed"), extent: 1.2pt, body)
 #let inline-code = regex(book.inlineCodePattern)
 #let prose(s) = {
   show inline-code: it => {
