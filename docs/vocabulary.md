@@ -93,6 +93,13 @@ definition again. Only the data is nested in messages. See
 [Generating a driver](../rulebook/reglur.html#chapter-ReglurSpec.Protocol.Vocabulary)
 for the native constructors and Rust boxing rules.
 
+Each concrete generic type has its own entry. For example, `Path Nat` and
+`Path (Option String)` become `PathOfNat` and `PathOfOptionOfString`. Use
+these names as written. A recursive field refers back to the concrete type.
+Every record and every choice with cases must admit a finite value.
+An empty list, an absent option or a case with no fields can end recursion.
+An explicitly empty choice supplies no value, even though it may be named.
+
 A handle is a name only the SUT can choose, and the text in the file is the
 kind of thing it names. The rules count handles 1, 2, 3. The runner pairs each
 with the SUT's name the first time the SUT shows one, and translates both ways

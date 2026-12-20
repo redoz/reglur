@@ -62,14 +62,13 @@ elab_rules : command
       let views ← observers.mapM fun observer => return (← observerTypes observer).2
       return (observers, scenarios, returned, announced, views)
 
+    let vocabulary ← liftTermElabM <| describeRulebook title.getString declared observers
     discard <| (do
       ensureToJson (mkConst declared.action)
       ensureToJson returned
       ensureToJson announced
       for view in views do
         ensureToJson view : StateT (Array Name) CommandElabM Unit).run #[]
-
-    let vocabulary ← liftTermElabM <| describeRulebook title.getString declared observers
 
     -- How each action reads in a report: its title with its inputs filled in.
     let environment ← getEnv

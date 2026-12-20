@@ -12,11 +12,11 @@ from compare_types import contract, drivers, exercise, here, independent, lean, 
 from declarations import declarations, recursive_edges
 
 
-def published():
+def published(rules=("recursiveLayout", "optionalItem")):
     html = (root / "rulebook/reglur.html").read_text(encoding="utf8")
     catalog = json.loads(html.split('id="book">')[1].split("</script>")[0])["catalog"]
     sources = {}
-    for rule in ("recursiveLayout", "optionalItem"):
+    for rule in rules:
         [entry] = [e for e in catalog if e["id"] == "ReglurSpec.Protocol.Vocabulary." + rule]
         for language, text in re.findall(r"```(\w+)\n(.*?)\n```", entry["description"], re.S):
             if language == "lean":
@@ -88,7 +88,7 @@ open Lean ReglurSpec.Protocol.Vocabulary
 
 def compare(name, file, samples, invalid):
     nursery = name == "Nursery"
-    consumer = nursery or name == "GraftExample"
+    consumer = (here / f"{name}.cs").is_file() and (here / f"{name}.rs").is_file()
     if consumer:
         with TemporaryDirectory() as temp:
             independent(Path(temp), name, file)

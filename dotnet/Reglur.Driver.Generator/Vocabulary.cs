@@ -152,7 +152,39 @@ internal sealed class Vocabulary
             [.. Items(Get(file, "observers"), "\"observers\"").Select(ReadObserver)],
             types);
         vocabulary.CheckNames();
+        vocabulary.CheckFiniteValues();
         return vocabulary;
+    }
+
+    private void CheckFiniteValues()
+    {
+        var known = new HashSet<string>(StringComparer.Ordinal);
+        bool Possible(Field field) => field.Type is not Named named || known.Contains(named.Name);
+
+        while (known.Count < Types.Count)
+        {
+            var before = known.Count;
+            foreach (var entry in Types)
+            {
+                if (entry.Value switch
+                {
+                    RecordDef record => record.Fields.All(Possible),
+                    ChoiceDef choice => choice.Cases.Any(one => one.Fields.All(Possible)),
+                    _ => false,
+                })
+                {
+                    known.Add(entry.Key);
+                }
+            }
+
+            if (known.Count == before)
+            {
+                var missing = Types.Keys.Except(known)
+                    .Where(name => Types[name] is not ChoiceDef { Cases.Count: 0 }).ToArray();
+                if (missing.Length == 0) break;
+                throw new VocabularyException($"no finite value for {string.Join(", ", missing)}");
+            }
+        }
     }
 
     /// <summary>The named types a type mentions, itself included, however deep.</summary>

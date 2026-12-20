@@ -3,6 +3,7 @@ import json
 import sys
 
 from methods import OBJECT_MEMBERS, identifier, native, spelling, type_name
+from generic import require_finite
 
 RECORD_MEMBERS = OBJECT_MEMBERS | {"Clone", "EqualityContract", "PrintMembers", "Deconstruct"}
 
@@ -72,6 +73,7 @@ def needs_initializer(name, fields):
 def declarations(file, target):
     cs = target == "csharp"
     types = file["types"]
+    require_finite(types)
     distinct([type_name(name, target) for name in types] + (["Driver", "Codec", "var"] if cs else ["Driver"]))
     copy = set() if cs else copy_types(types)
     boxed = {}

@@ -686,13 +686,25 @@ elab_rules : command
 
 structure Schema where
   types : Json := Json.mkObj []
+  instances : List (String × Expr) := []
+  alternatives : List (String × List (List String)) := []
   deriveNames : Array Name := #[]
 
 def field (key : String) (shape : Json) : MetaM Json := do
   if key.isEmpty || key.endsWith "?" then throwError "invalid wire field {key}"
   return Json.mkObj [("name",key),("type",shape)]
 
+private partial def typeLabel (t : Expr) : MetaM String := do
+  let t ← whnfR t
+  let some head := t.getAppFn.constName? | throwError "unsupported driver type {t}"
+  if !t.isApp then return head.getString!
+  let args ← t.getAppArgs.toList.mapM fun arg => do
+    unless (← inferType arg).isSort do throwError "value parameters in {t}"
+    typeLabel arg
+  return head.getString! ++ "Of" ++ String.join args
+
 partial def describe (type : Expr) : StateT Schema MetaM Json := do
+  let type ← whnfR type
   let name := type.getAppFn.constName!
   if [``Nat,``Int,``String,``Bool].contains name then return .str name.getString!.toLower
   if name == ``Silent then return .null
@@ -705,22 +717,31 @@ partial def describe (type : Expr) : StateT Schema MetaM Json := do
     if name == ``Option && (child.getObjVal? "option").isOk then
       throwError "adjacent options are ambiguous on the wire"
     return Json.mkObj [(if name == ``Option then "option" else "list", child)]
-  let label := name.getString!
-  let ref := Json.mkObj [("ref",label)]
-  if ((← get).types.getObjVal? label).isOk then return ref
   let .inductInfo info ← getConstInfo name | throwError "expected a record or choice"
-  unless info.numParams == 0 do throwError "parameterised records outside profile"
-  modify fun s => {s with types := s.types.setObjVal! label .null}
+  if info.numIndices != 0 then throwError "indexed driver type {type}"
+  let label ← typeLabel type
+  let ref := Json.mkObj [("ref",label)]
+  if let some previous := (← get).instances.lookup label then
+    unless ← isDefEq previous type do throwError "two different types share {label}"
+    return ref
+  modify fun s => {s with instances := (label,type) :: s.instances}
   let mut cases := #[]
+  let mut alternatives := []
   for ctor in info.ctors do
-    let (args,_) ← signature ctor
-    let fields ← args.mapM fun (key,t) => do
-      field key (← describe t)
+    let applied := mkAppN (mkConst ctor type.getAppFn.constLevels!) type.getAppArgs
+    let fields ← forallTelescope (← inferType applied) fun args _ => args.mapM fun arg => do
+      let binder ← arg.fvarId!.getDecl
+      field binder.userName.toString (← describe binder.type)
+    alternatives := (fields.toList.filterMap fun f =>
+      ((f.getObjValD "type").getObjValAs? String "ref").toOption) :: alternatives
     cases := cases.push (Json.mkObj [("name",ctor.getString!),("fields",toJson fields)])
   let entry := if isStructure (← getEnv) name then
       Json.mkObj [("record",cases[0]!.getObjValD "fields")]
     else Json.mkObj [("choice",.arr cases)]
-  modify fun s => {types := s.types.setObjVal! label entry, deriveNames := s.deriveNames.push name}
+  modify fun s => {s with
+    types := s.types.setObjVal! label entry
+    alternatives := (label,alternatives) :: s.alternatives
+    deriveNames := if s.deriveNames.contains name then s.deriveNames else s.deriveNames.push name}
   return ref
 
 def schema (title : String) (ops : Array Operation) (views : Array Mark) : StateT Schema MetaM Json := do
@@ -736,6 +757,15 @@ def schema (title : String) (ops : Array Operation) (views : Array Mark) : State
   let #[_,r,n] := ops[0]!.result.getAppArgs | throwError "expected outcome"
   let response ← describe r
   let notice ← describe n
+  let mut missing := (← get).alternatives
+  while !missing.isEmpty do
+    let blocked := missing.filter fun (_,cases) =>
+      cases.all fun deps => deps.any fun dep => missing.any (·.1 == dep)
+    if blocked.length == missing.length then
+      let required := blocked.filter (!·.2.isEmpty)
+      if required.isEmpty then break
+      throwError "no finite value for {required.map Prod.fst}"
+    missing := blocked
   return Json.mkObj [("rulebook",title),("reglur",toJson (1 : Nat)),("types",(← get).types),
     ("returned",response),("announced",notice),("actions",.arr actions),("observers",.arr observers)]
 

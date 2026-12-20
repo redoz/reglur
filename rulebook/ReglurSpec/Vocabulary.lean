@@ -35,6 +35,51 @@ partial def shape (types value : Json) : Bool :=
     | _ => false
   | _ => false
 
+structure AppliedType where
+  head : String
+  arguments : List String
+
+@[rule "Give each concrete type one name. Keep the arguments in declaration order."]
+def specialization (concrete : AppliedType) (label : String) : Prop :=
+  label = concrete.head ++
+    (if concrete.arguments.isEmpty then "" else "Of" ++ String.join concrete.arguments)
+
+private def canBuild (known : List String) (definition : Json) : Bool :=
+  let possible := fun (fields : List Json) => fields.all fun field =>
+    (text (field.getObjValD "type") "ref").all known.contains
+  (entries definition "record").any possible ||
+    (entries definition "choice").any fun cases =>
+      cases.any fun c => (entries c "fields").any possible
+
+def constructible (types : Json) : Bool := Id.run do
+  let some table := types.getObj?.toOption | return false
+  let mut known : List String := []
+  for _ in [:table.size] do
+    let next := table.toList.filterMap fun (name, entry) =>
+      if canBuild known entry then some name else none
+    if next.length == known.length then break
+    known := next
+  return table.toList.all fun (name, entry) =>
+    known.contains name || entries entry "choice" == some []
+
+@[invariant "Every record and every choice with cases has at least one finite value."]
+def finiteValues (file : Json) : Prop :=
+  constructible (file.getObjValD "types") = true
+
+run_meta do
+  addDocStringCore ``specialization ("Expand reducible aliases. Use the unqualified Lean name. For a type with arguments add Of once, then concatenate the recursively formed labels without separators. Use Nat, String, List, Array and Option in labels even when the JSON shape is a number, text, an array or null. A label is opaque to a driver generator. Do not split it at Of or emit a generic native type.\n\n" ++
+    "Substitute the concrete types for the constructor parameters before reading the fields. Parameters are not fields. Include one definition for each distinct named type reached through fields or the interface. Reuse its reference even while describing it. Reject distinct types that get the same label. Derive a missing JSON encoder once per Lean declaration, retaining the usual container encodings.\n\n" ++
+    "Routes: PlanOfNatOptionOfString has two fields of PathOfNat and one of PathOfOptionOfString. Each via.rest refers to its own specialization. In Rust construct a leg with PathOfNat::Via { point: 2, rest: Box::new(PathOfNat::Stop) }. The corresponding C# value is new PathOfNat.Via(2, new PathOfNat.Stop()). Both encode as {\"via\":{\"point\":2,\"rest\":\"stop\"}}. No type argument or box travels in JSON.\n\n```lean\n" ++
+    (include_str "../cleanroom/drivers/Routes.lean").trimAscii.toString ++ "\n```\n\n" ++
+    "C#:\n\n```csharp\n" ++ (include_str "../cleanroom/drivers/Routes.cs").trimAscii.toString ++
+    "\n```\n\nRust:\n\n```rust\n" ++ (include_str "../cleanroom/drivers/Routes.rs").trimAscii.toString ++ "\n```\n\n" ++
+    "Support ordinary type parameters, not indexed inductives or value parameters. Reject these at declare_rulebook before deriving encoders or expanding fields. Tower has a ground case, but following above would require a new index at every step.\n\n```lean\n" ++
+    (include_str "../cleanroom/drivers/Tower.lean").trimAscii.toString ++ "\n```")
+  addDocStringCore ``finiteValues ("At declare_rulebook and when reading a vocabulary check all definitions, even unused ones. Start with no known named values. A record needs all its fields. A choice needs one case with all its fields. An empty record and a fieldless case qualify immediately. Primitive values, handles, empty lists and absent options suffice without following any references inside them. A direct reference needs a value already known. Repeat until no new type qualifies. Reject remaining types except explicitly empty choices. Definition order does not matter.\n\n" ++
+    "An empty choice is legal but supplies no value. For example, an optional Never can be absent, but a required Never cannot complete a record or end a recursion.\n\n" ++
+    "A Rust box solves a storage problem only. It cannot end a chain. Endless is invalid even though the action sends no notices. Use Silent for no notices: it produces announced:null and no named definition.\n\n```lean\n" ++
+    (include_str "../cleanroom/drivers/Endless.lean").trimAscii.toString ++ "\n```")
+
 def named (items : List Json) : Bool :=
   (items.all fun item => (text item "name").any fun n => !n.isEmpty && !n.endsWith "?") &&
     decide (items.map (text · "name")).Nodup

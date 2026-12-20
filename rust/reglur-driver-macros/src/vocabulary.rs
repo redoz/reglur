@@ -86,7 +86,7 @@ impl Vocabulary {
             type_names: types.iter().map(|(name, _)| name.as_str()).collect(),
         };
 
-        Ok(Vocabulary {
+        let vocabulary = Vocabulary {
             rulebook: string(&file, FILE, "rulebook")?,
             fingerprint: string(&file, FILE, "fingerprint")?,
             actions: each(&file, FILE, "actions", |action, at| {
@@ -118,7 +118,47 @@ impl Vocabulary {
                     Ok((name.clone(), reader.definition(definition, &at)?))
                 })
                 .collect::<Result<_, String>>()?,
-        })
+        };
+        vocabulary.check_finite_values()?;
+        Ok(vocabulary)
+    }
+
+    fn check_finite_values(&self) -> Result<(), String> {
+        let mut known = std::collections::HashSet::new();
+        while known.len() < self.types.len() {
+            let before = known.len();
+            for (name, definition) in &self.types {
+                let possible = |field: &Field| match &field.ty {
+                    Type::Ref(target) => known.contains(target),
+                    _ => true,
+                };
+                let ready = match definition {
+                    Definition::Record(fields) => fields.iter().all(possible),
+                    Definition::Choice(cases) => {
+                        cases.iter().any(|c| c.fields.iter().all(possible))
+                    }
+                };
+                if ready {
+                    known.insert(name);
+                }
+            }
+            if before == known.len() {
+                let missing = self
+                    .types
+                    .iter()
+                    .filter(|(name, def)| {
+                        !known.contains(name)
+                            && !matches!(def, Definition::Choice(c) if c.is_empty())
+                    })
+                    .map(|(name, _)| name.as_str())
+                    .collect::<Vec<_>>();
+                if missing.is_empty() {
+                    break;
+                }
+                return Err(format!("no finite value for {}", missing.join(", ")));
+            }
+        }
+        Ok(())
     }
 
     /// What a name under `types` stands for. Reading the file has checked

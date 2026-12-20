@@ -85,6 +85,8 @@ partial def labelOf (type : Expr) : MetaM String := do
   unless arguments.isEmpty do
     label := label ++ "Of"
     for argument in arguments do
+      unless (← inferType argument).isSort do
+        throwError "value parameters are not supported in driver type `{type}`"
       label := label ++ (← labelOf argument)
   return label
 
@@ -110,6 +112,8 @@ partial def describe (type : Expr) : DescribeM Json := do
     let some (.inductInfo info) := (← getEnv).find? name
       | throwError "a driver cannot be told about `{type}`: it is not made of structures, \
           choices, lists, optional values, numbers, text and booleans"
+    unless info.numIndices == 0 do
+      throwError "indexed driver type `{type}` is not supported"
     let label ← labelOf type
     match (← get).find? (·.1 == label) with
     | some (_, known, _) =>
@@ -157,6 +161,29 @@ def outcomeTypes (declared : Declared) : MetaM (Expr × Expr) := do
       | throwError "`{declared.perform}` does not give back a `Reglur.Outcome`"
     return (returned, announced)
 
+-- Only direct references require a value before their enclosing record or case
+-- can be constructed. Lists and options already have [] and none.
+private def checkFinite (definitions : Array (String × Expr × Json)) : MetaM Unit := do
+  let mut pending : Array (String × Array (Array String)) := definitions.map fun (name, _, entry) =>
+    let groups : Array Json := match entry.getObjVal? "record" with
+      | .ok fields => #[fields]
+      | .error _ => ((entry.getObjValD "choice").getArr?.toOption.getD #[]).map
+          (fun c => Json.getObjValD c "fields")
+    (name, groups.map fun group =>
+      (group.getArr?.toOption.getD #[]).filterMap fun f =>
+        ((f.getObjValD "type").getObjValAs? String "ref").toOption)
+  let mut known : Std.HashSet String := {}
+  while !pending.isEmpty do
+    let (ready, rest) := pending.partition fun (_, alternatives) =>
+      alternatives.any fun deps => deps.all known.contains
+    if ready.isEmpty then
+      let missing := rest.toList.filterMap fun (name, cases) =>
+        if cases.isEmpty then none else some name
+      if missing.isEmpty then break
+      throwError "no finite value for driver types: {String.intercalate ", " missing}"
+    for (name, _) in ready do known := known.insert name
+    pending := rest
+
 /-- The whole vocabulary of a rulebook, as JSON. -/
 def describeRulebook (title : String) (declared : Declared) (observers : Array Name) :
     MetaM Json := do
@@ -194,6 +221,7 @@ def describeRulebook (title : String) (declared : Declared) (observers : Array N
       return Json.mkObj [
         ("name", observer.getString!), ("shownAs", shownName),
         ("slow", slow.isConstOf ``Bool.true), ("view", viewType)]
+    checkFinite (← get)
     let types := Json.mkObj ((← get).toList.map fun (label, _, description) => (label, description))
     return Json.mkObj [
       ("reglur", (1 : Nat)), ("rulebook", title), ("actions", Json.arr actions),

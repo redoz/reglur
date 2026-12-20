@@ -132,7 +132,8 @@ def rust(file):
                 yield f"({tag}, None) => Ok({path}),"
                 writers.append(f"{path} => Json::Text({tag}.into()),")
         yield '_ => Err("invalid case") } }'
-        yield "fn write(&self) -> Json { match self {"
+        subject = "self" if writers else "*self"
+        yield f"fn write(&self) -> Json {{ match {subject} {{"
         yield from writers
         yield "} } }"
     yield f'type Payload = {native(file["returned"], "rust")};'
