@@ -44,6 +44,42 @@ to both `run` and `laws`. Extra arguments are vocabulary
 files to validate. Passing these checks establishes interoperability for
 these cases, not equivalence for every possible Lean program.
 
+### Where does a reader still have to guess?
+
+This inventory covers public authoring forms and generated driver interfaces.
+The links point to the current contract; the last column identifies questions
+for an implementer, not guarantees. A compiled example establishes only the
+forms it exercises.
+
+| Surface | Published evidence | Remaining gaps |
+|---|---|---|
+| Driver methods | [Generating a driver](reglur.html#chapter-ReglurSpec.Protocol.Vocabulary): types, signatures, spelling, collisions and wire keys for Parcel and Archive | Unicode case conversion, keyword lists, invalid target identifiers and collisions with runtime helpers |
+| Generated data types | Same chapter: records, choices, handles, optional values and references | Concrete constructor and case APIs; reserved words, duplicate target names, recursive types, nested options and integer range failures |
+| C# integration | [Protocol](reglur.html#chapter-ReglurSpec.Protocol): requests, budgets and concurrent groups | Project inputs, namespace selection, generated base members, driver factory, notice collection, cancellation and generator diagnostics |
+| Rust integration | [Generating a driver](reglur.html#chapter-ReglurSpec.Protocol.Vocabulary): trait, native collections and concurrency limit | Macro invocation and file resolution, module exports, ownership, error types, host entry point and diagnostics |
+| Domain attributes and `domain_valid%`, `domain_step%`, `domain_laws%` | [Validation](reglur.html#chapter-ReglurSpec.Validation): cardinalities, snapshots, histories, derived checks | Full declaration grammar and error locations for each rejected annotation |
+| `chapter`, `declare_actions`, `declare_rulebook` | [Composition](reglur.html#chapter-ReglurSpec.Composition) and [Writing a rulebook](reglur.html#chapter-ReglurSpec.Authoring): assembly, ownership and diamond imports | Repeated and unknown fields, conflicting declarations and diagnostic precedence |
+| `action`, `fixture`, `handler`, `observer` | [Tally](reglur.html#chapter-ReglurSpec.Authoring.Worked) and [Writing a rulebook](reglur.html#chapter-ReglurSpec.Authoring): inputs and handler selection | Accepted binder forms, default arguments, title errors, observer defaults and duplicate display names |
+| Action blocks | [Behaviour](reglur.html#chapter-ReglurSpec.Behaviour): Press and Pantry | Grouped inputs, other pattern failure branches, name capture and block error locations |
+| `scenario`, `expect`, reads, `times`, `quickly`, `together` | [Recording](reglur.html#chapter-ReglurSpec.Recording) and [Concurrency](reglur.html#chapter-ReglurSpec.Execution.Concurrency): Mill and Board | General helper signatures, overloaded equality and complete concurrent failure diagnostics |
+| `rule`, `invariant`, `transition`, `rules_for%`, `laws_for%` | [Behaviour](reglur.html#chapter-ReglurSpec.Behaviour) and [Decisions](reglur.html#chapter-ReglurSpec.Decisions): selection, composition and resolution | Full binder restrictions, inference failures and undecidable bodies |
+| `illustrates`, `evidence` | [Evidence](reglur.html#chapter-ReglurSpec.Evidence): declaration identity and proof discovery | Unsupported theorem shapes and precise errors for invalid links |
+| Pickers, handles and own names | [Exploration](reglur.html#chapter-ReglurSpec.Exploration) and [Identity](reglur.html#chapter-ReglurSpec.Execution.Identity): sampling, binding and translation | Empty generator inputs, generated driver lookup APIs and malformed identity values |
+
+### Where do names change?
+
+Run `python -B cleanroom/drivers/compare.py` after `./run.ps1` with .NET 11
+and Cargo installed. It extracts Parcel and Archive from the published
+edition and compiles them to vocabularies. A [vocabulary-only reader](cleanroom/drivers/methods.py)
+predicts method signatures. The comparison builds both generated interfaces,
+checks the predictions against C# source and Rust API documentation, and
+sends identical protocol messages to both Parcel drivers. It also checks
+that a renamed action cannot silently share a fixture's method.
+
+The original reading predicted public C# methods and missed Rust's notice
+method. The C# generator emitted `Load_batch` instead of `LoadBatch`.
+The generated C# method has changed; the JSON key remains `load_batch`.
+
 ### Can a reader implement action blocks?
 
 The first attempt using the published text alone failed to compile both

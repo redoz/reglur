@@ -65,6 +65,41 @@ def interfaceShape (file : Json) : Prop :=
 inductive Target where
   | csharp | rust
 
+structure Member where
+  target : Target
+  name : String
+  shownAs : Option String
+
+private def snake (previous : Char) : List Char → List Char
+  | [] => []
+  | c :: rest =>
+    let boundary := previous.isLower || previous.isDigit ||
+      (previous.isUpper && rest.head?.any Char.isLower)
+    let suffix := c.toLower :: snake c rest
+    if c.isUpper && boundary then '_' :: suffix else suffix
+
+def methodStem (target : Target) (name : String) : String :=
+  match target with
+  | .csharp => String.join ((name.splitOn "_").map String.capitalize)
+  | .rust => String.ofList (snake '_' name.toList)
+
+@[rule "The driver generator adapts the method name. Keep the original action name or observer display name in messages."]
+def driverNames (member : Member) (methodAndWire : String × String) : Prop :=
+  methodAndWire = (methodStem member.target member.name, member.shownAs.getD member.name)
+
+run_meta do
+  addDocStringCore ``driverNames ("Generate methods from name, never from shownAs. The runner writes the same vocabulary and sends the same requests to every language. Only the driver maps them to native calls. For observers report shownAs in sightings. Keep input keys, choice tags and record keys unchanged on the wire. Reject two methods with the same generated name rather than merging their requests.\n\n" ++
+    "For ordinary ASCII identifiers, C# removes underscores and capitalizes the first letter of each nonempty part. Keep the rest, including capitals. Rust keeps underscores and lowercases letters. Insert an underscore before a capital after a lowercase letter or digit, and before the last capital of a run when a lowercase letter follows. Apply Rust keyword escaping after this conversion.\n\n" ++
+    "Generate actions and fixtures in order, then observers. C# uses protected abstract methods on Driver. Keep the input names, escaping reserved words with @. Rust uses methods on the Driver trait with &mut self, followed by owned snake_case inputs. Use vocabulary order and the common response type. An observer takes no inputs and returns its view. When notices are possible C# supplies Announce and Rust requires announced returning a Vec of notices since the previous call, oldest first.\n\n" ++
+    "Parcel: load_batch calls LoadBatch or load_batch. readHTTPCode calls ReadHTTPCode or read_http_code. rack2View calls Rack2View or rack2_view and reports second rack.\n\n```lean\n" ++
+    (include_str "../cleanroom/drivers/Parcel.lean").trimAscii.toString ++
+    "\n```\n\nArchive: URLLine calls URLLine or url_line. The file names and optional item cross the boundary as values.\n\n```lean\n" ++
+    (include_str "../cleanroom/drivers/Archive.lean").trimAscii.toString ++ "\n```")
+
+#guard methodStem .csharp "load_batch" == "LoadBatch"
+#guard methodStem .rust "readHTTPCode" == "read_http_code"
+#guard methodStem .rust "scan2DLabel" == "scan2_d_label"
+
 structure DriverType where
   target : Target
   primitive : String
