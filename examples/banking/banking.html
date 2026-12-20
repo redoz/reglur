@@ -181,7 +181,8 @@ summary:hover{color:var(--teal)}
 .claim[open]>summary,.example[open]>summary{color:var(--teal)}
 @media screen and (prefers-reduced-motion:no-preference){
  summary{transition:color .16s ease}
- .formal>summary:after,pre button:after,.step button:before{transition:transform .18s ease}
+ .formal>summary:after,pre button:after,.term:after,.step button:before{transition:transform .18s ease}
+ .explanation{transition:grid-template-rows .22s ease,opacity .18s ease}
  .expanded:not([hidden]) .view,.definition:not([hidden]){animation:reveal .18s ease-out}
  @keyframes reveal{from{opacity:0;transform:translateY(-3px)}}
  @supports (interpolate-size:allow-keywords) and selector(details::details-content){
@@ -206,12 +207,20 @@ summary:hover{color:var(--teal)}
 .checks a{color:inherit;text-decoration:none}
 :is(.claim,.example,.checks li):target{scroll-margin-top:12vh}
 .reading{line-height:1.5;color:color-mix(in srgb,var(--ink) 65%,var(--soft));margin:0 0 10px}
-.literal-value{font:0.96em/1.45 Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
+.literal-value{
+  font:.96em/1.45 Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere;
+  background:color-mix(in srgb,var(--ink) 7%,transparent);
+  border:1px solid color-mix(in srgb,var(--ink) 12%,transparent);
+  border-radius:3px;padding:0 .25em;box-decoration-break:clone
+}
 .reading .clause+.clause{margin-top:12px}
 .reading h5{font:inherit;font-weight:600;color:var(--ink);margin:0 0 4px;break-after:avoid}
 .reading .scope{margin-inline-start:clamp(12px,2vw,22px)}
 .reading .term{display:inline-block;font:inherit;padding:0;color:var(--teal);text-decoration:underline dotted;text-underline-offset:3px}
 .reading .term:hover,.reading .term[aria-expanded=true]{text-decoration-style:solid}
+.explanation{display:grid;grid-template-rows:1fr}
+.explanation[inert]{grid-template-rows:0fr;opacity:0}
+.explanation>div{min-height:0;overflow:hidden}
 .reading .meaning{border-inline-start:2px solid var(--line);padding-inline-start:12px;margin:6px 0 12px}
 .reading ul{margin:0;padding-left:17px}
 .reading li+li{margin-top:2px}
@@ -232,9 +241,9 @@ pre .literal{color:#875409}
 pre a{text-decoration:underline #8cb4a6;text-underline-offset:3px}
 pre span[data-tip]{cursor:help}
 pre button{display:inline-block;font:inherit;padding:0;vertical-align:baseline;text-decoration:underline dotted;text-underline-offset:3px}
-pre button:after,.formal>summary:after{content:'';display:inline-block;width:5px;height:5px;margin:0 3px 3px 5px;border:solid currentColor;border-width:0 1px 1px 0;transform:rotate(45deg)}
+pre button:after,.term:after,.formal>summary:after{content:'';display:inline-block;width:5px;height:5px;margin:0 3px 3px 5px;border:solid currentColor;border-width:0 1px 1px 0;transform:rotate(45deg)}
 .formal>summary:after{margin-left:0}
-pre button[aria-expanded=true]:after,.formal[open]>summary:after{content:'';transform:rotate(225deg);margin-bottom:0}
+pre button[aria-expanded=true]:after,.term[aria-expanded=true]:after,.formal[open]>summary:after{content:'';transform:rotate(225deg);margin-bottom:0}
 .definition{margin:12px 0 0 14px}
 .definition pre{border-left-color:#b3cbc2}
 pre [data-tip]:is(:hover,:focus-visible){background:#d6e8df}
@@ -687,9 +696,12 @@ article.addEventListener('click',event=>{
   const term = event.target.closest('button.term');
   if (!term) return;
   const panel = document.getElementById(term.getAttribute('aria-controls'));
-  panel.hidden = !panel.hidden;
-  term.setAttribute('aria-expanded',String(!panel.hidden));
+  panel.inert = !panel.inert;
+  term.setAttribute('aria-expanded',String(!panel.inert));
 });
+function explanationPanel(id,body) {
+  return `<div id="${id}" class="explanation" inert><div><div class="meaning">${body}</div></div></div>`;
+}
 // Generated readings mark enum labels with curly quotes and JSON strings with straight quotes.
 function readingText(text) {
   return escapeText(text).replace(/“([^”]*)”|"(?:\\.|[^"\\])*"/g,
@@ -706,8 +718,8 @@ function acceptance(m) {
   const term = m.prediction.length
     ? `<button type="button" class="term" aria-expanded="false" aria-controls="${id}">predicted response</button>`
     : 'predicted response';
-  const table = m.prediction.length ? `<div id="${id}" class="meaning" hidden>
-    Use the first condition that applies.${decisionTable(m.prediction,'Predicted response')}</div>` : '';
+  const table = m.prediction.length ? explanationPanel(id,
+    `Use the first condition that applies.${decisionTable(m.prediction,'Predicted response')}`) : '';
   return `The ${term} must be one of the following:
     <ul>${m.responses.map(r=>`<li>${readingText(r)}</li>`).join('')}</ul>${table}`;
 }
@@ -723,7 +735,7 @@ function scopedClause(c,body) {
     const lean = index===undefined ? '' : leanBlock(definitions[index],[index]);
     const definition = choices && lean
       ? `<details class="formal"><summary>View Lean definition</summary>${lean}</details>` : lean;
-    explanation = `<div class="meaning" id="${id}" hidden>${choices}${definition}</div>`;
+    explanation = explanationPanel(id,choices+definition);
   }
   return `<h5>${heading}:</h5><div class="scope">${explanation}${body}</div>`;
 }

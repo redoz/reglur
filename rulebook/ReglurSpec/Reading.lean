@@ -84,7 +84,7 @@ chapter "Reading checked statements" where
 def parameterTypes (checked : List String) (shown : List String) : Prop :=
   shown = checked
 
-/-- In generated readings and decision tables, use monospace for enumeration values and literal strings. Use the readable label for an enumeration value. Keep the spelling, case and spaces of a string. Include the double quotes and escape special characters as in JSON. Distinguish the two by their types, even when both have the same JSON representation in an example. -/
+/-- In generated readings and decision tables, use monospace for enumeration values and literal strings. Give inline values a subtle background and a thin border in both light and dark themes. Use the readable label for an enumeration value. Keep the spelling, case and spaces of a string. Include the double quotes and escape special characters as in JSON. Distinguish the two by their types, even when both have the same JSON representation in an example. -/
 @[rule "Quote literal strings. Leave enumeration values unquoted."]
 def literal (labelAndIsString : String × Bool) (displayed : String) : Prop :=
   displayed = if labelAndIsString.2 then (Lean.Json.str labelAndIsString.1).compress else labelAndIsString.1
@@ -100,6 +100,8 @@ def indentation (heading : String) (levels : Nat) : Prop :=
   levels = if heading.isEmpty then 0 else 1
 
 /-- In a condition such as “If the request is accepted”, let the reader expand the defined term in place. Use the exact declaration referenced by the condition. Keep the requirements in view. Offer the checked Lean definition and its own references. A plain input field has no definition to expand.
+
+End each expandable term with a chevron. Point it down when collapsed and up when expanded. Open and close the explanation smoothly unless the reader prefers reduced motion.
 
 For membership in a fixed list or a disjunction of equality tests, name the responses in declaration order. Require the same request's predicted response and ordinary equality throughout. If any branch is unsupported, show the definition without a partial list. -/
 @[rule "Explain acceptance with all the permitted responses, without leaving the rule."]
