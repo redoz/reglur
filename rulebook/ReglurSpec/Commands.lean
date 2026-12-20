@@ -26,6 +26,37 @@ def contents (names : List String) (shown : List String) : Prop :=
 def chapterLine (name line : String) : Prop :=
   line.endsWith s!"({name})" = true
 
+structure OptionValues where
+  numeric : Bool
+  values : List String
+
+inductive OptionResult where
+  | invalid
+  | useDefault
+  | supplied (text : String)
+deriving DecidableEq
+
+/-- Read options from left to right. A value-taking option consumes exactly one argument, even if it starts with --. For example, --only --jobs searches for the literal text --jobs. An empty text argument is a value; a missing argument is an error. Accept leading zeros in decimal counts. Check every occurrence before replacing its previous value. Repeating --everything keeps it enabled.
+
+Stop parsing at the driver name. In driver search, --with introduces that name. Pass the remaining arguments through, even if they look like Reglur options. There is no separate -- terminator. Use only the options listed for the chosen command and mode. -/
+@[rule "Use the last supplied value of a repeated option. Reject the command if any value is invalid."]
+def optionValue (input : OptionValues) (result : OptionResult) : Prop :=
+  let valid := !input.numeric || input.values.all fun s => !s.isEmpty && s.toList.all Char.isDigit
+  result = if valid then (input.values.getLast?.map OptionResult.supplied).getD .useDefault
+    else .invalid
+
+#guard Id.run do
+  let accepts := rules_for% [optionValue]
+  let some (options, cmd, args) := Reglur.parseRun {}
+    ["--only", "first", "--jobs", "1", "--only", "--jobs", "--jobs", "02", "driver", "--jobs", "-1"]
+    | return false
+  let some filter := options.only | return false
+  return accepts.permits ⟨false, ["first", "--jobs"]⟩ (.supplied filter) &&
+    accepts.permits ⟨true, ["1", "02"]⟩ (.supplied "02") &&
+    options.jobs == 2 && cmd == "driver" && args == ["--jobs", "-1"] &&
+    accepts.permits ⟨true, ["-1", "2"]⟩ .invalid &&
+    (Reglur.parseRun {} ["--jobs", "-1", "--jobs", "2", "driver"]).isNone
+
 structure Selection where
   titles : List String
   only : Option String

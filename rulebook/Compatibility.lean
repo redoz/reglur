@@ -53,7 +53,7 @@ private def commands (program driver : String) : IO Unit := do
     handle.flush
     discard <| invoke program #["vocabulary","--check",path.toString] 1
   discard <| invoke program #["run","--only","no such scenario",driver] 2
-  discard <| invoke program #["run","--jobs","-1",driver] 2
+  discard <| invoke program #["run","--jobs","-1","--jobs","2",driver] 2
   discard <| invoke program #["laws","--jobs","1",driver] 2
   discard <| invoke program #["laws","--only"] 2
   discard <| invoke program #["laws","--only","no such law",driver] 2
@@ -72,7 +72,7 @@ private def commands (program driver : String) : IO Unit := do
     "Reversing the declaration order leaves the domain valid"]
   letI : Decidable (selected filter chosen) := by unfold selected; infer_instance
   unless decide (selected filter chosen) do throw (IO.userError "unexpected reference selection")
-  let summary ← invoke program #["run","--only","Reversing","--jobs","2",driver] 0
+  let summary ← invoke program #["run","--only","--jobs","--only","Reversing","--jobs","02",driver] 0
   let counts := (chosen.length, chosen.length)
   unless decide (runSummary counts summary) do
     throw (IO.userError s!"incorrect selection: {summary}")

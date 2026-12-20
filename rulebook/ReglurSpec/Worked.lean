@@ -6,15 +6,16 @@ namespace ReglurSpec.Authoring.Worked
 open Lean
 
 chapter "A complete example" where
-  description := "Start here to implement a small compatible rulebook. Tally contains one action, one observer and one transition law. Its executable scenario makes two requests. Expand the requirements to read the compiled example and the messages in order."
+  description := "Start with Tally: one action, one observer, one transition law and two requests. Expand the requirements for the source, vocabulary and messages. Derive each output from the source. Then change the second response to distinguish a model disagreement from a broken law.\n\nFor larger books, use Rulebook composition and Domain validation to assemble declarations. From scenario to script defines recording. Talking to a driver defines the wire exchange; Generating a driver defines the native interfaces. Running a script and Combining rules determine verdicts. Exploring behaviour specifies generation and search. Using a rulebook and The reading edition and the driver specify what readers and tools receive."
 
 @[rule "Compile Tally. The two additions must be the only recorded steps, both thorough."]
 def script (title : String) (steps : List (Nat × Bool)) : Prop :=
   title = "Add twice" ∧ steps = [(2,true), (3,true)]
 
 run_meta do
-  addDocStringCore ``script ("Compile this source with import Reglur. A command-line entry point can delegate to Tally.rulebook.main.\n\n```lean\n" ++
-    (include_str "../Fixtures/Tally.lean").trimAscii.toString ++ "\n```")
+  addDocStringCore ``script ("Compile this source with import Reglur. Run list to check the script, vocabulary to inspect the driver contract and laws to check the model. With a driver, compare run DRIVER and laws DRIVER against the same replies. Preserve the order of the requests. The run identifier and remaining time depend on the execution.\n\n```lean\n" ++
+    (include_str "../Fixtures/Tally.lean").trimAscii.toString ++
+    "\n\ndef main (args : List String) : IO UInt32 := Tally.rulebook.main args\n```")
 
 private def requests (steps : List (Reglur.Step Tally.Action)) :=
   steps.flatMap fun step => step.actions.map fun
