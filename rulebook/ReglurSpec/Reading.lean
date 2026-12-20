@@ -40,6 +40,50 @@ def exampleContents (step : RecordedStep) (shown : ExampleStep) : Prop :=
     shown.views = if shown.hasResponse && !step.setup then
       (step.observers.filter fun o => step.thorough || !o.2).map Prod.fst else []
 
+structure Participant where
+  role : String
+  name : Option String
+deriving DecidableEq
+
+structure Notification where
+  recipient : Participant
+  message : String
+deriving DecidableEq
+
+structure Interaction where
+  system : String
+  requester : Option Participant
+  notifications : List Notification
+deriving DecidableEq
+
+structure InteractionSource where
+  step : RecordedStep
+  expected : Option Interaction
+
+/-- A participant has a business role and, when known, a name. Use one lane for each distinct role and name pair. Keep the system in a separate lane. Never infer participants from prose or from changes in a record.
+
+The optional participants declaration names the system. Its requester function takes the action and returns an optional participant. Its notification function takes one announcement and returns its recipient and message. Authors can check these values in scenarios. The original announcements remain the evidence for comparison with the driver. An unknown actual announcement list does not establish delivery.
+
+For a request, draw an arrow to the system. Return the expected response to the requester. For an event without a requester, such as time passing, show the event without inventing a sender. Show each notification from the system to its recipient. Preserve repetitions and announcement order. The order of the response relative to the announcements is unspecified.
+
+In the shared publication data, include interaction with system, requester and notifications for each predictable business step with declared participants. Each notification contains recipient and message. Each participant contains role and an optional name. Omit interaction for setup and from the first simultaneous group onwards. Without a declaration retain the ordinary two-party view. -/
+@[rule "A predictable interaction must identify the requester, if any, and preserve the recipients and order of all expected notifications."]
+def interaction (source : InteractionSource) (shown : Option Interaction) : Prop :=
+  shown = if source.step.setup || source.step.concurrent || source.step.earlierGroup then none else source.expected
+
+private def reminders : InteractionSource :=
+  { step := ⟨false, false, false, true, []⟩
+    expected := some ⟨"Appointments", none,
+      [⟨⟨"Customer", some "Jane"⟩, "Reminder"⟩, ⟨⟨"Customer", some "Omar"⟩, "Reminder"⟩]⟩ }
+
+private def interactions := rules_for% [interaction]
+#guard interactions.permits reminders reminders.expected
+#guard !interactions.permits reminders (reminders.expected.map fun x => { x with notifications := x.notifications.reverse })
+#guard !interactions.permits reminders (reminders.expected.map fun x => { x with requester := some ⟨"Customer", some "Jane"⟩ })
+#guard [ { reminders.step with setup := true }, { reminders.step with concurrent := true },
+         { reminders.step with earlierGroup := true } ].all fun step =>
+  interactions.permits { reminders with step } none && !interactions.permits { reminders with step } reminders.expected
+
 structure Contents where
   ancestors : List String
   available : List String
