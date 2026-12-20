@@ -71,7 +71,7 @@ def greet (p : Process) (fingerprint : Json) (due : Nat) : IO Unit := do
   let some reply ← exchange p request due | throw (IO.userError "no greeting")
   IO.ofExcept (checkGreeting fingerprint.getStr?.toOption reply)
 
-private def prefixForRun : IO String := do
+def prefixForRun : IO String := do
   let alphabet := "0123456789abcdefghijklmnopqrstuvwxyz".toList
   return String.ofList (← (List.range 6).mapM fun _ => do pure alphabet[← IO.rand 0 35]!)
 
@@ -133,6 +133,7 @@ def checkDriver (book : Book M A R N) (cmd : String) (args : Array String)
       pure (title, ← IO.ofExcept (book.record scenario))
     let token ← prefixForRun
     let mut broken := 0
+    let mut kept := 0
     let mut cut := 0
     let mut count := 0
     for ((title,steps),i) in (scripts ++ book.randomScripts).zipIdx do
@@ -145,7 +146,9 @@ def checkDriver (book : Book M A R N) (cmd : String) (args : Array String)
       let run := s!"{token}-L{i+1}"
       try
         match ← book.checkScript laws p title run steps limit with
-        | none => count := count + steps.size
+        | none =>
+          count := count + steps.size
+          kept := kept + 1
         | some (atStep,law) =>
           IO.println s!"BROKEN  {title}   (run {run})\n      step {atStep} of {steps.size}\n      the law: {law}"
           count := count + atStep
@@ -156,7 +159,7 @@ def checkDriver (book : Book M A R N) (cmd : String) (args : Array String)
         discardProcess p
         active.set none
     if let some p ← active.get then shutdown p
-    IO.println s!"{count} steps carried out"
+    IO.println s!"{kept} kept every law, {broken} broke one, {cut} cut short, {count} steps carried out"
     return if broken > 0 then 1 else if cut > 0 then 2 else 0
   catch e =>
     IO.eprintln e

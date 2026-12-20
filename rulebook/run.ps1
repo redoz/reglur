@@ -1,3 +1,5 @@
+param([switch]$Independent)
+
 $ErrorActionPreference = 'Stop'
 Push-Location $PSScriptRoot
 try {
@@ -25,6 +27,15 @@ try {
     if ($LASTEXITCODE) { throw 'Compatibility checks failed.' }
     & "$bin/compatibility$ext" --tally "$bin/tally$ext"
     if ($LASTEXITCODE) { throw 'Tally interoperability failed.' }
+    if ($Independent) {
+        & $lake -d independent build
+        if ($LASTEXITCODE) { throw 'Could not build independent executables.' }
+        $other = Join-Path $PSScriptRoot 'independent/.lake/build/bin'
+        & "$bin/compatibility$ext" "$other/candidate$ext" "$bin/subject$ext"
+        if ($LASTEXITCODE) { throw 'Independent rulebook interoperability failed.' }
+        & "$bin/compatibility$ext" --tally "$other/candidateTally$ext"
+        if ($LASTEXITCODE) { throw 'Independent Tally interoperability failed.' }
+    }
     $conflict = & "$bin/spec$ext" laws --only 'Report a conflict' "$bin/subject$ext" --first-only
     if ($LASTEXITCODE -ne 1 -or !($conflict -match 'the law: Report a conflict')) {
         throw "Expected a conflict when the driver ignored the second requirement. Got: $conflict"
@@ -38,6 +49,8 @@ try {
         throw "Expected a failure on the twenty-first line. Got: $bad"
     }
     Write-Host 'Negative check passed: Reglur caught the missing upper bound.'
+    # The last driver is expected to return 1. Do not expose it as the suite's exit status.
+    exit 0
 } finally {
     Pop-Location
 }

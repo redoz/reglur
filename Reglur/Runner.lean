@@ -128,6 +128,16 @@ def Driver.greet (driver : Driver) (fingerprint : Option String) (limits : Limit
     | .error why => throw (IO.userError why)
   if let .error why := checkGreeting fingerprint reply then throw (IO.userError why)
 
+def Driver.connect (command : String) (arguments : Array String) (fingerprint : Option String)
+    (limits : Limits) : IO Driver := do
+  let driver ← Driver.launch command arguments
+  try
+    driver.greet fingerprint limits
+    return driver
+  catch problem =>
+    driver.dismiss
+    throw problem
+
 /-- One place where the SUT and the rulebook disagree. -/
 structure Mismatch where
   what     : String          -- which of the checked things differs
@@ -570,13 +580,7 @@ def Rulebook.runAll (book : Rulebook Model Action Returned Announced)
       continue
     let driver ← match current with
       | some driver => pure driver
-      | none =>
-        let driver ← Driver.launch command arguments
-        try driver.greet book.fingerprint limits
-        catch problem =>
-          driver.dismiss
-          throw problem
-        pure driver
+      | none => Driver.connect command arguments book.fingerprint limits
     current := some driver
     let (steps, ending) ← try runScript book driver script run limits
       catch problem =>

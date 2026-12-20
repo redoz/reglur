@@ -1,0 +1,24 @@
+name = "independent-reglur"
+defaultTargets = ["candidate", "candidateTally"]
+
+[[lean_lib]]
+name = "Reglur"
+roots = ["Second", "Domain", "Readings", "Effects", "Publication", "Transport", "Search", "Reglur"]
+
+[[lean_lib]]
+name = "Fixtures"
+srcDir = ".."
+
+[[lean_lib]]
+name = "ReglurSpec"
+srcDir = ".."
+
+[[lean_exe]]
+name = "candidate"
+srcDir = ".."
+root = "Main"
+
+[[lean_exe]]
+name = "candidateTally"
+srcDir = ".."
+root = "TallyMain"

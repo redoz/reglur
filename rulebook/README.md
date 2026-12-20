@@ -38,8 +38,9 @@ The [checker](Compatibility.lean) starts a separate process. For Tally it
 acts as a driver, returning totals of 5, 4 and 1 and injecting malformed
 replies. For the full book it compares
 listing, chapter membership and vocabulary with the reference declarations,
-checks stale input and invalid options, selects two scripts for parallel
-execution and supplies a faulty resolver. Extra arguments are vocabulary
+checks stale input and invalid options, checks model and driver laws,
+selects two scripts for parallel execution and supplies a faulty resolver
+to both `run` and `laws`. Extra arguments are vocabulary
 files to validate. Passing these checks establishes interoperability for
 these cases, not equivalence for every possible Lean program.
 
@@ -56,8 +57,20 @@ version, chapter references, vocabulary and execution of every written
 script. It also offers every response to each recorded action and compares
 each selected check separately. Every check must accept, reject and decline
 to judge at least once. Differences are written to `.lake/independent/self`.
-This exercises the book's Lean interface. The command-line interoperability
-check above requires an executable.
+Run `./run.ps1 -Independent` to include both executable checks in the suite.
+To run them directly, build the separate [Lake package](independent/lakefile.toml).
+It has no package dependencies and uses the same `Main.lean`, `TallyMain.lean`,
+rulebook and fixture files. From `rulebook/`:
+
+```sh
+lake -d independent build
+lake exe compatibility independent/.lake/build/bin/candidate .lake/build/bin/subject
+lake exe compatibility --tally independent/.lake/build/bin/candidateTally
+```
+
+On Windows append `.exe` to the candidate and subject paths. The checker
+and driver run outside the independent package. The only data passed
+between executables are command arguments, files and protocol messages.
 
 ### Can another compiler produce the same scripts?
 

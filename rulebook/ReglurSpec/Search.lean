@@ -55,7 +55,7 @@ structure Targets where
   written : List String
   everything : Bool
 
-/-- reach [--everything] [--models N] [--draws N] requires a vocabulary and picker. Enumerate Boolean values, empty and nonempty lists, absent and present options and every choice case. Descend into fields and items, stopping at recursive references. Do not enumerate numbers or text. For written coverage replay each group in written order and count each action's intermediate observations. Fixtures advance the model but earn no targets. Random scripts do not contribute to written coverage. -/
+/-- reach [--everything] [--models N] [--draws N] requires a vocabulary and picker. If either is absent return 2 before searching or starting any driver, including with --with. Enumerate Boolean values, empty and nonempty lists, absent and present options and every choice case. Descend into fields and items, stopping at recursive references. Do not enumerate numbers or text. For written coverage replay each group in written order and count each action's intermediate observations. Fixtures advance the model but earn no targets. Random scripts do not contribute to written coverage. -/
 @[rule "Search for targets not reached initially or by written scripts. With --everything ignore written scripts but keep the initial observations."]
 def wanted (targets : Targets) (remaining : List String) : Prop :=
   remaining = targets.possible.filter fun t =>

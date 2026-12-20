@@ -170,11 +170,7 @@ def Rulebook.holdToLaws (book : Rulebook Model Action Returned Announced)
   if laws.isEmpty then
     IO.eprintln "this rulebook states no laws over what can be seen from outside"
     return 2
-  let mut driver ← Driver.launch command arguments
-  try driver.greet book.fingerprint limits
-  catch problem =>
-    driver.dismiss
-    throw problem
+  let mut current : Option Driver := none
   let mut kept := 0
   let mut steps := 0
   let mut broken : Array Broken := #[]
@@ -183,6 +179,10 @@ def Rulebook.holdToLaws (book : Rulebook Model Action Returned Announced)
   let mut number := 0
   for script in book.scripts do
     number := number + 1
+    let driver ← match current with
+      | some driver => pure driver
+      | none => Driver.connect command arguments book.fingerprint limits
+    current := some driver
     let attempt ← try
         pure (Except.ok (← book.holdScript driver laws script s!"{word}-L{number}" limits))
       catch problem => pure (Except.error (toString problem))
@@ -197,13 +197,9 @@ def Rulebook.holdToLaws (book : Rulebook Model Action Returned Announced)
       -- new one, unless this keeps happening.
       cutShort := cutShort.push s!"CUT SHORT  {script.name}\n      {why}"
       driver.dismiss
+      current := none
       if cutShort.size ≥ 3 then break
-      driver ← Driver.launch command arguments
-      try driver.greet book.fingerprint limits
-      catch problem =>
-        driver.dismiss
-        throw problem
-  if cutShort.size < 3 then
+  if let some driver := current then
     driver.finished.set true
     try driver.tell (toJson (Request.stop : Request Action)) catch _ => pure ()
     let _ ← driver.wait

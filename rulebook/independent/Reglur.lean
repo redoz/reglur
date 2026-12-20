@@ -76,13 +76,21 @@ structure Options where
   scenarioSeconds : Nat := 600
   runSeconds : Option Nat := none
 
-def parseRun (opts : Options) : List String → Option (Options × String × List String)
+def parseRun (opts : Options) (args : List String) (lawMode := false) :
+    Option (Options × String × List String) := do
+  match args with
   | [] => none
-  | "--jobs" :: n :: rest => do parseRun {opts with jobs := ← n.toNat?} rest
-  | "--only" :: s :: rest => parseRun {opts with only := some s} rest
-  | "--step-seconds" :: n :: rest => do parseRun {opts with stepSeconds := ← n.toNat?} rest
-  | "--scenario-seconds" :: n :: rest => do parseRun {opts with scenarioSeconds := ← n.toNat?} rest
-  | "--run-seconds" :: n :: rest => do parseRun {opts with runSeconds := some (← n.toNat?)} rest
+  | "--jobs" :: n :: rest =>
+    guard (!lawMode)
+    parseRun {opts with jobs := ← n.toNat?} rest lawMode
+  | "--only" :: s :: rest => parseRun {opts with only := some s} rest lawMode
+  | "--step-seconds" :: n :: rest => parseRun {opts with stepSeconds := ← n.toNat?} rest lawMode
+  | "--scenario-seconds" :: n :: rest =>
+    guard (!lawMode)
+    parseRun {opts with scenarioSeconds := ← n.toNat?} rest lawMode
+  | "--run-seconds" :: n :: rest =>
+    guard (!lawMode)
+    parseRun {opts with runSeconds := some (← n.toNat?)} rest lawMode
   | cmd :: rest => if cmd.startsWith "--" then none else some (opts,cmd,rest)
 
 abbrev Names := Identity.Bindings
@@ -184,5 +192,116 @@ def rulesBreakLaws (b : Book M A R N) : List String := Id.run do
         broken := s!"{location}: {message}" :: broken
         break
   return broken.reverse
+
+private def usage : IO UInt32 := do
+  IO.eprintln "usage: list | chapters | vocabulary [--check] [FILE] | report FILE | run [OPTIONS] DRIVER [ARGS] | laws [OPTIONS DRIVER ARGS] | reach [OPTIONS]"
+  return 2
+
+private def vocabularyCommand (file : Json) (args : List String) : IO UInt32 := do
+  match args with
+  | [] => IO.println file.pretty
+  | ["--check",path] =>
+    let .ok saved := Json.parse (← IO.FS.readFile path) | return 1
+    return if saved == file then 0 else 1
+  | [path] =>
+    if path.startsWith "--" then return ← usage
+    IO.FS.writeFile path (file.pretty ++ "\n")
+  | _ => return ← usage
+  return 0
+
+private def showChapters (chapters : List Chapter) : IO Unit := do
+  let mut pending := (chapters.filter (·.parent.isNone)).map (·,"")
+  while let (entry,indent) :: rest := pending do
+    IO.println s!"{indent}{entry.title} ({entry.name})"
+    unless entry.description.isEmpty do IO.println s!"{indent}  {entry.description}"
+    unless entry.references.isEmpty do
+      IO.println s!"{indent}  References: {String.intercalate ", " (entry.references.map Name.toString)}"
+    let children := chapters.filter (·.parent == some entry.name)
+    pending := children.map (·,indent ++ "  ") ++ rest
+
+private def summary (t : Totals) : IO Unit := do
+  let n := t.passed + t.failed + t.interrupted + t.skipped
+  let cut := if t.interrupted == 0 then "" else s!", {t.interrupted} cut short"
+  let skipped := if t.skipped == 0 then "" else s!", {t.skipped} not run"
+  IO.println s!"{n} scenarios, {t.passed} passed, {t.failed} failed{cut}{skipped}, {t.steps} steps carried out"
+
+variable [DecidableEq M] [Repr A]
+
+private def reach (b : Book M A R N) (args : List String) : IO UInt32 := do
+  let some pick := b.pickAction | return 2
+  if b.vocabulary.isNone then return 2
+  let mut options := args
+  let mut everything := false
+  let mut models := none
+  let mut draws := none
+  let mut tries := none
+  let mut places := none
+  while let flag :: tail := options do
+    if flag == "--everything" then
+      everything := true
+      options := tail
+      continue
+    let value :: rest := tail | return ← usage
+    options := rest
+    match flag with
+    | "--with" =>
+      if models.isSome || draws.isSome || value.startsWith "--" then return ← usage
+      return ← b.explore value rest.toArray (tries.getD 300) (← prefixForRun) (places.getD "") everything
+    | "--places" => places := some value
+    | _ =>
+      let some n := value.toNat? | return ← usage
+      match flag with
+      | "--models" => models := some n
+      | "--draws" => draws := some n
+      | "--tries" => tries := some n
+      | _ => return ← usage
+  if tries.isSome || places.isSome then return ← usage
+  let known ← IO.ofExcept (b.covered everything)
+  let (found,_) := b.search pick (b.targets.filter (!known.contains ·)) (models.getD 5000) (draws.getD 40)
+  for ((target,path),i) in found.zipIdx do
+    IO.println s!"@[scenario {reprStr target}]\ndef suggestion{i+1} : Scenario Unit := do"
+    for action in path do IO.println s!"  Reglur.Scenario.issue ({reprStr action})"
+  return 0
+
+def main (b : Book M A R N) (args : List String) : IO UInt32 := do
+  try
+    match args with
+    | ["list"] =>
+      for s in b.scripts do IO.println s!"{s.name} ({s.steps.length} steps)"
+      b.check
+      return 0
+    | ["chapters"] =>
+      IO.println (← IO.ofExcept (b.file.getObjValAs? String "rulebook"))
+      showChapters b.chapters
+      return 0
+    | "vocabulary" :: rest =>
+      let some text := b.vocabulary | return 2
+      vocabularyCommand (← IO.ofExcept (Json.parse text)) rest
+    | ["report",path] =>
+      let data ← IO.ofExcept (b.edition b.metadata)
+      let html := (include_str "Edition.html").replace "<!--DATA-->" (data.compress.replace "<" "\\u003c")
+      IO.FS.writeFile path html
+      return 0
+    | ["laws"] =>
+      b.check
+      if b.laws.isEmpty then return 2
+      let broken := b.rulesBreakLaws
+      (broken.take 10).forM IO.println
+      IO.println s!"the rules keep every law in {b.scripts.length - broken.length}, and break one in {broken.length}"
+      return if broken.isEmpty then 0 else 1
+    | "laws" :: rest =>
+      let some (opts,driver,extra) := parseRun {} rest true | return ← usage
+      b.checkDriver driver extra.toArray (opts.stepSeconds * 1000) opts.only
+    | "run" :: rest =>
+      let some (opts,driver,extra) := parseRun {} rest | return ← usage
+      let limits : Limits := {
+        step := opts.stepSeconds * 1000, scenario := opts.scenarioSeconds * 1000,
+        run := opts.runSeconds.map (· * 1000) }
+      b.runDriver driver extra.toArray limits opts.only opts.jobs summary
+    | "reach" :: rest => b.reach rest
+    | _ => usage
+  catch error =>
+    IO.eprintln error
+    return if args.head? == some "report" then 1 else 2
 end Book
 end Reglur

@@ -171,7 +171,7 @@ def explore (book : Book M A R N) (cmd : String) (args : Array String) (tries : 
       p.stdin.putStrLn "\"stop\""
       p.stdin.flush
     let hits ← seen.get
-    unless hits.isEmpty do
+    unless hits.isEmpty || places.isEmpty do
       IO.FS.writeFile places (String.join (hits.toList.mergeSort.map (· ++ "\n")))
     return if hits.isEmpty then 2 else if failures > 0 then 1 else if interruptions > 0 then 2 else 0
   finally

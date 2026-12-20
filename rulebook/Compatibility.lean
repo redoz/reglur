@@ -5,6 +5,15 @@ The executable may be produced by another implementation of Reglur. -/
 
 open Lean ReglurSpec ReglurSpec.Commands
 
+local instance (name line : String) : Decidable (chapterLine name line) := by
+  unfold chapterLine; infer_instance
+local instance (counts : Nat × Nat) (text : String) : Decidable (runSummary counts text) := by
+  unfold runSummary; infer_instance
+local instance (kept : Nat) (text : String) : Decidable (lawSummary kept text) := by
+  unfold lawSummary; infer_instance
+local instance (counts : Nat × Nat) (text : String) : Decidable (modelSummary counts text) := by
+  unfold modelSummary; infer_instance
+
 private def invoke (program : String) (args : Array String) (expected : Nat) : IO String := do
   let result ← IO.Process.output { cmd := program, args }
   unless result.exitCode.toNat == expected do
@@ -27,7 +36,7 @@ private def commands (program driver : String) : IO Unit := do
   let chapters ← invoke program #["chapters"] 0
   let names := rulebook.chapters.map (·.name.toString)
   let shown := (chapters.splitOn "\n").filterMap fun line =>
-    names.find? fun name => line.endsWith s!"({name})"
+    names.find? fun name => decide (chapterLine name line)
   letI : Decidable (Commands.contents names shown) := by unfold Commands.contents; infer_instance
   unless decide (Commands.contents names shown) do
     throw (IO.userError "chapters omitted or duplicated a declaration")
@@ -45,18 +54,30 @@ private def commands (program driver : String) : IO Unit := do
     discard <| invoke program #["vocabulary","--check",path.toString] 1
   discard <| invoke program #["run","--only","no such scenario",driver] 2
   discard <| invoke program #["run","--jobs","-1",driver] 2
+  discard <| invoke program #["laws","--jobs","1",driver] 2
+  discard <| invoke program #["laws","--only"] 2
   discard <| invoke program #["laws","--only","no such law",driver] 2
   discard <| invoke program #["reach"] 2
+  let prediction ← invoke program #["laws"] 0
+  unless decide (modelSummary (expected.length,0) prediction) do
+    throw (IO.userError s!"incorrect model law counts: {prediction}")
+  let observed ← invoke program #["laws",driver] 0
+  unless decide (lawSummary expected.length observed) do
+    throw (IO.userError s!"incorrect driver law counts: {observed}")
+  let fault ← invoke program #["laws","--only","Report a conflict",driver,"--first-only"] 1
+  unless decide (lawSummary (expected.length - 1) fault) do
+    throw (IO.userError s!"incorrect conflict count: {fault}")
   let filter : Selection := ⟨expected.map (·.name),some "Reversing"⟩
   let chosen := ["Reversing the requirements cannot resolve a conflict",
     "Reversing the declaration order leaves the domain valid"]
   letI : Decidable (selected filter chosen) := by unfold selected; infer_instance
   unless decide (selected filter chosen) do throw (IO.userError "unexpected reference selection")
   let summary ← invoke program #["run","--only","Reversing","--jobs","2",driver] 0
-  unless summary.contains s!"{chosen.length} scenarios, {chosen.length} passed" do
+  let counts := (chosen.length, chosen.length)
+  unless decide (runSummary counts summary) do
     throw (IO.userError s!"incorrect selection: {summary}")
   discard <| invoke program #["run","--only","Reversing the requirements",driver,"--first-only"] 1
-  IO.println s!"Command checks passed: {expected.length} scripts, {names.length} chapters, vocabulary, selection, parallel replay and exit codes 0/1/2"
+  IO.println s!"Command checks passed: {expected.length} scripts, {names.length} chapters, vocabulary, model and driver laws, selection, parallel replay and exit codes 0/1/2"
 
 -- Play the other end of the published exchange. Do not call Tally.perform:
 -- the driver controls the last response independently of the model.
@@ -100,7 +121,7 @@ private def tally (program : String) : IO Unit := do
   for total in [5,4,1] do
     let run ← invoke program #["run",driver,"--reply",toString total] (if total == 5 then 0 else 1)
     let laws ← invoke program #["laws",driver,"--reply",toString total] (if total < 2 then 1 else 0)
-    let passes := (run.contains "1 passed", laws.contains "1 kept every law")
+    let passes := (decide (runSummary (1,1) run), decide (lawSummary 1 laws))
     letI : Decidable (Authoring.Worked.verdicts total passes) := by unfold Authoring.Worked.verdicts; infer_instance
     unless decide (Authoring.Worked.verdicts total passes) do throw (IO.userError s!"{run}\n{laws}")
     IO.println s!"Tally final total {total}: model agrees = {passes.1}, law holds = {passes.2}"

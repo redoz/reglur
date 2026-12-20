@@ -5,7 +5,7 @@ import Fixtures.Tickets
 namespace ReglurSpec.Commands
 
 chapter "Using a rulebook" where
-  description := "Invoke the rulebook executable with one command. Pass options before the driver executable. Forward everything after that executable unchanged. Numeric arguments are nonnegative decimal integers. A missing command, invalid number or incomplete command prints usage and returns 2."
+  description := "Invoke the rulebook executable with one command. Pass options before the driver executable. Forward everything after that executable unchanged. Numeric arguments are nonnegative decimal integers. A missing command, invalid number, unsupported option or incomplete command prints usage and returns 2. Where a driver or vocabulary output file is expected, a word starting with -- is an option. Use a relative or absolute path for a name starting with --. Failure to launch or greet a driver returns 2."
 
 structure Script where
   name : String
@@ -17,10 +17,14 @@ deriving DecidableEq
 def listing (scripts : List Script) (lines : List String) : Prop :=
   lines = scripts.map fun s => s!"{s.name} ({s.steps} steps)"
 
-/-- chapters prints the book name, then each chapter's title and qualified name, description and direct references when present. Indent two spaces per level. report FILE writes one offline HTML edition. Return 1 if publication fails. -/
+/-- chapters prints the book name, then each chapter's title and qualified name, description and direct references when present. Indent two spaces per level. End the title line with the qualified name in parentheses. Put descriptions and references on separate lines. report FILE writes one offline HTML edition. Return 1 if publication fails. -/
 @[rule "Show every chapter exactly once, including nested chapters"]
 def contents (names : List String) (shown : List String) : Prop :=
   shown.Perm names ∧ shown.Nodup
+
+@[rule "Identify a chapter by the qualified name at the end of its title line"]
+def chapterLine (name line : String) : Prop :=
+  line.endsWith s!"({name})" = true
 
 structure Selection where
   titles : List String
@@ -92,6 +96,21 @@ structure Results where
 def exitStatus (results : Results) (code : Nat) : Prop :=
   code = if results.failed > 0 then 1
     else if results.interrupted + results.unstarted > 0 then 2 else 0
+
+/-- Print a summary on standard output after all workers finish. Count selected scripts, including interrupted and unstarted scripts. Use the same words for one or many. For example: 2 scenarios, 2 passed, 0 failed, 3 steps carried out. The book name and elapsed time can surround these counts. -/
+@[rule "Show the selected and passed counts together, even for one script"]
+def runSummary (counts : Nat × Nat) (text : String) : Prop :=
+  text.contains s!"{counts.1} scenarios, {counts.2} passed" = true
+
+/-- A script keeps every law only if it completes without a violation. Count it once however many laws were selected. A driver reports what happened. Model-only checks describe what the rules predict. -/
+@[rule "Report how many scripts kept every selected law against the driver"]
+def lawSummary (kept : Nat) (text : String) : Prop :=
+  text.contains s!"{kept} kept every law" = true
+
+/-- Without a driver, return 0 when all scripts keep every law, 1 for a violation, and 2 when no laws were selected. Show at most the first ten counterexamples, but count all scripts in the summary. -/
+@[rule "Report how many scripts the rules predict will keep or break a law"]
+def modelSummary (counts : Nat × Nat) (text : String) : Prop :=
+  text.contains s!"the rules keep every law in {counts.1}, and break one in {counts.2}" = true
 
 /-- laws checks model predictions. laws [--only TEXT] [--step-seconds N] DRIVER [ARGS] checks actual observations for every script. Compare setup with the model, then evaluate selected laws on business steps without requiring agreement with the model. No selected laws gives status 2. Stop after three interrupted scripts in total in driver law mode. -/
 @[rule "Report only the first broken law in each script, in step order and then selection order. Skip inapplicable checks."]
@@ -175,5 +194,8 @@ instance (batch : Batch) (workers : List (List String)) : Decidable (distribute 
 #guard (Reglur.parseRun {} ["--jobs","3","--only","a","driver","--jobs","2"]).any fun (opts,driver,args) =>
   opts.jobs == 3 && opts.only == some "a" && driver == "driver" && args == ["--jobs","2"] &&
   opts.stepSeconds == 60 && opts.scenarioSeconds == 600 && opts.runSeconds.isNone
+
+#guard [["--only"], ["--jobs"], ["--unknown","driver"]].all fun args =>
+  (Reglur.parseRun {} args).isNone
 
 end ReglurSpec.Commands

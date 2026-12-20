@@ -75,8 +75,7 @@ def Rulebook.explore (book : Rulebook Model Action Returned Announced)
     fun (actions, index) => scriptOf s!"from the rules {index + 1}" actions
   let scripted := written ++ random ++ suggested
   let mut state : Explored Action := {}
-  let mut driver ← Driver.launch command arguments
-  driver.greet book.fingerprint limits
+  let mut driver ← Driver.connect command arguments book.fingerprint limits
   -- Run one list of actions, and note what it reached that was new.
   let mut afterWritten := 0
   let mut afterRandom := 0
@@ -119,8 +118,7 @@ def Rulebook.explore (book : Rulebook Model Action Returned Announced)
       -- which is harmless: the ones already seen are not new.
       state := { state with cutShort := state.cutShort + 1 }
       driver.dismiss
-      driver ← Driver.launch command arguments
-      driver.greet book.fingerprint limits
+      driver ← Driver.connect command arguments book.fingerprint limits
     if !fresh.isEmpty then
       -- Keep the list up to the last step that reached something, without
       -- steps taken together, which the search does not build on.

@@ -185,26 +185,22 @@ def usage : String :=
   "  vocabulary [FILE]                            write out what a driver needs to know\n" ++
   "  vocabulary --check FILE                      fail if FILE is not what would be written now"
 
-partial def parseRun (options : RunOptions) : List String → Option (RunOptions × String × List String)
-  | "--only" :: text :: rest => parseRun { options with only := some text } rest
-  | "--jobs" :: count :: rest =>
-    match count.toNat? with
-    | some jobs => parseRun { options with jobs := jobs } rest
-    | none => none
-  | "--step-seconds" :: count :: rest =>
-    match count.toNat? with
-    | some seconds => parseRun { options with stepSeconds := seconds } rest
-    | none => none
-  | "--scenario-seconds" :: count :: rest =>
-    match count.toNat? with
-    | some seconds => parseRun { options with scenarioSeconds := seconds } rest
-    | none => none
-  | "--run-seconds" :: count :: rest =>
-    match count.toNat? with
-    | some seconds => parseRun { options with runSeconds := some seconds } rest
-    | none => none
-  | command :: arguments => some (options, command, arguments)
+private def driverOptions (laws : Bool) (options : RunOptions) :
+    List String → Option (RunOptions × String × List String)
   | [] => none
+  | command :: arguments => do
+    unless command.startsWith "--" do return (options, command, arguments)
+    let value :: rest := arguments | none
+    let next ← match command with
+      | "--only" => some { options with only := some value }
+      | "--step-seconds" => value.toNat?.map fun n => { options with stepSeconds := n }
+      | "--jobs" => if laws then none else value.toNat?.map fun n => { options with jobs := n }
+      | "--scenario-seconds" => if laws then none else value.toNat?.map fun n => { options with scenarioSeconds := n }
+      | "--run-seconds" => if laws then none else value.toNat?.map fun n => { options with runSeconds := some n }
+      | _ => none
+    driverOptions laws next rest
+
+def parseRun := driverOptions false
 
 /-- The command line of a rulebook. -/
 def Rulebook.main (book : Rulebook Model Action Returned Announced) (args : List String) :
@@ -222,16 +218,13 @@ def Rulebook.main (book : Rulebook Model Action Returned Announced) (args : List
       return 0
   | ["laws"] => holdRulesToLaws book
   | "laws" :: rest =>
-    let rec lawOptions (only : Option String) (stepSeconds : Nat) :
-        List String → Option (Option String × Nat × String × List String)
-      | "--only" :: text :: more => lawOptions (some text) stepSeconds more
-      | "--step-seconds" :: count :: more =>
-        count.toNat?.bind fun seconds => lawOptions only seconds more
-      | command :: arguments => some (only, stepSeconds, command, arguments)
-      | [] => none
-    match lawOptions none 60 rest with
-    | some (only, stepSeconds, command, arguments) =>
-      holdToLaws book command arguments.toArray (← randomWord) only { step := stepSeconds * 1000 }
+    match driverOptions true {} rest with
+    | some (options, command, arguments) =>
+      try
+        holdToLaws book command arguments.toArray (← randomWord) options.only { step := options.stepSeconds * 1000 }
+      catch problem =>
+        IO.eprintln problem
+        return 2
     | none =>
       IO.eprintln usage
       return 2
@@ -243,10 +236,15 @@ def Rulebook.main (book : Rulebook Model Action Returned Announced) (args : List
         count.toNat?.bind fun tries => searchSut tries places everything more
       | "--places" :: file :: more => searchSut tries (some file) everything more
       | "--everything" :: more => searchSut tries places true more
-      | "--with" :: command :: arguments => some (tries, places, everything, command, arguments)
+      | "--with" :: command :: arguments =>
+        if command.startsWith "--" then none else some (tries, places, everything, command, arguments)
       | _ => none
     if let some (tries, places, everything, command, arguments) := searchSut 300 none false rest then
-      return ← explore book command arguments.toArray tries (← randomWord) places everything
+      try
+        return ← explore book command arguments.toArray tries (← randomWord) places everything
+      catch problem =>
+        IO.eprintln problem
+        return 2
     let rec options (models draws : Nat) (everything : Bool) : List String → Option (Nat × Nat × Bool)
       | [] => some (models, draws, everything)
       | "--everything" :: more => options models draws true more
@@ -262,7 +260,11 @@ def Rulebook.main (book : Rulebook Model Action Returned Announced) (args : List
       return 2
   | ["vocabulary"] => writeVocabulary book none
   | ["vocabulary", "--check", file] => checkVocabulary book file
-  | ["vocabulary", file] => writeVocabulary book (some file)
+  | ["vocabulary", file] =>
+    if file.startsWith "--" then
+      IO.eprintln usage
+      return 2
+    writeVocabulary book (some file)
   | "run" :: rest =>
     match parseRun {} rest with
     | some (options, command, arguments) => run book options command arguments.toArray
