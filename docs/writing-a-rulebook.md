@@ -18,6 +18,33 @@ Run `lake exe vending report vending.html` in the vending example, or
 to see a domain diagram and declarative rules. Open the file in a browser
 with JavaScript enabled. The file works offline. Print it to share on paper.
 
+For a paginated edition with a table of contents, run these commands in
+`examples/banking`:
+
+```sh
+lake exe banking report --typst banking.typ
+typst compile banking.typ banking.pdf
+```
+
+The first command writes a standalone source file. Only the second needs
+[Typst](https://typst.app/) (tested with 0.15.2). It works offline with
+the compiler's bundled fonts. Use the same rule and law numbers in either
+edition. In the PDF, follow evidence numbers to written examples, selected
+checks and proofs. The example tables show the model's expected response.
+The source embeds the full publication data, including observations.
+In descriptions, put inline Lean expressions between backticks. Use fenced
+blocks labelled `lean` or `json` for longer examples. The print edition
+highlights both languages, preserves Lean indentation and indents nested
+JSON, including one-message-per-line transcripts.
+
+Both editions identify the generator as
+`VERSION+lean.LEAN_VERSION.sha.COMMIT`. The commit is the full Git SHA of
+Reglur when the report module was compiled. A `.dirty` suffix indicates
+staged, unstaged or untracked changes in that checkout. Ignored files
+do not count. If Git metadata is unavailable,
+the version ends after the Lean version. Each printed page carries this
+credit in the centre of its footer.
+
 The report uses the book's annotated entities, relationships, lifecycles,
 chapter titles, action inputs, rules and laws. Expand a rule or law to
 read its requirements. For supported expressions, Reglur derives short

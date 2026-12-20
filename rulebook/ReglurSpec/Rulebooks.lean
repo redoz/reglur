@@ -187,6 +187,16 @@ def examples (book : Rulebook) (edition : Edition) : Prop :=
 
 def rules := rules_for% [capabilities, vocabulary, examples]
 
+/-- In the print edition, Lean statements, definitions, proofs and examples must retain their indentation and use syntax highlighting.
+Within prose, the print edition must distinguish backtick-delimited Lean expressions from the surrounding text.
+Use monospace for literal values in generated readings, decision tables and example responses. Keep double quotes around strings. Omit the quotation marks around enumeration labels.
+For JSON examples, inputs and expected responses, the edition must indent nested values and distinguish keys from literals.
+When a line exceeds the available width, it must wrap without clipping or changing any literal.
+For both languages, the edition must distinguish syntax with contrasting colours and work offline. -/
+@[rule "For offline printing, the Typst source must contain the same publication data as the HTML edition in one file."]
+def printEdition (publication : String) (files : List String) : Prop :=
+  files.length = 1 ∧ files.any (·.contains publication) = true
+
 structure Reading where
   requirements : List Requirement
   selected : Option Lean.Name

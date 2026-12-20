@@ -48,7 +48,11 @@ private def readEdition (catalog : Array Json) (vocabulary : Json) (examples : L
 
 def inspectEdition (actual : Reglur.Rulebook Model Action Response Reglur.Silent) :
     Except String Unit := do
-  let catalog ← (← Json.parse actual.catalog).getArr?
+  let data ← actual.reportData
+  let printRules := rules_for% [Publication.printEdition]
+  unless printRules.permits (toJson data.compress).compress [← actual.typstReport] do
+    throw "the print edition lost publication data"
+  let catalog ← (data.getObjValD "catalog").getArr?
   Publication.English.verify catalog
   let book ← readBook actual.chapters catalog
   unless decide (domain_valid% book []) do throw "duplicate declaration"

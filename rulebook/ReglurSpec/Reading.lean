@@ -5,6 +5,21 @@ import Fixtures.Warehouse
 
 namespace ReglurSpec.Publication
 
+structure GeneratorBuild where
+  packageVersion : String
+  leanVersion : String
+  checkout : Option (String × Bool)
+
+/-- Use the commit of the Reglur checkout that built the generator. Do not use the repository of the rulebook author.
+If the source has no Git revision, omit the SHA and dirty flag. Staged, unstaged and untracked changes make the checkout dirty. Ignore files that Git ignores.
+In print, centre the generator credit in small type in every page footer. -/
+@[rule "The generator version must identify the Lean version, available Reglur commit and any local changes in SemVer build metadata."]
+def generatorMetadata (build : GeneratorBuild) (version : String) : Prop :=
+  version = build.packageVersion ++ "+lean." ++ build.leanVersion ++
+    match build.checkout with
+    | none => ""
+    | some (sha, dirty) => ".sha." ++ sha ++ if dirty then ".dirty" else ""
+
 structure RecordedStep where
   setup : Bool
   concurrent : Bool

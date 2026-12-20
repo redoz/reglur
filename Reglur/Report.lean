@@ -14,7 +14,22 @@ private def generatorVersion : String := by
       let [_, version, _] := value.splitOn "\"" | none
       return version)
       | throwError "missing Reglur package version"
-    Elab.Tactic.closeMainGoal `generatorVersion (toExpr s!"{version}+lean.{Lean.versionString}")
+    let mut metadata := s!"lean.{Lean.versionString}"
+    -- Check for a local repository first: a vendored source tree must not
+    -- inherit the enclosing rulebook's revision.
+    let file ← IO.FS.realPath (← getFileName)
+    if let some root := file.parent.bind (·.parent) then
+      if ← (root / ".git").pathExists then
+        let git : Array String → IO (Option String) := fun args => do
+          try
+            let output ← IO.Process.output { cmd := "git", cwd := some root, args }
+            return if output.exitCode == 0 then some output.stdout.trimAscii.toString else none
+          catch _ => return none
+        if let some sha ← git #["rev-parse", "--verify", "HEAD"] then
+          metadata := metadata ++ ".sha." ++ sha
+          if let some status ← git #["status", "--porcelain", "--untracked-files=normal"] then
+            unless status.isEmpty do metadata := metadata ++ ".dirty"
+    Elab.Tactic.closeMainGoal `generatorVersion (toExpr s!"{version}+{metadata}")
 
 variable {Model Action Returned Announced : Type}
 variable [BEq Action] [ToJson Action] [ToJson Returned]
@@ -65,16 +80,25 @@ def Rulebook.examples (book : Rulebook Model Action Returned Announced) :
       steps := steps.push data
     return Json.mkObj [("title", title), ("steps", .arr steps)]
 
-/-- All author-supplied data travels as JSON, never as HTML or JavaScript. -/
-def Rulebook.report (book : Rulebook Model Action Returned Announced) : Except String String := do
+/-- Both editions publish the same declarations, evidence and model replay. -/
+def Rulebook.reportData (book : Rulebook Model Action Returned Announced) : Except String Json := do
   let chapters := book.chapters.map fun c =>
     Json.mkObj [("id", c.name.toString), ("title", c.title), ("description", c.description),
       ("parent", toJson (c.parent.map Name.toString))]
-  let data := Json.mkObj [("name", book.name), ("generatorVersion", generatorVersion), ("chapters", toJson chapters),
+  return Json.mkObj [("name", book.name), ("generatorVersion", generatorVersion), ("chapters", toJson chapters),
     ("catalog", ← Json.parse book.catalog), ("checks", toJson (book.laws.map (·.title))),
     ("checkSources", toJson (book.laws.map fun law => law.source.map Name.toString)),
     ("examples", toJson (← book.examples))]
+def Rulebook.report (book : Rulebook Model Action Returned Announced) : Except String String := do
+  let data ← book.reportData
   let template := include_str "Report.html"
   return template.replace "<!--RULEBOOK-->" (data.compress.replace "<" "\\u003c")
+
+/-- Quote the JSON a second time for the Typst string literal. The inner JSON
+already escapes control characters; only quotes and backslashes need escaping. -/
+def Rulebook.typstReport (book : Rulebook Model Action Returned Announced) : Except String String := do
+  let data ← book.reportData
+  let template := include_str "Report.typ"
+  return "#let book = json(bytes(" ++ (toJson data.compress).compress ++ "))\n" ++ template
 
 end Reglur

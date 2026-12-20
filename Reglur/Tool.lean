@@ -10,6 +10,7 @@ import Reglur.Report
     <rulebook> list
     <rulebook> chapters
     <rulebook> report FILE
+    <rulebook> report --typst FILE
     <rulebook> run [--only TEXT] [--jobs N] [--step-seconds N] [--scenario-seconds N]
                    [--run-seconds N] DRIVER [DRIVER ARGUMENTS...]
     <rulebook> reach [--everything] [--models N] [--draws N]
@@ -170,6 +171,7 @@ def usage : String :=
   "  list                                         show every scenario\n" ++
   "  chapters                                     show the chapter hierarchy and references\n" ++
   "  report FILE                                  write a self-contained HTML rulebook\n" ++
+  "  report --typst FILE                          write standalone Typst source for printing\n" ++
   "  run [--only TEXT] [--jobs N] DRIVER [ARGS]   run the scenarios against a driver program\n" ++
   "      --step-seconds N       stop waiting for one step after N seconds (60)\n" ++
   "      --scenario-seconds N   stop one scenario after N seconds (600)\n" ++
@@ -202,20 +204,43 @@ private def driverOptions (laws : Bool) (options : RunOptions) :
 
 def parseRun := driverOptions false
 
+inductive ReportFormat where
+  | html
+  | typst
+deriving DecidableEq
+
+def parseReport (args : List String) : Option (ReportFormat × String) := do
+  let (format, file) ← match args with
+    | [file] => some (ReportFormat.html, file)
+    | ["--typst", file] => some (ReportFormat.typst, file)
+    | _ => none
+  guard (!file.startsWith "--")
+  return (format, file)
+
 /-- The command line of a rulebook. -/
 def Rulebook.main (book : Rulebook Model Action Returned Announced) (args : List String) :
     IO UInt32 := do
   match args with
   | ["list"] => list book
   | ["chapters"] => showChapters book
-  | ["report", file] =>
-    match book.report with
+  | "report" :: rest =>
+    let some (format, file) := parseReport rest | do
+      IO.eprintln usage
+      return 2
+    let result := match format with
+      | .html => book.report
+      | .typst => book.typstReport
+    match result with
     | .error problem =>
       IO.eprintln problem
       return 1
-    | .ok html =>
-      IO.FS.writeFile file html
-      return 0
+    | .ok source =>
+      try
+        IO.FS.writeFile file source
+        return 0
+      catch problem =>
+        IO.eprintln problem
+        return 1
   | ["laws"] => holdRulesToLaws book
   | "laws" :: rest =>
     match driverOptions true {} rest with

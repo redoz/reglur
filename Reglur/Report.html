@@ -781,6 +781,11 @@ function clause(c) {
   const content = heading ? `<h5>${heading}:</h5><div class="scope">${body}</div>` : body;
   return `<div class="clause">${content}</div>`;
 }
+function noteText(text) {
+  return text.split(/(`[^`\n]+`)/g).map((part,i)=>i%2
+    ? `<span class="literal-value">${escapeText(part.slice(1,-1))}</span>`
+    : escapeText(part)).join('');
+}
 function claim(x) {
   const blocks = (x.description || '').split(/\n\n```(lean|json|csharp|rust|text)\n([\s\S]*?)\n```(?=\n|$)/);
   const note = blocks[0].trim();
@@ -791,7 +796,7 @@ function claim(x) {
       blocks[i]==='json' ? highlightJsonText(text) : escapeText(text);
     codeSample += `<pre>${code}</pre>`;
     const caption = blocks[i+2].trim();
-    if (caption) codeSample += `<p>${escapeText(caption)}</p>`;
+    if (caption) codeSample += `<p>${noteText(caption)}</p>`;
   }
   const tag = x.kind==='rule' ? '' : `<span class="tag">${x.kind==='invariant'?'At every observation':'Before and after'}</span>`;
   const lean = leanBlock(x,[definitionIndex.get(x.id)]);
@@ -799,7 +804,7 @@ function claim(x) {
   const {code} = requirements.get(x.id);
   return `<details id="${code}" class="claim"><summary>${tag}<span class="serial">${code}</span>
     <span>${escapeText(x.title)}</span></summary>
-    <div class="inside">${note ? `<p>${escapeText(note)}</p>`:''}${codeSample}${reading}
+    <div class="inside">${note ? `<p>${noteText(note)}</p>`:''}${codeSample}${reading}
       <details class="formal${reading ? '' : ' fallback'}"><summary>View Lean statement</summary>${lean}</details>
       ${evidenceFor(x.id)}</div></details>`;
 }

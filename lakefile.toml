@@ -8,10 +8,15 @@ path = "Reglur/Report.html"
 text = true
 
 [[input_file]]
+name = "printTemplate"
+path = "Reglur/Report.typ"
+text = true
+
+[[input_file]]
 name = "packageMetadata"
 path = "lakefile.toml"
 text = true
 
 [[lean_lib]]
 name = "Reglur"
-needs = ["reportTemplate", "packageMetadata"]
+needs = ["reportTemplate", "printTemplate", "packageMetadata"]

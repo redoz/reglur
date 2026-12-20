@@ -51,6 +51,15 @@ private def report := { Fixtures.rulebook with name := unsafeTitle }.report
   html.contains "\\u003c/script>" && html.contains "setup: an account with 100"
 #guard !{ Fixtures.rulebook with scenarios := [("mixed", Fixtures.concurrentSetup)] }.report.isOk
 
+-- A title cannot end the data literal or introduce a second Typst command.
+private def printBook := { Fixtures.rulebook with name := "\")\n#panic(\"oops\")\\#[] €" }
+#guard printBook.typstReport.toOption.any fun source => Id.run do
+  let first := (source.splitOn "\n").head!
+  let literal := ((first.drop "#let book = json(bytes(".length).dropEnd 2).toString
+  let .ok (.str data) := Json.parse literal | return false
+  return (Json.parse data).toOption == printBook.reportData.toOption
+#guard !{ Fixtures.rulebook with scenarios := [("mixed", Fixtures.concurrentSetup)] }.typstReport.isOk
+
 -- A second change must prevent the report from claiming that other fields
 -- stayed the same. An extra obligation must not disappear either.
 inductive Status where

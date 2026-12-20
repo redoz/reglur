@@ -28,6 +28,23 @@ def contents (names : List String) (shown : List String) : Prop :=
 def chapterLine (name line : String) : Prop :=
   line.endsWith s!"({name})" = true
 
+@[rule "For report FILE, the command must select HTML. For report --typst FILE, it must select Typst."]
+def reportFormat (args : List String) (selection : Option (Reglur.ReportFormat × String)) : Prop :=
+  selection = match args with
+    | [file] => if file.startsWith "--" then none else some (.html, file)
+    | ["--typst", file] => if file.startsWith "--" then none else some (.typst, file)
+    | _ => none
+
+@[rule "When the filename is missing or starts with two hyphens, the report command must reject the arguments."]
+def reportPath (args : List String) (selection : Option (Reglur.ReportFormat × String)) : Prop :=
+  (args.getLast?.all (·.startsWith "--") = true) → selection = none
+
+#guard Id.run do
+  let accepts := rules_for% [reportFormat, reportPath]
+  return [[], ["book.typ"], ["--typst"], ["--typst", "book.typ"], ["--other", "book"],
+    ["--typst", "--bad"], ["--typst", "book", "extra"]].all fun args =>
+      accepts.permits args (Reglur.parseReport args)
+
 structure OptionValues where
   numeric : Bool
   values : List String
