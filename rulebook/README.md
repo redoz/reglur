@@ -5,7 +5,7 @@ The [HTML edition](reglur.html) publishes the checked declarations under
 notes and generated English explain them. A driver run is evidence for its
 particular scripts; a theorem covers the cases in its statement.
 
-## Implementing a compatible alternative
+## Where to start
 
 Start with [A complete example](reglur.html#chapter-ReglurSpec.Authoring.Worked).
 It includes the [compiled Tally source](Fixtures/Tally.lean), its generated
@@ -13,7 +13,7 @@ vocabulary and a line-by-line exchange. In the second response try changing
 both totals from 5 to 4. The model comparison must fail but the law must pass:
 the total still increased from 2.
 
-| What to implement | Where to read |
+| Topic | Where to read |
 |---|---|
 | Declarations and names | [Writing a rulebook](reglur.html#chapter-ReglurSpec.Authoring), [composition](reglur.html#chapter-ReglurSpec.Composition) |
 | Identity, bounds, histories and derived checks | [Domain validation](reglur.html#chapter-ReglurSpec.Validation) |
@@ -23,15 +23,14 @@ the total still increased from 2.
 | Reader, checks and proofs | [Publication](reglur.html#chapter-ReglurSpec.Publication), [evidence](reglur.html#chapter-ReglurSpec.Evidence) |
 | CLI options, selection and exit status | [Using a rulebook](reglur.html#chapter-ReglurSpec.Commands) |
 
-Start by compiling `Fixtures/Tally.lean` with the candidate implementation.
-Expose its command line as in `TallyMain.lean`. From `rulebook/`, run the
-reference checker with that executable. Once the candidate supports the
-full self-specification, run the second check against its build of this book:
+## Checking Reglur against the book
+
+From `rulebook/`, run the command-line checks for Tally and Reglur:
 
 ```sh
-lake build compatibility subject
-lake exe compatibility --tally /path/to/candidate-tally
-lake exe compatibility /path/to/candidate-spec .lake/build/bin/subject
+lake build compatibility tally spec subject
+lake exe compatibility --tally .lake/build/bin/tally
+lake exe compatibility .lake/build/bin/spec .lake/build/bin/subject
 ```
 
 The [checker](Compatibility.lean) starts a separate process. For Tally it

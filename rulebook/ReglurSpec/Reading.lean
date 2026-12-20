@@ -83,7 +83,9 @@ namespace English
 chapter "Reading checked statements" where
   description := "The title states the author's intent. The Lean statement determines the meaning. Reglur generates an English reading only if it can express the entire statement.\n\nThis book uses controlled English inspired by ASD-STE100. Name the subject. Use active verbs. Put each condition before its result. Give each sentence one purpose. Use the same term for the same concept. Use a table for alternatives.\n\nUse “must” for an obligation and “must not” for a prohibition. Define a term by its meaning. State what a proof establishes. Describe the circumstances and expected result of an example. These conventions do not imply full ASD-STE100 compliance."
 
-/-- Show parameter types in Lean functions, including functions inside an expanded definition. For example, write `fun (request : Request) (effect : Effect) => …`. Use the types from the checked expression. Locate references in the text with the annotations in place. -/
+/-- In HTML, a collapsed rule or law shows its number, title and any law label. Expand it to read the notes, samples, generated requirements and evidence. Use “View Lean statement” inside the expanded item to reveal the checked statement, even when there is no generated reading.
+
+Show parameter types in Lean functions, including functions inside an expanded definition. For example, write `fun (request : Request) (effect : Effect) => …`. Use the types from the checked expression. Locate references in the text with the annotations in place. -/
 @[rule "The Lean view must show the type of each function parameter."]
 def parameterTypes (checked : List String) (shown : List String) : Prop :=
   shown = checked
@@ -263,7 +265,7 @@ def related (condition : Bool) (matchesFound : List Bool) : Prop :=
   (condition = true ↔ matchesFound ≠ []) ∧ ∀ agrees ∈ matchesFound, agrees = true
 
 run_meta do
-  addDocStringCore ``related ("Nodup on a mapped field means that the field values are unique. Distinguish membership in the same record from a match in another collection. If a missing maximum defaults to the minimum, compare the bounds only when the maximum exists.\n\nFor response ≠ refusal → condition, a failed condition requires refusal. A refusal does not imply that the condition failed. For two choices, distinguish an empty list, both choices together and each choice alone.\n\nEach reading contains ordered clauses with when, requirements and decisions. A null reading means that the book shows Lean directly.\n\nLibrary: source and generated readings\n\n```lean\n" ++
+  addDocStringCore ``related ("Nodup on a mapped field means that the field values are unique. Distinguish membership in the same record from a match in another collection. If a missing maximum defaults to the minimum, compare the bounds only when the maximum exists.\n\nFor response ≠ refusal → condition, a failed condition requires refusal. A refusal does not imply that the condition failed. For two choices, distinguish an empty list, both choices together and each choice alone.\n\nEach reading contains ordered clauses with when, requirements and decisions. A null reading means that only the Lean statement is available for the checked expression.\n\nLibrary: source and generated readings\n\n```lean\n" ++
     (include_str "../Fixtures/Library.lean").trimAscii.toString ++ "\n```\n\n```json\n" ++
     (readings Library.rulebook.catalog).pretty ++ "\n```")
 

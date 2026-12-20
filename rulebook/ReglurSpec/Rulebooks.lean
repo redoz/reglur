@@ -4,7 +4,7 @@ namespace ReglurSpec
 
 namespace Authoring
 chapter "Writing a rulebook" where
-  description := "A rulebook describes a domain and the expected behaviour of the system under test. Authors name the actions people can take, the rules that govern them and the laws that must hold. Scenarios show how these requirements apply in specific circumstances.\n\nThis book specifies Reglur itself. Use the checked Lean statements to determine the exact conditions they express. The instructions give the syntax, formats and conventions for applying those statements. Examples illustrate specific cases. A proof establishes its conclusion under its assumptions. A driver run supplies evidence for the scripts it executes.\n\nTo implement Reglur, start with A complete example. A compatible implementation must accept the same author input. It must produce the specified observable behaviour. It can use different internal representations. If a rule permits several outcomes, any permitted outcome is valid."
+  description := "A rulebook describes a domain and the expected behaviour of the system under test. Authors name the actions people can take, the rules that govern them and the laws that must hold. Scenarios show how these requirements apply in specific circumstances.\n\nThis book specifies Reglur itself. The chapter “A complete example” follows two requests from the written scenario to the driver’s responses.\n\nThe checked Lean statements give the exact requirements. A proof establishes its conclusion under its assumptions. A driver run supplies evidence for the scripts it executes."
 
 inductive Purpose where
   | action | fixture

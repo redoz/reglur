@@ -177,6 +177,7 @@ details[open]>summary:after{content:'−'}
 summary:hover{color:var(--teal)}
 .serial{min-width:24px;font-variant-numeric:tabular-nums;font-size:12px;letter-spacing:.5px;align-self:flex-start;line-height:1.45rem;color:var(--teal)}
 .claim p{font-size:.875rem;font-style:italic;margin:0}
+.claim .inside>p{margin-bottom:10px}
 .inside{padding:0 2px 16px;font-size:.875rem;border-bottom:1px solid var(--line)}
 :is(section,.chapter:last-child,#rules .chapter)>.box:last-child>details:last-child>.inside{border-bottom:0}
 .claim[open]>summary,.example[open]>summary{color:var(--teal)}
@@ -340,7 +341,7 @@ article{container-type:inline-size}
   .journal .expanded[hidden]{display:table-row}.step button:before{display:none}
  aside,summary:after,#lean-tip{display:none}main{padding:0}body{display:block;font-size:11pt;background:white}
  .graph,.node,.life,.claim,.step{break-inside:avoid}h2,h3,summary{break-after:avoid}.box{border:none}
-  .formal{display:none}.life .diagram{display:block}section{margin-top:18px;padding-top:18px}*{print-color-adjust:exact}
+  .formal:not(.fallback),.fallback>summary{display:none}.life .diagram{display:block}section{margin-top:18px;padding-top:18px}*{print-color-adjust:exact}
 }
 </style>
 <body>
@@ -754,7 +755,7 @@ function clause(c) {
 }
 function claim(x) {
   const blocks = (x.description || '').split(/\n\n```(lean|json|csharp|rust|text)\n([\s\S]*?)\n```(?=\n|$)/);
-  const note = blocks[0];
+  const note = blocks[0].trim();
   let codeSample = '';
   for (let i=1; i<blocks.length; i+=3) {
     const text = blocks[i+1];
@@ -766,12 +767,13 @@ function claim(x) {
   }
   const tag = x.kind==='rule' ? '' : `<span class="tag">${x.kind==='invariant'?'At every observation':'Before and after'}</span>`;
   const lean = leanBlock(x,[definitionIndex.get(x.id)]);
-  const content = x.reading ? `<div class="reading">${x.reading.map(clause).join('')}</div>
-    <details class="formal"><summary>View Lean statement</summary>${lean}</details>` : lean;
+  const reading = x.reading ? `<div class="reading">${x.reading.map(clause).join('')}</div>` : '';
   const {code} = requirements.get(x.id);
   return `<details id="${code}" class="claim"><summary>${tag}<span class="serial">${code}</span>
-    <span>${escapeText(x.title)}${note ? `<p>${escapeText(note)}</p>`:''}</span></summary>
-    <div class="inside">${codeSample}${content}${evidenceFor(x.id)}</div></details>`;
+    <span>${escapeText(x.title)}</span></summary>
+    <div class="inside">${note ? `<p>${escapeText(note)}</p>`:''}${codeSample}${reading}
+      <details class="formal${reading ? '' : ' fallback'}"><summary>View Lean statement</summary>${lean}</details>
+      ${evidenceFor(x.id)}</div></details>`;
 }
 function actionLine(step,index) {
   const input = name => `<em>{${words(name)}}</em>`;
@@ -1239,7 +1241,7 @@ themeButton.onclick = () => {
 };
 let folded = [];
 addEventListener('beforeprint',()=> {
-  folded = [...document.querySelectorAll('details:not([open]):not(.formal)')];
+  folded = [...document.querySelectorAll('details:not([open]):not(.formal:not(.fallback))')];
   folded.forEach(d=>d.open=true);
 });
 addEventListener('afterprint',()=>folded.forEach(d=>d.open=false));
