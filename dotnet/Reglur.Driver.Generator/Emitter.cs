@@ -54,6 +54,13 @@ internal sealed class Emitter(Vocabulary vocabulary, string @namespace)
             Line(0, "");
             switch (type.Value)
             {
+                case RecordDef record when record.NeedsInitializer(type.Key):
+                    var field = record.Fields[0];
+                    Line(0, $"internal sealed record {type.Key}");
+                    Line(0, "{");
+                    Line(1, $"public required {Type(field.Type)} {Pascal(field.Name)} {{ get; init; }}");
+                    Line(0, "}");
+                    break;
                 case RecordDef record:
                     Line(0, $"internal sealed record {type.Key}({Parameters(record.Fields, pascal: true)});");
                     break;
@@ -419,7 +426,10 @@ internal sealed class Emitter(Vocabulary vocabulary, string @namespace)
                 {
                     case RecordDef record:
                         Line(1, $"public static {Qualified(name)} Read{name}({Nodes}.JsonNode? node) =>");
-                        Line(2, $"new({Arguments(record.Fields, "node")});");
+                        var arguments = Arguments(record.Fields, "node");
+                        Line(2, record.NeedsInitializer(name)
+                            ? $"new() {{ {Pascal(record.Fields[0].Name)} = {arguments} }};"
+                            : $"new({arguments});");
                         break;
                     case ChoiceDef { IsPlain: true } choice:
                         Line(1, $"public static {Qualified(name)} Read{name}({Nodes}.JsonNode? node) =>");

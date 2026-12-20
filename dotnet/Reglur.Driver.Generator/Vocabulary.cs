@@ -60,6 +60,12 @@ internal abstract class TypeDef;
 internal sealed class RecordDef(IReadOnlyList<Field> fields) : TypeDef
 {
     public IReadOnlyList<Field> Fields { get; } = fields;
+
+    // A positional record cannot redeclare its own copy constructor.
+    public bool NeedsInitializer(string owner) =>
+        Fields.Count == 1 &&
+        (Fields[0].Type is OptionOf option ? option.Item : Fields[0].Type) is Named named &&
+        named.Name == owner;
 }
 
 internal sealed class ChoiceDef(IReadOnlyList<Case> cases) : TypeDef
@@ -263,7 +269,10 @@ internal sealed class Vocabulary
             case Dictionary<string, object?> { Count: 1 } shape when shape.TryGetValue("list", out var item):
                 return new ListOf(ReadType(item));
             case Dictionary<string, object?> { Count: 1 } shape when shape.TryGetValue("option", out var item):
-                return new OptionOf(ReadType(item));
+                var inner = ReadType(item);
+                return inner is OptionOf
+                    ? throw new VocabularyException("adjacent options both encode absence as null; use a named choice")
+                    : new OptionOf(inner);
             case Dictionary<string, object?> { Count: 1 } shape when shape.TryGetValue("ref", out var name):
                 return new Named(Text(name, "the name of a type"));
             case Dictionary<string, object?> { Count: 1 } shape when shape.TryGetValue("handle", out var kind):

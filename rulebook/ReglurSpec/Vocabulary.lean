@@ -19,6 +19,9 @@ def header (file : Json) : Prop :=
   (file.getObjValD "reglur" == toJson (1 : Nat)) ∧ (text file "rulebook").isSome ∧
     text file "fingerprint" = contents.map (fun body => toString (hash body.compress))
 
+private def distinctFromNull (item : Json) : Bool :=
+  !(item.getObjVal? "option").isOk
+
 /-- A reference {"ref":"Booking"} looks up Booking under types. Use the unqualified type name, followed for applied types by Of and the argument labels in order. Refuse distinct types with the same label. Lists and arrays share {"list":T}; {"option":T} adds null. A {"handle":"booking"} travels as text. OwnName is string. -/
 partial def shape (types value : Json) : Bool :=
   match value with
@@ -27,7 +30,8 @@ partial def shape (types value : Json) : Bool :=
     match fields.toList with
     | [("handle", .str _)] => true
     | [("ref", .str name)] => (types.getObjVal? name).isOk
-    | [("list", item)] | [("option", item)] => shape types item
+    | [("list", item)] => shape types item
+    | [("option", item)] => distinctFromNull item && shape types item
     | _ => false
   | _ => false
 
@@ -64,6 +68,57 @@ def interfaceShape (file : Json) : Prop :=
 
 inductive Target where
   | csharp | rust
+
+structure FieldLayout where
+  target : Target
+  owner : String
+  fieldType : Json
+  types : Json
+
+private def inlineReference (t : Json) : Option String :=
+  text ((t.getObjVal? "option").toOption.getD t) "ref"
+
+private def inlineChildren (types : Json) (name : String) : List String :=
+  let definition := types.getObjValD name
+  let fields := (entries definition "record").getD [] ++
+    ((entries definition "choice").getD []).flatMap fun c => (entries c "fields").getD []
+  fields.filterMap fun f => inlineReference (f.getObjValD "type")
+
+-- A shortest return path visits each named definition at most once.
+private def containsInline (types : Json) (owner : String) (pending : List String) : Nat → Bool
+  | 0 => false
+  | fuel + 1 => pending.contains owner ||
+    containsInline types owner (pending.flatMap (inlineChildren types) |>.eraseDups) fuel
+
+def needsBox (field : FieldLayout) : Bool :=
+  match field.target with
+    | .csharp => false
+    | .rust => (inlineReference field.fieldType).any fun name =>
+        containsInline field.types field.owner [name] (field.types.getObj?.toOption.map (·.size) |>.getD 0)
+
+@[rule "In Rust box a field reference exactly when it closes a cycle without a list. C# uses ordinary record references."]
+def recursiveLayout (field : FieldLayout) (boxed : Bool) : Prop :=
+  boxed = needsBox field
+
+@[rule "A present optional value must be distinguishable from absence. Reject directly nested options."]
+def optionalItem (item : Json) (accepted : Bool) : Prop :=
+  accepted = distinctFromNull item
+
+#guard !shape .null (Json.mkObj [("option", Json.mkObj [("option", .str "nat")])])
+#guard shape .null (Json.mkObj [("option", Json.mkObj [("list", Json.mkObj [("option", .str "nat")])])])
+
+run_meta do
+  addDocStringCore ``recursiveLayout ("Describe a named type once, even when it refers back to itself. For every record field and every case field, follow references directly or through an option. Stop at a list. If the referenced type can reach the owner by this route, including zero steps, use Box<T> in Rust. Apply this to every link on a cycle, including cycles between different types. Put the box inside Option. Do not box top-level arguments, results or list elements. A box changes neither the vocabulary nor JSON. A recursive type is not Copy.\n\n" ++
+    "Orchard: a cutting stores its parent as Plant in C# and Box<Plant> in Rust. Construct a Rust parent with Box::new(Plant::Seed). Decode a finite value to its full depth; a repeated type name is not an end marker. Reject a missing or invalid parent just as at the root.\n\n```lean\n" ++
+    (include_str "../cleanroom/drivers/Orchard.lean").trimAscii.toString ++
+    "\n```\n\nNursery: a list already provides indirection. Keep the standard list and option encoders even while deriving the enclosing type. A fork with no branches and no tip is {\"fork\":{\"branches\":[],\"tip\":null}}. Never derive new cases for List or Option. Lean may need an explicit DecidableEq for nested recursive action inputs. This book uses the tree as output.\n\n```lean\n" ++
+    (include_str "../cleanroom/drivers/Nursery.lean").trimAscii.toString ++
+    "\n```\n\nC#:\n\n```csharp\n" ++ (include_str "../cleanroom/drivers/Nursery.cs").trimAscii.toString ++
+    "\n```\n\nRust:\n\n```rust\n" ++ (include_str "../cleanroom/drivers/Nursery.rs").trimAscii.toString ++ "\n```")
+  addDocStringCore ``optionalItem ("Apply this test at every option in inputs, responses, notices and views, including inside lists and named definitions. At declare_rulebook and when reading a vocabulary reject an option whose immediate item is another option. Both none and some none would be null. Do not flatten them or invent a tag. Use a named choice when there are three distinct states.\n\nAmendment cannot be published:\n\n```lean\n" ++
+    (include_str "../cleanroom/drivers/Amendment.lean").trimAscii.toString ++
+    "\n```\n\nA list, record or choice between options keeps them distinct. Survey readings use IReadOnlyList<int?>? in C# and Option<Vec<Option<i32>>> in Rust. Preserve null, [], [null] and [0] as four different values.\n\n```lean\n" ++
+    (include_str "../cleanroom/drivers/Survey.lean").trimAscii.toString ++ "\n```")
 
 inductive NumberKind where
   | natural | signed
@@ -115,18 +170,19 @@ run_meta do
     (include_str "../cleanroom/drivers/Dispatch.lean").trimAscii.toString ++ "\n```")
 
 inductive Construction where
-  | positionalRecord | enumeration | closedRecord
+  | positionalRecord | initializedRecord | enumeration | closedRecord
   | namedStruct | variants
 deriving DecidableEq
 
 structure DataType where
   target : Target
   caseSizes : Option (List Nat)
+  soleFieldReferencesOwner : Bool := false
 
 @[rule "A C# choice needs a closed record if any case has fields. Rust uses an enum for every choice."]
 def construction (input : DataType) (shape : Construction) : Prop :=
   shape = match input.target, input.caseSizes with
-    | .csharp, none => .positionalRecord
+    | .csharp, none => if input.soleFieldReferencesOwner then .initializedRecord else .positionalRecord
     | .csharp, some sizes => if sizes.all (· == 0) then .enumeration else .closedRecord
     | .rust, none => .namedStruct
     | .rust, some _ => .variants
@@ -147,7 +203,8 @@ def distinctMembers (generated : List String) (accepted : Bool) : Prop :=
 
 run_meta do
   addDocStringCore ``construction ("Take the type name from the types table. A record has a record entry, not a list of case sizes. For a choice count the fields of each case in order. Preserve field and case order. At declare_actions Lean derives Repr, DecidableEq and Inhabited for Action. At least one action must supply a constructor Lean can inhabit. Freight derives Inhabited for its input types.\n\n" ++
-    "C# 15: emit an internal sealed positional record. For a choice use an internal enum if every case is fieldless. Otherwise emit an internal closed record with an internal sealed nested record for each case, even fieldless ones. Use PascalCase for properties and cases. If a nested record would have its enclosing type's name, append Case. Construct a fieldless nested record with new and empty parentheses.\n\n" ++
+    "C# 15: emit an internal sealed positional record. Exception: if its only field is the record itself, directly or through an option, the constructor would conflict with the copy constructor. Give that field a public required init property instead. Construct it with an initializer, for example new Link { Next = null }. Keep the original JSON field name next.\n\n" ++
+    "For a choice use an internal enum if every case is fieldless. Otherwise emit an internal closed record with an internal sealed nested record for each case, even fieldless ones. Use PascalCase for properties and cases. If a nested record would have its enclosing type's name, append Case. Construct a fieldless nested record with new and empty parentheses.\n\n" ++
     "Freight: Ticket.ticket becomes Ticket.TicketCase. The wire tag remains ticket. Priority.next_day becomes Priority.NextDay.\n\n```lean\n" ++
     (include_str "../cleanroom/drivers/Freight.lean").trimAscii.toString ++
     "\n```\n\nC# construction and exhaustive matching:\n\n```csharp\n" ++

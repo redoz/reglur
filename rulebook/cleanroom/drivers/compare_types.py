@@ -10,7 +10,7 @@ from tempfile import TemporaryDirectory
 
 from compare import csharp, here, lean, root, rust
 from declarations import declarations
-from methods import spelling
+from methods import native, spelling
 
 
 def published():
@@ -25,12 +25,12 @@ def published():
         yield name, blocks["lean"]
 
 
-def contract(name, source):
+def contract(name, source, *, path=root / ".lake/build/lib/lean"):
     source += f"""
 #eval IO.println (Lean.toJson ({name}.rulebook.vocabulary.get!, {name}.samples)).compress
 """
     result = subprocess.run(
-        [lean, "--stdin"], cwd=here, env=dict(os.environ, LEAN_PATH=str(root / ".lake/build/lib/lean")),
+        [lean, "--stdin"], cwd=here, env=dict(os.environ, LEAN_PATH=str(path)),
         input=source, encoding="utf-8", capture_output=True, timeout=60,
     )
     if result.returncode:
@@ -63,6 +63,7 @@ def independent(directory, name, file):
 def drivers(directory, name, file, *, echo=False):
     (directory / "sample.rulebook.json").write_text(json.dumps(file), encoding="utf-8")
     [action] = file["actions"]
+    [parameter] = action["inputs"]
     ty = file["returned"]["ref"]
     if not echo:
         shutil.copy(here / f"{name}.cs", directory)
@@ -71,7 +72,7 @@ def drivers(directory, name, file, *, echo=False):
 return Driver.Serve(_ => new Session());
 sealed class Session : Driver
 {{
-    protected override {ty} {spelling(action["name"], "csharp")}({ty} item)
+    protected override {ty} {spelling(action["name"], "csharp")}({native(parameter["type"], "csharp")} item)
     {{
         var result = {result};
         Announce(result);
@@ -86,7 +87,7 @@ sealed class Session : Driver
     (directory / "src/main.rs").write_text(consumer + f"""
 struct Session(Vec<{ty}>);
 impl sample::Driver for Session {{
-    fn {spelling(action["name"], "rust")}(&mut self, item: {ty}) -> {ty} {{
+    fn {spelling(action["name"], "rust")}(&mut self, item: {native(parameter["type"], "rust")}) -> {ty} {{
         let result = {"item" if echo else "copy(item)"};
         self.0.push(result.clone());
         result
@@ -100,7 +101,7 @@ fn main() -> std::process::ExitCode {{ sample::serve(|_| Session(vec![])) }}
             [directory / "target/debug" / ("sample.exe" if os.name == "nt" else "sample")]]
 
 
-def exercise(directory, command, file, samples, invalid):
+def exercise(directory, command, file, samples, invalid, *, inputs=None):
     hello = {"hello": {"fingerprint": file["fingerprint"], "protocol": 2}}
     start = {"start": {"scenario": "Copy", "run": "copy-1", "within": 5000}}
     action = file["actions"][0]["name"]
@@ -113,7 +114,7 @@ def exercise(directory, command, file, samples, invalid):
         p = subprocess.run(command, cwd=directory, input=wire, encoding="utf-8", capture_output=True, timeout=20)
         return p, [json.loads(line) for line in p.stdout.splitlines()]
 
-    p, actual = run(samples)
+    p, actual = run(samples if inputs is None else inputs)
     expected = [hello, "started"] + [{"performed": {"returned": item, "announced": [item], "sightings": []}}
                                      for item in samples]
     if p.returncode or expected != actual:

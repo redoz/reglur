@@ -12,17 +12,19 @@ def spelling(name, target):
     return "".join(word[:1].upper() + word[1:] for word in words)
 
 
-def native(t, target):
+def native(t, target, *, box=()):
     cs = target == "csharp"
     if isinstance(t, str):
         return {"nat": "int" if cs else "u32", "int": "int" if cs else "i32",
                 "bool": "bool", "string": "string" if cs else "String"}[t]
     [(kind, value)] = t.items()
     if kind == "ref":
-        return value
+        return f"Box<{value}>" if value in box else value
     if kind == "handle":
         return native("string", target)
-    inner = native(value, target)
+    if kind == "option" and isinstance(value, dict) and "option" in value:
+        raise ValueError("adjacent options cannot distinguish absent values")
+    inner = native(value, target, box=box if kind == "option" else ())
     if kind == "list":
         return f"IReadOnlyList<{inner}>" if cs else f"Vec<{inner}>"
     if kind == "option":

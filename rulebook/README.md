@@ -54,7 +54,7 @@ forms it exercises.
 | Surface | Published evidence | Remaining gaps |
 |---|---|---|
 | Driver methods | [Generating a driver](reglur.html#chapter-ReglurSpec.Protocol.Vocabulary): types, signatures, spelling, collisions and wire keys for Parcel and Archive | Unicode case conversion, keyword lists, invalid target identifiers and collisions with runtime helpers |
-| Generated data types | Same chapter: Freight and Studio constructors, choice matching, field names, `Copy` and invalid declarations; Atlas and Dispatch codecs, numeric limits and rejection | Recursive layout, nested options and complete reserved-word handling |
+| Generated data types | Same chapter: Freight and Studio constructors, choice matching, field names and `Copy`; Atlas and Dispatch codecs and numeric limits; Orchard, Nursery, Survey and Amendment recursion and option boundaries | Complete reserved-word handling, non-terminating type definitions and recursive generic instantiations |
 | C# integration | [Protocol](reglur.html#chapter-ReglurSpec.Protocol): Depot driver, factory, session lifetime, cancellation, notices, concurrent dispatch and failure | Namespace selection, probes and generator diagnostics |
 | Rust integration | [Protocol](reglur.html#chapter-ReglurSpec.Protocol): Depot macro, factory, ownership, step limits and conversation failures | Full module exports, custom transports, panic reporting and macro diagnostics |
 | Domain attributes and `domain_valid%`, `domain_step%`, `domain_laws%` | [Validation](reglur.html#chapter-ReglurSpec.Validation): cardinalities, snapshots, histories, derived checks | Full declaration grammar and error locations for each rejected annotation |
@@ -65,6 +65,22 @@ forms it exercises.
 | `rule`, `invariant`, `transition`, `rules_for%`, `laws_for%` | [Behaviour](reglur.html#chapter-ReglurSpec.Behaviour) and [Decisions](reglur.html#chapter-ReglurSpec.Decisions): selection, composition and resolution | Full binder restrictions, inference failures and undecidable bodies |
 | `illustrates`, `evidence` | [Evidence](reglur.html#chapter-ReglurSpec.Evidence): declaration identity and proof discovery | Unsupported theorem shapes and precise errors for invalid links |
 | Pickers, handles and own names | [Exploration](reglur.html#chapter-ReglurSpec.Exploration) and [Identity](reglur.html#chapter-ReglurSpec.Execution.Identity): sampling, binding and translation | Empty generator inputs, generated driver lookup APIs and malformed identity values |
+
+### Where does nesting change the native type?
+
+Run `python -B cleanroom/drivers/compare_recursive.py` after `./run.ps1 -Independent`.
+Both Lean compilers read Orchard, Nursery, Survey and the
+invalid Amendment from the reading edition. The comparison builds both
+native generators' types and codecs, exercises the reference drivers and
+checks two additional vocabulary variants: a mutual record/choice cycle
+and a record whose only field refers back to itself.
+
+The initial reader predicted boxing for inline Rust cycles and rejection of
+adjacent options. The reference generators instead emitted infinitely sized
+Rust types or invalid C# nullable syntax, and Rust accepted ambiguous options.
+Lean also derived constructor tags for lists and options around a recursive
+item. The C# single-field initializer was added after the native compiler
+reported a copy-constructor conflict.
 
 ### Can independent hosts run the same driver?
 

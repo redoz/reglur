@@ -694,7 +694,10 @@ partial def describe (type : Expr) : StateT Schema MetaM Json := do
     let .lit (.strVal kind) := type.appArg! | throwError "expected a literal handle kind"
     return Json.mkObj [("handle",kind)]
   if [``Array,``List,``Option].contains name then
-    return Json.mkObj [(if name == ``Option then "option" else "list", ← describe type.appArg!)]
+    let child ← describe (← whnfR type.appArg!)
+    if name == ``Option && (child.getObjVal? "option").isOk then
+      throwError "adjacent options are ambiguous on the wire"
+    return Json.mkObj [(if name == ``Option then "option" else "list", child)]
   let label := name.getString!
   let ref := Json.mkObj [("ref",label)]
   if ((← get).types.getObjVal? label).isOk then return ref

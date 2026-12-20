@@ -5,7 +5,7 @@ from pathlib import Path
 import shutil
 import subprocess
 
-from declarations import declarations, rust_identifier
+from declarations import declarations, needs_initializer, rust_identifier
 from methods import native, spelling
 
 here = Path(__file__).resolve().parent
@@ -56,7 +56,12 @@ def csharp(file, outputs=None):
         yield f"private static {name} Read{name}(JsonElement node) {{"
         if "record" in definition:
             fields = definition["record"]
-            yield f'Object(node); return new {name}({args(fields, "node")}); }}'
+            values = args(fields, "node")
+            if needs_initializer(name, fields):
+                prop = spelling(fields[0]["name"], "csharp")
+                yield f'Object(node); return new {name} {{ {prop} = {values} }}; }}'
+            else:
+                yield f'Object(node); return new {name}({values}); }}'
             yield f'private static JsonNode Write{name}({name} value) => {record(fields, "value")};'
             continue
         plain = all(not case["fields"] for case in definition["choice"])

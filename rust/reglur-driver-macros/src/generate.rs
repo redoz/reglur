@@ -46,8 +46,8 @@ pub fn code(vocabulary: &Vocabulary) -> Result<String, String> {
         };
         code += &format!("#[doc = {doc:?}]\n#[derive(Debug, Clone, {copy}PartialEq, Eq)]\n");
         code += &match definition {
-            Definition::Record(fields) => record(name, fields)?,
-            Definition::Choice(cases) => choice(name, cases)?,
+            Definition::Record(fields) => record(vocabulary, name, fields)?,
+            Definition::Choice(cases) => choice(vocabulary, name, cases)?,
         };
     }
     code += &driver_trait(vocabulary)?;
@@ -55,7 +55,7 @@ pub fn code(vocabulary: &Vocabulary) -> Result<String, String> {
     Ok(code)
 }
 
-fn record(name: &str, fields: &[Field]) -> Result<String, String> {
+fn record(vocabulary: &Vocabulary, name: &str, fields: &[Field]) -> Result<String, String> {
     let rust_name = names::type_name(name)?;
     let rust_fields = field_names(&format!("the field of {name}"), fields)?;
 
@@ -64,7 +64,8 @@ fn record(name: &str, fields: &[Field]) -> Result<String, String> {
     let mut read = String::new();
     for (field, rust_field) in fields.iter().zip(&rust_fields) {
         let wire_name = &field.name;
-        declared += &format!("    pub {rust_field}: {},\n", rust_type(&field.ty)?);
+        let ty = field_type(vocabulary, name, &field.ty)?;
+        declared += &format!("    pub {rust_field}: {ty},\n");
         written +=
             &format!("            ({wire_name:?}, {WIRE}::ToJson::to_json(&self.{rust_field})),\n");
         read +=
@@ -91,7 +92,7 @@ impl {WIRE}::FromJson for {rust_name} {{
     ))
 }
 
-fn choice(name: &str, cases: &[Case]) -> Result<String, String> {
+fn choice(vocabulary: &Vocabulary, name: &str, cases: &[Case]) -> Result<String, String> {
     let rust_name = names::type_name(name)?;
     let variants = cases
         .iter()
@@ -124,7 +125,8 @@ fn choice(name: &str, cases: &[Case]) -> Result<String, String> {
         let mut read_fields = String::new();
         for (index, (field, rust_field)) in case.fields.iter().zip(&rust_fields).enumerate() {
             let field_name = &field.name;
-            declared_fields += &format!("{rust_field}: {}, ", rust_type(&field.ty)?);
+            let ty = field_type(vocabulary, name, &field.ty)?;
+            declared_fields += &format!("{rust_field}: {ty}, ");
             // Bound to numbered names, so that no field can hide a name this
             // code uses.
             bound_fields += &format!("{rust_field}: f{index}, ");
@@ -443,6 +445,41 @@ fn distinct(named: &[(&str, &str, String)]) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+/// Option stores its item inline. A Vec already stores its elements elsewhere.
+fn inline_reference(ty: &Type) -> Option<&str> {
+    match ty {
+        Type::Ref(name) => Some(name),
+        Type::Option(inner) => inline_reference(inner),
+        _ => None,
+    }
+}
+
+/// Box each inline reference whose target contains its owner, directly or indirectly.
+fn field_type(vocabulary: &Vocabulary, owner: &str, ty: &Type) -> Result<String, String> {
+    let Some(target) = inline_reference(ty) else {
+        return rust_type(ty);
+    };
+    let mut pending = vec![target];
+    let mut seen = std::collections::HashSet::new();
+    while let Some(name) = pending.pop() {
+        if name == owner {
+            let boxed = format!("::std::boxed::Box<{}>", names::type_name(target)?);
+            return Ok(if matches!(ty, Type::Option(_)) {
+                format!("{OPTION}<{boxed}>")
+            } else {
+                boxed
+            });
+        }
+        if seen.insert(name) {
+            pending.extend(
+                definition_fields(vocabulary.definition(name))
+                    .filter_map(|field| inline_reference(&field.ty)),
+            );
+        }
+    }
+    rust_type(ty)
 }
 
 fn rust_type(ty: &Type) -> Result<String, String> {

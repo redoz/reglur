@@ -55,6 +55,10 @@ partial def ensureToJson (type : Expr) : StateT (Array Name) CommandElabM Unit :
     type.getAppArgs.filterM fun argument => return (← inferType argument).isSort
   for argument in inside do
     ensureToJson argument
+  -- During recursive derivation the item instance may still be pending.
+  -- Deriving for the container itself would replace arrays and null with constructor tags.
+  let head ← liftTermElabM do pure (← whnfR type).getAppFn
+  if [``List, ``Array, ``Option].any head.isConstOf then return
   if ← liftTermElabM (hasToJson type) then return
   let some (name, parts) ← liftTermElabM (partsOf type) | return
   if (← get).contains name then return
@@ -92,7 +96,10 @@ partial def describe (type : Expr) : DescribeM Json := do
   | (``String, #[]) => return Json.str "string"
   | (``Bool, #[]) => return Json.str "bool"
   | (``List, #[item]) | (``Array, #[item]) => return Json.mkObj [("list", ← describe item)]
-  | (``Option, #[item]) => return Json.mkObj [("option", ← describe item)]
+  | (``Option, #[item]) =>
+    if (← whnfR item).isAppOf ``Option then
+      throwError "adjacent options in `{type}` both encode absence as null; use a named choice"
+    return Json.mkObj [("option", ← describe item)]
   -- To a driver an own name is text: the runner has marked it by then.
   | (``Reglur.OwnName, #[_]) => return Json.str "string"
   | (``Reglur.Handle, #[kind]) =>

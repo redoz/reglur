@@ -79,6 +79,14 @@ A type under `types` is one of:
 An action travels like a case of a choice: `"cancel"`, or
 `{"insert": {"coin": "dime"}}`.
 
+Do not put an option immediately inside another option: `none` and
+`some none` would both be `null`. Use a named choice to distinguish them.
+An optional list of optional values is valid: `null`, `[]` and `[null]`
+are different. For recursive records and choices refer to the same named
+definition again. Only the data is nested in messages. See
+[Generating a driver](../rulebook/reglur.html#chapter-ReglurSpec.Protocol.Vocabulary)
+for the native constructors and Rust boxing rules.
+
 A handle is a name only the SUT can choose, and the text in the file is the
 kind of thing it names. The rules count handles 1, 2, 3. The runner pairs each
 with the SUT's name the first time the SUT shows one, and translates both ways

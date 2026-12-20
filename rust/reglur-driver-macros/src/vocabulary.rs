@@ -160,7 +160,12 @@ impl Reader<'_> {
         };
         match (wrapper, inner) {
             ("list", item) => Ok(Type::List(Box::new(self.read_type(item, at)?))),
-            ("option", inner) => Ok(Type::Option(Box::new(self.read_type(inner, at)?))),
+            ("option", inner) => match self.read_type(inner, at)? {
+                Type::Option(_) => Err(format!(
+                    "{at}: adjacent options both encode absence as null; use a named choice"
+                )),
+                item => Ok(Type::Option(Box::new(item))),
+            },
             ("ref", Json::String(name)) if self.type_names.contains(&name.as_str()) => {
                 Ok(Type::Ref(name.clone()))
             }

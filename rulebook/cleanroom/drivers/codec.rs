@@ -265,6 +265,16 @@ macro_rules! integer {
 integer!(i32);
 integer!(u32);
 
+impl<T: Codec> Codec for Box<T> {
+    fn read(value: &Json) -> Result<Self> {
+        T::read(value).map(Box::new)
+    }
+
+    fn write(&self) -> Json {
+        self.as_ref().write()
+    }
+}
+
 impl<T: Codec> Codec for Option<T> {
     fn read(value: &Json) -> Result<Self> {
         if matches!(value, Json::Null) {
