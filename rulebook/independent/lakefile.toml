@@ -9,8 +9,28 @@ roots = ["Second", "Domain", "Readings", "Effects", "Publication", "Transport", 
 name = "Fixtures"
 srcDir = ".."
 
+# Match the embedded sources of the reference edition.
+[[input_dir]]
+name = "examples"
+path = "../cleanroom"
+filter = { extension = ["lean", "rs", "cs", "inc", "txt"] }
+text = true
+
+[[input_dir]]
+name = "fixtures"
+path = "../Fixtures"
+filter = { extension = ["lean"] }
+text = true
+
+[[input_dir]]
+name = "unicodeData"
+path = "../../unicode"
+filter = { extension = ["txt", "inc"] }
+text = true
+
 [[lean_lib]]
 name = "ReglurSpec"
+needs = ["examples", "fixtures", "unicodeData"]
 srcDir = ".."
 
 [[lean_exe]]

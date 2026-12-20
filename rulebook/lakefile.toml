@@ -5,8 +5,28 @@ defaultTargets = ["spec", "subject", "shop", "shopDriver", "compatibility", "tal
 name = "reglur"
 path = ".."
 
+# Track source text embedded in the book by include_str.
+[[input_dir]]
+name = "examples"
+path = "cleanroom"
+filter = { extension = ["lean", "rs", "cs", "inc", "txt"] }
+text = true
+
+[[input_dir]]
+name = "fixtures"
+path = "Fixtures"
+filter = { extension = ["lean"] }
+text = true
+
+[[input_dir]]
+name = "unicodeData"
+path = "../unicode"
+filter = { extension = ["txt", "inc"] }
+text = true
+
 [[lean_lib]]
 name = "ReglurSpec"
+needs = ["examples", "fixtures", "unicodeData"]
 
 [[lean_lib]]
 name = "Fixtures"

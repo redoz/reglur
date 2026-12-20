@@ -136,6 +136,52 @@ deriving DecidableEq
 def sessionCalls (step : SessionAction) (calls : List SessionCall) : Prop :=
   calls = [.limit step.limitMillis] ++ if step.validAction then [.dispatch] else []
 
+inductive StreamInput where
+  | blank | stop | eof | readFailure | rejected | reply | writeFailure | flushFailure
+
+inductive StreamResult where
+  | next | done | readError | requestError | answerError
+deriving DecidableEq
+
+structure StreamEffect where
+  write : Bool
+  flush : Bool
+  result : StreamResult
+deriving DecidableEq
+
+@[rule "On a Rust stream, skip blank lines. Write and flush each reply before reading again. Stop at the first failure."]
+def streamEffect (input : StreamInput) (effect : StreamEffect) : Prop :=
+  effect = match input with
+    | .blank => ⟨false, false, .next⟩
+    | .stop | .eof => ⟨false, false, .done⟩
+    | .readFailure => ⟨false, false, .readError⟩
+    | .rejected => ⟨false, false, .requestError⟩
+    | .reply => ⟨true, true, .next⟩
+    | .writeFailure => ⟨true, false, .answerError⟩
+    | .flushFailure => ⟨true, true, .answerError⟩
+
+run_meta do
+  addDocStringCore ``streamEffect ("Use the public runtime function reglur_driver::converse<S: Session>(fingerprint: &str, start: impl FnMut(&Run) -> S, requests: impl std::io::BufRead, answers: impl std::io::Write) -> Result<(), String>. Supply a generated session or implement Session directly. The runtime validates the envelope. It passes the action JSON unchanged to the session, which is responsible for interpreting it. Use the same dispatch and session lifetime as on standard streams.\n\n" ++
+    "Read UTF-8 lines as with BufRead::lines, including a final line without LF. Trim each line with str::trim before parsing. Invalid UTF-8 is a read error. A blank line requires no request or reply. Write one JSON value followed by LF. The flags mean attempts: finish writing before flushing. On output failure earlier bytes can remain, even part of the current reply. Do not retry the request. Stop and EOF return Ok(()); leave any lines after stop unread in the supplied reader.\n\n" ++
+    "Meter uses borrowed in-memory streams and a hand-written session. The last line is outside the conversation.\n\n```rust\n" ++
+    (include_str "../cleanroom/drivers/Meter.rs").trimAscii.toString ++ "\n```")
+
+inductive DriverFailure where
+  | read (reason : String)
+  | reject (request reason : String)
+  | panic (request : String) (message : Option String)
+  | answer (request reason : String)
+
+/-- Return Err with the failure stage and cause. Include the trimmed request for handling and output errors. Preserve the callback error or I/O message. Catch unwinding panics from the start factory and Session::perform. Identify a panic, preserving a string slice or owned String; report a missing message for other payloads. Normal Rust panic hooks still run. This does not catch aborts or require catching panics in transport code or destructors. The runtime serve(fingerprint, start) uses standard streams, prints the error to standard error and returns ExitCode::FAILURE, or SUCCESS for Ok. -/
+@[rule "Identify the failed request when available and distinguish a driver panic from a returned error."]
+def streamFailure (failure : DriverFailure)
+    (report : StreamResult × Option String × Bool × Option String) : Prop :=
+  report = match failure with
+    | .read reason => (.readError, none, false, some reason)
+    | .reject request reason => (.requestError, some request, false, some reason)
+    | .panic request message => (.requestError, some request, true, message)
+    | .answer request reason => (.answerError, some request, false, some reason)
+
 run_meta do
   addDocStringCore ``dispatch ("The runner's sending rules and the driver's receiving rules differ. Accept exactly one command per request: the string stop or one object key (hello, start, perform or together) with an object value. Reject extra outer keys even when only one is a command. Ignore unknown fields inside a valid body. Reject an unknown command or malformed request before dispatch. Explain on standard error, send no reply for that request and exit 1. Keep earlier replies. Stop or end of input closes the session and exits 0 without a reply.\n\n" ++
     "Answer every hello object with protocol 2 and the driver's own fingerprint, even for an empty object or a different version or fingerprint. The runner decides compatibility. A host accepts start without a prior hello. Require text scenario and run. Release the previous session before calling the factory again, even for the same run. Close the last session on every exit. The runner times start; the factory receives no budget and the host ignores start.within.\n\n" ++

@@ -59,16 +59,28 @@ impl Performed {
     }
 }
 
-fn converse<S: Session>(
+fn callback<T>(call: impl FnOnce() -> T) -> std::result::Result<T, String> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(call)).map_err(|payload| {
+        let detail = payload
+            .downcast_ref::<String>()
+            .map(String::as_str)
+            .or_else(|| payload.downcast_ref::<&str>().copied())
+            .unwrap_or("no message");
+        format!("driver panic: {detail}")
+    })
+}
+
+pub fn converse<S: Session>(
     fingerprint: &str,
     mut start: impl FnMut(&Run) -> S,
+    requests: impl std::io::BufRead,
+    mut answers: impl std::io::Write,
 ) -> std::result::Result<(), String> {
-    use std::io::Write;
     let mut session = None;
-    for line in std::io::stdin().lines() {
-        let message = parse(&line.map_err(|_| "bad input")?)?;
-        let reply = match message.choice()? {
-            ("stop", None) => break,
+    let mut dispatch = |line: &str| -> std::result::Result<Option<Json>, String> {
+        let message = parse(line)?;
+        Ok(Some(match message.choice()? {
+            ("stop", None) => return Ok(None),
             ("hello", Some(Json::Object(_))) => object([(
                 "hello",
                 object([
@@ -83,7 +95,7 @@ fn converse<S: Session>(
                         scenario: body.field("scenario")?,
                     };
                     drop(session.take());
-                    session = Some(start(&run));
+                    session = Some(callback(|| start(&run))?);
                     Json::String("started".into())
                 }
                 "perform" => {
@@ -101,16 +113,29 @@ fn converse<S: Session>(
                     };
                     object([(
                         "performed",
-                        world.perform(call, *thorough, limit)?.message(),
+                        callback(|| world.perform(call, *thorough, limit))??.message(),
                     )])
                 }
                 "together" => return Err("concurrent groups unsupported".into()),
                 _ => return Err("unknown request".into()),
             },
             _ => return Err("unexpected request".into()),
+        }))
+    };
+    for line in requests.lines() {
+        let line = line.map_err(|e| format!("request read failed: {e}"))?;
+        let request = line.trim();
+        if request.is_empty() {
+            continue;
+        }
+        let Some(reply) =
+            dispatch(request).map_err(|e| format!("rejected request {request}: {e}"))?
+        else {
+            break;
         };
-        println!("{}", reply.render());
-        std::io::stdout().flush().map_err(|_| "cannot reply")?;
+        writeln!(answers, "{}", reply.render())
+            .and_then(|_| answers.flush())
+            .map_err(|e| format!("answer failed for request {request}: {e}"))?;
     }
     Ok(())
 }
@@ -119,11 +144,12 @@ pub fn serve<S: Session>(
     fingerprint: &str,
     start: impl FnMut(&Run) -> S,
 ) -> std::process::ExitCode {
-    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        converse(fingerprint, start)
-    }))
-    .unwrap_or_else(|_| Err("driver callback failed".into()))
-    {
+    match converse(
+        fingerprint,
+        start,
+        std::io::stdin().lock(),
+        std::io::stdout(),
+    ) {
         Ok(()) => std::process::ExitCode::SUCCESS,
         Err(problem) => {
             eprintln!("{problem}");

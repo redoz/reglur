@@ -56,7 +56,7 @@ forms it exercises.
 | Driver methods | [Generating a driver](reglur.html#chapter-ReglurSpec.Protocol.Vocabulary): signatures and wire keys for Parcel and Archive; keyword escapes and host collisions for Indexing and Schema; Unicode spelling, validity and collisions for Harbour | Target-specific limits on identifier length |
 | Generated data types | Same chapter: Freight and Studio constructors, choice matching, field names and `Copy`; Atlas and Dispatch codecs and numeric limits; Orchard, Nursery, Survey and Amendment recursion and option boundaries; Routes, Endless and Tower concrete generics and finite values; Readings and Transform type constructors; Parcels encoder selection and fidelity; Journeys and Loop mutual Lean declarations; Folders and Redirects recursion through user-defined containers | No further gap identified in these examples |
 | C# integration | [Protocol](reglur.html#chapter-ReglurSpec.Protocol): Depot driver, factory, session lifetime, cancellation, notices, concurrent dispatch and failure; Weir namespace, file selection and internal types | Probes and remaining generator diagnostics |
-| Rust integration | [Protocol](reglur.html#chapter-ReglurSpec.Protocol): Depot factory, ownership, step limits and conversation failures; Weir macro exports, direct session calls, visibility and rebuilds | Custom transports, panic reporting and macro diagnostics |
+| Rust integration | [Protocol](reglur.html#chapter-ReglurSpec.Protocol): Depot factory, ownership, step limits and conversation failures; Weir macro exports, direct session calls, visibility and rebuilds; Meter custom streams and panic reporting | Macro diagnostics |
 | Domain attributes and `domain_valid%`, `domain_step%`, `domain_laws%` | [Validation](reglur.html#chapter-ReglurSpec.Validation): Aviary annotations, Greenhouse selections and first diagnostics, cardinalities, snapshots, histories, derived checks | No further gap identified in these examples |
 | `chapter`, `declare_actions`, `declare_rulebook` | [Composition](reglur.html#chapter-ReglurSpec.Composition) and [Writing a rulebook](reglur.html#chapter-ReglurSpec.Authoring): Quay assembly, ownership, diamond imports, sibling chapter conflicts, Canal field names and term priorities | No further gap identified in these examples |
 | `action`, `fixture`, `handler`, `observer` | [Tally](reglur.html#chapter-ReglurSpec.Authoring.Worked) and [Writing a rulebook](reglur.html#chapter-ReglurSpec.Authoring): Bakery binders, defaults, handler selection, title validation, observer naming and Canal diagnostic precedence | No further gap identified in these examples |
@@ -276,6 +276,19 @@ The independent C# generator takes the effective project settings directly.
 The [independent Cargo macro](cleanroom/drivers/rulebook.rs) invokes the
 Python vocabulary reader at build time. Its runtime and the reference
 runtime compile in separate projects.
+
+### Can a Rust caller supply its own streams?
+
+Run `python -B cleanroom/drivers/compare_streams.py` after `./run.ps1 -Independent`.
+The [first reading](cleanroom/drivers/stream_reading.py) guessed a stream
+form of `serve`. Neither runtime accepted it. The reference exposed
+`reglur_driver::converse`; the independent runtime only used standard I/O.
+Meter now shows the public interface and a hand-written `Session`.
+The comparison compiles the published caller against each runtime. Short
+reads and writes expose when a reply is flushed, whether a later request
+is consumed, and what remains after a failure. It checks factory and
+session panics with borrowed, owned and non-text payloads, and evaluates
+the stream and diagnostic rules with both Lean compilers.
 
 ### Can independent hosts run the same driver?
 
