@@ -54,7 +54,7 @@ forms it exercises.
 | Surface | Published evidence | Remaining gaps |
 |---|---|---|
 | Driver methods | [Generating a driver](reglur.html#chapter-ReglurSpec.Protocol.Vocabulary): signatures and wire keys for Parcel and Archive; keyword escapes and host collisions for Indexing and Schema; Unicode spelling, validity and collisions for Harbour | Target-specific limits on identifier length |
-| Generated data types | Same chapter: Freight and Studio constructors, choice matching, field names and `Copy`; Atlas and Dispatch codecs and numeric limits; Orchard, Nursery, Survey and Amendment recursion and option boundaries; Routes, Endless and Tower concrete generics and finite values; Readings and Transform type constructors; Parcels encoder selection and fidelity; Journeys and Loop mutual Lean declarations | Combinations of nested recursion and user-defined containers |
+| Generated data types | Same chapter: Freight and Studio constructors, choice matching, field names and `Copy`; Atlas and Dispatch codecs and numeric limits; Orchard, Nursery, Survey and Amendment recursion and option boundaries; Routes, Endless and Tower concrete generics and finite values; Readings and Transform type constructors; Parcels encoder selection and fidelity; Journeys and Loop mutual Lean declarations; Folders and Redirects recursion through user-defined containers | No further gap identified in these examples |
 | C# integration | [Protocol](reglur.html#chapter-ReglurSpec.Protocol): Depot driver, factory, session lifetime, cancellation, notices, concurrent dispatch and failure | Namespace selection, probes and generator diagnostics |
 | Rust integration | [Protocol](reglur.html#chapter-ReglurSpec.Protocol): Depot macro, factory, ownership, step limits and conversation failures | Full module exports, custom transports, panic reporting and macro diagnostics |
 | Domain attributes and `domain_valid%`, `domain_step%`, `domain_laws%` | [Validation](reglur.html#chapter-ReglurSpec.Validation): cardinalities, snapshots, histories, derived checks | Full declaration grammar and error locations for each rejected annotation |
@@ -65,6 +65,21 @@ forms it exercises.
 | `rule`, `invariant`, `transition`, `rules_for%`, `laws_for%` | [Behaviour](reglur.html#chapter-ReglurSpec.Behaviour) and [Decisions](reglur.html#chapter-ReglurSpec.Decisions): selection, composition and resolution | Full binder restrictions, inference failures and undecidable bodies |
 | `illustrates`, `evidence` | [Evidence](reglur.html#chapter-ReglurSpec.Evidence): declaration identity and proof discovery | Unsupported theorem shapes and precise errors for invalid links |
 | Pickers, handles and own names | [Exploration](reglur.html#chapter-ReglurSpec.Exploration) and [Identity](reglur.html#chapter-ReglurSpec.Execution.Identity): sampling, binding and translation | Empty generator inputs, generated driver lookup APIs and malformed identity values |
+
+### What if recursion crosses a user-defined container?
+
+Run `python -B cleanroom/drivers/compare_nested.py` after `./run.ps1 -Independent`.
+The [first reading](cleanroom/drivers/folders.py) predicted three named
+types, two boxed links and a finite folder tree. Both compilers rejected
+the endless redirects. For the valid tree, the reference compiler could
+not resolve the list and option encoders, and the independent compiler
+timed out. The recursive group crosses declaration boundaries.
+
+The comparison extracts Folders and Redirects from the book. It checks
+record and choice wrappers, two layers of the same wrapper, unused type
+arguments, conditional encoders and rejection after substitution. Both
+generated drivers construct the published values. A second vocabulary
+uses the same tree as input to check nested decoding and rejection.
 
 ### Which members of a mutual declaration enter the vocabulary?
 

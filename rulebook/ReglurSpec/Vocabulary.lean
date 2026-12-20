@@ -183,6 +183,17 @@ def mutualTypes (graph : TypeReferences) (definitions : List String) : Prop :=
   let names := reachableTypes graph
   definitions.Nodup ∧ definitions.length = names.length ∧ definitions.all names.contains
 
+structure TypePair where
+  fields : List (String × String)
+  first : String
+  second : String
+
+@[rule "Two concrete types belong to the same recursive group when each can reach the other through fields, including list items."]
+def recursiveGroup (pair : TypePair) (together : Bool) : Prop :=
+  let reaches := fun start finish =>
+    (reachableTypes ⟨[start], pair.fields⟩).contains finish
+  together = (reaches pair.first pair.second && reaches pair.second pair.first)
+
 @[rule "A present optional value must be distinguishable from absence. Reject directly nested options."]
 def optionalItem (item : Json) (accepted : Bool) : Prop :=
   accepted = distinctFromNull item
@@ -191,6 +202,13 @@ def optionalItem (item : Json) (accepted : Bool) : Prop :=
 #guard shape .null (Json.mkObj [("option", Json.mkObj [("list", Json.mkObj [("option", .str "nat")])])])
 
 run_meta do
+  addDocStringCore ``recursiveGroup ("Follow the completed fields, not just the declarations in one mutual block. A user-defined container is an ordinary named record or choice. Keep its fields and tags in JSON. Do not follow a type argument that is never used in a field. Supply missing encoders for a recursive group together. Keep an existing encoder, including a generic one that becomes available with the item encoder. A list breaks an inline storage cycle, but its items still need encoders.\n\n" ++
+    "Folders has three named types in one group: Entry, ContentsOfEntry and ShortcutOfEntry. Both an empty folder and a link without a target are finite values. Write them as {\"folder\":{\"items\":{\"children\":[]}}} and {\"link\":{\"destination\":{\"target\":null}}}. A bare list or an omitted target is invalid. Rust boxes the destination and the present target. The children vector already provides indirection, so neither items nor its children need a box.\n\n```lean\n" ++
+    (include_str "../cleanroom/drivers/Folders.lean").trimAscii.toString ++
+    "\n```\n\nC#:\n\n```csharp\n" ++ (include_str "../cleanroom/drivers/Folders.cs").trimAscii.toString ++
+    "\n```\n\nRust:\n\n```rust\n" ++ (include_str "../cleanroom/drivers/Folders.rs").trimAscii.toString ++
+    "\n```\n\nRedirects cannot finish: every Page requires a DestinationOfPage, which requires a Page. Reject it at assembly and when reading its vocabulary. A wrapper alone provides neither an empty value nor storage indirection. A choice with a fieldless case can provide a finite value. Check for adjacent options after substitution, including inside the wrapper.\n\n```lean\n" ++
+    (include_str "../cleanroom/drivers/Redirects.lean").trimAscii.toString ++ "\n```")
   addDocStringCore ``mutualTypes ("Start from action and fixture inputs, responses, notices and observer views. Follow fields of every case or record, including through lists, arrays and options. Count only named definitions, not the containers. A mutual block does not make all its members reachable. Ignore unreachable siblings, even ones with unsupported fields. Validate every reachable field, including ones behind an existing encoder.\n\n" ++
     "Keep each specialization separate. Close a cycle with a reference to the same concrete type. Supply the missing encoders together so each can use the others. Use completed fields even for a parameter such as F : Type → Type. Preserve a supplied encoder for a member when encoding it inside another member. Do not generate a replacement or require an encoder for an unrelated sibling.\n\n" ++
     "Journeys needs RouteOfString and LegOfString. A finish ends the route. A pause refers back to a route. A travel contains a leg whose via contains another route. Write the actual nested values, with no block name, reference marker or box in JSON. Rust boxes all three inline links. Replacing next with a list breaks the cycle through Leg: neither link on that path needs a box. The pause still does.\n\n```lean\n" ++

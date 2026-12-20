@@ -909,33 +909,41 @@ private def emitEncoders (state : Schema) (types : Array (String × Expr)) : Com
   for (_,_,target,fn) in writers do
     elabCommand (← `(instance : Lean.ToJson $target := ⟨$fn⟩))
 
--- Validate the entire schema, but stop deriving at a supplied encoder.
-private partial def provideEncoder (state : Schema) (t : Expr) : CommandElabM Unit := do
-  if ← canEncode t then return
+-- Build encoder dependencies from the completed schema. Unlike storage
+-- dependencies, these still cross a list edge.
+private partial def collectEncoders (state : Schema) (t : Expr) :
+    StateT (Std.HashMap String (List String)) CommandElabM (Option String) := do
+  if ← canEncode t then return none
   let t ← liftTermElabM (whnfR t)
-  let family := (← getConstInfoInduct t.getAppFn.constName!).all
-  let mut pending := [t]
-  let mut members : Array (String × Expr) := #[]
-  while let current :: rest := pending do
-    pending := rest
-    if ← canEncode current then continue
-    let current ← liftTermElabM (whnfR current)
-    if [``Array, ``List, ``Option].any current.getAppFn.isConstOf then
-      pending := current.appArg! :: pending
-    else if family.contains current.getAppFn.constName! then
-      let label ← liftTermElabM (typeLabel current)
-      if members.any (fun pair => pair.1 == label) then continue
-      let some parts := state.dependencies.lookup label | throwError "no JSON encoder for {current}"
-      members := members.push (label,current)
-      pending := parts.toList ++ pending
-    else
-      provideEncoder state current
-  let missing ← members.filterM fun (_,ty) => return !(← canEncode ty)
-  if missing.isEmpty then return
-  if family.length == 1 && !t.isApp then
-    emit s!"deriving instance Lean.ToJson for {t.getAppFn.constName!}"
-  else
-    emitEncoders state missing
+  if [``Array, ``List, ``Option].any t.getAppFn.isConstOf then
+    return ← collectEncoders state t.appArg!
+  let label ← liftTermElabM (typeLabel t)
+  unless (← get).contains label do
+    let some parts := state.dependencies.lookup label | throwError "no JSON encoder for {t}"
+    modify (·.insert label [])
+    let children ← parts.toList.filterMapM (collectEncoders state)
+    modify (·.insert label children)
+  return some label
+
+private def provideEncoder (state : Schema) (t : Expr) : CommandElabM Unit := do
+  let (some root, edges) ← (collectEncoders state t).run {} | return
+  for group in SCC.scc [root] (edges.getD · []) do
+    let mut missing := group.map fun key => (key,(state.instances.lookup key).get!)
+    for label in group do
+      let others := missing.filter (·.1 != label)
+      let supplied ← liftTermElabM do
+        let assumptions := others.toArray.map fun (_,ty) =>
+          (`writer, BinderInfo.instImplicit, fun _ => mkAppM ``ToJson #[ty])
+        withLocalDecls assumptions fun _ => do
+          let goal ← mkAppM ``ToJson #[(state.instances.lookup label).get!]
+          return (← synthInstance? goal).isSome
+      if supplied then missing := others
+    if missing.isEmpty then continue
+    if let [(_, .const name _)] := missing then
+      if (← getConstInfoInduct name).all.length == 1 then
+        emit s!"deriving instance Lean.ToJson for {name}"
+        continue
+    emitEncoders state missing.toArray
 
 syntax "declare_rulebook " str (" where "
     (withPosition(&"laws" " := " term))?

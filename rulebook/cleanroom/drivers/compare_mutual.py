@@ -83,16 +83,13 @@ def check_loop(source):
     return optional, listed, mixed
 
 
-def generators(optional):
+def check_endless(optional, endless):
     with TemporaryDirectory() as temp:
         directory = Path(temp)
         path = directory / "sample.rulebook.json"
         path.write_text(json.dumps(optional))
         csharp(directory)
         rust(directory)
-        endless = deepcopy(optional)
-        field = endless["types"]["Leg"]["choice"][0]["fields"][1]
-        field["type"] = field["type"]["option"]
         path.write_text(json.dumps(endless))
         for target, command in [("csharp", ["dotnet", "build", "--no-restore", "-v:q"]),
                                 ("rust", ["cargo", "check", "--offline", "--lib"])]:
@@ -102,11 +99,11 @@ def generators(optional):
                 if "no finite value" not in str(error):
                     raise
             else:
-                raise ValueError(f"{target} reader accepted Loop")
+                raise ValueError(f"{target} reader accepted {endless['rulebook']}")
             p = subprocess.run(command, cwd=directory, capture_output=True, encoding="utf8", timeout=90)
             if not p.returncode or "no finite value" not in p.stdout + p.stderr:
                 raise ValueError(p.stdout + p.stderr)
-    print("Both native generators and readers accepted optional termination and rejected Loop")
+    print(f"Both native generators and readers accepted optional termination and rejected {endless['rulebook']}")
 
 
 def check_rule():
@@ -132,4 +129,7 @@ if __name__ == "__main__":
     compare_layout([file, optional, listed, mixed])
     compare("Journeys", file, samples + [itinerary(*map(str, range(20)))],
             [{"travel": {"leg": "finish"}}, {"pause": {"rest": {"travel": {}}}}, itinerary(2)])
-    generators(optional)
+    endless = deepcopy(optional)
+    field = endless["types"]["Leg"]["choice"][0]["fields"][1]
+    field["type"] = field["type"]["option"]
+    check_endless(optional, endless)

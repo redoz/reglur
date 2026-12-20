@@ -120,6 +120,11 @@ interface. A route can contain a leg that refers back to a route. Each type
 has its own entry; the JSON contains the nested values down to the last leg.
 See Journeys and Loop in [Generating a driver](../rulebook/reglur.html#chapter-ReglurSpec.Protocol.Vocabulary).
 
+The same rule applies across separate declarations. In Folders, `Contents Entry`
+is a record named `ContentsOfEntry`. An empty folder contains `{"children":[]}`,
+not a bare array. The list breaks the Rust storage cycle, but its items still
+need the `Entry` encoder.
+
 A handle is a name only the SUT can choose, and the text in the file is the
 kind of thing it names. The rules count handles 1, 2, 3. The runner pairs each
 with the SUT's name the first time the SUT shows one, and translates both ways

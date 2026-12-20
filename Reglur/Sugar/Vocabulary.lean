@@ -73,41 +73,50 @@ private def concreteEncoders (types : Array Expr) : CommandElabM Unit := do
   for (target, fnId, _, _, _) in members do
     elabCommand (← `(instance : Lean.ToJson $target := ⟨$fnId⟩))
 
-/-- Make sure values of this type can be written as JSON, deriving `ToJson`
-for it and for what it is made of where that is missing. -/
-partial def ensureToJson (type : Expr) (pending : List Name := []) :
-    StateT (Array Expr) CommandElabM Unit := do
-  let type ← liftTermElabM (whnfR type)
-  if ← liftTermElabM (hasToJson type) then return
-  -- A list of things, or an optional thing: see to the things first.
-  -- During recursive derivation the item instance may still be pending.
-  -- Deriving for the container itself would replace arrays and null with constructor tags.
+-- Keep the standard container instances, but follow their items even when
+-- that takes us back to a type declared outside the current mutual block.
+private partial def encoderDependency (type : Expr) : MetaM (Option Expr) := do
+  let type ← whnfR type
+  if ← hasToJson type then return none
   if [``List, ``Array, ``Option].any type.getAppFn.isConstOf then
-    ensureToJson type.appArg! pending
-    return
-  let some (name, parts) ← liftTermElabM (partsOf type) | return
-  if (← get).contains type then return
-  let start := (← get).size
-  modify (·.push type)
-  let family := (← getConstInfoInduct name).all
-  for part in parts do
-    ensureToJson part family
-  -- The first member reached owns the group. Deriving for the declaration
-  -- as a whole would also derive unreachable or already supplied siblings.
-  if pending.contains name then return
-  if family.length > 1 then
-    let discovered := (← get).extract start (← get).size
-    let needed ← liftTermElabM <| discovered.filterM fun t => do
-      return family.contains t.getAppFn.constName! && !(← hasToJson t)
-    unless needed.isEmpty do concreteEncoders needed
-    return
-  unless ← liftTermElabM (hasToJson type) do
-    -- A first-order wrapper can itself contain a specialized field, e.g.
-    -- Outer α containing Series List α. Encode the whole applied type.
-    if type.isApp then
-      concreteEncoders #[type]
-    else
-      elabCommand (← `(deriving instance Lean.ToJson for $(mkCIdent name)))
+    return ← encoderDependency type.appArg!
+  return some type
+
+private def encoderGroups (root : Expr) : MetaM (List (List Expr)) := do
+  let mut edges : Std.HashMap Expr (List Expr) := {}
+  let some first ← encoderDependency root | return []
+  let mut pending := [first]
+  while let type :: rest := pending do
+    pending := rest
+    if edges.contains type then continue
+    let some (_, parts) ← partsOf type | throwError "no JSON encoder for `{type}`"
+    let children ← parts.toList.filterMapM encoderDependency
+    edges := edges.insert type children
+    pending := children ++ pending
+  return SCC.scc [first] (edges.getD · [])
+
+-- A conditional instance for Wrapper α may only resolve once the recursive
+-- encoder for α is in scope. Never assume the instance being tested.
+private def suppliedWith (type : Expr) : List Expr → MetaM Bool
+  | [] => hasToJson type
+  | other :: rest => do
+    withLocalDecl `encoder .instImplicit (← mkAppM ``ToJson #[other]) fun _ =>
+      suppliedWith type rest
+
+/-- Supply the encoders of the parts first, closing each concrete cycle together. -/
+def ensureToJson (type : Expr) : CommandElabM Unit := do
+  for group in ← liftTermElabM (encoderGroups type) do
+    let mut needed := group
+    for member in group do
+      let others := needed.erase member
+      if ← liftTermElabM (suppliedWith member others) then needed := others
+    if needed.isEmpty then continue
+    if let [t] := needed then
+      let name := t.getAppFn.constName!
+      if !t.isApp && (← getConstInfoInduct name).all.length == 1 then
+        elabCommand (← `(deriving instance Lean.ToJson for $(mkCIdent name)))
+        continue
+    concreteEncoders needed.toArray
 
 /-! ## Describing the types -/
 

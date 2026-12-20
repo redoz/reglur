@@ -87,7 +87,7 @@ open Lean ReglurSpec.Protocol.Vocabulary
 
 
 def compare(name, file, samples, invalid):
-    nursery = name == "Nursery"
+    indexed = file["actions"][0]["inputs"][0]["type"] == "nat"
     consumer = (here / f"{name}.cs").is_file() and (here / f"{name}.rs").is_file()
     if consumer:
         with TemporaryDirectory() as temp:
@@ -103,11 +103,12 @@ def compare(name, file, samples, invalid):
     with TemporaryDirectory() as temp:
         directory = Path(temp)
         for cmd in drivers(directory, name, file, echo=not consumer):
-            exercise(directory, cmd, file, samples, [-1, None] if nursery else invalid,
-                     inputs=range(len(samples)) if nursery else None)
+            exercise(directory, cmd, file, samples, [-1, None] if indexed else invalid,
+                     inputs=range(len(samples)) if indexed else None)
         if name == "Survey":
             invalid_options(directory, file)
-    print(f"{name}: {len(samples)} values and {len(invalid)} rejections per target and implementation")
+    print(f"{name}: {len(samples)} values, {len(invalid)} codec rejections and "
+          f"{2 if indexed else len(invalid)} driver rejections per target")
 
 
 def cutting(parent, year=2025):
