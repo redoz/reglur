@@ -129,6 +129,21 @@ def targetName (parts : String × String × String) (label : String) : Prop :=
   let (who,path,value) := parts
   label = who ++ ": " ++ (if path.isEmpty then "" else path ++ " is ") ++ value
 
+structure TargetVisit where
+  remaining : List String
+  encountered : List String
+
+/-- Enumeration orders the possible targets and the missing-target report. Discovery follows actual values: visit the response, each announcement in order and the resulting views. Visit the case or container before its contents, fields in declaration order and list items from first to last. An absent option and an empty list have no children. Keep only the first encounter of each outstanding target.
+
+For example, a print ticket lists whether each page is in colour. With [false, true, false], discover “not empty”, then false, then true. Do not sort these bullets into the true-before-false order used to enumerate possibilities. -/
+@[rule "List new targets in encounter order, even when the vocabulary lists them differently."]
+def discoveryOrder (visit : TargetVisit) (labels : List String) : Prop :=
+  labels = (visit.encountered.filter (visit.remaining.contains ·)).eraseDups
+
+#guard (rules_for% [discoveryOrder]).permits
+  ⟨["empty", "not empty", "true", "false"], ["queued", "not empty", "false", "true", "false"]⟩
+  ["not empty", "false", "true"]
+
 #guard [("handed back","","changed"), ("handed back","changed.high","true"),
     ("signal panel","lights[]","false")].all fun parts =>
   let label := Reach.label parts.1 parts.2.1 parts.2.2
@@ -235,6 +250,18 @@ def suggestedScenario (s : Suggestion) (lines : List String) : Prop :=
 run_meta do
   Lean.addDocStringCore ``suggestedScenario ("Begin each suggestion with a blank line. Use the first target for the title and definition name. Capitalize the first character of each run of ASCII letters and digits, keeping the rest unchanged. Replay from the initial model to obtain the last response, even if the discovery is an announcement or observation. The assertion checks only that response. Each target has its own bullet line.\n\nLibrary hold: reach --models 8 --draws 9 finds ten new targets in two model visits. Five paths suffice. The third incorrect PIN locks the hold, alerts staff and changes the shelf. Print the first two attempts together and bind the third result. Insert the suggestions before declare_rulebook.\n\n```lean\n" ++
     (include_str "../cleanroom/LibraryHold.lean").trimAscii.toString ++ "\n```")
+
+#guard Id.run do
+  let targets := ["handed back: changed.high is true", "announced: false"]
+  let (found, _) := Signal.rulebook.search Signal.chooseStep targets 1 1
+  let some (_, path) := found.head? | return false
+  let labels := found.map Prod.fst
+  let steps := path.map fun a => Reach.step Signal.rulebook.vocabularyJson (Lean.toJson a)
+  let printed := Signal.rulebook.writeScenario labels path
+  return labels == targets && path.length == 4 && found.all (·.2 == path) &&
+    steps.all ((rules_for% [suggestedCall]).permits ⟨"raiseBy", [("amount", "1")]⟩) &&
+    (rules_for% [suggestedScenario]).permits ⟨targets, steps, ".changed true"⟩
+      ("" :: printed.splitOn "\n")
 
 structure ProbeSearch where
   written : List String
