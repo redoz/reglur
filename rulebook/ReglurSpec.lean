@@ -49,6 +49,7 @@ declare_rulebook "Reglur" where
   laws := validationChecks ++ decisionChecks
 
 #eval rulebook.check
+run_meta Publication.English.checkPreview rulebook.catalog
 #guard rulebook.rulesBreakLaws.isEmpty
 #eval show IO Unit from do
   if let .error reason := inspectEdition rulebook then throw (IO.userError reason)

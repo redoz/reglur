@@ -2,8 +2,7 @@
 
 This walks through the vending machine in `examples/vending/`, first as the
 person who writes the rulebook and then as the person who writes a driver.
-Every snippet is from the files there, and every piece of output was copied
-from a real run.
+The preview and print examples use the [banking rulebook](../examples/banking/).
 
 For organising a larger book across files, see [Chapters](chapters.md).
 For describing which answers an operation may give, see
@@ -50,6 +49,34 @@ staged, unstaged or untracked changes in that checkout. Ignored files
 do not count. If Git metadata is unavailable,
 the version ends after the Lean version. Each printed page carries this
 credit in the centre of its footer.
+
+### Preview a rule as you write it
+
+Put `#eval` directly below a rule, invariant or transition. The two
+backticks tell Lean to resolve the name in the current namespace.
+
+```lean
+@[invariant "Closed accounts hold no money"]
+def closedAccountsAreEmpty (book : Ledger) : Prop :=
+  ∀ a ∈ book.accounts, a.status = .closed → a.balance = 0
+
+#eval Reglur.preview ``closedAccountsAreEmpty
+```
+
+Lean shows the result in the editor:
+
+```text
+Closed accounts hold no money
+
+For each account with status “Closed”:
+  The balance must be 0.
+```
+
+The preview uses the same English reading and decision rows as the report.
+If the reading is incomplete, it shows the checked Lean statement instead.
+You can preview a declaration before assembling a rulebook or writing a driver.
+
+### Read the report
 
 The report uses the book's annotated entities, relationships, lifecycles,
 chapter titles, action inputs, rules and laws. Expand a rule or law to

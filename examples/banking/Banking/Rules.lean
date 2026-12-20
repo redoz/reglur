@@ -35,20 +35,23 @@ def Request.refusal (request : Request) : Option Response :=
     else none
   | _, _ => some .unknownAccount
 
+section FirstTransfer
+variable (request : Request) (effect : Effect)
+
 /-- An account on hold can still receive money. -/
 @[rule "For a new reference, send the money if every check passes. Otherwise give the first reason for refusal."]
-def decision (request : Request) (effect : Effect) : Prop :=
+def decision : Prop :=
   effect.returned = request.refusal.getD .transferred
 
 @[rule "A refusal leaves customers, accounts and transactions unchanged"]
-def refusalIsHarmless (request : Request) (effect : Effect) : Prop :=
+def refusalIsHarmless : Prop :=
   effect.returned ≠ .transferred →
     effect.after.customers = request.before.customers ∧
     effect.after.accounts = request.before.accounts ∧
     effect.after.transactions = request.before.transactions
 
 @[rule "Debit and credit exactly the requested amount once per new reference; leave all other balances alone"]
-def exactAmount (request : Request) (effect : Effect) : Prop :=
+def exactAmount : Prop :=
   effect.returned = .transferred →
     ∀ a ∈ request.before.accounts, ∃ b ∈ effect.after.accounts,
       a.accountNumber = b.accountNumber ∧
@@ -57,13 +60,13 @@ def exactAmount (request : Request) (effect : Effect) : Prop :=
        else b.balance = a.balance)
 
 @[rule "A transfer cannot change the customers, account identities, owners or statuses"]
-def sameAccounts (request : Request) (effect : Effect) : Prop :=
+def sameAccounts : Prop :=
   effect.after.customers = request.before.customers ∧
   effect.after.accounts.map (fun a => (a.accountNumber, a.owner, a.status)) =
     request.before.accounts.map (fun a => (a.accountNumber, a.owner, a.status))
 
 @[rule "Record each successful transfer as one transaction, only on the first request"]
-def recordTransfer (request : Request) (effect : Effect) : Prop :=
+def recordTransfer : Prop :=
   effect.returned = .transferred →
     effect.after.transactions = request.before.transactions ++
       [{ transactionNumber := request.before.transactions.length + 1,
@@ -71,10 +74,12 @@ def recordTransfer (request : Request) (effect : Effect) : Prop :=
          reference := request.reference }]
 
 @[rule "Keep the first response for each reference, including refusals"]
-def issueReceipt (request : Request) (effect : Effect) : Prop :=
+def issueReceipt : Prop :=
   effect.after.receipts =
     ⟨request.reference, request.source, request.destination, request.amount, effect.returned⟩ ::
       request.before.receipts
+
+end FirstTransfer
 
 def firstRules := rules_for% [decision, refusalIsHarmless, exactAmount, sameAccounts, recordTransfer, issueReceipt]
 
@@ -101,7 +106,9 @@ structure Request where
   target : Status
   before : Ledger
 
-def Request.response (request : Request) : Response :=
+variable (request : Request) (effect : Effect)
+
+def Request.response : Response :=
   match request.before.account request.accountNumber with
   | none => .unknownAccount
   | some a => match a.status, request.target with
@@ -113,24 +120,24 @@ def Request.response (request : Request) : Response :=
     | .active, .closed => if a.balance = 0 then .closed else .balanceRemaining
 
 @[rule "Only active accounts can be put on hold. Release a hold to make the account active again."]
-def holds (request : Request) (effect : Effect) : Prop :=
+def holds : Prop :=
   request.target ≠ .closed → effect.returned = request.response
 
 @[rule "Close an active account with a zero balance. Refuse all other closure requests."]
-def decision (request : Request) (effect : Effect) : Prop :=
+def decision : Prop :=
   request.target = .closed → effect.returned = request.response
 
-def Request.accepted (request : Request) : Bool :=
+def Request.accepted : Bool :=
   [Response.holdPlaced, .holdReleased, .closed].contains request.response
 
-def Request.result (request : Request) : Ledger :=
+def Request.result : Ledger :=
   if request.accepted then
     { request.before with accounts := request.before.accounts.map fun a =>
         if a.accountNumber = request.accountNumber then { a with status := request.target } else a }
   else request.before
 
 @[rule "Change only the requested account’s status. A refusal changes nothing."]
-def statusOnly (request : Request) (effect : Effect) : Prop :=
+def statusOnly : Prop :=
   effect.after = request.result
 
 def rules := rules_for% [holds, decision, statusOnly]

@@ -18,6 +18,7 @@ import Reglur.Reach
 import Reglur.Explore
 import Reglur.Hold
 import Reglur.Tool
+import Reglur.Preview
 import Reglur.Sugar.Registry
 import Reglur.Sugar.Actions
 import Reglur.Sugar.Scenarios

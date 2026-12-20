@@ -9,24 +9,29 @@ leaves alternatives open. A contradictory one leaves no answer at all.
 
 namespace ReglurSpec.Decisions
 
+section Resolution
+variable (request : Resolve) (response : Response)
+
 @[rule "If no requirement applies, the resolver must report an ambiguous decision."]
-def ambiguous (request : Resolve) (response : Response) : Prop :=
+def ambiguous : Prop :=
   request.requirements = [] → response = .ambiguous
 
 @[rule "If at least one requirement specifies inclusion and none specifies omission, the resolver must include the chapter."]
-def inclusion (request : Resolve) (response : Response) : Prop :=
+def inclusion : Prop :=
   .includeChapter ∈ request.requirements ∧ .omitChapter ∉ request.requirements →
     response = .includeChapter
 
 @[rule "If at least one requirement specifies omission and none specifies inclusion, the resolver must omit the chapter."]
-def omission (request : Resolve) (response : Response) : Prop :=
+def omission : Prop :=
   .omitChapter ∈ request.requirements ∧ .includeChapter ∉ request.requirements →
     response = .omitChapter
 
 @[rule "If one requirement includes the chapter and another omits it, the resolver must report a conflict."]
-def conflict (request : Resolve) (response : Response) : Prop :=
+def conflict : Prop :=
   .includeChapter ∈ request.requirements ∧ .omitChapter ∈ request.requirements →
     response = .conflict
+
+end Resolution
 
 def rules := rules_for% [ambiguous, inclusion, omission, conflict]
 

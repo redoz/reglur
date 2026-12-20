@@ -244,6 +244,8 @@ def gather (input : Declarations) (members : List String × List String) : Prop 
 
 /-- A definition with @[rule "Title"] takes an input and a possible answer and returns Prop. A definition with @[invariant "Title"] takes one view. A definition with @[transition "Title"] takes two views of the same type. Use fixed types and nonempty titles. Different declarations may share a title. Both rules_for% [names] and laws_for% observer [names] require decidable bodies.
 
+Rules may share parameters declared with Lean's `variable` command. Check the resulting definition. Lean includes the variables it uses in declaration order. Declare the input before the answer. If a rule ignores one of them, write both parameters on that definition instead.
+
 rules_for% constructs Reglur.Rules Input Answer. Its requirements list contains one record per selected rule in order. Store the qualified Lean name as name, the declared title as title and the decision function as permits. Preserve the two original binders. Apply decide to the body of the rule. When a reader expands a selected set, the conditions and their field references remain visible.
 
 Rules.permits accepts a pair exactly when every member permits it. Separate selections can contribute the same check to a combined list.

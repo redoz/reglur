@@ -10,6 +10,18 @@ private def entries (text : String) : Array Json :=
 
 private def catalog := entries Fixtures.rulebook.catalog
 
+/--
+info: Withdrawals cannot increase the balance
+
+The balance must not increase.
+-/
+#guard_msgs in
+#eval Reglur.preview ``Fixtures.neverIncreases
+
+/-- error: `ReglurTests.Fixtures.Model.pay` is not a rule, invariant or transition -/
+#guard_msgs in
+#eval Reglur.preview ``Fixtures.Model.pay
+
 -- These projections have the same spelling but different owners. The local
 -- parameter must also retain its type outside its binder.
 #guard catalog.any fun entry => Id.run do
@@ -98,7 +110,14 @@ def Request.alsoReassign (r : Request) : Queue :=
 @[rule "Update the priority"]
 def reprioritise (r : Request) (effect : Reglur.Effect Queue Bool) := effect.after = r.result
 def reassign (r : Request) (effect : Reglur.Effect Queue Bool) := effect.after = r.alsoReassign
+@[rule "Update the queue and confirm the change"]
 def extra (r : Request) (effect : Reglur.Effect Queue Bool) := effect.after = r.result ∧ effect.returned = true
+
+run_meta do
+  let text := (← Reglur.preview ``extra).pretty
+  unless text.contains "No complete English reading" && text.contains "(r : Request)" &&
+      text.contains "effect.after = r.result" && text.contains "effect.returned = true" do
+    throwError "expected the full typed statement instead of a partial reading: {text}"
 
 def Queue.ticket (q : Queue) (code : Nat) := q.tickets.find? (·.code == code)
 

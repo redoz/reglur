@@ -18,6 +18,34 @@ ordinary Lean parameters. For an operation that changes state, the input
 can include the state before it, and the answer can include the state
 afterwards. The definition remains a proposition you can use in proofs.
 
+## Share the inputs of related rules
+
+In the [banking rules](../examples/banking/Banking/Rules.lean), six rules
+describe the same transfer. Declare their parameters once, in order:
+
+```lean
+section FirstTransfer
+variable (request : Request) (effect : Effect)
+
+@[rule "For a new reference, send the money if every check passes. Otherwise give the first reason for refusal."]
+def decision : Prop :=
+  effect.returned = request.refusal.getD .transferred
+
+@[rule "A refusal leaves customers, accounts and transactions unchanged"]
+def refusalIsHarmless : Prop :=
+  effect.returned ≠ .transferred →
+    effect.after.customers = request.before.customers ∧
+    effect.after.accounts = request.before.accounts ∧
+    effect.after.transactions = request.before.transactions
+
+#eval Reglur.preview ``refusalIsHarmless
+end FirstTransfer
+```
+
+Lean includes only the variables each definition uses. If a rule ignores
+the request or the effect, write both parameters on that rule explicitly.
+After `end FirstTransfer`, the rules remain available by name.
+
 ## What did we leave open?
 
 The rule above would allow extra chapters and duplicates. Two more rules

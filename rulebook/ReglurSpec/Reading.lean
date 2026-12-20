@@ -310,6 +310,26 @@ private def rows (catalog : Array Json) : Except String (List (String × String)
   (← clause.getObjValAs? (List Json) "decisions").mapM fun row => do
     return (← row.getObjValAs? String "condition", ← row.getObjValAs? String "response")
 
+/-- In the Lean editor, preview a rule, invariant or transition as soon as its declaration is available. Use two backticks before the name so Lean resolves it in the current namespace.
+
+```lean
+#eval Reglur.preview ``Execution.verdict
+```
+
+Show the title and the complete generated reading. Indent each condition's consequences. Include calculated meanings and response alternatives when available. If there is no complete reading, say so and show the checked Lean expression with parameter types. Reject a declaration without a requirement attribute. A preview needs no assembled rulebook, driver or scenario. -/
+@[rule "The editor preview must show the same decision rows as the published rule, in the same order."]
+def previewRows (published : List (String × String)) (preview : List String) : Prop :=
+  preview = published.map fun (condition, response) => condition ++ " → " ++ response
+
+def checkPreview (catalog : String) : MetaM Unit := do
+  let .ok published := (Json.parse catalog).bind Json.getArr? |>.bind rows |
+    throwError "missing published verdict"
+  let text ← Reglur.preview ``Execution.verdict
+  let lines := (text.pretty.splitOn "\n").filterMap fun line =>
+    if line.contains " → " then some line.trimAscii.toString else none
+  unless (rules_for% [previewRows]).permits published lines do
+    throwError "the editor preview disagrees with the published verdict"
+
 private def checkTitle (title : String) : Except String Unit := do
   unless title.endsWith "." do throw "the title needs a final full stop"
   let sentences := (title.dropEnd 1).toString.splitOn ". "
