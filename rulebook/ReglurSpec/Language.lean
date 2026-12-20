@@ -45,7 +45,7 @@ def firstFieldProblem (fields : List String) : Option AssemblyProblem := Id.run 
                        "observers", "scenarios", "vocabulary", "title"]
   for field in fields do
     if assigned.contains field then return some (.repeated field)
-    unless ["laws", "pickAction", "randomScenarios", "shortest", "longest", "participants"].contains field do
+    unless ["laws", "pickAction", "randomScenarios", "shortest", "longest", "participants", "processes"].contains field do
       return some (.unknown field)
     assigned := field :: assigned
   return none
@@ -70,7 +70,7 @@ run_meta do
     "At declare_rulebook, write a literal title. The title may be empty. Prefer the current namespace's Action. Otherwise, require exactly one visible set. Reject an existing rulebook in this namespace. After an optional where, write indented field assignments in any order. An empty block is valid.\n\n" ++
     "Before gathering observers or elaborating values, check keys in source order. Report the first invalid key at that key. Generated fields already have assignments. For example, laws := false followed by laws := [] fails at the second laws. If colour := true replaces the second assignment, the first error is unknown colour. When all keys are valid, Lean reports term errors. Diagnostic wording need not match.\n\n" ++
     "Use ordinary Lean terms in the author's scope. The fields have these defaults:\n\n- laws : List Reglur.Law defaults to [].\n- pickAction : Option (Model → Reglur.Gen Action) defaults to none. Lean coerces a picker function to some.\n- participants : Option (Reglur.Participants Action Notice) defaults to none. Use the book's announcement type for Notice.\n- The Nat fields randomScenarios, shortest and longest default to 0, 5 and 35 respectively.\n\n" ++
-    "Quay starts with four ships. Its one arrival returns five.\n\n```lean\n" ++
+    "- processes : List (Reglur.Process Model Action) defaults to [].\n\nQuay starts with four ships. Its one arrival returns five.\n\n```lean\n" ++
     (include_str "../cleanroom/declarations/Quay.lean").trimAscii.toString ++ "\n```")
 
 inductive AttributeIssue where
@@ -225,7 +225,7 @@ In Harbor, importing Review first reaches Return before Sailing. The constructor
 def actionCases (input : Declarations) (cases : List String) : Prop :=
   cases.Nodup ∧ cases = input.steps
 
-/-- If the current namespace declares actions, declare_rulebook "Title" selects them. Otherwise, it selects the only declared set. Reject ambiguity. Derive missing ToJson instances at the boundary. The optional where block supplies laws, participants, pickAction, randomScenarios, shortest and longest. Later declarations do not enter an assembled rulebook.
+/-- If the current namespace declares actions, declare_rulebook "Title" selects them. Otherwise, it selects the only declared set. Reject ambiguity. Derive missing ToJson instances at the boundary. The optional where block supplies laws, participants, processes, pickAction, randomScenarios, shortest and longest. Later declarations do not enter an assembled rulebook.
 
 At this point, gather observers and scenarios that use the rulebook's model, even from other namespaces. A scenario outside the rulebook has no chapter. An illustration must target a requirement inside the rulebook. Importing an unrelated assembled model with identically named steps or observers does not add them.
 

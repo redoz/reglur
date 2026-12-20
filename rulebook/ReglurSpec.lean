@@ -12,6 +12,7 @@ import ReglurSpec.Language
 import ReglurSpec.Concurrency
 import ReglurSpec.Lockers
 import ReglurSpec.Worked
+import ReglurSpec.Processes
 
 namespace ReglurSpec
 
@@ -88,7 +89,7 @@ private def published (catalog : Array Json) (name : Name) : Evidence.Links :=
 -- A chapter is a place to find a requirement, not a filter on its behaviour.
 #guard rulebook.chapters.map (·.title) ==
   ["Writing a rulebook", "Actions, rules and laws", "Using a rulebook", "Rulebook composition", "Combining rules", "Evidence",
-   "Running a script", "Exploring behaviour", "Talking to a driver", "The reading edition and the driver", "From scenario to script",
+   "Running a script", "Exploring behaviour", "Business processes", "Talking to a driver", "The reading edition and the driver", "From scenario to script",
    "Domain validation", "A complete example", "Taking actions together", "Names and identities",
     "What counts as agreement", "Generating a driver", "Reading checked statements",
     "Lifecycles", "Relationships", "Laws derived from a domain"]
