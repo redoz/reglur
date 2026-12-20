@@ -85,6 +85,32 @@ Mark a cutoff only when the depth hides further actions. -/
 def alternatives (fork : Fork) (shown : List String) : Prop :=
   shown = if fork.remaining = 0 then [] else fork.choices
 
+structure Selection where
+  previous : List String
+  keep : Nat
+  action : String
+
+/-- In HTML start with an empty sequence. Offer the current alternatives together
+inside the sequence diagram. Do not select an action for the reader. Distinguish
+possible requests from the selected interactions. After each choice reveal the
+expected response, notifications and next choices. Let readers go back or restart.
+When a reader changes a choice, remove every later interaction and its evidence. -/
+@[rule "Selecting an alternative must preserve the preceding interactions and replace the rest of the sequence."]
+def selection (choice : Selection) (shown : List String) : Prop :=
+  shown = choice.previous.take choice.keep ++ [choice.action]
+
+/-- For a book with a vocabulary, let readers generate a Lean scenario draft from
+a nonempty path that may end. Use the same action and expected response notation
+as `reach`. Preserve the exact requests, including their inputs, and check the last
+expected response. A draft is not a written example or evidence of execution. -/
+@[rule "The diagram must offer a scenario draft only for a nonempty, complete path with a vocabulary."]
+def draft (path : List String × Bool × Bool) (available : Bool) : Prop :=
+  available = (!path.1.isEmpty && path.2.1 && path.2.2)
+
+#guard (rules_for% [selection]).permits ⟨["book", "wait", "cancel"], 1, "cancel"⟩ ["book", "cancel"]
+#guard (rules_for% [draft]).permits (["search"], false, true) false
+#guard (rules_for% [draft]).permits (["book"], true, true) true
+
 structure Branch where
   participants : Bool
   fixture : Bool

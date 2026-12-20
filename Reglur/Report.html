@@ -299,29 +299,39 @@ pre [data-tip]:is(:hover,:focus-visible){background:#d6e8df}
 .process h3{margin-top:1.2em}
 .process-tools{display:flex;align-items:center;gap:12px;flex-wrap:wrap;font-size:13px;margin:12px 0;color:var(--soft)}
 .process-tools select{max-width:100%;font:inherit;background:var(--paper);color:var(--ink);border:1px solid var(--line);border-radius:4px;padding:6px;min-width:0;flex:1}
-.process-map{display:grid;grid-template-columns: minmax(205px,31%) minmax(0,1fr);gap:18px;align-items:start}
-.fork{border-block:1px solid var(--line);max-height:70vh;overflow:auto;padding-right:4px}
-.fork button{width:100%;text-align:left;display:block;font-size:13px;padding:8px;color:var(--ink);border-radius:4px}
-.fork small{display:block;color:var(--soft);font-size:12px}
-.fork .outcome{color:var(--teal);font-size:12px}
-.fork .printed{display:none}
-.fork button:hover,.fork .on-path{background:var(--pale)}
-.fork [aria-current]{box-shadow:inset 3px 0 var(--teal);font-weight:600}
-.fork .gap small{color:var(--blue);font-weight:600}
-.fork .children{border-left:1px solid var(--line);padding-left:6px;margin-left:9px}
-@media screen{
- .fork button:not(.on-path)+.children{display:none}
- .fork button:has(+.children):not(.on-path):after{content:'Explore ›';color:var(--teal);font-size:12px}
-}
+.process+.process{border-top:1px solid var(--line);margin-top:30px}
+.process-tools button,.process-diagram button{color:var(--teal)}
+.process-tools button:disabled{opacity:.45;cursor:default}
+.process-tools button:enabled:hover,.process-diagram button:hover{text-decoration:underline}
+.process-tools label{cursor:pointer;white-space:nowrap}
+.process-tools input{accent-color:var(--teal);vertical-align:middle}
+.process-print{display:none}
+.process-diagram .rewind{margin:0 auto;padding:2px 6px;font-size:12px;background:var(--paper)}
+.next-actions{border:1px solid var(--line);border-radius:6px;margin:12px 0 0;padding:4px 0;min-width:0;background:var(--paper)}
+.next-actions legend{margin:auto;padding:0 10px;color:var(--teal);font-weight:600}
+.next-actions button{display:block;width:100%;padding:12px var(--rail);color:var(--ink);border-radius:4px;text-align:center}
+.next-actions button+button{border-top:1px dashed var(--line)}
+.next-actions button:is(:hover,:focus-visible){background:var(--pale);text-decoration:none}
+.next-actions .possible{display:block;position:relative;margin-left:var(--from);border-bottom:1px dashed var(--teal);padding:0 12px 6px}
+.possible:before,.possible:after{content:'';position:absolute;bottom:-5px;width:8px;height:8px;border:1px solid var(--teal)}
+.possible:before{left:-5px;border-radius:50%;background:var(--paper)}
+.possible:after{right:0;border-width:1px 1px 0 0;transform:rotate(45deg)}
+.next-actions button:is(:hover,:focus-visible) .possible{border-bottom-style:solid}
+.next-actions button:is(:hover,:focus-visible) .possible:before{background:var(--teal)}
+.next-actions .route{display:block;font-size:12px;color:var(--teal);margin-bottom:2px}
+.solo .next-actions button{padding-inline:10px}
+.next-actions small{display:block;color:var(--soft);margin-top:4px}
+.process:not(:has(.coverage:checked)) .coverage-note{display:none}
+.draft{border-top:1px solid var(--line);margin-top:12px}
+.draft summary{color:var(--teal);font-size:14px}
+.draft button{margin-left:auto;font-size:13px}
+.draft pre{user-select:all}
 .process-diagram{min-width:0;overflow:auto}
 .process-diagram .flow-note a{display:block;padding:3px 0}
 .process-diagram .view{font-size:13px;padding:8px}
 .process-diagram pre{white-space:pre-wrap}
 .process-status{font-size:13px;color:var(--soft);text-align:center;margin:10px 0}
-@container (max-width:640px){
- .process-map{grid-template-columns:minmax(0,1fr)}
- .fork{max-height:32vh}
-}
+@container (max-width:520px){.process-tools select{flex-basis:100%}}
 .journal table{width:100%;border-collapse:collapse;text-align:left;font-size:inherit;line-height:1.45}
 .journal th,.step td{padding:10px;vertical-align:middle}
 .journal th{color:var(--soft);vertical-align:bottom;border-bottom:1px solid var(--line)}
@@ -406,10 +416,8 @@ article{container-type:inline-size}
  [data-theme=dark] pre [data-tip]:is(:hover,:focus-visible){background:#354a45}
 }
 @media print{
-  .process-map{display:block}.process-diagram,.process-tools select{display:none}
-  .fork{max-height:none;overflow:visible}.fork button{break-inside:avoid}
-  .fork .on-path{background:none}.fork [aria-current]{box-shadow:none}
-  .fork .printed{display:block}
+  .process-diagram,.process-tools{display:none}
+  .process-print{display:block}.process-print div{break-inside:avoid}
  .journal{overflow:visible}.journal table,.step button{font-size:9pt}.journal .track,.step td:first-child,.response{min-width:0}
   .journal .expanded[hidden]{display:table-row}.step button:before{display:none}
  aside,summary:after,#lean-tip{display:none}main{padding:0}body{display:block;font-size:11pt;background:white}
@@ -1101,21 +1109,22 @@ function inputDetails(name,input) {
 function participantName(person) {
   return person.name==null ? escapeText(person.role) : `${escapeText(person.name)} (${escapeText(person.role)})`;
 }
-function sequenceDiagram(steps) {
+function sequenceDiagram(steps,choices) {
   const people = new Map();
   const key = p=>JSON.stringify([p.role,p.name]);
   const add = p=>people.set(key(p),p);
-  const system = steps[0].interaction.system;
+  const system = (steps[0] ?? choices[0]).interaction.system;
   for (const {interaction} of steps) {
     if (interaction.requester) add(interaction.requester);
     for (const n of interaction.notifications) add(n.recipient);
   }
+  for (const {interaction} of choices) if (interaction.requester) add(interaction.requester);
   const keys = [...people.keys()];
   const from = p=>`style="--from:${100*keys.indexOf(key(p))/keys.length}%"`;
   const headings = [...people.values()].map(p=>p.name==null?escapeText(p.role):
     `${escapeText(p.name)}<small>${escapeText(p.role)}</small>`);
   headings.push(`${escapeText(system)}<small>System</small>`);
-  const exchanges = steps.map(({interaction,action,response,summary,details})=>{
+  const exchanges = steps.map(({interaction,action,response,summary,details},i)=>{
     const {requester,notifications} = interaction;
     const request = requester ?
       `<div class="message" ${from(requester)}><span>${action}</span></div>` :
@@ -1126,12 +1135,25 @@ function sequenceDiagram(steps) {
     const notices = notifications.map(n=>`<div class="reply notice" ${from(n.recipient)}>
       <span>To ${escapeText(n.recipient.name??n.recipient.role)} · ${escapeText(n.message)}</span></div>`).join('');
     return `<li class="exchange">${request}${result}${notices}
-      <details class="flow-note"><summary><span>${summary}</span></summary>${details}</details></li>`;
+      <details class="flow-note"><summary><span>${summary}</span></summary>${details}</details>
+      <button class="rewind" data-keep="${i}">Change step ${i+1}</button></li>`;
   });
+  const options = choices.map((b,i)=>{
+    const sender = b.interaction.requester;
+    const option = sender ? `<span class="possible" ${from(sender)}>${escapeText(b.label)}</span>` :
+      `<span class="route">Event</span>${escapeText(b.label)}`;
+    const route = sender ? `${participantName(sender)} to ${escapeText(system)}: ` : '';
+    const aria = (route+escapeText(b.label)).replaceAll('"','&quot;');
+    const examples = b.examples.map(n=>'E'+number(n)).join(', ');
+    return `<button data-choice="${i}" aria-label="${aria}">${option}
+      <small class="coverage-note">${examples || 'No example'}</small></button>`;
+  });
+  const prompt = choices.length===1?'One action available':`Choose one of ${choices.length} actions`;
   return `<div class="sequence business${headings.length===1?' solo':''}" style="--lanes:${headings.length};--gaps:${headings.length-1}">
     ${steps.some(s=>s.interaction.notifications.length)?'<p class="interaction-note">Blue arrows show expected notifications in order. Their timing relative to the response is unspecified.</p>':''}
     <div class="participants">${headings.map(h=>`<span>${h}</span>`).join('')}</div>
-    <ol aria-label="Requests and expected responses">${exchanges.join('')}</ol></div>`;
+    <ol aria-label="Requests and expected responses">${exchanges.join('')}</ol>
+    ${options.length?`<fieldset class="next-actions"><legend>Step ${steps.length+1} · ${prompt}</legend>${options.join('')}</fieldset>`:''}</div>`;
 }
 function example(ex,i) {
   const columns = tracks(ex.steps.find(s=>!s.setup)?.views || []);
@@ -1186,40 +1208,33 @@ article.addEventListener('click',event=>{
 });
 function processMap(process,index) {
   const root = document.getElementById(`process-${index}`);
-  const nodes = [];
-  function tree(choices,ancestors) {
-    return choices.map(branch=>{
-      const id = nodes.length;
-      const path = [...ancestors,id];
-      nodes.push({branch,path});
+  function printTree(choices) {
+    if (!choices.length) return '';
+    return '<ol>'+choices.map(branch=>{
       const examples = branch.examples.map(n=>'E'+number(n)).join(', ');
       const notices = branch.interaction.notifications.map(n=>`${participantName(n.recipient)}: ${escapeText(n.message)}`);
-      return `<button data-branch="${id}" class="${examples?'':'gap'}">${escapeText(branch.label)}
-        <span class="outcome"> → ${processResponse(branch,process.responseCases)}</span>
-        <span class="printed">${notices.join('<br>')}</span>
-        <small>${examples || 'No example'}</small></button>`+
-        (branch.choices.length?`<div class="children">${tree(branch.choices,path)}</div>`:'');
-    }).join('');
+      return `<li><div>${escapeText(branch.label)} → ${processResponse(branch,process.responseCases)}
+        <small>${examples || 'No example'}${branch.cutoff?' · Further actions not shown':''}</small>
+        ${notices.map(n=>`<div>${n}</div>`).join('')}</div>${printTree(branch.choices)}</li>`;
+    }).join('')+'</ol>';
   }
-  const outline = tree(process.choices,[]);
-  const illustrated = book.examples.flatMap((ex,i)=>nodes.some(n=>n.branch.examples.includes(i+1))?
+  const illustrated = book.examples.flatMap((ex,i)=>process.choices.some(b=>b.examples.includes(i+1))?
     [`<option value="${i+1}">E${number(i+1)} · ${escapeText(ex.title)}</option>`]:[]);
   root.innerHTML = `<h3>${escapeText(process.title)}</h3>
-    <div class="process-tools"><span>${nodes.filter(n=>!n.branch.examples.length).length} of ${nodes.length} displayed branches without an example</span>
+    <div class="process-tools"><button data-restart>Start over</button>
+    <label><input class="coverage" type="checkbox"> Show coverage</label>
     ${illustrated.length?`<select aria-label="Highlight an example"><option value="">Explore freely</option>${illustrated.join('')}</select>`:''}</div>
-    <div class="process-map"><div class="fork">${outline}</div>
-    <div class="process-diagram" aria-live="polite"></div></div>`;
-  const buttons = [...root.querySelectorAll('[data-branch]')];
+    <div class="process-diagram" aria-live="polite"></div>
+    <div class="process-print">${printTree(process.choices)}</div>`;
+  const restart = root.querySelector('[data-restart]');
   const select = root.querySelector('select');
   const diagram = root.querySelector('.process-diagram');
-  function show(id) {
-    const {path,branch} = nodes[id];
-    buttons.forEach((b,i)=>{
-      b.classList.toggle('on-path',path.includes(i));
-      if (id===i) b.setAttribute('aria-current','step'); else b.removeAttribute('aria-current');
-    });
-    const steps = path.map(i=>{
-      const b = nodes[i].branch;
+  const path = [];
+  const current = ()=>path.at(-1) ?? process;
+  function show(focus=false) {
+    const branch = current();
+    restart.disabled = !path.length;
+    const steps = path.map(b=>{
       const checks = b.checks.map(j=>{
         const rule = requirements.get(book.checkSources[j]);
         const code = rule?.code ?? 'C'+number(j+1);
@@ -1235,24 +1250,51 @@ function processMap(process,index) {
     const example = select?.value && book.examples[+select.value-1];
     const match = example && example.steps.length>path.length ?
       `Matched ${path.length} of ${example.steps.length} steps. <a href="#E${number(+select.value)}">Read the full example</a><br>` : '';
-    const end = branch.cutoff ?
+    const end = !path.length ? '' : branch.cutoff ?
       `The diagram shows up to ${process.depth} steps. ${branch.canEnd?'This path may end here or continue.':'This path must continue.'}` :
-      branch.choices.length ? (branch.canEnd?'Stop here or choose another action.':'Choose an action to continue this path.') :
+      branch.choices.length ? (branch.canEnd?'This path may end here.':'Another action is required.') :
       'This path is complete.';
-    diagram.innerHTML = sequenceDiagram(steps)+`<div class="process-status">${match}${end}</div>`;
+    const draft = branch.draft ? `<details class="draft"><summary>Generate Lean scenario</summary>
+      <button data-copy>Copy scenario</button><pre>${highlightLean(branch.draft,[],[])}</pre></details>` : '';
+    diagram.innerHTML = sequenceDiagram(steps,branch.choices)+
+      `<div class="process-status" tabindex="-1">${match}${end}</div>${draft}`;
+    if (focus) {
+      const target = diagram.querySelector('[data-choice],.process-status');
+      target.focus({preventScroll:true});
+      target.scrollIntoView({block:'nearest'});
+    }
   }
-  root.querySelector('.fork').addEventListener('click',event=>{
+  root.addEventListener('click',async event=>{
     const b = event.target.closest('button');
     if (!b) return;
+    if (b.hasAttribute('data-copy')) {
+      try {
+        await navigator.clipboard.writeText(current().draft);
+        b.textContent='Copied';
+      } catch {
+        if (!b.isConnected) return;
+        getSelection().selectAllChildren(diagram.querySelector('.draft pre'));
+        b.textContent='Selected · Copy with your keyboard';
+      }
+      return;
+    }
+    if (b===restart) path.length=0;
+    else if (b.hasAttribute('data-keep')) path.length=+b.dataset.keep;
+    else if (b.hasAttribute('data-choice')) path.push(current().choices[+b.dataset.choice]);
+    else return;
     if (select) select.value='';
-    show(+b.dataset.branch);
+    show(true);
   });
   if (select) select.onchange=()=>{
-    const id = select.value ? nodes.findLastIndex(n=>n.branch.examples.includes(+select.value)) : 0;
-    show(id);
-    buttons[id].scrollIntoView({block:'nearest'});
+    path.length=0;
+    while (select.value) {
+      const next = current().choices.find(b=>b.examples.includes(+select.value));
+      if (!next) break;
+      path.push(next);
+    }
+    show();
   };
-  show(0);
+  show();
 }
 function processResponse(b,cases) {
   const r = b.response;
@@ -1273,7 +1315,7 @@ function processResponse(b,cases) {
 }
 if (book.processes.length) {
   section('processes','Processes',
-    'Select an action to see its expected outcome. Indented choices show what can happen next. These diagrams cover selected inputs.',
+    'Choose an action to extend the sequence. Change any step to try another path. The diagrams cover selected inputs.',
     book.processes.map((_,i)=>`<div class="process" id="process-${i}"></div>`).join(''));
   book.processes.forEach(processMap);
 }

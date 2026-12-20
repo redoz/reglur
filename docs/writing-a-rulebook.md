@@ -193,6 +193,17 @@ Choose **Jane requests 09:00 tomorrow**, **One hour passes**, then
 **Jane asks to cancel booking 1**. Jane receives a reminder and can still
 cancel. Repeat with today's appointment. This time the appointment has started.
 
+The diagram starts empty. Select a possible request or event to add one
+step. **Change step** takes you back to that choice and removes everything
+that followed it. **Start over** clears the path. **Show coverage** marks
+the alternatives that written examples illustrate.
+
+When the path can end, open **Generate Lean scenario** to review and copy
+a draft. Place it in the scenario namespace with `open Reglur.Scenario`.
+It uses the same notation as `reach` and checks the final expected response.
+Review the model's answer before retaining it as a requirement. Generating
+a draft does not add a scenario to the book or run the SUT.
+
 Start with inputs, not a script. `Process.explore` takes a title and a
 function that selects requests from the current state. For example:
 

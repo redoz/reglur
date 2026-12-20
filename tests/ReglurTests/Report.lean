@@ -88,7 +88,9 @@ private def wallet := { Fixtures.rulebook with
   let .ok [sixty, forty] := children process | return false
   let .ok [refused, _] := children sixty | return false
   let .ok [paid, _] := children forty | return false
+  let .ok draft := paid.getObjValAs? String "draft" | return false
   return refused.getObjValD "response" == .str "insufficientFunds" &&
+    draft.contains "withdraw 40\n  let result ← withdraw 60\n  expect result = .paid" &&
     paid.getObjValD "response" == .str "paid" &&
     refused.getObjValD "examples" == toJson [1] && paid.getObjValD "examples" == .arr #[] &&
     paid.getObjValD "choices" == .arr #[] && paid.getObjValD "cutoff" == .bool true &&
@@ -106,6 +108,12 @@ private def tryAgain : Reglur.Process Fixtures.Model Fixtures.Action Fixtures.Re
 #guard (wallet.accepts tryAgain [.withdraw 60, .withdraw 10]).toOption == some false
 #guard (wallet.accepts tryAgain [.withdraw 40, .withdraw 40, .withdraw 60]).toOption == some false
 #guard (wallet.accepts tryAgain [.withdraw 40, .withdraw 40, .withdraw 60, .withdraw 10]).toOption == some true
+
+#guard Id.run do
+  let .ok data := { wallet with processes := [tryAgain] }.reportData | return false
+  let .ok [process] := data.getObjValAs? (List Json) "processes" | return false
+  let .ok [small, large] := process.getObjValAs? (List Json) "choices" | return false
+  return (small.getObjVal? "draft").toOption.isNone && (large.getObjVal? "draft").isOk
 
 #guard !{ wallet with participants := none }.reportData.isOk
 #guard !{ wallet with processes := [{ spending with flow := .step "Setup" (.givenAccount 10) }] }.reportData.isOk

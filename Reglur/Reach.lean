@@ -319,12 +319,9 @@ def Rulebook.search (book : Rulebook Model Action Returned Announced)
 
 /-- A found list of actions written out as a scenario. Actions repeated in a
 row become `times`. The last one is asked what it hands back. -/
-def Rulebook.writeScenario (book : Rulebook Model Action Returned Announced)
-    (reaches : List String) (actions : List Action) : String := Id.run do
-  let vocabulary := book.vocabularyJson
+def Reach.scenario (vocabulary : Json) (title name : String) (steps : List String)
+    (response : Json) : String := Id.run do
   let types := vocabulary.getObjValD "types"
-  let steps := actions.map fun action => Reach.step vocabulary (toJson action)
-  let title := s!"reaches {reaches.headD ""}"
   let mut lines : List String := []
   -- Everything but the last step, with repeats folded.
   let mut pending : Option (String × Nat) := none
@@ -338,17 +335,23 @@ def Rulebook.writeScenario (book : Rulebook Model Action Returned Announced)
     | none => pending := some (written, 1)
   if let some (same, count) := pending then
     lines := lines ++ [if count == 1 then s!"  {same}" else s!"  times {count} ({same})"]
-  let model := (actions.dropLast).foldl (fun model action => (book.perform model action).model) book.start
-  if let (some lastStep, some lastAction) := (steps.getLast?, actions.getLast?) then
-    let outcome := book.perform model lastAction
+  if let some lastStep := steps.getLast? then
     lines := lines ++ [
       s!"  let result ← {lastStep}",
-      s!"  expect result = {Reach.term types (vocabulary.getObjValD "returned") (toJson outcome.returned)}"]
+      s!"  expect result = {Reach.term types (vocabulary.getObjValD "returned") response}"]
+  return s!"@[scenario {(repr title).pretty}]\n" ++
+    s!"def {name} : Scenario Unit := do\n" ++ "\n".intercalate lines
+
+def Rulebook.writeScenario (book : Rulebook Model Action Returned Announced)
+    (reaches : List String) (actions : List Action) : String := Id.run do
+  let vocabulary := book.vocabularyJson
+  let steps := actions.map fun action => Reach.step vocabulary (toJson action)
+  let model := (actions.dropLast).foldl (fun model action => (book.perform model action).model) book.start
+  let response := actions.getLast?.map fun action => toJson (book.perform model action).returned
   let listed := "\n".intercalate (reaches.map fun one => s!"* {one}")
   return s!"/-- Found by `reach`. It reaches:\n\n{listed} -/\n" ++
-    s!"@[scenario {(repr title).pretty}]\n" ++
-    s!"def {Reach.definitionName (reaches.headD "")} : Scenario Unit := do\n" ++
-    "\n".intercalate lines
+    Reach.scenario vocabulary s!"reaches {reaches.headD ""}" (Reach.definitionName (reaches.headD ""))
+      steps (response.getD .null)
 
 /-- The `reach` command: say what the written scenarios reach, search for the
 rest, and write a scenario for each thing found. With `everything` it searches
