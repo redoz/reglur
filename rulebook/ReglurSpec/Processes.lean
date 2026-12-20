@@ -2,22 +2,61 @@ import ReglurSpec.Reading
 
 namespace ReglurSpec.Processes
 
-chapter "Business processes" where
-  description := "A process shows what could happen. A written example can illustrate one path. A process need not describe every possible input."
+chapter "Processes" where
+  description := "A process describes permitted sequences of actions. A written example can illustrate one path. Exploration shows part of the process."
+
+structure Position where
+  complete : Bool
+  actions : List String
+deriving DecidableEq
+
+inductive Composition where
+  | either (left right : Position)
+  | andThen (first second : Position)
+  | optional (part : Position)
+  | many (part : Position)
+
+/-- Declare a process with a title and a flow. Use ordinary Lean definitions to share flows.
+`finish` permits completion with no further actions. `step` takes a label and a typed action.
+`request` also takes a function from the expected response to the next flow.
+It can use a value such as a booking number from that response.
+
+`either` offers both alternatives in order. `andThen` requires the first flow
+before the second. After each action of the first, keep the second as its continuation.
+`optional` allows zero or one occurrence. `many` allows any finite number of
+occurrences. After an action in a repetition, finish the current occurrence
+before repeating. Skipping an empty occurrence must not introduce another choice.
+At each position, the typed action and its inputs must identify a unique continuation. -/
+@[rule "Composition must preserve the order of alternatives and distinguish optional actions from required actions."]
+def composition (parts : Composition) (result : Position) : Prop :=
+  result = match parts with
+    | .either a b => ⟨a.complete || b.complete, a.actions ++ b.actions⟩
+    | .andThen a b => ⟨a.complete && b.complete, a.actions ++ if a.complete then b.actions else []⟩
+    | .optional a | .many a => ⟨true, a.actions⟩
+
+/-- Starting with the initial model, `Rulebook.accepts` follows the supplied actions.
+At each step select the matching action, run the usual handler and use its expected
+response to select the continuation. Carry the resulting model forward.
+An unavailable action rejects the path. Reaching a position that requires another
+action does not complete the process. Acceptance describes the flow, not a driver run. -/
+@[rule "A process must accept a path exactly when every action matches and the path may end after the last action."]
+def acceptance (path : List Bool × Position) (accepted : Bool) : Prop :=
+  accepted = (path.1.all id && path.2.complete)
+
+private def compose := rules_for% [composition]
+#guard compose.permits (.andThen ⟨false, ["book"]⟩ ⟨true, ["cancel"]⟩) ⟨false, ["book"]⟩
+#guard compose.permits (.andThen ⟨true, ["search"]⟩ ⟨false, ["book"]⟩) ⟨false, ["search", "book"]⟩
+#guard compose.permits (.many ⟨false, ["search"]⟩) ⟨true, ["search"]⟩
+#guard (rules_for% [acceptance]).permits ([true], ⟨false, ["book"]⟩) false
 
 structure Fork where
   remaining : Nat
   choices : List String
 
-/-- Declare a process with a title, a positive step limit and a function named choices.
-The function receives the current model and the actions so far, oldest first.
-It returns a list of pairs. Each pair names a choice and supplies a typed action.
-Start at the initial model with an empty history. Each choice starts from the same
-model as its siblings. Only its own successors inherit the resulting model.
-
-The reader may stop at any point. The same action may recur at later steps.
-An empty list ends this path. At the limit, mark the boundary instead of claiming
-the business process has ended. The limit bounds each path, not the number of paths. -/
+/-- Explore each alternative from the same model. Only its own successors inherit
+the resulting model. The positive `processDepth` setting limits the steps displayed
+on each path. It must not limit acceptance. Show whether each path may end.
+Mark a cutoff only when the depth hides further actions. -/
 @[rule "Below the step limit, the process must offer every declared choice in order, independently of the written examples."]
 def alternatives (fork : Fork) (shown : List String) : Prop :=
   shown = if fork.remaining = 0 then [] else fork.choices
@@ -36,7 +75,7 @@ conditional on that action. Derive both from the ordinary handler and participan
 declaration. Apply the book's selected laws to the step with all observers.
 Link applicable checks and their source requirements where available. Do not
 add process paths to the scripts sent to a driver. -/
-@[rule "Each process branch must use a business action with declared participants and satisfy every applicable law."]
+@[rule "Each published process branch must use a non-setup action with declared participants and satisfy every applicable law."]
 def admissible (branch : Branch) (accepted : Bool) : Prop :=
   accepted = (branch.participants && !branch.fixture && !branch.checks.contains (some false))
 
