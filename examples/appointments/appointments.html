@@ -1,0 +1,1460 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Reglur · Rulebook</title>
+<script>
+const systemDark = matchMedia('(prefers-color-scheme: dark)');
+let themeChoice;
+try { themeChoice = localStorage.getItem('reglur.theme'); } catch {}
+function applyTheme() {
+  document.documentElement.dataset.theme = themeChoice || (systemDark.matches ? 'dark' : 'light');
+}
+applyTheme();
+systemDark.addEventListener('change',applyTheme);
+</script>
+<style>
+:root{--ink:#172e35;--soft:#51676d;--teal:#086e61;--line:#d6e0de;--pale:#e1f3eb;--paper:#fcfcf8;--blue:#305da3;--serif:Georgia,'Times New Roman',serif}
+*{box-sizing:border-box}
+html{scroll-padding-top:22px;font-size:93.75%}
+@media screen{html{overflow-y:scroll;scrollbar-gutter:stable}}
+@media screen and (forced-colors:none){
+  :root{--thumb:color-mix(in srgb,var(--soft) 38%,transparent)}
+  aside{--thumb:color-mix(in srgb,var(--soft) 20%,transparent)}
+  aside:is(:hover,:focus-within){--thumb:color-mix(in srgb,var(--soft) 46%,transparent)}
+  @supports selector(::-webkit-scrollbar){
+    ::-webkit-scrollbar{width:12px;height:12px}
+    ::-webkit-scrollbar-track,::-webkit-scrollbar-corner{background:transparent}
+    ::-webkit-scrollbar-thumb{background:var(--thumb);border:3px solid transparent;background-clip:padding-box}
+    aside::-webkit-scrollbar-thumb{border-width:5px 4px}
+    ::-webkit-scrollbar-thumb:hover{background-color:var(--soft)}
+  }
+  @supports not selector(::-webkit-scrollbar){
+    *{scrollbar-width:thin;scrollbar-color:var(--thumb) transparent}
+  }
+}
+body{margin:0;color:var(--ink);background:var(--paper);font:1rem/1.55 'Segoe UI',system-ui,sans-serif;overflow-wrap:anywhere}
+body{display:grid;grid-template-columns:clamp(222px,23vw,260px) minmax(0,1fr);max-width:1180px;margin-inline:auto}
+aside{position:sticky;top:0;display:flex;flex-direction:column;height:100dvh;overflow:auto;background:#eaf0e9;color:#204743;padding:44px 24px 24px}
+#resize{display:none}
+@media screen and (min-width:841px){
+  aside{box-shadow:9px 0 24px -8px rgb(23 46 53 / 8%)}
+  body{max-width:var(--spread,1180px)}
+  body main{grid-area:1/2;max-width:none}
+  #resize{grid-area:1/2;display:grid;place-items:center;justify-self:end;position:sticky;top:0;
+    height:100dvh;width:18px;cursor:ew-resize;touch-action:none;user-select:none;z-index:1}
+  #resize::before{content:'';height:42px;width:3px;border-inline:1px solid var(--soft);opacity:.5}
+  #resize:is(:hover,:focus-visible,:active)::before{border-color:var(--teal);opacity:1}
+  body:has(#resize:active){user-select:none}
+}
+.brand,button,summary,.row,.node h4,.section-title{display:flex;align-items:center}
+.brand{gap:10px;font:bold clamp(31px,3vw,35px) var(--serif);letter-spacing:-.7px;text-decoration:none;color:inherit;white-space:nowrap;padding-left:4px}
+.brand svg{width:1.25em;height:1.25em;color:var(--teal);stroke-width:2}
+svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round;flex-shrink:0}
+button{cursor:pointer;color:#465f5a;background:transparent;gap:10px;font:inherit;font-size:14px;border:0;padding:10px 6px}
+button:hover,nav a[href]:hover{color:var(--teal)}
+nav a.wider:not(:hover,:focus-visible){filter:grayscale(1);opacity:.48}
+nav .chapters a.destination .title{text-decoration:underline dashed 1px #76a998;text-underline-offset:5px}
+#contents{display:none}
+.tools{border-top:1px solid #cad8ce;margin-top:auto;padding-top:10px;display:flex;align-items:center;justify-content:space-between}
+#theme{padding:10px}
+[data-theme=light] .sun,[data-theme=dark] .moon{display:none}
+main{width:100%;max-width:980px;margin-inline:auto;padding:43px clamp(32px,5vw,76px) 96px}
+nav{margin:29px 0 42px;padding-top:16px;border-top:1px solid #cad8ce}
+nav a{display:flex;align-items:baseline;gap:13px;padding:12px 6px;color:#3e5652;text-decoration:none;font:1.067rem/1.35 var(--serif)}
+nav a.active{color:var(--teal)}
+nav a.active .title{text-decoration:underline 1px #76a998;text-underline-offset:5px}
+nav .chapters{margin-top:16px;border-top:1px solid #76a99866;padding-top:12px}
+nav .chapters a{font-size:1rem;padding:6px}
+nav .chapters .nested{padding-left:22px}
+nav .chapters .label{display:block;color:var(--soft);margin:6px}
+nav:has(.chapters)>a{padding-block:7px}
+[hidden]:not(.expanded){display:none!important}
+#chapter-heading{margin-top:30px}
+#chapter-heading p{margin-top:10px}
+.chapter.current>:is(h3,p){display:none}
+.label,.tag,.serial,.num,.key{font:600 11px/1.4 'Segoe UI',sans-serif;letter-spacing:1.4px;text-transform:uppercase}
+.serial,.num,nav .label{white-space:nowrap;flex-shrink:0}
+nav .label{font-variant-numeric:tabular-nums;letter-spacing:.3px;opacity:.8}
+h1,h2,h3,h4,p{margin:0}
+h1,h2,h3{font-family:var(--serif);font-weight:normal;line-height:1.13}
+h1{font-size:clamp(2.45rem,4.7vw,3.875rem);letter-spacing:-2.2px;margin:0 0 15px}
+h2{font-size:clamp(1.75rem,2.85vw,2.25rem);letter-spacing:-1px}
+h3{font-size:1.625rem;letter-spacing:-.5px}
+h4{font-size:1.067rem;font-weight:620}
+p{color:var(--soft)}
+section{margin-top:48px}
+section+section{margin-top:24px;padding-top:24px;border-top:1px solid var(--line)}
+section>p{font-size:.9375rem}
+section>p,.inputs>p{font-style:italic}
+.section-title{gap:13px;margin-bottom:6px}
+.num{color:var(--teal);font-size:13px;letter-spacing:.7px;border-bottom:2px solid #76bda7;padding-bottom:2px}
+.graph{margin:24px 0 0;padding:28px 5%;background:radial-gradient(#d2e0dc .8px,transparent 1px) 0 0/14px 14px,#f1f6f3}
+.graph>.node:only-child{max-width:22rem;margin-inline:auto}
+.pair{display:grid;align-items:center;grid-template-columns:minmax(0,1fr) 25% minmax(0,1fr)}
+.edges{display:grid;gap:85px}
+.chain{padding-inline:2%}
+.chain .pair{grid-template-columns:20% 15% 24% 15% 26%}
+.chain .row{display:block;padding:6px 10px}
+.chain .type{display:block;text-align:left}
+.chain .edge small{left:2px;right:2px;font-size:11px}
+.chain .node h4{padding-inline:10px}
+.chain .caption{text-wrap:balance}
+.joined{overflow-x:auto}
+.joined .pair{min-width:680px;grid-template-columns:20% 16% 24% 15% 25%}
+.joined .node h4{font-size:1.067rem;gap:6px;padding-inline:8px}
+.joined .pair>.node:not(:first-child){align-self:stretch}
+.joined .pair>.node:last-child{grid-column:3/6}
+.joined .node:last-child .row{display:flex}
+.joined .down{display:flex;gap:0;grid-column:3}
+.joined .down+.down{grid-column:5}
+.joined .down .edge{flex:1;height:108px;display:grid;place-items:center}
+.joined .down .edge div{width:2px;height:100%;margin:auto}
+.joined .down .edge div:after{top:auto;bottom:-3px}
+.joined .down .edge b,.joined .down .edge small span{background:#f1f6f3;padding:1px 3px}
+.joined .down .edge b{inset:auto;z-index:1;font-size:13px}
+.joined .down .edge small{inset:10px 0;flex-direction:column;align-items:center}
+.node{border:1px solid #b6d2c8;border-top:2px solid #437e71;background:var(--paper)}
+.node h4{gap:9px;padding:12px 15px;background:#e5f0e9;color:#125948;border-bottom:1px solid #cee4da;font:bold 1.1875rem var(--serif)}
+.node.alt{border-color:#b9cde6;border-top-color:#547391}
+.node.alt h4{background:#e9eff4;color:#284f70;border-color:#cfdef4}
+.row{justify-content:space-between;gap:7px;padding:9px 14px;font-size:.875rem}
+.row+.row{border-top:1px solid #e3e9e6}
+.type{font-size:12px;color:var(--soft);text-align:right}
+.row>.type,.life .state-value{font-family:Consolas,monospace;overflow-wrap:anywhere}
+.key{color:var(--teal);margin-left:3px;font-size:10px;vertical-align:super;letter-spacing:.6px}
+.edge{text-align:center;color:#355c59;font-size:14px;font-weight:600;position:relative}
+.edge b{position:absolute;bottom:15px;left:0;right:0}
+.edge div{height:2px;background:#679b90;position:relative}
+.edge div:before,.edge div:after{content:'';position:absolute;top:-3px;border-radius:50%;background:#437e71;width:8px;height:8px}
+.edge div:before{left:-3px}.edge div:after{right:-3px}
+.edge small{position:absolute;top:9px;left:8px;right:8px;display:flex;justify-content:space-between;font-size:12px}
+.caption{font-size:.9375rem;margin-top:22px;text-align:center;color:#355c59}
+.box{margin-top:16px}
+.life{margin-top:28px;font-size:.9375rem;container-type:inline-size}
+.life table{width:100%;border-collapse:collapse;text-align:left}
+.life h3{font:1.4375rem var(--serif);margin-bottom:10px}
+.life .diagram{display:block;width:100%;height:auto;margin:14px auto 10px;color:var(--teal);stroke-width:1.3}
+.diagram rect{fill:var(--paper);stroke:var(--line)}
+.diagram .start{fill:var(--pale);stroke:var(--teal)}
+.diagram .end{stroke:var(--teal)}
+.diagram text{fill:var(--ink);stroke:none;font:14px 'Segoe UI',system-ui,sans-serif;text-anchor:middle}
+.diagram .start+text,.diagram .end+text{font-weight:600}
+.life .formal{font-size:.875rem}
+@supports selector(details::details-content){
+  @container (max-width:440px){
+    .life .diagram,.life .formal>summary{display:none}
+    .life .formal::details-content{content-visibility:visible;height:auto;opacity:1;transition:none}
+  }
+}
+.life sup{margin-left:4px;color:var(--teal);font:600 .65rem/0 'Segoe UI',sans-serif;letter-spacing:.04em;text-transform:uppercase}
+.life th,.life td{padding:9px 10px 9px 0}
+.life th{color:var(--soft)}
+.life td{border-top:1px solid var(--line)}
+.life td:first-child{position:relative;width:1%;padding-right:clamp(46px,6vw,80px);overflow-wrap:normal}
+.life .arrow{position:absolute;right:clamp(12px,1.5vw,20px);top:50%;transform:translateY(-50%);width:clamp(22px,3vw,40px);height:auto;color:#618e81;stroke-width:1.3}
+.life a{color:var(--teal);text-underline-offset:4px;text-decoration-color:#8cb4a6}
+.life a:hover{text-decoration-color:currentColor}
+.step:target{scroll-margin-top:12vh}
+.chapter{margin-top:24px}
+section>p+.chapter:has(>.box:first-child),.chapter>.box:first-child{margin-top:8px}
+#rules .chapter:not([hidden])~.chapter{border-top:1px solid var(--line);padding-top:24px}
+.chapter p{margin-top:7px}
+#chapter-heading p,.chapter>p,.claim p{white-space:pre-line}
+.chapter h4.label{margin:16px 0 8px;color:var(--teal);font-size:13px}
+.actions+h4.label{border-top:1px solid var(--line);padding-top:16px}
+.chapter h4+.box{margin-top:0}
+.numbered{list-style:none;padding:0;margin-bottom:0}
+.numbered li{display:flex;align-items:center}
+.actions em{color:var(--teal);font:italic .9375rem Consolas,monospace}
+.claim>summary:has(.tag){display:grid;grid-template-columns:auto 1fr auto;row-gap:0}
+.tag{grid-column:2/-1;color:var(--teal);letter-spacing:1px}
+summary,.numbered li{gap:16px;padding:5px 2px;font-size:1rem;font-weight:400;line-height:1.45}
+summary{list-style:none;cursor:pointer;user-select:none}
+summary::-webkit-details-marker{display:none}
+summary:after{content:'+';font:22px/1 system-ui;margin-left:auto;color:var(--teal)}
+.claim>summary:after,.example>summary:after{align-self:flex-start}
+details[open]>summary:after{content:'−'}
+summary:hover{color:var(--teal)}
+.serial{min-width:24px;font-variant-numeric:tabular-nums;font-size:12px;letter-spacing:.5px;align-self:flex-start;line-height:1.45rem;color:var(--teal)}
+.claim p{font-size:.875rem;font-style:italic;margin:0}
+.claim .inside>p{margin-bottom:10px}
+.inside{padding:0 2px 16px;font-size:.875rem;border-bottom:1px solid var(--line)}
+:is(section,.chapter:last-child,#rules .chapter)>.box:last-child>details:last-child>.inside{border-bottom:0}
+.claim[open]>summary,.example[open]>summary{color:var(--teal)}
+@media screen and (prefers-reduced-motion:no-preference){
+ summary{transition:color .16s ease}
+ .formal>summary:after,pre button:after,.term:after,.step button:before{transition:transform .18s ease}
+ .explanation{transition:grid-template-rows .22s ease,opacity .18s ease}
+ .expanded:not([hidden]) .view,.definition:not([hidden]){animation:reveal .18s ease-out}
+ @keyframes reveal{from{opacity:0;transform:translateY(-3px)}}
+ @supports (interpolate-size:allow-keywords) and selector(details::details-content){
+  :is(.claim,.example,.formal)::details-content{
+   interpolate-size:allow-keywords;height:0;overflow:clip;opacity:0;
+   transition:height .22s ease,opacity .18s ease,content-visibility .22s allow-discrete
+  }
+  :is(.claim,.example,.formal)[open]::details-content{height:auto;opacity:1}
+  .example:has(.step:target)::details-content,.example.revealing::details-content{transition:none}
+ }
+}
+.example[open]>summary{padding-bottom:8px}
+.inside code:not(.inline-code){display:block;color:var(--soft);margin-bottom:6px}
+.inline-code{font:.94em/1.45 Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
+.claim[open]>summary:has(+ .inside .reading){padding-bottom:10px}
+.claim>.inside{padding-left:42px}
+.evidence{margin:10px 0 0;display:grid;grid-template-columns:max-content 1fr;gap:5px 16px;line-height:1.55}
+.evidence dt{color:var(--soft);font-style:italic}
+.evidence dd{margin:0}
+.evidence a{display:flex;gap:9px;color:var(--ink);text-decoration:none}
+.evidence a:hover,.checks a:hover{text-decoration:underline}
+.evidence .serial{line-height:inherit}
+.checks a{color:inherit;text-decoration:none}
+:is(.claim,.example,.checks li):target{scroll-margin-top:12vh}
+.reading{line-height:1.5;color:color-mix(in srgb,var(--ink) 65%,var(--soft));margin:0 0 10px}
+.literal-value{
+  font:.96em/1.45 Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere;
+  background:color-mix(in srgb,var(--ink) 7%,transparent);
+  border:1px solid color-mix(in srgb,var(--ink) 12%,transparent);
+  border-radius:3px;padding:0 .25em;box-decoration-break:clone
+}
+.reading .clause+.clause{margin-top:12px}
+.reading h5{font:inherit;font-weight:600;color:var(--ink);margin:0 0 4px;break-after:avoid}
+.reading .scope{margin-inline-start:clamp(12px,2vw,22px)}
+.reading .term{display:inline-block;font:inherit;padding:0;color:var(--teal);text-decoration:underline dotted;text-underline-offset:3px}
+.reading .term:hover,.reading .term[aria-expanded=true]{text-decoration-style:solid}
+.explanation{display:grid;grid-template-rows:1fr}
+.explanation[inert]{grid-template-rows:0fr;opacity:0}
+.explanation>div{min-height:0;overflow:hidden}
+.reading .meaning{border-inline-start:2px solid var(--line);padding-inline-start:12px;margin:6px 0 12px}
+.meaning .row{max-width:22rem;padding:4px 0;overflow-wrap:anywhere}
+.reading ul{margin:0;padding-left:17px}
+.reading li+li{margin-top:2px}
+.reading li::marker{content:'–  ';color:#589a85}
+.decisions{width:100%;margin-top:10px;border-collapse:collapse;text-align:left;font-size:inherit}
+.decisions th{color:var(--soft)}
+.decisions th,.decisions td{padding:8px 0;vertical-align:top}
+.decisions td{border-top:1px solid var(--line)}
+.decisions :is(th,td):last-child{width:29%;padding-left:16px;color:var(--teal)}
+.formal>summary{justify-content:flex-start;gap:8px;color:var(--teal);font-weight:500;font-size:inherit;padding:4px 0}
+.formal[open]>summary{margin-bottom:10px}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#f1f6f4;border-left:2px solid #8cb4a6;font:.875rem/1.6 Consolas,monospace;padding:14px;margin:0;tab-size:2}
+pre .keyword{color:#754493;font-weight:bold}
+pre .operator{color:#9b422c}
+pre .type{color:var(--blue)}
+pre .field{color:var(--teal)}
+pre .literal{color:#875409}
+pre a{text-decoration:underline #8cb4a6;text-underline-offset:3px}
+pre span[data-tip]{cursor:help}
+pre button{display:inline-block;font:inherit;padding:0;vertical-align:baseline;text-decoration:underline dotted;text-underline-offset:3px}
+pre button:after,.term:after,.formal>summary:after{content:'';display:inline-block;width:5px;height:5px;margin:0 3px 3px 5px;border:solid currentColor;border-width:0 1px 1px 0;transform:rotate(45deg)}
+.formal>summary:after{margin-left:0}
+pre button[aria-expanded=true]:after,.term[aria-expanded=true]:after,.formal[open]>summary:after{content:'';transform:rotate(225deg);margin-bottom:0}
+.definition{margin:12px 0 0 14px}
+.definition pre{border-left-color:#b3cbc2}
+pre [data-tip]:is(:hover,:focus-visible){background:#d6e8df}
+#domain :target{scroll-margin-top:15vh}
+#lean-tip{position:fixed;z-index:2;width:max-content;max-width:min(460px,90vw);padding:8px 11px;background:var(--ink);color:var(--paper);font-size:13px;line-height:1.45;pointer-events:none;overflow-wrap:anywhere;overflow:hidden;border-radius:4px;box-shadow:0 3px 10px #0002}
+#lean-tip code{display:block;font:13px/1.45 Consolas,monospace;white-space:pre-wrap}
+#lean-tip .origin{opacity:.8;font:12px/1.45 Consolas,monospace}
+#lean-tip div+div,#lean-tip code+div{margin-top:5px}
+#lean-tip .hint{opacity:.82;font-style:italic}
+.journal{overflow-x:auto;margin-left:40px}
+.example-mode{display:flex;gap:4px;justify-content:center;margin:5px 0 14px}
+.example-mode button{font-size:13px;color:var(--soft);padding:5px 14px;border:1px solid transparent;border-radius:4px}
+.example-mode button:hover{border-color:var(--line)}
+.example-mode [aria-pressed=true]{color:var(--teal);background:var(--pale);font-weight:600}
+@media screen{
+ .journal[data-mode=sequence]>.step-table,.journal[data-mode=table]>.sequence{display:none}
+}
+.sequence{--rail:clamp(34px,7vw,72px);max-width:680px;margin:0 auto 18px}
+.participants{display:flex;justify-content:space-between;color:var(--teal);font-weight:600}
+.participants span{width:calc(2 * var(--rail));text-align:center;padding:5px 0;border-block:1px solid var(--line)}
+.sequence ol{list-style:none;padding:0;margin:0 var(--rail);border-inline:1px dashed var(--line);counter-reset:request}
+.exchange{position:relative;text-align:center;padding:16px 0 9px;counter-increment:request}
+.exchange:last-child{padding-bottom:18px}
+.message{position:relative;padding:0 12px 5px;border-bottom:1.5px solid var(--teal);font-size:.96rem}
+.message:before{content:counter(request);position:absolute;bottom:-12px;left:-12px;width:24px;border-radius:50%;background:var(--teal);color:var(--paper);font:600 12px/24px system-ui}
+.message:after,.reply:after{content:'';position:absolute;bottom:-4.5px;right:0;width:8px;height:8px;border:solid var(--teal);border-width:1.5px 1.5px 0 0;transform:rotate(45deg)}
+.reply{position:relative;color:var(--soft);padding:9px 12px 6px;border-bottom:1px dashed var(--soft);font-size:12px}
+.reply:after{left:0;right:auto;transform:rotate(-135deg);border-color:var(--soft)}
+.reply .literal-value{color:var(--teal);font-size:13px;margin-left:4px}
+.flow-note{margin:8px 10px 0;text-align:left}
+.flow-note>summary{justify-content:center;color:var(--soft);gap:8px;font-size:13px;text-align:center}
+.flow-note>summary:after{margin:0;font-size:16px}
+.flow-note>summary:hover,.flow-note[open]>summary{color:var(--teal)}
+.flow-note .change{padding:4px 10px}
+.flow-note .view{overflow-wrap:anywhere}
+.flow-unchanged{padding:10px 10px 4px;color:var(--soft)}
+.flow-setup{color:var(--soft);text-align:center;margin:0 0 13px}
+.flow-setup strong{font-weight:600;color:var(--ink)}
+.sequence li.flow-setup{padding:10px 8px;margin:0}
+.sequence.business{max-width:none;min-width:calc(var(--lanes) * 158px);--rail:calc(50% / var(--lanes))}
+.sequence.business.solo ol{margin:0}
+.sequence.business.solo ol:before{display:none}
+.business .participants span{align-self:stretch;overflow-wrap:anywhere}
+.participants small{display:block;color:var(--soft);font-size:12px;font-weight:400}
+.business ol{position:relative;isolation:isolate;border:0}
+.business ol:before{content:'';position:absolute;inset:0;z-index:-1;
+  background:linear-gradient(to right,var(--line) 1px,transparent 1px) left top/calc(100% / var(--gaps)) 100%;
+  border-right:1px solid var(--line)}
+.business .exchange{padding:13px 0}
+.business .exchange+.exchange{border-top:1px dotted var(--line)}
+.business .message,.business .reply{margin-left:var(--from);padding-inline:15px}
+.business .message>span,.business .reply>span,.business .event,.business .flow-note{background-color:var(--paper)}
+.business .reply.notice{border-bottom:1px solid var(--blue);color:var(--blue);font-size:13px}
+.business .notice:after{border-color:var(--blue)}
+.business .event{padding:4px 0;font-weight:600}
+.business .event:before{content:counter(request) " · ";color:var(--teal)}
+.business .flow-note{margin-top:5px}
+.business .flow-note>summary{font-size:12px}
+.interaction-note,.journal .route{color:var(--soft);font-size:12px}
+.interaction-note{text-align:center;margin:0 0 12px}
+.journal .route{display:block;margin:4px 0}
+.journal .delivery{color:var(--blue);font-weight:400}
+.journal table{width:100%;border-collapse:collapse;text-align:left;font-size:inherit;line-height:1.45}
+.journal th,.step td{padding:10px;vertical-align:middle}
+.journal th{color:var(--soft);vertical-align:bottom;border-bottom:1px solid var(--line)}
+.journal th:first-child{padding-left:26px}
+.step:where(:nth-child(even of .step)){background:color-mix(in srgb,var(--ink) 3%,transparent)}
+.step[data-expand]{cursor:pointer;user-select:none}
+.step[data-expand]:hover,.step:has([aria-expanded=true]){background:color-mix(in srgb,var(--pale) 55%,transparent)}
+.step td:first-child{min-width:160px;padding-left:26px}
+.step button{color:inherit;text-align:left;padding:0;position:relative;font:inherit}
+.step button:before{content:'';position:absolute;left:-18px;width:5px;height:5px;border:solid var(--teal);border-width:0 1px 1px 0;transform:rotate(-45deg)}
+.step button[aria-expanded=true]:before{transform:rotate(45deg)}
+.response{color:var(--teal);font-weight:550;min-width:106px}
+.journal .track{text-align:right;border-left:1px solid var(--line);font-variant-numeric:tabular-nums;min-width:110px}
+.track small{display:block;font-weight:400;color:var(--soft);font-size:12px}
+.track b{font-weight:600}
+.journal s{color:var(--soft);font-weight:400}
+.setup{color:var(--soft);font-style:italic}
+.setup .track{font-style:normal}
+.expanded td{padding:0}
+.view{background:#f4f7f6;border-left:2px solid #8cb4a6;padding:6px 0;font-size:13px}
+.view header{padding:4px 12px;font-weight:600;color:var(--soft)}
+.inputs{padding:10px 14px;overflow-x:auto}
+.inputs p{margin:0 0 8px;color:var(--ink)}
+.inputs caption{text-align:left;font-weight:600;color:var(--teal)}
+.inputs table+table{margin-top:16px}
+.inputs :is(th,td){padding:5px 8px;vertical-align:top}
+.inputs :is(th,td):first-child{padding-left:0}
+.inputs th{font-weight:500;white-space:nowrap}
+.inputs td{overflow-wrap:normal}
+.inputs .repeat{font-weight:600;text-decoration:underline;text-decoration-color:var(--teal);text-underline-offset:3px}
+.inputs .formal{margin-top:4px}
+.change{padding:7px 12px;display:flex;gap:10px;flex-wrap:wrap;justify-content:space-between}
+.change strong{font-variant-numeric:tabular-nums}
+footer{margin-top:32px;border-top:1px solid var(--line);padding-top:16px;color:var(--soft);font:italic .9375rem var(--serif);text-align:center}
+@media(max-width:840px){
+ body{display:block}main{padding:30px 5% 60px}
+ aside{position:static;height:auto;padding:14px 24px;display:grid;grid-template-columns:1fr auto}
+ .brand{font-size:23px;padding:0}.brand svg{width:30px;height:30px}
+ #contents{display:flex}nav,.tools{grid-column:1/-1;display:none}
+ aside.expanded nav{display:block}
+ aside.expanded .tools{display:flex}nav{margin:12px 0;padding-top:8px}nav a{padding:9px 6px}
+}
+article{container-type:inline-size}
+@container (max-width:710px){
+ .graph{padding:18px}
+ .graph:not(.joined){
+  .pair{display:flex;flex-direction:column}.node{width:100%}
+  .row{display:flex}.edges{display:flex;justify-content:space-evenly;gap:0;width:100%}
+  .edge{height:80px;width:100%}.edge div{width:2px;height:100%;margin:auto}
+  .edge div:after{top:auto;bottom:-3px}.edge b{left:auto;right:55%;bottom:28px}
+  .edge small{left:55%;bottom:5px;flex-direction:column;align-items:start;top:5px}
+ }
+}
+@media screen and (min-width:621px){
+ main{padding-left:clamp(60px,5vw,76px)}
+ .section-title{position:relative}
+ .num{position:absolute;right:calc(100% + 14px);font-variant-numeric:tabular-nums}
+}
+@media(max-width:620px){
+ .journal{margin-left:33px;padding-left:0}
+ .claim>.inside{padding-left:33px}
+  .life td{vertical-align:top}summary,.numbered li{padding:8px 0;gap:9px}
+}
+@media screen{
+ :root[data-theme=dark]{color-scheme:dark;--paper:#070f0b;--ink:#f0ede1;--soft:#b1c6b9;--teal:#89dab0;--line:#253b30;--pale:#103823;--blue:#a6caff}
+ [data-theme=dark] aside{background:#021e12;color:#f1eddb;box-shadow:9px 0 24px -8px #0003}
+ [data-theme=dark] :is(nav,.tools){border-color:#36634b}
+  [data-theme=dark] :is(nav a:not(.active),aside button):not(:hover){color:#d0dfd2}
+ [data-theme=dark] .graph{background:radial-gradient(#20382b .8px,transparent 1px) 0 0/14px 14px,#091910}
+ [data-theme=dark] .joined .down .edge :is(b,small span){background:#091910}
+ [data-theme=dark] .node{border-color:#336548;border-top-color:#76c497}
+ [data-theme=dark] .node h4{background:#062819;color:#afe6c2;border-color:#336548}
+ [data-theme=dark] .node.alt{border-color:#405972;border-top-color:#83a9ce}
+ [data-theme=dark] .node.alt h4{background:#253544;color:#b8d5ef;border-color:#405972}
+ [data-theme=dark] :is(.edge,.caption){color:#b5cfc6}
+ [data-theme=dark] .row+.row{border-color:#263e32}
+ [data-theme=dark] :is(pre,.view){background:#0b1c13;border-left-color:#508d68}
+ [data-theme=dark] pre .keyword{color:#d5afe9}
+ [data-theme=dark] pre .operator{color:#f2a58c}
+ [data-theme=dark] pre .literal{color:#eac484}
+ [data-theme=dark] #lean-tip{background:#123426;color:var(--ink);box-shadow:0 0 0 1px #416b55,0 3px 8px #0005}
+ [data-theme=dark] pre [data-tip]:is(:hover,:focus-visible){background:#354a45}
+}
+@media print{
+ .sequence,.example-mode{display:none}
+ .journal{overflow:visible}.journal table,.step button{font-size:9pt}.journal .track,.step td:first-child,.response{min-width:0}
+  .journal .expanded[hidden]{display:table-row}.step button:before{display:none}
+ aside,summary:after,#lean-tip{display:none}main{padding:0}body{display:block;font-size:11pt;background:white}
+ .graph,.node,.life,.claim,.step{break-inside:avoid}h2,h3,summary{break-after:avoid}.box{border:none}
+  .formal:not(.fallback),.fallback>summary{display:none}.life .diagram{display:block}section{margin-top:18px;padding-top:18px}*{print-color-adjust:exact}
+}
+</style>
+<body>
+<aside>
+<a class="brand" href="#" aria-label="Reglur, top of book">
+  <svg viewBox="0 0 40 40" aria-hidden="true">
+    <path d="M20 10Q12 5 2 7v25q10-2 18 3 8-5 18-3V7q-10-2-18 3v25"/>
+    <path d="M7 26V12l8 5-8 4 8 5" stroke-width="2.4" stroke-linejoin="miter" stroke-linecap="square"/>
+    <path d="m25 15 8-2m-8 8 8-2m-8 8 5-1.3"/>
+  </svg>
+  Reglur
+</a>
+<button id="contents" aria-controls="toc" aria-expanded="false">Contents <svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></button>
+<nav id="toc" aria-label="Contents"></nav>
+<div class="tools">
+<button id="print"><svg viewBox="0 0 24 24"><path d="M6 9V3h12v6M6 18H3V9h18v9h-3M6 14h12v7H6zM17 11.5h1"/></svg>Print / Save PDF</button>
+<button id="theme" aria-label="Dark mode">
+  <svg class="moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 14.5A9 9 0 0 1 9.5 3.5a9 9 0 1 0 11 11Z"/></svg>
+  <svg class="sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></svg>
+</button>
+</div>
+</aside>
+<main id="reading"><article></article></main>
+<div id="resize" role="separator" aria-orientation="vertical" aria-label="Reading pane width"
+  aria-controls="reading" tabindex="0" title="Drag or use arrow keys to resize. Double-click to reset."></div>
+<div id="lean-tip" role="tooltip" hidden></div>
+<noscript>Open this file in a browser with JavaScript enabled to read the rulebook.</noscript>
+<script type="application/json" id="book">{"catalog":[{"chapter":null,"description":"Look for openings on one day. The earliest few are offered. Looking changes\nnothing, so an offer is not a promise: someone else may book the slot first.","id":"Appointments.Model.search","inputs":["day","length","notBefore"],"kind":"action","name":"search","template":"search day {day} for {length} minutes, not before {notBefore}","title":"search"},{"chapter":null,"description":"Book a slot as the given customer. It need not be one that was offered:\nany slot that is still free, has not started, is inside opening hours and on\nthe quarter hour will do.","id":"Appointments.Model.book","inputs":["as","slot"],"kind":"action","name":"book","template":"{as} books an appointment","title":"book"},{"chapter":null,"description":"Cancel a booking as the given customer. Only the customer who made a\nbooking can cancel it, and only before it starts. Its slot can be booked\nagain. Its number is not given out again.","id":"Appointments.Model.cancel","inputs":["as","number"],"kind":"action","name":"cancel","template":"{as} cancels booking {number}","title":"cancel"},{"chapter":null,"description":"Let time pass. Nobody does anything meanwhile, but the system sends every\nreminder that falls due.","id":"Appointments.Model.wait","inputs":["minutes"],"kind":"action","name":"wait","template":"wait {minutes} minutes","title":"wait"},{"chapter":null,"description":"","id":"Appointments.emptyDay","kind":"scenario","name":"emptyDay","targets":[],"title":"an empty day offers its three earliest openings"},{"chapter":null,"description":"","id":"Appointments.searchLater","kind":"scenario","name":"searchLater","targets":[],"title":"a search can start later in the day"},{"chapter":null,"description":"","id":"Appointments.searchAnotherDay","kind":"scenario","name":"searchAnotherDay","targets":[],"title":"a search can look at another day"},{"chapter":null,"description":"An hour needs the whole hour free, so the half hour at 9:30 rules out\nstarting at 9:00, 9:15, 9:30 and 9:45.","id":"Appointments.roomForTheWholeLength","kind":"scenario","name":"roomForTheWholeLength","targets":[],"title":"a search finds room for the whole length"},{"chapter":null,"description":"","id":"Appointments.towardsClosing","kind":"scenario","name":"towardsClosing","targets":[],"title":"towards closing there is less to offer"},{"chapter":null,"description":"","id":"Appointments.lengths","kind":"scenario","name":"lengths","targets":[],"title":"a length must be a whole number of quarter hours, and not too long"},{"chapter":null,"description":"","id":"Appointments.bookAnOffer","kind":"scenario","name":"bookAnOffer","targets":[],"title":"a customer books an opening they were offered"},{"chapter":null,"description":"An offer is not a promise. Omar books the slot Jane was offered before she\ndoes, so her booking is refused and she has to look again.","id":"Appointments.someoneElseGetsThereFirst","kind":"scenario","name":"someoneElseGetsThereFirst","targets":[],"title":"someone else gets there first"},{"chapter":null,"description":"","id":"Appointments.touchingAndOverlapping","kind":"scenario","name":"touchingAndOverlapping","targets":[],"title":"appointments may touch but not overlap"},{"chapter":null,"description":"","id":"Appointments.anotherDay","kind":"scenario","name":"anotherDay","targets":[],"title":"the same time on another day is a different slot"},{"chapter":null,"description":"","id":"Appointments.openingHours","kind":"scenario","name":"openingHours","targets":[],"title":"a booking has to fit inside opening hours"},{"chapter":null,"description":"The reasons are tried in order: the length first, then the quarter hour.","id":"Appointments.quarterHours","kind":"scenario","name":"quarterHours","targets":[],"title":"a booking has to start on a quarter hour and last whole quarter hours"},{"chapter":null,"description":"","id":"Appointments.fullDay","kind":"scenario","name":"fullDay","targets":[],"title":"a full day has nothing to offer"},{"chapter":null,"description":"","id":"Appointments.cancelling","kind":"scenario","name":"cancelling","targets":[],"title":"cancelling frees the slot, and its number is not given out again"},{"chapter":null,"description":"","id":"Appointments.notYourBooking","kind":"scenario","name":"notYourBooking","targets":[],"title":"only the customer who made a booking can cancel it"},{"chapter":null,"description":"\"Not yours\" is only said about a booking that exists. A number that was\nnever given out is unknown, whoever asks.","id":"Appointments.neverWas","kind":"scenario","name":"neverWas","targets":[],"title":"a booking that never was is unknown to everyone"},{"chapter":null,"description":"","id":"Appointments.theClock","kind":"scenario","name":"theClock","targets":[],"title":"the clock starts at eight on day 0 and moves when time passes"},{"chapter":null,"description":"At 9:10 the quarter hour that started at 9:00 is gone, and the one at 9:15\nis still to come.","id":"Appointments.alreadyGone","kind":"scenario","name":"alreadyGone","targets":[],"title":"what has already started cannot be booked"},{"chapter":null,"description":"","id":"Appointments.onTheDot","kind":"scenario","name":"onTheDot","targets":[],"title":"a slot can be booked at the very moment it starts"},{"chapter":null,"description":"","id":"Appointments.yesterday","kind":"scenario","name":"yesterday","targets":[],"title":"yesterday has nothing to offer"},{"chapter":null,"description":"","id":"Appointments.tooLateToCancel","kind":"scenario","name":"tooLateToCancel","targets":[],"title":"an appointment cannot be cancelled once it has started"},{"chapter":null,"description":"Booked at eight for nine the next morning. The reminder is due at nine\nthis morning: not a minute before, and only once.","id":"Appointments.reminder","kind":"scenario","name":"reminder","targets":[],"title":"a reminder goes out a day before the appointment"},{"chapter":null,"description":"At ten, the reminder for nine tomorrow should already have gone. It is not\nsent late.","id":"Appointments.tooLateForAReminder","kind":"scenario","name":"tooLateForAReminder","targets":[],"title":"a booking made less than a day ahead gets no reminder"},{"chapter":null,"description":"","id":"Appointments.noReminderAfterCancelling","kind":"scenario","name":"noReminderAfterCancelling","targets":[],"title":"a cancelled booking gets no reminder"},{"chapter":null,"description":"","id":"Appointments.severalReminders","kind":"scenario","name":"severalReminders","targets":[],"title":"reminders that fall due together go out earliest appointment first"},{"chapter":null,"description":"One of them gets the slot and the other is refused. Never both, and never\nneither.","id":"Appointments.sameSlotAtOnce","kind":"scenario","name":"sameSlotAtOnce","targets":[],"title":"two customers want the same slot at the same moment"},{"chapter":null,"description":"","id":"Appointments.twentyAtOnce","kind":"scenario","name":"twentyAtOnce","targets":[],"title":"twenty customers want the same slot at the same moment"},{"chapter":null,"description":"","id":"Appointments.overlappingAtOnce","kind":"scenario","name":"overlappingAtOnce","targets":[],"title":"three customers want overlapping slots at the same moment"},{"chapter":null,"description":"","id":"Appointments.differentSlotsAtOnce","kind":"scenario","name":"differentSlotsAtOnce","targets":[],"title":"customers who want different slots at the same moment all get them"},{"chapter":null,"description":"Omar gets the slot if Jane's cancellation came first, and is refused if\nhis booking did. Either way one customer holds it, or none: never two.","id":"Appointments.cancelledAndBookedAtOnce","kind":"scenario","name":"cancelledAndBookedAtOnce","targets":[],"title":"a slot is cancelled and booked at the same moment"}],"chapters":[],"checkSources":[null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null],"checks":["always: no two bookings overlap","always: every booking fits the day","always: no two bookings share a number","always: the calendar lists appointments earliest first","always: the front desk counts every booking and its minutes","always: a refusal changes nothing and announces nothing","always: searching changes nothing and announces nothing","always: the clock moves only by waiting, and by as much as was waited","always: a booking goes away only when its own customer cancels it","always: a booking appears only when it is booked, as asked, with a number not in use","always: what is offered is free, as long as asked, in order, and at most three","always: a notice is about a booking that is there, and goes to its customer","exactly: a search offers the three earliest openings","exactly: a slot is booked when nothing is wrong with it, and refused for the first thing that is","exactly: a booking is cancelled by its customer before it starts, and refused otherwise","exactly: waiting sends the reminders that fall due, earliest appointment first","exactly: the front desk shows today's earliest quarter hour that can still be booked"],"examples":[{"steps":[{"interaction":{"notifications":[],"requester":{"name":null,"role":"Customer"},"system":"Appointments"},"response":{"offered":{"slots":[{"day":0,"length":30,"start":540},{"day":0,"length":30,"start":555},{"day":0,"length":30,"start":570}]}},"setup":false,"text":"search day 0 for 30 minutes, not before 540","views":[{"after":{"bookings":[]},"before":{"bookings":[]},"name":"the calendar"},{"after":{"bookedMinutes":0,"bookings":0,"day":0,"nextOpening":540,"time":480},"before":{"bookedMinutes":0,"bookings":0,"day":0,"nextOpening":540,"time":480},"name":"the front desk"}]}],"title":"an empty day offers its three earliest openings"},{"steps":[{"interaction":{"notifications":[],"requester":{"name":null,"role":"Customer"},"system":"Appointments"},"response":{"offered":{"slots":[{"day":0,"length":30,"start":795},{"day":0,"length":30,"start":810},{"day":0,"length":30,"start":825}]}},"setup":false,"text":"search day 0 for 30 minutes, not before 790","views":[{"after":{"bookings":[]},"before":{"bookings":[]},"name":"the calendar"},{"after":{"bookedMinutes":0,"bookings":0,"day":0,"nextOpening":540,"time":480},"before":{"bookedMinutes":0,"bookings":0,"day":0,"nextOpening":540,"time":480},"name":"the front desk"}]}],"title":"a search can start later in the day"},{"steps":[{"inputs":{"as":{"$own":{"kind":"customer","text":"Omar"}},"slot":{"day":0,"length":30,"start":540}},"interaction":{"notifications":[{"message":"Confirmation for booking 1","recipient":{"name":"Omar","role":"Customer"}}],"requester":{"name":"Omar","role":"Customer"},"system":"Appointments"},"response":{"booked":{"number":{"$handle":{"index":1,"kind":"booking"}}}},"setup":false,"text":"Omar books an appointment","views":[{"after":{"bookings":[{"customer":{"$own":{"kind":"customer","text":"Omar"}},"number":{"$handle":{"index":1,"kind":"booking"}},"slot":{"day":0,"length":30,"start":540}}]},"before":{"bookings":[]},"name":"the calendar"},{"after":{"bookedMinutes":30,"bookings":1,"day":0,"nextOpening":570,"time":480},"before":{"bookedMinutes":0,"bookings":0,"day":0,"nextOpening":540,"time":480},"name":"the front desk"}]},{"interaction":{"notifications":[],"requester":{"name":null,"role":"Customer"},"system":"Appointments"},"response":{"offered":{"slots":[{"day":1,"length":30,"start":540},{"day":1,"length":30,"start":555},{"day":1,"length":30,"start":570}]}},"setup":false,"text":"search day 1 for 30 minutes, not before 540","views":[{"after":{"bookings":[{"customer":{"$own":{"kind":"customer","text":"Omar"}},"number":{"$handle":{"index":1,"kind":"booking"}},"slot":{"day":0,"length":30,"start":540}}]},"before":{"bookings":[{"customer":{"$own":{"kind":"customer","text":"Omar"}},"number":{"$handle":{"index":1,"kind":"booking"}},"slot":{"day":0,"length":30,"start":540}}]},"name":"the calendar"},{"after":{"bookedMinutes":30,"bookings":1,"day":0,"nextOpening":570,"time":480},"before":{"bookedMinutes":30,"bookings":1,"day":0,"nextOpening":570,"time":480},"name":"the front desk"}]}],"title":"a search can look at another day"},{"steps":[{"inputs":{"as":{"$own":{"kind":"customer","text":"Omar"}},"slot":{"day":0,"length":30,"start":570}},"interaction":{"notifications":[{"message":"Confirmation for booking 1","recipient":{"name":"Omar","role":"Customer"}}],"requester":{"name":"Omar","role":"Customer"},"system":"Appointments"},"response":{"booked":{"number":{"$handle":{"index":1,"kind":"booking"}}}},"setup":false,"text":"Omar books an appointment","views":[{"after":{"bookings":[{"customer":{"$own":{"kind":"customer","text":"Omar"}},"number":{"$handle":{"index":1,"kind":"booking"}},"slot":{"day":0,"length":30,"start":570}}]},"before":{"bookings":[]},"name":"the calendar"},{"after":{"bookedMinutes":30,"bookings":1,"day":0,"nextOpening":540,"time":480},"before":{"bookedMinutes":0,"bookings":0,"day":0,"nextOpening":540,"time":480},"name":"the front desk"}]},{"interaction":{"notifications":[],"requester":{"name":null,"role":"Customer"},"system":"Appointments"},"response":{"offered":{"slots":[{"day":0,"length":60,"start":600},{"day":0,"length":60,"start":615},{"day":0,"length":60,"start":630}]}},"setup":false,"text":"search day 0 for 60 minutes, not before 540","views":[{"after":{"bookings":[{"customer":{"$own":{"kind":"customer","text":"Omar"}},"number":{"$handle":{"index":1,"kind":"booking"}},"slot":{"day":0,"length":30,"start":570}}]},"before":{"bookings":[{"customer":{"$own":{"kind":"customer","text":"Omar"}},"number":{"$handle":{"index":1,"kind":"booking"}},"slot":{"day":0,"length":30,"start":570}}]},"name":"the calendar"},{"after":{"bookedMinutes":30,"bookings":1,"day":0,"nextOpening":540,"time":480},"before":{"bookedMinutes":30,"bookings":1,"day":0,"nextOpening":540,"time":480},"name":"the front desk"}]}],"title":"a search finds room for the whole length"},{"steps":[{"interaction":{"notifications":[],"requester":{"name":null,"role":"Customer"},"system":"Appointments"},"response":{"offered":{"slots":[{"day":0,"length":60,"start":945},{"day":0,"length":60,"start":960}]}},"setup":false,"text":"search day 0 for 60 minutes, not before 945","views":[{"after":{"bookings":[]},"before":{"bookings":[]},"name":"the calendar"},{"after":{"bookedMinutes":0,"bookings":0,"day":0,"nextOpening":540,"time":480},"before":{"bookedMinutes":0,"bookings":0,"day":0,"nextOpening":540,"time":480},"name":"the front desk"}]},{"interaction":{"notifications":[],"requester":{"name":null,"role":"Customer"},"system":"Appointments"},"response":{"offered":{"slots":[]}},"setup":false,"text":"search day 0 for 120 minutes, not before 915","views":[{"after":{"bookings":[]},"before":{"bookings":[]},"name":"the calendar"},{"after":{"bookedMinutes":0,"bookings":0,"day":0,"nextOpening":540,"time":480},"before":{"bookedMinutes":0,"bookings":0,"day":0,"nextOpening":540,"time":480},"name":"the front desk"}]}],"title":"towards closing there is less to offer"},{"steps":[{"interaction":{"notifications":[],"requester":{"name":null,"role":"Customer"},"system":"Appointments"},"response":{"refused":{"reason":"invalidLength"}},"setup":false,"text":"search day 0 for 20 minutes, not before 540","views":[{"after":{"bookings":[]},"before":{"bookings":[]},"name":"the calendar"},{"after":{"bookedMinutes":0,"bookings":0,"day":0,"nextOpening":540,"time":480},"before":{"bookedMinutes":0,"bookings":0,"day":0,"nextOpening":540,"time":480},"name":"the front desk"}]},{"interaction":{"notifications":[],"requester":{"name":null,"role":"Customer"},"system":"Appointments"},"response":{"refused":{"reason":"invalidLength"}},"setup":false,"text":"search day 0 for 0 minutes, not before 540","views":[{"after":{"bookings":[]},"before":{"bookings":[]},"name":"the calendar"},{"after":{"bookedMinutes":0,"bookings":0,"day":0,"nextOpening":540,"time":480},"before":{"bookedMinutes":0,"bookings":0,"day":0,"nextOpening":540,"time":480},"name":"the front desk"}]},{"interaction":{"notifications":[],"requester":{"name":null,"role":"Customer"},"system":"Appointments"},"response":{"refused":{"reason":"invalidLength"}},"setup":false,"text":"search day 0 for 135 minutes, not before 540","views":[{"after":{"bookings":[]},"before":{"bookings":[]},"name":"the calendar"},{"after":{"bookedMinutes":0,"bookings":0,"day":0,"nextOpening":540,"time":480},"before":{"bookedMinutes":0,"bookings":0,"day":0,"nextOpening":540,"time":480},"name":"the front desk"}]},{"interaction":{"notifications":[],"requester":{"name":null,"role":"Customer"},"system":"Appointments"},"response":{"offered":{"slots":[{"day":0,"length":120,"start":540},{"day":0,"length":120,"start":555},{"day":0,"length":120,"start":570}]}},"setup":false,"text":"search day 0 for 120 minutes, not before 540","views":[{"after":{"bookings":[]},"before":{"bookings":[]},"name":"the calendar"},{"after":{"bookedMinutes":0,"bookings":0,"day":0,"nextOpening":540,"time":480},"before":{"bookedMinutes":0,"bookings":0,"day":0,"nextOpening":540,"time":480},"name":"the front desk"}]}],"title":"a length must be a whole number of quarter hours, and not too long"},{"steps":[{"interaction":{"notifications":[],"requester":{"name":null,"role":"Customer"},"system":"Appointments"},"response":{"offered":{"slots":[{"day":0,"length":30,"start":540},{"day":0,"length":30,"start":555},{"day":0,"length":30,"start":570}]}},"setup":false,"text":"search day 0 for 30 minutes, not before 540","views":[{"after":{"bookings":[]},"before":{"bookings":[]},"name":"the calendar"},{"after":{"bookedMinutes":0,"bookings":0,"day":0,"nextOpening":540,"time":480},"before":{"bookedMinutes":0,"bookings":0,"day":0,"nextOpening":540,"time":480},"name":"the front desk"}]},{"inputs":{"as":{"$own":{"kind":"customer","text":"Jane"}},"slot":{"day":0,"length":30,"start":540}},"interaction":{"notifications":[{"message":"Confirmation for booking 1","recipient":{"name":"Jane","role":"Customer"}}],"requester":{"name":"Jane","role":"Customer"},"system":"Appointments"},"response":{"booked":{"number":{"$handle":{"index":1,"kind":"booking"}}}},"setup":false,"text":"Jane books an appointment","views":[{"after":{"bookings":[{"customer":{"$own":{"kind":"customer","text":"Jane"}},"number":{"$handle":{"index":1,"kind":"booking"}},"slot":{"day":0,"length":30,"start":540}}]},"before":{"bookings":[]},"name":"the calendar"},{"after":{"bookedMinutes":30,"bookings":1,"day":0,"nextOpening":570,"time":480},"before":{"bookedMinutes":0,"bookings":0,"day":0,"nextOpening":540,"time":480},"name":"the front desk"}]}],"title":"a customer books an opening they were offered"},{"steps":[{"interaction":{"notifications":[],"requester":{"name":null,"role":"Customer"},"system":"Appointments"},"response":{"offered":{"slots":[{"day":0,"length":30,"start":540},{"day":0,"length":30,"start":555},{"day":0,"length":30,"start":570}]}},"setup":false,"text":"search day 0 for 30 minutes, not before 540","views":[{"after":{"bookings":[]},"before":{"bookings":[]},"name":"the calendar"},{"after":{"bookedMinutes":0,"bookings":0,"day":0,"nextOpening":540,"time":480},"before":{"bookedMinutes":0,"bookings":0,"day":0,"nextOpening":540,"time":480},"name":"the front desk"}]},{"inputs":{"as":{"$own":{"kind":"customer","text":"Omar"}},"slot":{"day":0,"length":30,"start":540}},"interaction":{"notifications":[{"message":"Confirmation for booking 1","recipient":{"name":"Omar","role":"Customer"}}],"requester":{"name":"Omar","role":"Customer"},"system":"Appointments"},"response":{"booked":{"number":{"$handle":{"index":1,"kind":"booking"}}}},"setup":false,"text":"Omar books an appointment","views":[{"after":{"bookings":[{"customer":{"$own":{"kind":"customer","text":"Omar"}},"number":{"$handle":{"index":1,"kind":"booking"}},"slot":{"day":0,"length":30,"start":540}}]},"before":{"bookings":[]},"name":"the calendar"},{"after":{"bookedMinutes":30,"bookings":1,"day":0,"nextOpening":570,"time":480},"before":{"bookedMinutes":0,"bookings":0,"day":0,"nextOpening":540,"time":480},"name":"the front desk"}]},{"inputs":{"as":{"$own":{"kind":"customer","text":"Jane"}},"slot":{"day":0,"length":30,"start":540}},"interaction":{"notifications":[],"requester":{"name":"Jane","role":"Customer"},"system":"Appointments"},"response":{"refused":{"reason":"taken"}},"setup":false,"text":"Jane books an appointment","views":[{"after":{"bookings":[{"customer":{"$own":{"kind":"customer","text":"Omar"}},"number":{"$handle":{"index":1,"kind":"booking"}},"slot":{"day":0,"length":30,"start":540}}]},"before":{"bookings":[{"customer":{"$own":{"kind":"customer","text":"Omar"}},"number":{"$handle":{"index":1,"kind":"booking"}},"slot":{"day":0,"length":30,"start":540}}]},"name":"the calendar"},{"after":{"bookedMinutes":30,"bookings":1,"day":0,"nextOpening":570,"time":480},"before":{"bookedMinutes":30,"bookings":1,"day":0,"nextOpening":570,"time":480},"name":"the front desk"}]},{"interaction":{"notifications":[],"requester":{"name":null,"role":"Customer"},"system":"Appointments"},"response":{"offered":{"slots":[{"day":0,"length":30,"start":570},{"day":0,"length":30,"start":585},{"day":0,"length":30,"start":600}]}},"setup":false,"text":"search day 0 for 30 minutes, not before 540","views":[{"after":{"bookings":[{"customer":{"$own":{"kind":"customer","text":"Omar"}},"number":{"$handle":{"index":1,"kind":"booking"}},"slot":{"day":0,"length":30,"start":540}}]},"before":{"bookings":[{"customer":{"$own":{"kind":"customer","text":"Omar"}},"number":{"$handle":{"index":1,"kind":"booking"}},"slot":{"day":0,"length":30,"start":540}}]},"name":"the calendar"},{"after":{"bookedMinutes":30,"bookings":1,"day":0,"nextOpening":570,"time":480},"before":{"bookedMinutes":30,"bookings":1,"day":0,"nextOpening":570,"time":480},"name":"the front desk"}]}],"title":"someone else gets there first"},{"steps":[{"inputs":{"as":{"$own":{"kind":"customer","text":"Jane"}},"slot":{"day":0,"length":30,"start":540}},"interaction":{"notifications":[{"message":"Confirmation for booking 1","recipient":{"name":"Jane","role":"Customer"}}],"requester":{"name":"Jane","role":"Customer"},"system":"Appointments"},"response":{"booked":{"number":{"$handle":{"index":1,"kind":"booking"}}}},"setup":false,"text":"Jane books an appointment","views":[{"after":{"bookings":[{"customer":{"$own":{"kind":"customer","text":"Jane"}},"number":{"$handle":{"index":1,"kind":"booking"}},"slot":{"day":0,"length":30,"start":540}}]},"before":{"bookings":[]},"name":"the calendar"},{"after":{"bookedMinutes":30,"bookings":1,"day":0,"nextOpening":570,"time":480},"before":{"bookedMinutes":0,"bookings":0,"day":0,"nextOpening":540,"time":480},"name":"the front desk"}]},{"inputs":{"as":{"$own":{"kind":"customer","text":"Omar"}},"slot":{"day":0,"length":30,"start":570}},"interaction":{"notifications":[{"message":"Confirmation for booking 2","recipient":{"name":"Omar","role":"Customer"}}],"requester":{"name":"Omar","role":"Customer"},"system":"Appointments"},"response":{"booked":{"number":{"$handle":{"index":2,"kind":"booking"}}}},"setup":false,"text":"Omar books an appointment","views":[{"after":{"bookings":[{"customer":{"$own":{"kind":"customer","text":"Jane"}},"number":{"$handle":{"index":1,"kind":"booking"}},"slot":{"day":0,"length":30,"start":540}},{"customer":{"$own":{"kind":"customer","text":"Omar"}},"number":{"$handle":{"index":2,"kind":"booking"}},"slot":{"day":0,"length":30,"start":570}}]},"before":{"bookings":[{"customer":{"$own":{"kind":"customer","text":"Jane"}},"number":{"$handle":{"index":1,"kind":"booking"}},"slot":{"day":0,"length":30,"start":540}}]},"name":"the calendar"},{"after":{"bookedMinutes":60,"bookings":2,"day":0,"nextOpening":600,"time":480},"before":{"bookedMinutes":30,"bookings":1,"day":0,"nextOpening":570,"time":480},"name":"the front desk"}]},{"inputs":{"as":{"$own":{"kind":"customer","text":"Ana"}},"slot":{"day":0,"length":30,"start":555}},"interaction":{"notifications":[],"requester":{"name":"Ana","role":"Customer"},"system":"Appointments"},"response":{"refused":{"reason":"taken"}},"setup":false,"text":"Ana books an appointment","views":[{"after":{"bookings":[{"customer":{"$own":{"kind":"customer","text":"Jane"}},"number":{"$handle":{"index":1,"kind":"booking"}},"slot":{"day":0,"length":30,"start":540}},{"customer":{"$own":{"kind":"customer","text":"Omar"}},"number":{"$handle":{"index":2,"kind":"booking"}},"slot":{"day":0,"length":30,"start":570}}]},"before":{"bookings":[{"customer":{"$own":{"kind":"customer","text":"Jane"}},"number":{"$handle":{"index":1,"kind":"booking"}},"slot":{"day":0,"length":30,"start":540}},{"customer":{"$own":{"kind":"customer","text":"Omar"}},"number":{"$handle":{"index":2,"kind":"booking"}},"slot":{"day":0,"length":30,"start":570}}]},"name":"the calendar"},{"after":{"bookedMinutes":60,"bookings":2,"day":0,"nextOpening":600,"time":480},"before":{"bookedMinutes":60,"bookings":2,"day":0,"nextOpening":600,"time":480},"name":"the front desk"}]},{"inputs":{"as":{"$own":{"kind":"customer","text":"Ana"}},"slot":{"day":0,"length":15,"start":585}},"interaction":{"notifications":[],"requester":{"name":"Ana","role":"Customer"},"system":"Appointments"},"response":{"refused":{"reason":"taken"}},"setup":false,"text":"Ana books an appointment","views":[{"after":{"bookings":[{"customer":{"$own":{"kind":"customer","text":"Jane"}},"number":{"$handle":{"index":1,"kind":"booking"}},"slot":{"day":0,"length":30,"start":540}},{"customer":{"$own":{"kind":"customer","text":"Omar"}},"number":{"$handle":{"index":2,"kind":"booking"}},"slot":{"day":0,"length":30,"start":570}}]},"before":{"bookings":[{"customer":{"$own":{"kind":"customer","text":"Jane"}},"number":{"$handle":{"index":1,"kind":"booking"}},"slot":{"day":0,"length":30,"start":540}},{"customer":{"$own":{"kind":"customer","text":"Omar"}},"number":{"$handle":{"index":2,"kind":"booking"}},"slot":{"day":0,"length":30,"start":570}}]},"name":"the calendar"},{"after":{"bookedMinutes":60,"bookings":2,"day":0,"nextOpening":600,"time":480},"before":{"bookedMinutes":60,"bookings":2,"day":0,"nextOpening":600,"time":480},"name":"the front desk"}]},{"inputs":{"as":{"$own":{"kind":"customer","text":"Ana"}},"slot":{"day":0,"length":15,"start":600}},"interaction":{"notifications":[{"message":"Confirmation for booking 3","recipient":{"name":"Ana","role":"Customer"}}],"requester":{"name":"Ana","role":"Customer"},"system":"Appointments"},"response":{"booked":{"number":{"$handle":{"index":3,"kind":"booking"}}}},"setup":false,"text":"Ana books an appointment","views":[{"after":{"bookings":[{"customer":{"$own":{"kind":"customer","text":"Jane"}},"number":{"$handle":{"index":1,"kind":"booking"}},"slot":{"day":0,"length":30,"start":540}},{"customer":{"$own":{"kind":"customer","text":"Omar"}},"number":{"$handle":{"index":2,"kind":"booking"}},"slot":{"day":0,"length":30,"start":570}},{"customer":{"$own":{"kind":"customer","text":"Ana"}},"number":{"$handle":{"index":3,"kind":"booking"}},"slot":{"day":0,"length":15,"start":600}}]},"before":{"bookings":[{"customer":{"$own":{"kind":"customer","text":"Jane"}},"number":{"$handle":{"index":1,"kind":"booking"}},"slot":{"day":0,"length":30,"start":540}},{"customer":{"$own":{"kind":"customer","text":"Omar"}},"number":{"$handle":{"index":2,"kind":"booking"}},"slot":{"day":0,"length":30,"start":570}}]},"name":"the calendar"},{"after":{"bookedMinutes":75,"bookings":3,"day":0,"nextOpening":615,"time":480},"before":{"bookedMinutes":60,"bookings":2,"day":0,"nextOpening":600,"time":480},"name":"the front desk"}]}],"title":"appointments may touch but not overlap"},{"steps":[{"inputs":{"as":{"$own":{"kind":"customer","text":"Jane"}},"slot":{"day":0,"length":30,"start":540}},"interaction":{"notifications":[{"message":"Confirmation for booking 1","recipient":{"name":"Jane","role":"Customer"}}],"requester":{"name":"Jane","role":"Customer"},"system":"Appointments"},"response":{"booked":{"number":{"$handle":{"index":1,"kind":"booking"}}}},"setup":false,"text":"Jane books an appointment","views":[{"after":{"bookings":[{"customer":{"$own":{"kind":"customer","text":"Jane"}},"number":{"$handle":{"index":1,"kind":"booking"}},"slot":{"day":0,"length":30,"start":540}}]},"before":{"bookings":[]},"name":"the calendar"},{"after":{"bookedMinutes":30,"bookings":1,"day":0,"nextOpening":570,"time":480},"before":{"bookedMinutes":0,"bookings":0,"day":0,"nextOpening":540,"time":480},"name":"the front desk"}]},{"inputs":{"as":{"$own":{"kind":"customer","text":"Omar"}},"slot":{"day":1,"length":30,"start":540}},"interaction":{"notifications":[{"message":"Confirmation for booking 2","recipient":{"name":"Omar","role":"Customer"}}],"requester":{"name":"Omar","role":"Customer"},"system":"Appointments"},"response":{"booked":{"number":{"$handle":{"index":2,"kind":"booking"}}}},"setup":false,"text":"Omar books an appointment","views":[{"after":{"bookings":[{"customer":{"$own":{"kind":"customer","text":"Jane"}},"number":{"$handle":{"index":1,"kind":"booking"}},"slot":{"day":0,"length":30,"start":540}},{"customer":{"$own":{"kind":"customer","text":"Omar"}},"number":{"$handle":{"index":2,"kind":"booking"}},"slot":{"day":1,"length":30,"start":540}}]},"before":{"bookings":[{"customer":{"$own":{"kind":"customer","text":"Jane"}},"number":{"$handle":{"index":1,"kind":"booking"}},"slot":{"day":0,"length":30,"start":540}}]},"name":"the calendar"},{"after":{"bookedMinutes":60,"bookings":2,"day":0,"nextOpening":570,"time":480},"before":{"bookedMinutes":30,"bookings":1,"day":0,"nextOpening":570,"time":480},"name":"the front desk"}]}],"title":"the same time on another day is a different slot"},{"steps":[{"inputs":{"as":{"$own":{"kind":"customer","text":"Jane"}},"slot":{"day":0,"length":15,"start":525}},"interaction":{"notifications":[],"requester":{"name":"Jane","role":"Customer"},"system":"Appointments"},"response":{"refused":{"reason":"outsideHours"}},"setup":false,"text":"Jane books an appointment","views":[{"after":{"bookings":[]},"before":{"bookings":[]},"name":"the calendar"},{"after":{"bookedMinutes":0,"bookings":0,"day":0,"nextOpening":540,"time":480},"before":{"bookedMinutes":0,"bookings":0,"day":0,"nextOpening":540,"time":480},"name":"the front desk"}]},{"inputs":{"as":{"$own":{"kind":"customer","text":"Jane"}},"slot":{"day":0,"length":30,"start":1005}},"interaction":{"notifications":[],"requester":{"name":"Jane","role":"Customer"},"system":"Appointments"},"response":{"refused":{"reason":"outsideHours"}},"setup":false,"text":"Jane books an appointment","views":[{"after":{"bookings":[]},"before":{"bookings":[]},"name":"the calendar"},{"after":{"bookedMinutes":0,"bookings":0,"day":0,"nextOpening":540,"time":480},"before":{"bookedMinutes":0,"bookings":0,"day":0,"nextOpening":540,"time":480},"name":"the front desk"}]},{"inputs":{"as":{"$own":{"kind":"customer","text":"Jane"}},"slot":{"day":0,"length":15,"start":1005}},"interaction":{"notifications":[{"message":"Confirmation for booking 1","recipient":{"name":"Jane","role":"Customer"}}],"requester":{"name":"Jane","role":"Customer"},"system":"Appointments"},"response":{"booked":{"number":{"$handle":{"index":1,"kind":"booking"}}}},"setup":false,"text":"Jane books an appointment","views":[{"after":{"bookings":[{"customer":{"$own":{"kind":"customer","text":"Jane"}},"number":{"$handle":{"index":1,"kind":"booking"}},"slot":{"day":0,"length":15,"start":1005}}]},"before":{"bookings":[]},"name":"the calendar"},{"after":{"bookedMinutes":15,"bookings":1,"day":0,"nextOpening":540,"time":480},"before":{"bookedMinutes":0,"bookings":0,"day":0,"nextOpening":540,"time":480},"name":"the front desk"}]}],"title":"a booking has to fit inside opening hours"},{"steps":[{"inputs":{"as":{"$own":{"kind":"customer","text":"Jane"}},"slot":{"day":0,"length":30,"start":550}},"interaction":{"notifications":[],"requester":{"name":"Jane","role":"Customer"},"system":"Appointments"},"response":{"refused":{"reason":"offTheGrid"}},"setup":false,"text":"Jane books an appointment","views":[{"after":{"bookings":[]},"before":{"bookings":[]},"name":"the calendar"},{"after":{"bookedMinutes":0,"bookings":0,"day":0,"nextOpening":540,"time":480},"before":{"bookedMinutes":0,"bookings":0,"day":0,"nextOpening":540,"time":480},"name":"the front desk"}]},{"inputs":{"as":{"$own":{"kind":"customer","text":"Jane"}},"slot":{"day":0,"length":25,"start":540}},"interaction":{"notifications":[],"requester":{"name":"Jane","role":"Customer"},"system":"Appointments"},"response":{"refused":{"reason":"invalidLength"}},"setup":false,"text":"Jane books an appointment","views":[{"after":{"bookings":[]},"before":{"bookings":[]},"name":"the calendar"},{"after":{"bookedMinutes":0,"bookings":0,"day":0,"nextOpening":540,"time":480},"before":{"bookedMinutes":0,"bookings":0,"day":0,"nextOpening":540,"time":480},"name":"the front desk"}]},{"inputs":{"as":{"$own":{"kind":"customer","text":"Jane"}},"slot":{"day":0,"length":25,"start":550}},"interaction":{"notifications":[],"requester":{"name":"Jane","role":"Customer"},"system":"Appointments"},"response":{"refused":{"reason":"invalidLength"}},"setup":false,"text":"Jane books an appointment","views":[{"after":{"bookings":[]},"before":{"bookings":[]},"name":"the calendar"},{"after":{"bookedMinutes":0,"bookings":0,"day":0,"nextOpening":540,"time":480},"before":{"bookedMinutes":0,"bookings":0,"day":0,"nextOpening":540,"time":480},"name":"the front desk"}]}],"title":"a booking has to start on a quarter hour and last whole quarter hours"},{"steps":[{"inputs":{"as":{"$own":{"kind":"customer","text":"Jane"}},"slot":{"day":0,"length":120,"start":540}},"interaction":{"notifications":[{"message":"Confirmation for booking 1","recipient":{"name":"Jane","role":"Customer"}}],"requester":{"name":"Jane","role":"Customer"},"system":"Appointments"},"response":{"booked":{"number":{"$handle":{"index":1,"kind":"booking"}}}},"setup":false,"text":"Jane books an appointment","views":[{"after":{"bookings":[{"customer":{"$own":{"kind":"customer","text":"Jane"}},"number":{"$handle":{"index":1,"kind":"booking"}},"slot":{"day":0,"length":120,"start":540}}]},"before":{"bookings":[]},"name":"the calendar"},{"after":{"bookedMinutes":120,"bookings":1,"day":0,"nextOpening":660,"time":480},"before":{"bookedMinutes":0,"bookings":0,"day":0,"nextOpening":540,"time":480},"name":"the front desk"}]},{"inputs":{"as":{"$own":{"kind":"customer","text":"Jane"}},"slot":{"day":0,"length":120,"start":660}},"interaction":{"notifications":[{"message":"Confirmation for booking 2","recipient":{"name":"Jane","role":"Customer"}}],"requester":{"name":"Jane","role":"Customer"},"system":"Appointments"},"response":{"booked":{"number":{"$handle":{"index":2,"kind":"booking"}}}},"setup":false,"text":"Jane books an appointment","views":[{"after":{"bookings":[{"customer":{"$own":{"kind":"customer","text":"Jane"}},"number":{"$handle":{"index":1,"kind":"booking"}},"slot":{"day":0,"length":120,"start":540}},{"customer":{"$own":{"kind":"customer","text":"Jane"}},"number":{"$handle":{"index":2,"kind":"booking"}},"slot":{"day":0,"length":120,"start":660}}]},"before":{"bookings":[{"customer":{"$own":{"kind":"customer","text":"Jane"}},"number":{"$handle":{"index":1,"kind":"booking"}},"slot":{"day":0,"length":120,"start":540}}]},"name":"the calendar"},{"after":{"bookedMinutes":240,"bookings":2,"day":0,"nextOpening":780,"time":480},"before":{"bookedMinutes":120,"bookings":1,"day":0,"nextOpening":660,"time":480},"name":"the front desk"}]},{"inputs":{"as":{"$own":{"kind":"customer","text":"Jane"}},"slot":{"day":0,"length":120,"start":780}},"interaction":{"notifications":[{"message":"Confirmation for booking 3","recipient":{"name":"Jane","role":"Customer"}}],"requester":{"name":"Jane","role":"Customer"},"system":"Appointments"},"response":{"booked":{"number":{"$handle":{"index":3,"kind":"booking"}}}},"setup":false,"text":"Jane books an appointment","views":[{"after":{"bookings":[{"customer":{"$own":{"kind":"customer","text":"Jane"}},"number":{"$handle":{"index":1,"kind":"booking"}},"slot":{"day":0,"length":120,"start":540}},{"customer":{"$own":{"kind":"customer","text":"Jane"}},"number":{"$handle":{"index":2,"kind":"booking"}},"slot":{"day":0,"length":120,"start":660}},{"customer":{"$own":{"kind":"customer","text":"Jane"}},"number":{"$handle":{"index":3,"kind":"booking"}},"slot":{"day":0,"length":120,"start":780}}]},"before":{"bookings":[{"customer":{"$own":{"kind":"customer","text":"Jane"}},"number":{"$handle":{"index":1,"kind":"booking"}},"slot":{"day":0,"length":120,"start":540}},{"customer":{"$own":{"kind":"customer","text":"Jane"}},"number":{"$handle":{"index":2,"kind":"booking"}},"slot":{"day":0,"length":120,"start":660}}]},"name":"the calendar"},{"after":{"bookedMinutes":360,"bookings":3,"day":0,"nextOpening":900,"time":480},"before":{"bookedMinutes":240,"bookings":2,"day":0,"nextOpening":780,"time":480},"name":"the front desk"}]},{"inputs":{"as":{"$own":{"kind":"customer","text":"Jane"}},"slot":{"day":0,"length":120,"start":900}},"interaction":{"notifications":[{"message":"Confirmation for booking 4","recipient":{"name":"Jane","role":"Customer"}}],"requester":{"name":"Jane","role":"Customer"},"system":"Appointments"},"response":{"booked":{"number":{"$handle":{"index":4,"kind":"booking"}}}},"setup":false,"text":"Jane books an appointment","views":[{"after":{"bookings":[{"customer":{"$own":{"kind":"customer","text":"Jane"}},"number":{"$handle":{"index":1,"kind":"booking"}},"slot":{"day":0,"length":120,"start":540}},{"customer":{"$own":{"kind":"customer","text":"Jane"}},"number":{"$handle":{"index":2,"kind":"booking"}},"slot":{"day":0,"length":120,"start":660}},{"customer":{"$own":{"kind":"customer","text":"Jane"}},"number":{"$handle":{"index":3,"kind":"booking"}},"slot":{"day":0,"length":120,"start":780}},{"customer":{"$own":{"kind":"customer","text":"Jane"}},"number":{"$handle":{"index":4,"kind":"booking"}},"slot":{"day":0,"length":120,"start":900}}]},"before":{"bookings":[{"customer":{"$own":{"kind":"customer","text":"Jane"}},"number":{"$handle":{"index":1,"kind":"booking"}},"slot":{"day":0,"length":120,"start":540}},{"customer":{"$own":{"kind":"customer","text":"Jane"}},"number":{"$handle":{"index":2,"kind":"booking"}},"slot":{"day":0,"length":120,"start":660}},{"customer":{"$own":{"kind":"customer","text":"Jane"}},"number":{"$handle":{"index":3,"kind":"booking"}},"slot":{"day":0,"length":120,"start":780}}]},"name":"the calendar"},{"after":{"bookedMinutes":480,"bookings":4,"day":0,"nextOpening":null,"time":480},"before":{"bookedMinutes":360,"bookings":3,"day":0,"nextOpening":900,"time":480},"name":"the front desk"}]},{"interaction":{"notifications":[],"requester":{"name":null,"role":"Customer"},"system":"Appointments"},"response":{"offered":{"slots":[]}},"setup":false,"text":"search day 0 for 15 minutes, not before 540","views":[{"after":{"bookings":[{"customer":{"$own":{"kind":"customer","text":"Jane"}},"number":{"$handle":{"index":1,"kind":"booking"}},"slot":{"day":0,"length":120,"start":540}},{"customer":{"$own":{"kind":"customer","text":"Jane"}},"number":{"$handle":{"index":2,"kind":"booking"}},"slot":{"day":0,"length":120,"start":660}},{"customer":{"$own":{"kind":"customer","text":"Jane"}},"number":{"$handle":{"index":3,"kind":"booking"}},"slot":{"day":0,"length":120,"start":780}},{"customer":{"$own":{"kind":"customer","text":"Jane"}},"number":{"$handle":{"index":4,"kind":"booking"}},"slot":{"day":0,"length":120,"start":900}}]},"before":{"bookings":[{"customer":{"$own":{"kind":"customer","text":"Jane"}},"number":{"$handle":{"index":1,"kind":"booking"}},"slot":{"day":0,"length":120,"start":540}},{"customer":{"$own":{"kind":"customer","text":"Jane"}},"number":{"$handle":{"index":2,"kind":"booking"}},"slot":{"day":0,"length":120,"start":660}},{"customer":{"$own":{"kind":"customer","text":"Jane"}},"number":{"$handle":{"index":3,"kind":"booking"}},"slot":{"day":0,"length":120,"start":780}},{"customer":{"$own":{"kind":"customer","text":"Jane"}},"number":{"$handle":{"index":4,"kind":"booking"}},"slot":{"day":0,"length":120,"start":900}}]},"name":"the calendar"},{"after":{"bookedMinutes":480,"bookings":4,"day":0,"nextOpening":null,"time":480},"before":{"bookedMinutes":480,"bookings":4,"day":0,"nextOpening":null,"time":480},"name":"the front desk"}]},{"inputs":{"as":{"$own":{"kind":"customer","text":"Omar"}},"slot":{"day":0,"length":15,"start":720}},"interaction":{"notifications":[],"requester":{"name":"Omar","role":"Customer"},"system":"Appointments"},"response":{"refused":{"reason":"taken"}},"setup":false,"text":"Omar books an appointment","views":[{"after":{"bookings":[{"customer":{"$own":{"kind":"customer","text":"Jane"}},"number":{"$handle":{"index":1,"kind":"booking"}},"slot":{"day":0,"length":120,"start":540}},{"customer":{"$own":{"kind":"customer","text":"Jane"}},"number":{"$handle":{"index":2,"kind":"booking"}},"slot":{"day":0,"length":120,"start":660}},{"customer":{"$own":{"kind":"customer","text":"Jane"}},"number":{"$handle":{"index":3,"kind":"booking"}},"slot":{"day":0,"length":120,"start":780}},{"customer":{"$own":{"kind":"customer","text":"Jane"}},"number":{"$handle":{"index":4,"kind":"booking"}},"slot":{"day":0,"length":120,"start":900}}]},"before":{"bookings":[{"customer":{"$own":{"kind":"customer","text":"Jane"}},"number":{"$handle":{"index":1,"kind":"booking"}},"slot":{"day":0,"length":120,"start":540}},{"customer":{"$own":{"kind":"customer","text":"Jane"}},"number":{"$handle":{"index":2,"kind":"booking"}},"slot":{"day":0,"length":120,"start":660}},{"customer":{"$own":{"kind":"customer","text":"Jane"}},"number":{"$handle":{"index":3,"kind":"booking"}},"slot":{"day":0,"length":120,"start":780}},{"customer":{"$own":{"kind":"customer","text":"Jane"}},"number":{"$handle":{"index":4,"kind":"booking"}},"slot":{"day":0,"length":120,"start":900}}]},"name":"the calendar"},{"after":{"bookedMinutes":480,"bookings":4,"day":0,"nextOpening":null,"time":480},"before":{"bookedMinutes":480,"bookings":4,"day":0,"nextOpening":null,"time":480},"name":"the front desk"}]}],"title":"a full day has nothing to offer"},{"steps":[{"inputs":{"as":{"$own":{"kind":"customer","text":"Jane"}},"slot":{"day":0,"length":30,"start":540}},"interaction":{"notifications":[{"message":"Confirmation for booking 1","recipient":{"name":"Jane","role":"Customer"}}],"requester":{"name":"Jane","role":"Customer"},"system":"Appointments"},"response":{"booked":{"number":{"$handle":{"index":1,"kind":"booking"}}}},"setup":false,"text":"Jane books an appointment","views":[{"after":{"bookings":[{"customer":{"$own":{"kind":"customer","text":"Jane"}},"number":{"$handle":{"index":1,"kind":"booking"}},"slot":{"day":0,"length":30,"start":540}}]},"before":{"bookings":[]},"name":"the calendar"},{"after":{"bookedMinutes":30,"bookings":1,"day":0,"nextOpening":570,"time":480},"before":{"bookedMinutes":0,"bookings":0,"day":0,"nextOpening":540,"time":480},"name":"the front desk"}]},{"inputs":{"as":{"$own":{"kind":"customer","text":"Omar"}},"slot":{"day":0,"length":30,"start":570}},"interaction":{"notifications":[{"message":"Confirmation for booking 2","recipient":{"name":"Omar","role":"Customer"}}],"requester":{"name":"Omar","role":"Customer"},"system":"Appointments"},"response":{"booked":{"number":{"$handle":{"index":2,"kind":"booking"}}}},"setup":false,"text":"Omar books an appointment","views":[{"after":{"bookings":[{"customer":{"$own":{"kind":"customer","text":"Jane"}},"number":{"$handle":{"index":1,"kind":"booking"}},"slot":{"day":0,"length":30,"start":540}},{"customer":{"$own":{"kind":"customer","text":"Omar"}},"number":{"$handle":{"index":2,"kind":"booking"}},"slot":{"day":0,"length":30,"start":570}}]},"before":{"bookings":[{"customer":{"$own":{"kind":"customer","text":"Jane"}},"number":{"$handle":{"index":1,"kind":"booking"}},"slot":{"day":0,"length":30,"start":540}}]},"name":"the calendar"},{"after":{"bookedMinutes":60,"bookings":2,"day":0,"nextOpening":600,"time":480},"before":{"bookedMinutes":30,"bookings":1,"day":0,"nextOpening":570,"time":480},"name":"the front desk"}]},{"inputs":{"as":{"$own":{"kind":"customer","text":"Jane"}},"number":{"$handle":{"index":1,"kind":"booking"}}},"interaction":{"notifications":[{"message":"Cancellation for booking 1","recipient":{"name":"Jane","role":"Customer"}}],"requester":{"name":"Jane","role":"Customer"},"system":"Appointments"},"response":"cancelled","setup":false,"text":"Jane cancels booking 1","views":[{"after":{"bookings":[{"customer":{"$own":{"kind":"customer","text":"Omar"}},"number":{"$handle":{"index":2,"kind":"booking"}},"slot":{"day":0,"length":30,"start":570}}]},"before":{"bookings":[{"customer":{"$own":{"kind":"customer","text":"Jane"}},"number":{"$handle":{"index":1,"kind":"booking"}},"slot":{"day":0,"length":30,"start":540}},{"customer":{"$own":{"kind":"customer","text":"Omar"}},"number":{"$handle":{"index":2,"kind":"booking"}},"slot":{"day":0,"length":30,"start":570}}]},"name":"the calendar"},{"after":{"bookedMinutes":30,"bookings":1,"day":0,"nextOpening":540,"time":480},"before":{"bookedMinutes":60,"bookings":2,"day":0,"nextOpening":600,"time":480},"name":"the front desk"}]},{"inputs":{"as":{"$own":{"kind":"customer","text":"Jane"}},"number":{"$handle":{"index":1,"kind":"booking"}}},"interaction":{"notifications":[],"requester":{"name":"Jane","role":"Customer"},"system":"Appointments"},"response":{"refused":{"reason":"unknownBooking"}},"setup":false,"text":"Jane cancels booking 1","views":[{"after":{"bookings":[{"customer":{"$own":{"kind":"customer","text":"Omar"}},"number":{"$handle":{"index":2,"kind":"booking"}},"slot":{"day":0,"length":30,"start":570}}]},"before":{"bookings":[{"customer":{"$own":{"kind":"customer","text":"Omar"}},"number":{"$handle":{"index":2,"kind":"booking"}},"slot":{"day":0,"length":30,"start":570}}]},"name":"the calendar"},{"after":{"bookedMinutes":30,"bookings":1,"day":0,"nextOpening":540,"time":480},"before":{"bookedMinutes":30,"bookings":1,"day":0,"nextOpening":540,"time":480},"name":"the front desk"}]},{"inputs":{"as":{"$own":{"kind":"customer","text":"Ana"}},"slot":{"day":0,"length":30,"start":540}},"interaction":{"notifications":[{"message":"Confirmation for booking 3","recipient":{"name":"Ana","role":"Customer"}}],"requester":{"name":"Ana","role":"Customer"},"system":"Appointments"},"response":{"booked":{"number":{"$handle":{"index":3,"kind":"booking"}}}},"setup":false,"text":"Ana books an appointment","views":[{"after":{"bookings":[{"customer":{"$own":{"kind":"customer","text":"Ana"}},"number":{"$handle":{"index":3,"kind":"booking"}},"slot":{"day":0,"length":30,"start":540}},{"customer":{"$own":{"kind":"customer","text":"Omar"}},"number":{"$handle":{"index":2,"kind":"booking"}},"slot":{"day":0,"length":30,"start":570}}]},"before":{"bookings":[{"customer":{"$own":{"kind":"customer","text":"Omar"}},"number":{"$handle":{"index":2,"kind":"booking"}},"slot":{"day":0,"length":30,"start":570}}]},"name":"the calendar"},{"after":{"bookedMinutes":60,"bookings":2,"day":0,"nextOpening":600,"time":480},"before":{"bookedMinutes":30,"bookings":1,"day":0,"nextOpening":540,"time":480},"name":"the front desk"}]}],"title":"cancelling frees the slot, and its number is not given out again"},{"steps":[{"inputs":{"as":{"$own":{"kind":"customer","text":"Jane"}},"slot":{"day":0,"length":30,"start":540}},"interaction":{"notifications":[{"message":"Confirmation for booking 1","recipient":{"name":"Jane","role":"Customer"}}],"requester":{"name":"Jane","role":"Customer"},"system":"Appointments"},"response":{"booked":{"number":{"$handle":{"index":1,"kind":"booking"}}}},"setup":false,"text":"Jane books an appointment","views":[{"after":{"bookings":[{"customer":{"$own":{"kind":"customer","text":"Jane"}},"number":{"$handle":{"index":1,"kind":"booking"}},"slot":{"day":0,"length":30,"start":540}}]},"before":{"bookings":[]},"name":"the calendar"},{"after":{"bookedMinutes":30,"bookings":1,"day":0,"nextOpening":570,"time":480},"before":{"bookedMinutes":0,"bookings":0,"day":0,"nextOpening":540,"time":480},"name":"the front desk"}]},{"inputs":{"as":{"$own":{"kind":"customer","text":"Omar"}},"number":{"$handle":{"index":1,"kind":"booking"}}},"interaction":{"notifications":[],"requester":{"name":"Omar","role":"Customer"},"system":"Appointments"},"response":{"refused":{"reason":"notYours"}},"setup":false,"text":"Omar cancels booking 1","views":[{"after":{"bookings":[{"customer":{"$own":{"kind":"customer","text":"Jane"}},"number":{"$handle":{"index":1,"kind":"booking"}},"slot":{"day":0,"length":30,"start":540}}]},"before":{"bookings":[{"customer":{"$own":{"kind":"customer","text":"Jane"}},"number":{"$handle":{"index":1,"kind":"booking"}},"slot":{"day":0,"length":30,"start":540}}]},"name":"the calendar"},{"after":{"bookedMinutes":30,"bookings":1,"day":0,"nextOpening":570,"time":480},"before":{"bookedMinutes":30,"bookings":1,"day":0,"nextOpening":570,"time":480},"name":"the front desk"}]},{"inputs":{"as":{"$own":{"kind":"customer","text":"Jane"}},"number":{"$handle":{"index":1,"kind":"booking"}}},"interaction":{"notifications":[{"message":"Cancellation for booking 1","recipient":{"name":"Jane","role":"Customer"}}],"requester":{"name":"Jane","role":"Customer"},"system":"Appointments"},"response":"cancelled","setup":false,"text":"Jane cancels booking 1","views":[{"after":{"bookings":[]},"before":{"bookings":[{"customer":{"$own":{"kind":"customer","text":"Jane"}},"number":{"$handle":{"index":1,"kind":"booking"}},"slot":{"day":0,"length":30,"start":540}}]},"name":"the calendar"},{"after":{"bookedMinutes":0,"bookings":0,"day":0,"nextOpening":540,"time":480},"before":{"bookedMinutes":30,"bookings":1,"day":0,"nextOpening":570,"time":480},"name":"the front desk"}]}],"title":"only the customer who made a booking can cancel it"},{"steps":[{"inputs":{"as":{"$own":{"kind":"customer","text":"Jane"}},"slot":{"day":0,"length":30,"start":540}},"interaction":{"notifications":[{"message":"Confirmation for booking 1","recipient":{"name":"Jane","role":"Customer"}}],"requester":{"name":"Jane","role":"Customer"},"system":"Appointments"},"response":{"booked":{"number":{"$handle":{"index":1,"kind":"booking"}}}},"setup":false,"text":"Jane books an appointment","views":[{"after":{"bookings":[{"customer":{"$own":{"kind":"customer","text":"Jane"}},"number":{"$handle":{"index":1,"kind":"booking"}},"slot":{"day":0,"length":30,"start":540}}]},"before":{"bookings":[]},"name":"the calendar"},{"after":{"bookedMinutes":30,"bookings":1,"day":0,"nextOpening":570,"time":480},"before":{"bookedMinutes":0,"bookings":0,"day":0,"nextOpening":540,"time":480},"name":"the front desk"}]},{"inputs":{"as":{"$own":{"kind":"customer","text":"Omar"}},"number":{"$handle":{"index":2,"kind":"booking"}}},"interaction":{"notifications":[],"requester":{"name":"Omar","role":"Customer"},"system":"Appointments"},"response":{"refused":{"reason":"unknownBooking"}},"setup":false,"text":"Omar cancels booking 2","views":[{"after":{"bookings":[{"customer":{"$own":{"kind":"customer","text":"Jane"}},"number":{"$handle":{"index":1,"kind":"booking"}},"slot":{"day":0,"length":30,"start":540}}]},"before":{"bookings":[{"customer":{"$own":{"kind":"customer","text":"Jane"}},"number":{"$handle":{"index":1,"kind":"booking"}},"slot":{"day":0,"length":30,"start":540}}]},"name":"the calendar"},{"after":{"bookedMinutes":30,"bookings":1,"day":0,"nextOpening":570,"time":480},"before":{"bookedMinutes":30,"bookings":1,"day":0,"nextOpening":570,"time":480},"name":"the front desk"}]}],"title":"a booking that never was is unknown to everyone"},{"steps":[{"interaction":{"notifications":[],"requester":null,"system":"Appointments"},"response":"waited","setup":false,"text":"wait 90 minutes","views":[{"after":{"bookings":[]},"before":{"bookings":[]},"name":"the calendar"},{"after":{"bookedMinutes":0,"bookings":0,"day":0,"nextOpening":570,"time":570},"before":{"bookedMinutes":0,"bookings":0,"day":0,"nextOpening":540,"time":480},"name":"the front desk"}]},{"interaction":{"notifications":[],"requester":null,"system":"Appointments"},"response":"waited","setup":false,"text":"wait 1440 minutes","views":[{"after":{"bookings":[]},"before":{"bookings":[]},"name":"the calendar"},{"after":{"bookedMinutes":0,"bookings":0,"day":1,"nextOpening":570,"time":570},"before":{"bookedMinutes":0,"bookings":0,"day":0,"nextOpening":570,"time":570},"name":"the front desk"}]}],"title":"the clock starts at eight on day 0 and moves when time passes"},{"steps":[{"interaction":{"notifications":[],"requester":null,"system":"Appointments"},"response":"waited","setup":false,"text":"wait 70 minutes","views":[{"after":{"bookings":[]},"before":{"bookings":[]},"name":"the calendar"},{"after":{"bookedMinutes":0,"bookings":0,"day":0,"nextOpening":555,"time":550},"before":{"bookedMinutes":0,"bookings":0,"day":0,"nextOpening":540,"time":480},"name":"the front desk"}]},{"inputs":{"as":{"$own":{"kind":"customer","text":"Jane"}},"slot":{"day":0,"length":30,"start":540}},"interaction":{"notifications":[],"requester":{"name":"Jane","role":"Customer"},"system":"Appointments"},"response":{"refused":{"reason":"inThePast"}},"setup":false,"text":"Jane books an appointment","views":[{"after":{"bookings":[]},"before":{"bookings":[]},"name":"the calendar"},{"after":{"bookedMinutes":0,"bookings":0,"day":0,"nextOpening":555,"time":550},"before":{"bookedMinutes":0,"bookings":0,"day":0,"nextOpening":555,"time":550},"name":"the front desk"}]},{"interaction":{"notifications":[],"requester":{"name":null,"role":"Customer"},"system":"Appointments"},"response":{"offered":{"slots":[{"day":0,"length":30,"start":555},{"day":0,"length":30,"start":570},{"day":0,"length":30,"start":585}]}},"setup":false,"text":"search day 0 for 30 minutes, not before 540","views":[{"after":{"bookings":[]},"before":{"bookings":[]},"name":"the calendar"},{"after":{"bookedMinutes":0,"bookings":0,"day":0,"nextOpening":555,"time":550},"before":{"bookedMinutes":0,"bookings":0,"day":0,"nextOpening":555,"time":550},"name":"the front desk"}]},{"inputs":{"as":{"$own":{"kind":"customer","text":"Jane"}},"slot":{"day":0,"length":30,"start":555}},"interaction":{"notifications":[{"message":"Confirmation for booking 1","recipient":{"name":"Jane","role":"Customer"}}],"requester":{"name":"Jane","role":"Customer"},"system":"Appointments"},"response":{"booked":{"number":{"$handle":{"index":1,"kind":"booking"}}}},"setup":false,"text":"Jane books an appointment","views":[{"after":{"bookings":[{"customer":{"$own":{"kind":"customer","text":"Jane"}},"number":{"$handle":{"index":1,"kind":"booking"}},"slot":{"day":0,"length":30,"start":555}}]},"before":{"bookings":[]},"name":"the calendar"},{"after":{"bookedMinutes":30,"bookings":1,"day":0,"nextOpening":585,"time":550},"before":{"bookedMinutes":0,"bookings":0,"day":0,"nextOpening":555,"time":550},"name":"the front desk"}]}],"title":"what has already started cannot be booked"},{"steps":[{"interaction":{"notifications":[],"requester":null,"system":"Appointments"},"response":"waited","setup":false,"text":"wait 60 minutes","views":[{"after":{"bookings":[]},"before":{"bookings":[]},"name":"the calendar"},{"after":{"bookedMinutes":0,"bookings":0,"day":0,"nextOpening":540,"time":540},"before":{"bookedMinutes":0,"bookings":0,"day":0,"nextOpening":540,"time":480},"name":"the front desk"}]},{"inputs":{"as":{"$own":{"kind":"customer","text":"Jane"}},"slot":{"day":0,"length":30,"start":540}},"interaction":{"notifications":[{"message":"Confirmation for booking 1","recipient":{"name":"Jane","role":"Customer"}}],"requester":{"name":"Jane","role":"Customer"},"system":"Appointments"},"response":{"booked":{"number":{"$handle":{"index":1,"kind":"booking"}}}},"setup":false,"text":"Jane books an appointment","views":[{"after":{"bookings":[{"customer":{"$own":{"kind":"customer","text":"Jane"}},"number":{"$handle":{"index":1,"kind":"booking"}},"slot":{"day":0,"length":30,"start":540}}]},"before":{"bookings":[]},"name":"the calendar"},{"after":{"bookedMinutes":30,"bookings":1,"day":0,"nextOpening":570,"time":540},"before":{"bookedMinutes":0,"bookings":0,"day":0,"nextOpening":540,"time":540},"name":"the front desk"}]}],"title":"a slot can be booked at the very moment it starts"},{"steps":[{"interaction":{"notifications":[],"requester":null,"system":"Appointments"},"response":"waited","setup":false,"text":"wait 1440 minutes","views":[{"after":{"bookings":[]},"before":{"bookings":[]},"name":"the calendar"},{"after":{"bookedMinutes":0,"bookings":0,"day":1,"nextOpening":540,"time":480},"before":{"bookedMinutes":0,"bookings":0,"day":0,"nextOpening":540,"time":480},"name":"the front desk"}]},{"interaction":{"notifications":[],"requester":{"name":null,"role":"Customer"},"system":"Appointments"},"response":{"offered":{"slots":[]}},"setup":false,"text":"search day 0 for 30 minutes, not before 540","views":[{"after":{"bookings":[]},"before":{"bookings":[]},"name":"the calendar"},{"after":{"bookedMinutes":0,"bookings":0,"day":1,"nextOpening":540,"time":480},"before":{"bookedMinutes":0,"bookings":0,"day":1,"nextOpening":540,"time":480},"name":"the front desk"}]},{"inputs":{"as":{"$own":{"kind":"customer","text":"Jane"}},"slot":{"day":0,"length":30,"start":960}},"interaction":{"notifications":[],"requester":{"name":"Jane","role":"Customer"},"system":"Appointments"},"response":{"refused":{"reason":"inThePast"}},"setup":false,"text":"Jane books an appointment","views":[{"after":{"bookings":[]},"before":{"bookings":[]},"name":"the calendar"},{"after":{"bookedMinutes":0,"bookings":0,"day":1,"nextOpening":540,"time":480},"before":{"bookedMinutes":0,"bookings":0,"day":1,"nextOpening":540,"time":480},"name":"the front desk"}]}],"title":"yesterday has nothing to offer"},{"steps":[{"inputs":{"as":{"$own":{"kind":"customer","text":"Jane"}},"slot":{"day":0,"length":30,"start":540}},"interaction":{"notifications":[{"message":"Confirmation for booking 1","recipient":{"name":"Jane","role":"Customer"}}],"requester":{"name":"Jane","role":"Customer"},"system":"Appointments"},"response":{"booked":{"number":{"$handle":{"index":1,"kind":"booking"}}}},"setup":false,"text":"Jane books an appointment","views":[{"after":{"bookings":[{"customer":{"$own":{"kind":"customer","text":"Jane"}},"number":{"$handle":{"index":1,"kind":"booking"}},"slot":{"day":0,"length":30,"start":540}}]},"before":{"bookings":[]},"name":"the calendar"},{"after":{"bookedMinutes":30,"bookings":1,"day":0,"nextOpening":570,"time":480},"before":{"bookedMinutes":0,"bookings":0,"day":0,"nextOpening":540,"time":480},"name":"the front desk"}]},{"interaction":{"notifications":[],"requester":null,"system":"Appointments"},"response":"waited","setup":false,"text":"wait 59 minutes","views":[{"after":{"bookings":[{"customer":{"$own":{"kind":"customer","text":"Jane"}},"number":{"$handle":{"index":1,"kind":"booking"}},"slot":{"day":0,"length":30,"start":540}}]},"before":{"bookings":[{"customer":{"$own":{"kind":"customer","text":"Jane"}},"number":{"$handle":{"index":1,"kind":"booking"}},"slot":{"day":0,"length":30,"start":540}}]},"name":"the calendar"},{"after":{"bookedMinutes":30,"bookings":1,"day":0,"nextOpening":570,"time":539},"before":{"bookedMinutes":30,"bookings":1,"day":0,"nextOpening":570,"time":480},"name":"the front desk"}]},{"inputs":{"as":{"$own":{"kind":"customer","text":"Jane"}},"number":{"$handle":{"index":1,"kind":"booking"}}},"interaction":{"notifications":[{"message":"Cancellation for booking 1","recipient":{"name":"Jane","role":"Customer"}}],"requester":{"name":"Jane","role":"Customer"},"system":"Appointments"},"response":"cancelled","setup":false,"text":"Jane cancels booking 1","views":[{"after":{"bookings":[]},"before":{"bookings":[{"customer":{"$own":{"kind":"customer","text":"Jane"}},"number":{"$handle":{"index":1,"kind":"booking"}},"slot":{"day":0,"length":30,"start":540}}]},"name":"the calendar"},{"after":{"bookedMinutes":0,"bookings":0,"day":0,"nextOpening":540,"time":539},"before":{"bookedMinutes":30,"bookings":1,"day":0,"nextOpening":570,"time":539},"name":"the front desk"}]},{"inputs":{"as":{"$own":{"kind":"customer","text":"Jane"}},"slot":{"day":0,"length":30,"start":540}},"interaction":{"notifications":[{"message":"Confirmation for booking 2","recipient":{"name":"Jane","role":"Customer"}}],"requester":{"name":"Jane","role":"Customer"},"system":"Appointments"},"response":{"booked":{"number":{"$handle":{"index":2,"kind":"booking"}}}},"setup":false,"text":"Jane books an appointment","views":[{"after":{"bookings":[{"customer":{"$own":{"kind":"customer","text":"Jane"}},"number":{"$handle":{"index":2,"kind":"booking"}},"slot":{"day":0,"length":30,"start":540}}]},"before":{"bookings":[]},"name":"the calendar"},{"after":{"bookedMinutes":30,"bookings":1,"day":0,"nextOpening":570,"time":539},"before":{"bookedMinutes":0,"bookings":0,"day":0,"nextOpening":540,"time":539},"name":"the front desk"}]},{"interaction":{"notifications":[],"requester":null,"system":"Appointments"},"response":"waited","setup":false,"text":"wait 1 minutes","views":[{"after":{"bookings":[{"customer":{"$own":{"kind":"customer","text":"Jane"}},"number":{"$handle":{"index":2,"kind":"booking"}},"slot":{"day":0,"length":30,"start":540}}]},"before":{"bookings":[{"customer":{"$own":{"kind":"customer","text":"Jane"}},"number":{"$handle":{"index":2,"kind":"booking"}},"slot":{"day":0,"length":30,"start":540}}]},"name":"the calendar"},{"after":{"bookedMinutes":30,"bookings":1,"day":0,"nextOpening":570,"time":540},"before":{"bookedMinutes":30,"bookings":1,"day":0,"nextOpening":570,"time":539},"name":"the front desk"}]},{"inputs":{"as":{"$own":{"kind":"customer","text":"Jane"}},"number":{"$handle":{"index":2,"kind":"booking"}}},"interaction":{"notifications":[],"requester":{"name":"Jane","role":"Customer"},"system":"Appointments"},"response":{"refused":{"reason":"alreadyStarted"}},"setup":false,"text":"Jane cancels booking 2","views":[{"after":{"bookings":[{"customer":{"$own":{"kind":"customer","text":"Jane"}},"number":{"$handle":{"index":2,"kind":"booking"}},"slot":{"day":0,"length":30,"start":540}}]},"before":{"bookings":[{"customer":{"$own":{"kind":"customer","text":"Jane"}},"number":{"$handle":{"index":2,"kind":"booking"}},"slot":{"day":0,"length":30,"start":540}}]},"name":"the calendar"},{"after":{"bookedMinutes":30,"bookings":1,"day":0,"nextOpening":570,"time":540},"before":{"bookedMinutes":30,"bookings":1,"day":0,"nextOpening":570,"time":540},"name":"the front desk"}]}],"title":"an appointment cannot be cancelled once it has started"},{"steps":[{"inputs":{"as":{"$own":{"kind":"customer","text":"Jane"}},"slot":{"day":1,"length":30,"start":540}},"interaction":{"notifications":[{"message":"Confirmation for booking 1","recipient":{"name":"Jane","role":"Customer"}}],"requester":{"name":"Jane","role":"Customer"},"system":"Appointments"},"response":{"booked":{"number":{"$handle":{"index":1,"kind":"booking"}}}},"setup":false,"text":"Jane books an appointment","views":[{"after":{"bookings":[{"customer":{"$own":{"kind":"customer","text":"Jane"}},"number":{"$handle":{"index":1,"kind":"booking"}},"slot":{"day":1,"length":30,"start":540}}]},"before":{"bookings":[]},"name":"the calendar"},{"after":{"bookedMinutes":30,"bookings":1,"day":0,"nextOpening":540,"time":480},"before":{"bookedMinutes":0,"bookings":0,"day":0,"nextOpening":540,"time":480},"name":"the front desk"}]},{"interaction":{"notifications":[],"requester":null,"system":"Appointments"},"response":"waited","setup":false,"text":"wait 59 minutes","views":[{"after":{"bookings":[{"customer":{"$own":{"kind":"customer","text":"Jane"}},"number":{"$handle":{"index":1,"kind":"booking"}},"slot":{"day":1,"length":30,"start":540}}]},"before":{"bookings":[{"customer":{"$own":{"kind":"customer","text":"Jane"}},"number":{"$handle":{"index":1,"kind":"booking"}},"slot":{"day":1,"length":30,"start":540}}]},"name":"the calendar"},{"after":{"bookedMinutes":30,"bookings":1,"day":0,"nextOpening":540,"time":539},"before":{"bookedMinutes":30,"bookings":1,"day":0,"nextOpening":540,"time":480},"name":"the front desk"}]},{"interaction":{"notifications":[{"message":"Reminder for booking 1","recipient":{"name":"Jane","role":"Customer"}}],"requester":null,"system":"Appointments"},"response":"waited","setup":false,"text":"wait 1 minutes","views":[{"after":{"bookings":[{"customer":{"$own":{"kind":"customer","text":"Jane"}},"number":{"$handle":{"index":1,"kind":"booking"}},"slot":{"day":1,"length":30,"start":540}}]},"before":{"bookings":[{"customer":{"$own":{"kind":"customer","text":"Jane"}},"number":{"$handle":{"index":1,"kind":"booking"}},"slot":{"day":1,"length":30,"start":540}}]},"name":"the calendar"},{"after":{"bookedMinutes":30,"bookings":1,"day":0,"nextOpening":540,"time":540},"before":{"bookedMinutes":30,"bookings":1,"day":0,"nextOpening":540,"time":539},"name":"the front desk"}]},{"interaction":{"notifications":[],"requester":null,"system":"Appointments"},"response":"waited","setup":false,"text":"wait 1440 minutes","views":[{"after":{"bookings":[{"customer":{"$own":{"kind":"customer","text":"Jane"}},"number":{"$handle":{"index":1,"kind":"booking"}},"slot":{"day":1,"length":30,"start":540}}]},"before":{"bookings":[{"customer":{"$own":{"kind":"customer","text":"Jane"}},"number":{"$handle":{"index":1,"kind":"booking"}},"slot":{"day":1,"length":30,"start":540}}]},"name":"the calendar"},{"after":{"bookedMinutes":30,"bookings":1,"day":1,"nextOpening":570,"time":540},"before":{"bookedMinutes":30,"bookings":1,"day":0,"nextOpening":540,"time":540},"name":"the front desk"}]}],"title":"a reminder goes out a day before the appointment"},{"steps":[{"interaction":{"notifications":[],"requester":null,"system":"Appointments"},"response":"waited","setup":false,"text":"wait 120 minutes","views":[{"after":{"bookings":[]},"before":{"bookings":[]},"name":"the calendar"},{"after":{"bookedMinutes":0,"bookings":0,"day":0,"nextOpening":600,"time":600},"before":{"bookedMinutes":0,"bookings":0,"day":0,"nextOpening":540,"time":480},"name":"the front desk"}]},{"inputs":{"as":{"$own":{"kind":"customer","text":"Jane"}},"slot":{"day":1,"length":30,"start":540}},"interaction":{"notifications":[{"message":"Confirmation for booking 1","recipient":{"name":"Jane","role":"Customer"}}],"requester":{"name":"Jane","role":"Customer"},"system":"Appointments"},"response":{"booked":{"number":{"$handle":{"index":1,"kind":"booking"}}}},"setup":false,"text":"Jane books an appointment","views":[{"after":{"bookings":[{"customer":{"$own":{"kind":"customer","text":"Jane"}},"number":{"$handle":{"index":1,"kind":"booking"}},"slot":{"day":1,"length":30,"start":540}}]},"before":{"bookings":[]},"name":"the calendar"},{"after":{"bookedMinutes":30,"bookings":1,"day":0,"nextOpening":600,"time":600},"before":{"bookedMinutes":0,"bookings":0,"day":0,"nextOpening":600,"time":600},"name":"the front desk"}]},{"interaction":{"notifications":[],"requester":null,"system":"Appointments"},"response":"waited","setup":false,"text":"wait 1440 minutes","views":[{"after":{"bookings":[{"customer":{"$own":{"kind":"customer","text":"Jane"}},"number":{"$handle":{"index":1,"kind":"booking"}},"slot":{"day":1,"length":30,"start":540}}]},"before":{"bookings":[{"customer":{"$own":{"kind":"customer","text":"Jane"}},"number":{"$handle":{"index":1,"kind":"booking"}},"slot":{"day":1,"length":30,"start":540}}]},"name":"the calendar"},{"after":{"bookedMinutes":30,"bookings":1,"day":1,"nextOpening":600,"time":600},"before":{"bookedMinutes":30,"bookings":1,"day":0,"nextOpening":600,"time":600},"name":"the front desk"}]}],"title":"a booking made less than a day ahead gets no reminder"},{"steps":[{"inputs":{"as":{"$own":{"kind":"customer","text":"Jane"}},"slot":{"day":1,"length":30,"start":540}},"interaction":{"notifications":[{"message":"Confirmation for booking 1","recipient":{"name":"Jane","role":"Customer"}}],"requester":{"name":"Jane","role":"Customer"},"system":"Appointments"},"response":{"booked":{"number":{"$handle":{"index":1,"kind":"booking"}}}},"setup":false,"text":"Jane books an appointment","views":[{"after":{"bookings":[{"customer":{"$own":{"kind":"customer","text":"Jane"}},"number":{"$handle":{"index":1,"kind":"booking"}},"slot":{"day":1,"length":30,"start":540}}]},"before":{"bookings":[]},"name":"the calendar"},{"after":{"bookedMinutes":30,"bookings":1,"day":0,"nextOpening":540,"time":480},"before":{"bookedMinutes":0,"bookings":0,"day":0,"nextOpening":540,"time":480},"name":"the front desk"}]},{"inputs":{"as":{"$own":{"kind":"customer","text":"Jane"}},"number":{"$handle":{"index":1,"kind":"booking"}}},"interaction":{"notifications":[{"message":"Cancellation for booking 1","recipient":{"name":"Jane","role":"Customer"}}],"requester":{"name":"Jane","role":"Customer"},"system":"Appointments"},"response":"cancelled","setup":false,"text":"Jane cancels booking 1","views":[{"after":{"bookings":[]},"before":{"bookings":[{"customer":{"$own":{"kind":"customer","text":"Jane"}},"number":{"$handle":{"index":1,"kind":"booking"}},"slot":{"day":1,"length":30,"start":540}}]},"name":"the calendar"},{"after":{"bookedMinutes":0,"bookings":0,"day":0,"nextOpening":540,"time":480},"before":{"bookedMinutes":30,"bookings":1,"day":0,"nextOpening":540,"time":480},"name":"the front desk"}]},{"interaction":{"notifications":[],"requester":null,"system":"Appointments"},"response":"waited","setup":false,"text":"wait 1440 minutes","views":[{"after":{"bookings":[]},"before":{"bookings":[]},"name":"the calendar"},{"after":{"bookedMinutes":0,"bookings":0,"day":1,"nextOpening":540,"time":480},"before":{"bookedMinutes":0,"bookings":0,"day":0,"nextOpening":540,"time":480},"name":"the front desk"}]}],"title":"a cancelled booking gets no reminder"},{"steps":[{"inputs":{"as":{"$own":{"kind":"customer","text":"Omar"}},"slot":{"day":1,"length":30,"start":660}},"interaction":{"notifications":[{"message":"Confirmation for booking 1","recipient":{"name":"Omar","role":"Customer"}}],"requester":{"name":"Omar","role":"Customer"},"system":"Appointments"},"response":{"booked":{"number":{"$handle":{"index":1,"kind":"booking"}}}},"setup":false,"text":"Omar books an appointment","views":[{"after":{"bookings":[{"customer":{"$own":{"kind":"customer","text":"Omar"}},"number":{"$handle":{"index":1,"kind":"booking"}},"slot":{"day":1,"length":30,"start":660}}]},"before":{"bookings":[]},"name":"the calendar"},{"after":{"bookedMinutes":30,"bookings":1,"day":0,"nextOpening":540,"time":480},"before":{"bookedMinutes":0,"bookings":0,"day":0,"nextOpening":540,"time":480},"name":"the front desk"}]},{"inputs":{"as":{"$own":{"kind":"customer","text":"Jane"}},"slot":{"day":1,"length":30,"start":540}},"interaction":{"notifications":[{"message":"Confirmation for booking 2","recipient":{"name":"Jane","role":"Customer"}}],"requester":{"name":"Jane","role":"Customer"},"system":"Appointments"},"response":{"booked":{"number":{"$handle":{"index":2,"kind":"booking"}}}},"setup":false,"text":"Jane books an appointment","views":[{"after":{"bookings":[{"customer":{"$own":{"kind":"customer","text":"Jane"}},"number":{"$handle":{"index":2,"kind":"booking"}},"slot":{"day":1,"length":30,"start":540}},{"customer":{"$own":{"kind":"customer","text":"Omar"}},"number":{"$handle":{"index":1,"kind":"booking"}},"slot":{"day":1,"length":30,"start":660}}]},"before":{"bookings":[{"customer":{"$own":{"kind":"customer","text":"Omar"}},"number":{"$handle":{"index":1,"kind":"booking"}},"slot":{"day":1,"length":30,"start":660}}]},"name":"the calendar"},{"after":{"bookedMinutes":60,"bookings":2,"day":0,"nextOpening":540,"time":480},"before":{"bookedMinutes":30,"bookings":1,"day":0,"nextOpening":540,"time":480},"name":"the front desk"}]},{"inputs":{"as":{"$own":{"kind":"customer","text":"Ana"}},"slot":{"day":2,"length":30,"start":540}},"interaction":{"notifications":[{"message":"Confirmation for booking 3","recipient":{"name":"Ana","role":"Customer"}}],"requester":{"name":"Ana","role":"Customer"},"system":"Appointments"},"response":{"booked":{"number":{"$handle":{"index":3,"kind":"booking"}}}},"setup":false,"text":"Ana books an appointment","views":[{"after":{"bookings":[{"customer":{"$own":{"kind":"customer","text":"Jane"}},"number":{"$handle":{"index":2,"kind":"booking"}},"slot":{"day":1,"length":30,"start":540}},{"customer":{"$own":{"kind":"customer","text":"Omar"}},"number":{"$handle":{"index":1,"kind":"booking"}},"slot":{"day":1,"length":30,"start":660}},{"customer":{"$own":{"kind":"customer","text":"Ana"}},"number":{"$handle":{"index":3,"kind":"booking"}},"slot":{"day":2,"length":30,"start":540}}]},"before":{"bookings":[{"customer":{"$own":{"kind":"customer","text":"Jane"}},"number":{"$handle":{"index":2,"kind":"booking"}},"slot":{"day":1,"length":30,"start":540}},{"customer":{"$own":{"kind":"customer","text":"Omar"}},"number":{"$handle":{"index":1,"kind":"booking"}},"slot":{"day":1,"length":30,"start":660}}]},"name":"the calendar"},{"after":{"bookedMinutes":90,"bookings":3,"day":0,"nextOpening":540,"time":480},"before":{"bookedMinutes":60,"bookings":2,"day":0,"nextOpening":540,"time":480},"name":"the front desk"}]},{"interaction":{"notifications":[{"message":"Reminder for booking 2","recipient":{"name":"Jane","role":"Customer"}},{"message":"Reminder for booking 1","recipient":{"name":"Omar","role":"Customer"}}],"requester":null,"system":"Appointments"},"response":"waited","setup":false,"text":"wait 240 minutes","views":[{"after":{"bookings":[{"customer":{"$own":{"kind":"customer","text":"Jane"}},"number":{"$handle":{"index":2,"kind":"booking"}},"slot":{"day":1,"length":30,"start":540}},{"customer":{"$own":{"kind":"customer","text":"Omar"}},"number":{"$handle":{"index":1,"kind":"booking"}},"slot":{"day":1,"length":30,"start":660}},{"customer":{"$own":{"kind":"customer","text":"Ana"}},"number":{"$handle":{"index":3,"kind":"booking"}},"slot":{"day":2,"length":30,"start":540}}]},"before":{"bookings":[{"customer":{"$own":{"kind":"customer","text":"Jane"}},"number":{"$handle":{"index":2,"kind":"booking"}},"slot":{"day":1,"length":30,"start":540}},{"customer":{"$own":{"kind":"customer","text":"Omar"}},"number":{"$handle":{"index":1,"kind":"booking"}},"slot":{"day":1,"length":30,"start":660}},{"customer":{"$own":{"kind":"customer","text":"Ana"}},"number":{"$handle":{"index":3,"kind":"booking"}},"slot":{"day":2,"length":30,"start":540}}]},"name":"the calendar"},{"after":{"bookedMinutes":90,"bookings":3,"day":0,"nextOpening":720,"time":720},"before":{"bookedMinutes":90,"bookings":3,"day":0,"nextOpening":540,"time":480},"name":"the front desk"}]},{"interaction":{"notifications":[{"message":"Reminder for booking 3","recipient":{"name":"Ana","role":"Customer"}}],"requester":null,"system":"Appointments"},"response":"waited","setup":false,"text":"wait 1440 minutes","views":[{"after":{"bookings":[{"customer":{"$own":{"kind":"customer","text":"Jane"}},"number":{"$handle":{"index":2,"kind":"booking"}},"slot":{"day":1,"length":30,"start":540}},{"customer":{"$own":{"kind":"customer","text":"Omar"}},"number":{"$handle":{"index":1,"kind":"booking"}},"slot":{"day":1,"length":30,"start":660}},{"customer":{"$own":{"kind":"customer","text":"Ana"}},"number":{"$handle":{"index":3,"kind":"booking"}},"slot":{"day":2,"length":30,"start":540}}]},"before":{"bookings":[{"customer":{"$own":{"kind":"customer","text":"Jane"}},"number":{"$handle":{"index":2,"kind":"booking"}},"slot":{"day":1,"length":30,"start":540}},{"customer":{"$own":{"kind":"customer","text":"Omar"}},"number":{"$handle":{"index":1,"kind":"booking"}},"slot":{"day":1,"length":30,"start":660}},{"customer":{"$own":{"kind":"customer","text":"Ana"}},"number":{"$handle":{"index":3,"kind":"booking"}},"slot":{"day":2,"length":30,"start":540}}]},"name":"the calendar"},{"after":{"bookedMinutes":90,"bookings":3,"day":1,"nextOpening":720,"time":720},"before":{"bookedMinutes":90,"bookings":3,"day":0,"nextOpening":720,"time":720},"name":"the front desk"}]}],"title":"reminders that fall due together go out earliest appointment first"},{"steps":[{"setup":false,"text":"together: Jane books an appointment | Omar books an appointment"},{"setup":false,"text":"Ana books an appointment"}],"title":"two customers want the same slot at the same moment"},{"steps":[{"setup":false,"text":"together: customer 1 books an appointment | customer 2 books an appointment | customer 3 books an appointment | customer 4 books an appointment | customer 5 books an appointment | customer 6 books an appointment | customer 7 books an appointment | customer 8 books an appointment | customer 9 books an appointment | customer 10 books an appointment | customer 11 books an appointment | customer 12 books an appointment | customer 13 books an appointment | customer 14 books an appointment | customer 15 books an appointment | customer 16 books an appointment | customer 17 books an appointment | customer 18 books an appointment | customer 19 books an appointment | customer 20 books an appointment"}],"title":"twenty customers want the same slot at the same moment"},{"steps":[{"setup":false,"text":"together: Jane books an appointment | Omar books an appointment | Ana books an appointment"}],"title":"three customers want overlapping slots at the same moment"},{"steps":[{"setup":false,"text":"together: Jane books an appointment | Omar books an appointment | Ana books an appointment"}],"title":"customers who want different slots at the same moment all get them"},{"steps":[{"inputs":{"as":{"$own":{"kind":"customer","text":"Jane"}},"slot":{"day":0,"length":30,"start":540}},"interaction":{"notifications":[{"message":"Confirmation for booking 1","recipient":{"name":"Jane","role":"Customer"}}],"requester":{"name":"Jane","role":"Customer"},"system":"Appointments"},"response":{"booked":{"number":{"$handle":{"index":1,"kind":"booking"}}}},"setup":false,"text":"Jane books an appointment","views":[{"after":{"bookings":[{"customer":{"$own":{"kind":"customer","text":"Jane"}},"number":{"$handle":{"index":1,"kind":"booking"}},"slot":{"day":0,"length":30,"start":540}}]},"before":{"bookings":[]},"name":"the calendar"},{"after":{"bookedMinutes":30,"bookings":1,"day":0,"nextOpening":570,"time":480},"before":{"bookedMinutes":0,"bookings":0,"day":0,"nextOpening":540,"time":480},"name":"the front desk"}]},{"setup":false,"text":"together: Jane cancels booking 1 | Omar books an appointment"}],"title":"a slot is cancelled and booked at the same moment"}],"generatorVersion":"0.1.3-dev+lean.4.36.0.sha.4d978df","inlineCodePattern":"`[^`\\n]+`|@\\[[^\\]\\n]+\\]|\\([\\p{L}_][\\p{L}\\p{N}_ ]*:[^()\\n]+\\)|\"(?:[^\"\\\\\\n]|\\\\.)*\"|--[a-z][a-z0-9-]*|\\b(?:List|Array|Option|Scenario|Gen|StateM) +(?:[\\p{Lu}αβγ][\\p{L}\\p{N}_]*(?:\\.\\w+)*|\\([^()\\n]+\\))|[\\p{L}_][\\p{L}\\p{N}_]*(?:\\.[\\p{L}_][\\p{L}\\p{N}_]*)+[?!%]?|\\.[a-z][\\w]*|\\b[a-zA-Z][a-zA-Z0-9]*_\\w+[?!%]?|\\b(?:[a-z][a-z0-9]*|[A-Z][a-z0-9]+)[A-Z]\\w*[?!%]?|\\b(?:Nat|Int|UInt(?:8|16|32|64)|Float|Bool|String|Char|Unit|Prop|BEq|Repr|Decidable|true|false|null)\\b|[-−]?\\b\\d+(?:\\.\\d+)?(?:[eE][+-]?\\d+)?\\b","name":"appointments"}</script>
+<script>
+'use strict';
+const book = JSON.parse(document.getElementById('book').textContent);
+const inlineCode = new RegExp(book.inlineCodePattern,'gu');
+document.title = book.name==='Reglur' ? 'Reglur' : `${book.name} · Reglur`;
+const article = document.querySelector('article'), nav = document.querySelector('nav');
+const grip = document.getElementById('resize');
+const reading = document.getElementById('reading');
+function resizeBook(width) {
+  const max = document.documentElement.clientWidth;
+  document.body.style.setProperty('--spread',Math.min(max,Math.max(840,width))+'px');
+}
+const paneSize = new ResizeObserver(()=>{
+  if (!grip.offsetWidth) return;
+  const sidebar = document.querySelector('aside').offsetWidth;
+  grip.setAttribute('aria-valuemin',840-sidebar);
+  grip.setAttribute('aria-valuemax',document.documentElement.clientWidth-sidebar);
+  grip.setAttribute('aria-valuenow',reading.offsetWidth);
+});
+paneSize.observe(reading);
+paneSize.observe(document.documentElement);
+grip.onpointerdown = event=>{
+  if (event.button!==0 || !event.isPrimary) return;
+  grip.setPointerCapture(event.pointerId);
+  const width = document.body.offsetWidth;
+  // Both edges move equally because the spread stays centred.
+  grip.onpointermove = move=>resizeBook(width+2*(move.clientX-event.clientX));
+};
+grip.onlostpointercapture = ()=>{ grip.onpointermove=null; };
+grip.ondblclick = ()=>document.body.style.removeProperty('--spread');
+grip.onkeydown = event=>{
+  if (event.key==='Enter') grip.ondblclick();
+  else if (event.key==='ArrowLeft' || event.key==='ArrowRight')
+    resizeBook(document.body.offsetWidth+(event.key==='ArrowLeft'?-32:32));
+  else return;
+  event.preventDefault();
+};
+const items = kind => book.catalog.filter(x => x.kind === kind);
+const entities = items('entity'), relations = items('relationship'), lives = items('lifecycle');
+const rules = items('rule'), actions = items('action'), laws = [...items('invariant'), ...items('transition')];
+const escapeText = text => String(text).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
+const words = text => escapeText(String(text).replace(/([a-z])([A-Z])/g,(_,a,b)=>a+' '+b.toLowerCase()).replaceAll('_',' '));
+const label = text => words(text).replace(/^./, c => c.toUpperCase());
+const number = n => String(n).padStart(2,'0');
+const endName = name => name.split('.').pop();
+function descendants(parent) {
+  return book.chapters.filter(c=>c.parent===parent).flatMap(c=>[c,...descendants(c.id)]);
+}
+const chapters = [{id:null,title:'Across the book'}, ...descendants(null)];
+const proofs = items('proof'), scenarios = items('scenario');
+const requirements = new Map();
+for (const [prefix,list] of [['R',rules],['L',laws]]) {
+  const ordered = chapters.flatMap(c=>list.filter(x=>x.chapter===c.id));
+  ordered.forEach((x,i)=>requirements.set(x.id,{code:prefix+number(i+1),title:x.title}));
+}
+function links(groups) {
+  const lines = groups.filter(([,refs])=>refs.length).map(([label,refs])=>
+    `<dt>${label}</dt><dd>${refs.map(({code,title})=>
+      `<a href="#${code}"><span class="serial">${code}</span><span>${noteText(title)}</span></a>`).join('')}</dd>`);
+  return lines.length ? `<dl class="evidence">${lines.join('')}</dl>` : '';
+}
+function evidenceFor(id) {
+  const related = (list,prefix)=>list.flatMap((x,i)=>x.targets.includes(id) ?
+    [{code:prefix+number(i+1),title:x.title}] : []);
+  const checks = book.checkSources.flatMap((source,i)=>source===id ?
+    [{code:'C'+number(i+1),title:book.checks[i]}] : []);
+  return links([['Illustrated by',related(scenarios,'E')],['Checked by',checks],['Proved by',related(proofs,'P')]]);
+}
+function backLinks(label,entry) {
+  return links([[label,entry.targets.map(id=>requirements.get(id)).filter(Boolean)]]);
+}
+const add = (element, html) => element.insertAdjacentHTML('beforeend',html);
+const icon = path => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${path}"/></svg>`;
+add(article,`<h1>${escapeText(book.name)}</h1>`);
+
+function section(id, title, intro, content) {
+  const n = number(nav.querySelectorAll('a').length + 1);
+  add(nav,`<a href="#${id}"><span class="label">${n}</span><span class="title">${title}</span></a>`);
+  add(article,`<section id="${id}"><div class="section-title"><span class="num">${n}</span>
+    <h2>${title}</h2></div>${intro ? `<p>${intro}</p>` : ''}${content}</section>`);
+}
+
+const destinations = new Map();
+function anchor(name) {
+  // An entity may appear in several relationship diagrams.
+  if (destinations.has(name)) return '';
+  const id = `domain-${destinations.size+1}`;
+  destinations.set(name,id);
+  return ` id="${id}"`;
+}
+function entity(id, alt = false) {
+  const e = entities.find(x => x.id === id);
+  const symbol = alt ? 'M12 3 2 8l10 5 10-5zM2 12l10 5 10-5M2 16l10 5 10-5' :
+    'M3 5h18v14H3zM3 10h18M9 10v9';
+  return `<div${anchor(id)} data-owner="${chapters.findIndex(c=>c.id===e?.chapter)}" class="node ${alt?'alt':''}"><h4>${icon(symbol)}${label(endName(id))}</h4>` +
+    entityFields(e,anchor) + `</div>`;
+}
+function entityFields(e,fieldAnchor) {
+  return (e?.fields || []).map(field => {
+      const type = new Map([['String','Text'],['Nat','Whole number'],['Bool','Yes / no'],['Int','Integer']]).get(field.type);
+      const key = field.name===e.key;
+      return `<div${fieldAnchor(e.id+'.'+field.name)} class="row"><span>${label(key ? e.keyLabel : field.name)} ${key ? '<span class="key">ID</span>' : ''}</span>
+        <span class="type">${type || words(field.type)}</span></div>`;
+    }).join('');
+}
+function range({min,max}) {
+  if (min===max) return min===1 ? 'Exactly 1' : `Exactly ${min}`;
+  if (max===null) return min===0 ? '0 or more' : `${min} or more`;
+  return `${min} to ${max}`;
+}
+function relationships() {
+  const pairs = [];
+  for (const r of relations) {
+    let pair = pairs.find(p=>p.left===r.target && p.right===r.source);
+    if (!pair) {
+      pair = {left:r.target,right:r.source,links:[]};
+      pairs.push(pair);
+    }
+    pair.links.push(r);
+  }
+  for (const pair of pairs) pair.links.sort((a,b)=>a.sourceOrder-b.sourceOrder);
+  function edges(pair,down=false,reverse=false) {
+    return `<div class="edges${down?' down':''}">${pair.links.map(r=>`<div${anchor(r.id)} data-owner="${chapters.findIndex(c=>c.id===r.chapter)}" class="edge">
+      <b>${label(r.name)}</b><div></div><small><span>${range(reverse?r.perTarget:r.perSource)}</span>
+      <span>${range(reverse?r.perSource:r.perTarget)}</span></small></div>`).join('')}</div>`;
+  }
+  // Fit two adjoining pairs per diagram. Prefer a leaf over splitting another chain.
+  const groups = [];
+  while (pairs.length) {
+    const root = pairs.find(p=>!pairs.some(q=>q.right===p.left)) || pairs[0];
+    pairs.splice(pairs.indexOf(root),1);
+    const next = pairs.filter(p=>p.left===root.right && p.right!==root.left && p.right!==p.left);
+    const end = next.find(p=>!pairs.some(q=>q.left===p.right)) || next[0];
+    if (end) pairs.splice(pairs.indexOf(end),1);
+    groups.push([root,end]);
+  }
+  // Fold a second path between two neighbours under their direct connection.
+  const folded = new Set();
+  return groups.map((group,i)=>{
+    if (folded.has(group)) return '';
+    const [a,b] = group;
+    const branch = b && groups.find(([c,d],j)=>j>i && !folded.has(groups[j]) && d && c.left===b.left && d.right===b.right &&
+      c.right!==a.left && c.links.length<=2 && d.links.length<=2);
+    if (branch) folded.add(branch);
+    const caption = [a,b,...(branch||[])].filter(Boolean).flatMap(p=>p.links)
+      .map(r=>r.description).filter(Boolean).join(' ');
+    const below = branch ? edges(branch[0],true)+edges(branch[1],true,true)+entity(branch[0].right) : '';
+    return `<div class="graph${b?' chain':''}${branch?' joined':''}"><div class="pair">${entity(a.left)}
+      ${edges(a)}${entity(a.right,true)}${b ? edges(b)+entity(b.right) : ''}${below}</div>
+      ${caption ? `<p class="caption">${noteText(caption)}</p>` : ''}</div>`;
+  }).join('');
+}
+// Index the first worked example of each transition while comparing the model views.
+const illustrations = new Map();
+const examples = book.examples.map(example).join('');
+// A chain fits on one line. For a branching tree, give each leaf a row
+// and centre its parent over its children. Keep the table for other graphs.
+function stateDiagram(life) {
+  const states = [...new Set([life.initial,...life.edges.flat(),...life.terminal])];
+  if (states.length<2 || states.length>8 || states.some(s=>label(s).length>12)) return '';
+  const neighbours = new Map(states.map(s=>[s,new Set()]));
+  for (const [a,b] of life.edges) {
+    if (a===b) return '';
+    neighbours.get(a).add(b);
+    neighbours.get(b).add(a);
+  }
+  const chain = states.every(s=>neighbours.get(s).size<=2);
+  // Keep terminal states on outward-facing leaves. If both ends are
+  // terminal, branch from the initial state instead of flattening the chain.
+  const root = chain && neighbours.get(life.initial).size===2 ?
+    states.find(s=>neighbours.get(s).size===1 && !life.terminal.includes(s)) ?? life.initial : life.initial;
+  const points = new Map();
+  let rows=0, depth=0;
+  function place(state,parent,column) {
+    if (points.has(state)) return false;
+    points.set(state,{});
+    depth=Math.max(depth,column);
+    const children=[...neighbours.get(state)].filter(s=>s!==parent);
+    for (const child of children) if (!place(child,state,column+1)) return false;
+    const row=children.length ? (points.get(children[0]).row+points.get(children.at(-1)).row)/2 : rows++;
+    points.set(state,{row,x:60+column*192,y:22+row*44});
+    return true;
+  }
+  if (!place(root,null,0) || points.size!==states.length || depth>2 || rows>4) return '';
+  const edges=life.edges.map(([a,b])=>{
+    const p=points.get(a), q=points.get(b);
+    const direction=Math.sign(q.x-p.x);
+    const offset=life.edges.some(([u,v])=>u===b && v===a) ? direction*5 : 0;
+    const x=p.x+direction*56, y=p.y+offset, end=q.x-direction*56, to=q.y+offset;
+    const mid=(x+end)/2;
+    return `<path d="M${x} ${y}H${mid}V${to}H${end}m${-6*direction} -4l${6*direction} 4 ${-6*direction} 4"/>`;
+  }).join('');
+  const nodes=states.map(state=>{
+    const {x,y}=points.get(state);
+    const kind=state===life.initial?'start':life.terminal.includes(state)?'end':'';
+    return `<g transform="translate(${x} ${y})"><rect class="${kind}" x="-55" y="-16" width="110" height="32"/><text y="5">${label(state)}</text></g>`;
+  }).join('');
+  // Enter from above when the initial state has neighbours on both sides.
+  const start=points.get(life.initial);
+  const above=root!==life.initial;
+  const entry=above ? `translate(${start.x} ${start.y-17}) rotate(90)` :
+    `translate(${start.x-56} ${start.y})`;
+  const initial=`<g transform="${entry}"><circle cx="-31" r="5" fill="currentColor"/>
+    <path d="M-25 0H0m-6 -4l6 4 -6 4"/></g>`;
+  // Join terminal leaves beyond the last column, even when some paths
+  // finish earlier. The shared end is a drawing convention, not a state.
+  const terminals=life.terminal.map(state=>points.get(state));
+  const graphWidth=120+depth*192;
+  const join=graphWidth+(terminals.length>1 ? 36 : -4);
+  let end='';
+  if (terminals.length) {
+    const ys=terminals.map(p=>p.y);
+    const low=Math.min(...ys), high=Math.max(...ys);
+    const branches=terminals.map(p=>`M${p.x+56} ${p.y}H${join}`).join('');
+    end=`<path d="${branches}M${join} ${low}V${high}"/>
+      <g transform="translate(${join} ${(low+high)/2})">
+        <path d="M0 0H24m-6 -4l6 4 -6 4"/><circle cx="33" r="8"/>
+        <circle cx="33" r="4.5" fill="currentColor" stroke="none"/></g>`;
+  }
+  const description=[`Start: ${label(life.initial)}`,...life.edges.map(([a,b])=>`${label(a)} to ${label(b)}`),
+    ...life.terminal.map(s=>`End: ${label(s)}`)].join('; ');
+  const left=above?0:42, top=above?36:0;
+  const width=left+(terminals.length ? join+47 : graphWidth);
+  return `<svg class="diagram" style="max-width:${width}px" viewBox="${-left} ${-top} ${width} ${rows*44+top}" role="img"><title>${description}</title>${initial}${edges}${nodes}${end}</svg>`;
+}
+function lifecycle(life) {
+  const state = name => `<span class="state-value">${label(name)}</span>`;
+  const marked = (name,role) => `<strong>${state(name)}</strong><sup>${role}</sup>`;
+  const links = life.edges.map(edge => illustrations.get(edge));
+  const illustrated = links.some(Boolean);
+  const arrow = '<svg class="arrow" viewBox="0 0 40 14" aria-hidden="true"><path d="M1 7h37m-6-5 6 5-6 5"/></svg>';
+  const rows = life.edges.map(([from,to],i) => `<tr><td>${from===life.initial ? marked(from,'Start') : state(from)}${arrow}</td>
+    <td>${life.terminal.includes(to) ? marked(to,'Final') : state(to)}</td>
+    ${illustrated ? `<td>${links[i] || '—'}</td>` : ''}</tr>`);
+  const target = anchor(life.id);
+  if (lives.filter(l=>l.stateType===life.stateType).length===1) {
+    for (const name of [life.initial,...life.terminal,...life.edges.flat()])
+      destinations.set(`${life.stateType}.${name}`,destinations.get(life.id));
+  }
+  const heading=`<h3>${label(endName(life.entity))} ${words(life.field)}</h3>`;
+  if (!rows.length) return `<div${target} class="life">${heading}${marked(life.initial,'Start · Final')}</div>`;
+  const diagram=stateDiagram(life);
+  const table=`<table>
+    <thead><tr><th class="label">From</th><th class="label">To</th>${illustrated?'<th class="label">Example</th>':''}</tr></thead>
+    <tbody>${rows.join('')}</tbody></table>`;
+  return `<div${target} class="life">${heading}${diagram}
+    ${diagram?`<details class="formal"><summary>View transitions${illustrated?' and examples':''}</summary>${table}</details>`:table}</div>`;
+}
+const single = entities.filter(e => !relations.some(r => r.source===e.id || r.target===e.id));
+if (entities.length || relations.length || lives.length) {
+  section('domain','Domain model','',
+    relationships() + single.map(e => `<div class="graph">${entity(e.id)}</div>`).join('') +
+    lives.map(lifecycle).join(''));
+}
+
+// Lean's pretty printer supplies expressions, without source comments or declarations.
+const keywords = new Set('fun λ if then else let in have show from match with by do return for forall exists ∀ ∃ ∃!'.split(' '));
+const leanTokens = /"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])'|«[^»]*»|[\p{L}_][\p{L}\p{M}\p{N}_'?!]*|0[xX][\da-fA-F]+|\d+(?:\.\d+)?|∃!|[\p{Sm}+:*/%-]+|./gsu;
+const explanations = new Map(Object.entries({
+  fun:'Names the inputs to a function. Its result follows the arrow.',
+  '=>':'What follows is the result for these inputs or this case.',
+  '∀':'For every value that fits the conditions that follow.',
+  '∃':'There is at least one such value.', '∃!':'There is exactly one such value.',
+  '∈':'Is a member of the collection on the right.', '∉':'Is not a member of the collection on the right.',
+  '→':'In a condition, read this as “if … then …”. In a type, it separates input from output.',
+  '↔':'Each side implies the other.', '∧':'Both conditions must hold.', '∨':'At least one condition must hold.',
+  '¬':'The following statement must be false.', '=':'Both sides have the same value.',
+  '≠':'The two values differ.', '≤':'Less than or equal to.', '≥':'Greater than or equal to.',
+  '<':'Less than.', '>':'Greater than.', '==':'Checks equality and returns a Boolean value.',
+  '!=':'Checks whether the values differ and returns a Boolean value.',
+  '&&':'Both Boolean values must be true.', '||':'At least one Boolean value must be true.',
+  '!':'Reverses a Boolean value.', '++':'Appends the right side to the left side.',
+  '::':'Adds the item on the left to the front of the list on the right.',
+  '←':'Names the result of the operation on the right.', '|':'Introduces a case.',
+  'Prop':'The type of statements that can be proved or disproved.',
+  'Nat':'A whole number starting at zero.', 'Bool':'Either true or false.',
+  'Option':'A value that can be present or absent.', 'List':'An ordered collection that can contain repeated values.',
+  'by':'The proof steps follow.', 'have':'Introduces a local fact or value.',
+  ':':'The type of the value comes next.', ':=':'Gives a name to the expression on the right.',
+  if:'Tests a condition.', then:'Use this result when the condition holds.', else:'Use this result otherwise.',
+  let:'Names a value for use in the rest of the expression.', match:'Choose a case based on this value.',
+  with:'The possible cases follow.', 'List.map':'Applies a function to each item in a list, in order.'
+}));
+const definitions = book.catalog.filter(x=>x.statement);
+const definitionIndex = new Map(definitions.map((d,i)=>[d.id,i]));
+let nextPanel = 0;
+function highlightLean(source,refs,path,hovers=[]) {
+  const targets = new Map();
+  for (const [end,name] of refs) {
+    if ((destinations.has(name) || definitionIndex.has(name)) && !targets.has(end)) targets.set(end,name);
+  }
+  // Lean sends nested ranges, children first. Open outer ranges first at
+  // each offset and keep the innermost matching one on top.
+  const pending = hovers.map((_,i)=>i).sort((a,b)=>hovers[b][0]-hovers[a][0] || a-b);
+  const active = [];
+  return source.replace(leanTokens,(token,offset) => {
+    if (!token.trim()) return token;
+    while (pending.length && hovers[pending.at(-1)][0]<=offset) active.push(pending.pop());
+    const end = offset+token.length;
+    while (active.length && hovers[active.at(-1)][1]<end) active.pop();
+    const index = active.at(-1);
+    const hover = index===undefined ? '' : ` data-hover="${index}"`;
+    let kind;
+    if (keywords.has(token)) kind = 'keyword';
+    else if (/^["'\d]/.test(token)) kind = 'literal';
+    else if (/^\p{Lu}/u.test(token)) kind = 'type';
+    else if (source[offset-1]==='.' && /^\p{L}/u.test(token)) kind = 'field';
+    else if (/^[\p{Sm}+:*/%-]/u.test(token)) kind = 'operator';
+    const text = escapeText(token);
+    const name = targets.get(end);
+    if (name && endName(name)===token) {
+      const title = escapeText(name).replaceAll('"','&quot;');
+      if (destinations.has(name))
+        return `<a class="${kind || 'field'}" href="#${destinations.get(name)}"${hover} data-tip="View ${title} in the domain model">${text}</a>`;
+      const index = definitionIndex.get(name);
+      if (!path.includes(index))
+        return `<button type="button" class="${kind || 'field'}" data-definition="${index}" aria-expanded="false"
+          aria-controls="definition-${++nextPanel}"${hover} data-tip="Show definition of ${title}">${text}</button>`;
+    }
+    const tip = explanations.get(token==='map' && source.slice(Math.max(0,offset-5),offset)==='List.' ? 'List.map' : token);
+    if (tip || (hover && !/^[.,;()[\]{}]$/.test(token)))
+      return `<span class="${kind || ''}" tabindex="0"${hover} data-tip="${escapeText(tip || '').replaceAll('"','&quot;')}">${text}</span>`;
+    return kind ? `<span class="${kind}">${text}</span>` : text;
+  });
+}
+function leanBlock(entry,path) {
+  return `<div class="lean" data-path="${path.join(',')}"><code>${escapeText(entry.id)}</code>` +
+    `<pre>${highlightLean(entry.statement,entry.refs,path,entry.hovers)}</pre></div>`;
+}
+article.addEventListener('click',event=>{
+  const button = event.target.closest('button[data-definition]');
+  if (!button) return;
+  hideTip();
+  const block = button.closest('.lean');
+  const index = Number(button.dataset.definition);
+  const entry = definitions[index];
+  const id = button.getAttribute('aria-controls');
+  let panel = document.getElementById(id);
+  if (!panel) {
+    const path = block.dataset.path.split(',').map(Number);
+    panel = document.createElement('div');
+    panel.id = id;
+    panel.className = 'definition';
+    add(panel,leanBlock(entry,[...path,index]));
+    block.append(panel);
+  }
+  const open = button.getAttribute('aria-expanded')==='false';
+  panel.hidden = !open;
+  button.setAttribute('aria-expanded',String(open));
+  button.dataset.tip = `${open?'Hide':'Show'} definition of ${entry.id}`;
+});
+article.addEventListener('click',event=>{
+  const term = event.target.closest('button.term');
+  if (!term) return;
+  const panel = document.getElementById(term.getAttribute('aria-controls'));
+  panel.inert = !panel.inert;
+  term.setAttribute('aria-expanded',String(!panel.inert));
+});
+function explanationPanel(id,body) {
+  return `<div id="${id}" class="explanation" inert><div><div class="meaning">${body}</div></div></div>`;
+}
+function literal(html) {
+  return `<span class="literal-value">${html}</span>`;
+}
+// Match quoted values first so numbers inside strings keep their exact spelling.
+function readingText(text) {
+  return escapeText(text).replace(/“([^”]*)”|"(?:\\.|[^"\\])*"|(?<![\p{L}\p{N}_])(?:[-−]?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?|true|false|null)(?![\p{L}\p{N}_])/gu,
+    (token,choice)=>literal(choice ?? token));
+}
+function decisionTable(rows) {
+  return `<table class="decisions">
+    <thead><tr><th class="label">Condition</th><th class="label">Expected response</th></tr></thead>
+    <tbody>${rows.map(d=>`<tr><td>${readingText(d.condition)}</td><td>${readingText(d.response)}</td></tr>`).join('')}</tbody></table>`;
+}
+function acceptance(m) {
+  if (!m.responses) return '';
+  const id = `expected-response-${++nextPanel}`;
+  const term = m.responseTable.length
+    ? `<button type="button" class="term" aria-expanded="false" aria-controls="${id}">expected response</button>`
+    : 'expected response';
+  const table = m.responseTable.length ? explanationPanel(id,
+    `The first matching row gives the expected response.${decisionTable(m.responseTable)}`) : '';
+  return `The ${term} must be one of the following:
+    <ul>${m.responses.map(r=>`<li>${readingText(r)}</li>`).join('')}</ul>${table}`;
+}
+function explainTerm(text,m) {
+  if (!m || !text.startsWith(m.preceding+m.term)) return [readingText(text),''];
+  const record = entities.find(e=>e.id===m.declaration);
+  const index = definitionIndex.get(m.declaration);
+  const english = record ? entityFields(record,()=>'') : m.explanation ? readingText(m.explanation) : acceptance(m);
+  const lean = index===undefined ? '' : leanBlock(definitions[index],[index]);
+  if (!english && !lean) return [readingText(text),''];
+  const definition = english && lean
+    ? `<details class="formal"><summary>View Lean definition</summary>${lean}</details>` : lean;
+  const id = `meaning-${++nextPanel}`;
+  const button = `<button type="button" class="term" aria-expanded="false" aria-controls="${id}">${escapeText(m.term)}</button>`;
+  const rest = text.slice(m.preceding.length+m.term.length);
+  return [readingText(m.preceding)+button+readingText(rest),explanationPanel(id,english+definition)];
+}
+function clause(c) {
+  const [heading,panel] = explainTerm(c.when,c.when && c.meaning);
+  const sentences = c.requirements.map((r,i)=>explainTerm(r,!c.when && i===0 && c.meaning).join(''));
+  const lines = sentences.length===1 ? sentences[0] :
+    `<ul>${sentences.map(r=>`<li>${r}</li>`).join('')}</ul>`;
+  const table = c.decisions.length ? decisionTable(c.decisions) : '';
+  const body = panel + lines + table;
+  const content = heading ? `<h5>${heading}:</h5><div class="scope">${body}</div>` : body;
+  return `<div class="clause">${content}</div>`;
+}
+function noteText(text) {
+  let html='', start=0;
+  for (const {0:part,index} of text.matchAll(inlineCode)) {
+    html+=escapeText(text.slice(start,index));
+    html+=`<code class="inline-code">${escapeText(part.startsWith('`') ? part.slice(1,-1) : part)}</code>`;
+    start=index+part.length;
+  }
+  return html+escapeText(text.slice(start));
+}
+function claim(x) {
+  const blocks = (x.description || '').split(/\n\n```(lean|json|csharp|rust|text)\n([\s\S]*?)\n```(?=\n|$)/);
+  const note = blocks[0].trim();
+  let codeSample = '';
+  for (let i=1; i<blocks.length; i+=3) {
+    const text = blocks[i+1];
+    const code = blocks[i]==='lean' ? highlightLean(text,[],[]) :
+      blocks[i]==='json' ? highlightJsonText(text) : escapeText(text);
+    codeSample += `<pre>${code}</pre>`;
+    const caption = blocks[i+2].trim();
+    if (caption) codeSample += `<p>${noteText(caption)}</p>`;
+  }
+  const tag = x.kind==='rule' ? '' : `<span class="tag">${x.kind==='invariant'?'At every observation':'Before and after'}</span>`;
+  const lean = leanBlock(x,[definitionIndex.get(x.id)]);
+  const reading = x.reading ? `<div class="reading">${x.reading.map(clause).join('')}</div>` : '';
+  const {code} = requirements.get(x.id);
+  return `<details id="${code}" class="claim"><summary>${tag}<span class="serial">${code}</span>
+    <span>${noteText(x.title)}</span></summary>
+    <div class="inside">${note ? `<p>${noteText(note)}</p>`:''}${codeSample}${reading}
+      <details class="formal${reading ? '' : ' fallback'}"><summary>View Lean statement</summary>${lean}</details>
+      ${evidenceFor(x.id)}</div></details>`;
+}
+function actionLine(step,index) {
+  const input = name => `<em>{${words(name)}}</em>`;
+  const parts = (step.template || '').split(/\{([^{}]+)\}/);
+  // Read “account {number}” as “{account}” when number is its identity.
+  for (let i=1;i<parts.length;i+=2) {
+    const key = parts[i];
+    const preceding = parts[i-1];
+    const noun = entities.find(e => e.key===key)?.name.toLowerCase();
+    if (noun && (` ${preceding}`).toLowerCase().endsWith(` ${noun} `) &&
+        words(key).toLowerCase().startsWith(noun+' ')) {
+      parts[i-1] = preceding.slice(0,-noun.length-1);
+      continue;
+    }
+    const match = entities.find(e => e.key===key && e.keyLabel.endsWith(' '+key) &&
+      (` ${preceding}${key}`).toLowerCase().endsWith(` ${e.keyLabel.toLowerCase()}`));
+    if (match) {
+      parts[i-1] = preceding.slice(0,key.length-match.keyLabel.length);
+      parts[i] = match.keyLabel.slice(0,-key.length).trimEnd();
+    }
+  }
+  const phrase = step.template ? parts.map((part,i) =>
+    i%2 ? input(part) : escapeText(i===0 ? part.replace(/^./,c=>c.toUpperCase()) : part)
+  ).join('') : label(step.title);
+  const extra = step.inputs.filter(name => !step.template?.includes(`{${name}}`));
+  return `<li><span class="serial">A${number(index+1)}</span><span>${phrase}${extra.length ? ': '+extra.map(input).join(', ') : ''}</span></li>`;
+}
+function grouped(list, includeActions) {
+  let actionIndex = 0;
+  return chapters.map(chapter => {
+    const claims = list.filter(x => x.chapter===chapter.id);
+    const steps = includeActions ? actions.filter(x => x.chapter===chapter.id) : [];
+    if (!claims.length && !steps.length) return '';
+    const heading = chapter.id || chapters.length>1 && includeActions ?
+      `<h3>${noteText(chapter.title)}</h3>${chapter.description?`<p>${noteText(chapter.description)}</p>`:''}` : '';
+    return `<div class="chapter" data-owner="${chapters.indexOf(chapter)}">${heading}` +
+      (steps.length ? `<h4 class="label">Actions</h4><ol class="box numbered actions">${steps.map(s=>actionLine(s,actionIndex++)).join('')}</ol>` : '') +
+      (includeActions && claims.length ? '<h4 class="label">Rules</h4>' : '') +
+      (claims.length ? `<div class="box">${claims.map(claim).join('')}</div>` : '') + `</div>`;
+  }).join('');
+}
+if (actions.length || rules.length) section('rules','Actions &amp; rules',
+  'Expand a rule to read its requirements and the checked Lean statement.',grouped(rules,true));
+if (laws.length) section('laws','Laws',
+  'An invariant must hold at each observation. A transition law compares the observations before and after a step.',grouped(laws,false));
+
+function value(v,isString=false) {
+  return literal(typeof v==='string' && !isString ? label(v) : escapeText(JSON.stringify(v)));
+}
+function fieldValue(field,v) {
+  if (field.type==='EuroCents' && Number.isSafeInteger(v) && v>=0)
+    return literal(`€${Math.floor(v/100)}.${number(v%100)}`);
+  return value(v,field.type==='String')+(field.type==='Cents'?' cents':'');
+}
+function recordName(entity,row) {
+  const title = entity.fields.find(f=>f.type==='String' && ['owner','name'].includes(f.name) && f.name!==entity.key);
+  return title ? escapeText(row[title.name]) : label(entity.name);
+}
+function viewChanges(view,stepLink,summary) {
+  const changes = [];
+  function compare(a,b,path,fields=[],property) {
+    if (JSON.stringify(a)===JSON.stringify(b)) return;
+    if (a && b && typeof a==='object' && typeof b==='object' && Array.isArray(a)===Array.isArray(b)) {
+      if (Array.isArray(a)) {
+        const matches = entities.filter(e => [...a,...b].every(x => x && typeof x==='object' &&
+          e.fields.every(f => Object.hasOwn(x,f.name))));
+        const entity = matches[0];
+        if (entity) {
+          const byId = rows => new Map(rows.map(x => [JSON.stringify(x[entity.key]), x]));
+          const left = byId(a), right = byId(b);
+          const added = b.length-a.length;
+          const unchangedAt = offset => a.every((row,i)=>JSON.stringify(row)===JSON.stringify(b[i+offset]));
+          if (matches.length===1 && right.size===b.length && added>0 &&
+              (unchangedAt(0) || unchangedAt(added))) {
+            for (const row of b.filter(x=>!left.has(JSON.stringify(x[entity.key])))) {
+              const details = entity.fields.filter(f=>f.name!==entity.key).map(f=>
+                `${label(f.name)}: ${fieldValue(f,row[f.name])}`);
+              changes.push(`<span>${label(entity.name)} ${value(row[entity.key])} added</span><strong>${details.join(' · ')}</strong>`);
+            }
+            return;
+          }
+          if (left.size===a.length && right.size===b.length && [...left.keys()].every(k=>right.has(k)) &&
+              [...right.keys()].every(k=>left.has(k))) {
+            for (const [k,v] of left) {
+              const next = right.get(k);
+              if (matches.length===1 && Object.hasOwn(v,entity.key)) {
+                for (const life of lives.filter(l => l.entity===entity.id)) {
+                  const edge = life.edges.find(([a,b]) => a===v[life.field] && b===next[life.field] && a!==b);
+                  if (edge && !illustrations.has(edge)) illustrations.set(edge,stepLink);
+                }
+              }
+              compare(v,next,`${recordName(entity,v)} · ${value(v[entity.key])}`,entity.fields);
+            }
+            if ([...left.keys()].some((k,i)=>k!==JSON.stringify(b[i][entity.key]))) changes.push(`${path}: order changed`);
+            return;
+          }
+        }
+      } else {
+        for (const field of new Set([...Object.keys(a),...Object.keys(b)]))
+          compare(a[field],b[field],`${path} ${words(field)}`,[],fields.find(f=>f.name===field));
+        return;
+      }
+    }
+    const format = v=>property?fieldValue(property,v):value(v);
+    const old = format(a), current = format(b);
+    if (property) summary.push(`${path} ${old} → ${current}`);
+    changes.push(`<span>${path}</span><strong><s>${old}</s> → ${current}</strong>`);
+  }
+  const unchanged = Object.hasOwn(view,'before') && Object.hasOwn(view,'after') &&
+    JSON.stringify(view.before)===JSON.stringify(view.after);
+  if (!unchanged) compare(view.before,view.after,'');
+  const name = label(view.name);
+  const html = `<div class="view"><header>${name} · ${unchanged?'No change':'Before → After'}</header>
+    ${changes.map(c=>`<div class="change">${c}</div>`).join('')}</div>`;
+  return {name,unchanged,html};
+}
+// Follow the opening cast by identity. New records belong in the row details.
+function tracks(views) {
+  const columns = [];
+  for (const view of views) {
+    for (const [field,rows] of Object.entries(view.before ?? {})) {
+      if (!Array.isArray(rows) || !rows.length) continue;
+      const matches = entities.filter(e=>rows.every(row=>row && e.fields.every(f=>Object.hasOwn(row,f.name))));
+      if (matches.length!==1) continue;
+      const entity = matches[0];
+      const states = lives.filter(l=>l.entity===entity.id);
+      if (!states.length) continue;
+      const keys = rows.map(row=>JSON.stringify(row[entity.key]));
+      if (new Set(keys).size!==rows.length) continue;
+      rows.forEach((row,i)=>{
+        const header = `${recordName(entity,row)} · ${value(row[entity.key])}`;
+        const find = snapshot=>snapshot?.[field]?.find?.(r=>JSON.stringify(r[entity.key])===keys[i]);
+        const opening = entity.fields.filter(f=>f.type==='EuroCents' || states.some(l=>l.field===f.name && row[f.name]!==l.initial))
+          .map(f=>fieldValue(f,row[f.name])).join('<br>');
+        function changes(step) {
+          const current = step.views?.find(v=>v.name===view.name);
+          const old = find(current?.before), next = find(current?.after);
+          if (!old || !next) return old?'Removed':next?'Added':'';
+          return entity.fields.map(f=>{
+            if (JSON.stringify(old[f.name])===JSON.stringify(next[f.name]))
+              return f.type==='EuroCents' && f.name==='balance' ? fieldValue(f,next[f.name]) : '';
+            const prior = fieldValue(f,old[f.name]), now = fieldValue(f,next[f.name]);
+            if (states.some(l=>l.field===f.name)) return `<em><s>${prior}</s> ${now}</em>`;
+            const caption = f.type==='EuroCents'?'':`<small>${label(f.name)}</small>`;
+            return `${caption}<s>${prior}</s> <b>${now}</b>`;
+          }).filter(Boolean).join('<br>');
+        }
+        columns.push({header,opening,changes,balance:entity.fields.some(f=>f.type==='EuroCents' && f.name==='balance')});
+      });
+    }
+  }
+  return columns;
+}
+function highlightJson(input) {
+  return highlightJsonText(JSON.stringify(input,null,2));
+}
+function highlightJsonText(source) {
+  const json = escapeText(source);
+  return json.replace(/"(?:\\.|[^"\\])*"|-?\d+(?:\.\d+)?(?:e[+-]?\d+)?|true|false|null/g,
+    (token,index)=>{
+      const kind = token.startsWith('"') ? (json[index+token.length]===':' ? 'field' : 'literal')
+        : /^(true|false|null)$/.test(token) ? 'keyword' : 'operator';
+      return `<span class="${kind}">${token}</span>`;
+    });
+}
+function inputDetails(name,input) {
+  const names = new Map();
+  for (const item of [...entities,...relations]) {
+    const short = label(item.name);
+    if (book.catalog.filter(x=>x.name===item.name).length===1) names.set(item.id,short);
+  }
+  const display = v=>{
+    if (Array.isArray(v)) return v.length ? v.map(display).join(', ') : 'None';
+    if (v && typeof v==='object' && Object.keys(v).length===2 &&
+        Number.isInteger(v.minimum) && (v.maximum===null || Number.isInteger(v.maximum))) {
+      if (v.maximum!==null && v.minimum>v.maximum) return `Minimum ${value(v.minimum)} exceeds maximum ${value(v.maximum)}`;
+      return readingText(range({min:v.minimum,max:v.maximum}));
+    }
+    if (v && typeof v==='object') return Object.entries(v).map(([k,x])=>`${label(k)}: ${display(x)}`).join(' · ');
+    return names.get(v) ?? value(v,true);
+  };
+  const notes = [];
+  function group(title,rows) {
+    if (!rows.length) return `<p>${label(title)}: None</p>`;
+    const keys = [...new Set(rows.flatMap(row=>Object.keys(row)))];
+    const matches = entities.filter(e=>e.fields.length===keys.length &&
+      e.fields.every(f=>rows.every(row=>Object.hasOwn(row,f.name))));
+    const entity = matches.length===1 ? matches[0] : null;
+    const fields = entity ? [entity.key,...entity.fields.map(f=>f.name).filter(k=>k!==entity.key)] : keys;
+    const positions = new Map();
+    if (entity) {
+      rows.forEach((row,i)=>{
+        const key = JSON.stringify(row[entity.key]);
+        if (!positions.has(key)) positions.set(key,[]);
+        positions.get(key).push(i+1);
+      });
+      for (const indices of positions.values()) {
+        if (indices.length<2) continue;
+        const key = rows[indices[0]-1][entity.key];
+        const numbers = `${indices.slice(0,-1).join(', ')} and ${indices.at(-1)}`;
+        notes.push(`<p>Rows ${numbers} in ${label(title)} share the same ${words(entity.key)}: <strong>${display(key)}</strong>.</p>`);
+      }
+    }
+    const cells = (row,i)=>`<tr><td>${i+1}</td>${fields.map(k=>{
+      const repeated = entity?.key===k && positions.get(JSON.stringify(row[k])).length>1;
+      return `<td${repeated?' class="repeat"':''}>${Object.hasOwn(row,k)?display(row[k]):'—'}</td>`;
+    }).join('')}</tr>`;
+    return `<table><caption>${label(title)}</caption><thead><tr><th>#</th>${fields.map(k=>`<th>${label(k)}</th>`).join('')}</tr></thead>
+      <tbody>${rows.map(cells).join('')}</tbody></table>`;
+  }
+  const entries = Object.entries(input);
+  const records = rows=>Array.isArray(rows) && rows.every(row=>row && typeof row==='object' && !Array.isArray(row));
+  const tables = records(input) ? group(name,input) :
+    !Array.isArray(input) && entries.length && entries.every(([,rows])=>records(rows)) ?
+      entries.map(([k,rows])=>group(k,rows)).join('') : group('Input',[{[name]:input}]);
+  return `<div class="view inputs">${notes.join('')}${tables}
+    <details class="formal"><summary>View original input</summary><pre>${highlightJson(input)}</pre></details></div>`;
+}
+function participantName(person) {
+  return person.name==null ? escapeText(person.role) : `${escapeText(person.name)} (${escapeText(person.role)})`;
+}
+function businessLanes(steps) {
+  const people = new Map();
+  const key = p=>JSON.stringify([p.role,p.name]);
+  const add = p=>people.set(key(p),p);
+  let system;
+  for (const {interaction} of steps) {
+    if (!interaction) continue;
+    system = interaction.system;
+    if (interaction.requester) add(interaction.requester);
+    for (const n of interaction.notifications) add(n.recipient);
+  }
+  if (system===undefined) return null;
+  const keys = [...people.keys()];
+  const from = p=>`style="--from:${100*keys.indexOf(key(p))/keys.length}%"`;
+  const headings = [...people.values()].map(p=>p.name==null?escapeText(p.role):
+    `${escapeText(p.name)}<small>${escapeText(p.role)}</small>`);
+  headings.push(`${escapeText(system)}<small>System</small>`);
+  function messages({interaction,action,response}) {
+    if (!interaction) return `<div class="event">${action}</div>`;
+    const {requester,notifications} = interaction;
+    const request = requester ?
+      `<div class="message" ${from(requester)}><span>${action}</span></div>` :
+      `<div class="event">${action}</div>`;
+    const reply = `<span>Expected response ${response}</span>`;
+    const result = requester ? `<div class="reply" ${from(requester)}>${reply}</div>` :
+      `<div class="interaction-note">${reply}</div>`;
+    const notices = notifications.map(n=>`<div class="reply notice" ${from(n.recipient)}>
+      <span>To ${escapeText(n.recipient.name??n.recipient.role)} · ${escapeText(n.message)}</span></div>`).join('');
+    return request+result+notices;
+  }
+  return {headings,messages};
+}
+function sequenceDiagram(steps) {
+  const lanes = businessLanes(steps);
+  const opening = steps[0]?.setup ? steps[0].setup : '';
+  const exchanges = steps.slice(opening?1:0).map(step=>{
+    const {setup,action,response,summary,details,unchanged} = step;
+    if (setup) return `<li class="flow-setup">${setup}</li>`;
+    const note = summary.length ? summary.slice(0,2).join('<br>')+
+      (summary.length>2?`<br>+ ${summary.length-2} more`:'') : 'View details';
+    const messages = lanes ? lanes.messages(step) : `<div class="message">${action}</div>
+      ${response?`<div class="reply">Expected response ${response}</div>`:''}`;
+    return `<li class="exchange">${messages}
+      ${unchanged?`<div class="flow-unchanged">${unchanged}</div>`:''}
+      ${details?`<details class="flow-note"><summary><span>${note}</span></summary>${details}</details>`:''}</li>`;
+  });
+  const headings = lanes?.headings ?? ['Requester','System'];
+  return `<div class="sequence${lanes?' business':''}${headings.length===1?' solo':''}" style="--lanes:${headings.length};--gaps:${headings.length-1}">
+    ${opening?`<div class="flow-setup">${opening}</div>`:''}
+    ${steps.some(s=>s.interaction?.notifications.length)?'<p class="interaction-note">Blue arrows show expected notifications in order. Their timing relative to the response is unspecified.</p>':''}
+    <div class="participants">${headings.map(h=>`<span>${h}</span>`).join('')}</div>
+    <ol aria-label="Requests and expected responses">${exchanges.join('')}</ol></div>`;
+}
+function example(ex,i) {
+  const columns = tracks(ex.steps.find(s=>!s.setup)?.views || []);
+  const cells = render=>columns.map(c=>`<td class="track">${render(c)}</td>`).join('');
+  const rows = [];
+  const sequence = [];
+  for (let j=0;j<ex.steps.length;j++) {
+    const step = ex.steps[j];
+    const id = `step-${i+1}-${j+1}`;
+    const text = escapeText(step.text).replace(/^./,c=>c.toUpperCase());
+    const link = `<a href="#${id}">${text}</a>`;
+    const response = !step.setup && Object.hasOwn(step,'response') ? value(step.response,step.stringResponse) : '';
+    let action = text, details = '', values;
+    const summary = [];
+    if (step.setup) {
+      const start = j;
+      while (ex.steps[j+1]?.setup) j++;
+      action = start===0 && columns.some(c=>c.balance) ? 'Opening balances' : 'Setup';
+      const fixtures = ex.steps.slice(start,j+1).map(s=>escapeText(s.text.replace(/^setup: /i,'')));
+      sequence.push({setup:`<strong>Setup</strong> · ${fixtures.join(' · ')}`});
+      details = fixtures.map(s=>`<div class="view"><div class="change">${s}</div></div>`).join('');
+      values = cells(c=>start===0?c.opening:'');
+    } else {
+      for (const [name,input] of Object.entries(step.inputs||{})) {
+        if (Array.isArray(input) && input.every(v=>typeof v==='string')) {
+          action += `: ${input.length ? input.map(v=>value(v,step.stringLists?.includes(name))).join(', ') : 'None'}`;
+        } else details += inputDetails(name,input);
+      }
+      const views = (step.views||[]).map(view=>viewChanges(view,link,summary));
+      const unchanged = views.length && views.every(v=>v.unchanged) ?
+        `${views.map(v=>v.name).join(', ')} · No change` : '';
+      const inputs = details;
+      details += views.map(v=>v.html).join('');
+      const interaction = step.interaction;
+      const structured = interaction && step.response && typeof step.response==='object';
+      const result = structured ? (!Array.isArray(step.response) && Object.keys(step.response).length===1 ?
+        value(Object.keys(step.response)[0])+' …' : '· See details') : response;
+      const payload = structured ? `<div class="view"><header>Expected response</header><pre>${highlightJson(step.response)}</pre></div>` : '';
+      sequence.push({action,response:result,interaction,summary,details:payload+(unchanged?inputs:details),unchanged});
+      values = cells(c=>c.changes(step));
+    }
+    const control = details ? `<button aria-controls="${id}-detail" aria-expanded="false">${action}</button>` : action;
+    const route = step.interaction;
+    const sender = route?.requester?`<span class="route">${participantName(route.requester)} → ${escapeText(route.system)}</span>`:'';
+    const notices = route?.notifications.map(n=>`<span class="route delivery">${escapeText(route.system)} → ${participantName(n.recipient)}: ${escapeText(n.message)}</span>`).join('') || '';
+    rows.push(`<tr id="${id}" class="step${step.setup?' setup':''}"${details?' data-expand':''}>
+      <td>${sender}${control}</td><td class="response">${response}${notices}</td>${values}</tr>`);
+    if (details) rows.push(`<tr class="expanded" id="${id}-detail" hidden><td colspan="${columns.length+2}">${details}</td></tr>`);
+  }
+  const flow = sequence.some(s=>!s.setup);
+  const mode = flow && ex.steps.length>1 ? 'sequence' : 'table';
+  const controls = flow ? `<div class="example-mode" role="group" aria-label="Example view">
+    ${['sequence','table'].map(m=>`<button data-mode="${m}" aria-pressed="${m===mode}">${label(m)}</button>`).join('')}
+    </div>${sequenceDiagram(sequence)}` : '';
+  return `<details id="E${number(i+1)}" class="example" ${i===0?'open':''}><summary><span class="serial">E${number(i+1)}</span>
+    ${noteText(ex.title)}</summary><div class="inside journal" data-mode="${mode}">${controls}<table class="step-table">
+    <thead><tr><th class="label">Action</th><th class="label">Expected response</th>
+    ${columns.map(c=>`<th class="track">${c.header}</th>`).join('')}</tr></thead>
+    <tbody>${rows.join('')}</tbody></table>${scenarios[i]?backLinks('Illustrates',scenarios[i]):''}</div></details>`;
+}
+function exampleMode(journal,mode) {
+  journal.dataset.mode = mode;
+  for (const button of journal.querySelectorAll('.example-mode button'))
+    button.setAttribute('aria-pressed',String(button.dataset.mode===mode));
+}
+function expandRow(row,open) {
+  const button = row.querySelector('button');
+  if (!button) return;
+  button.setAttribute('aria-expanded',String(open));
+  document.getElementById(button.getAttribute('aria-controls')).hidden = !open;
+}
+article.addEventListener('click',event=>{
+  const mode = event.target.closest('.example-mode button');
+  if (mode) exampleMode(mode.closest('.journal'),mode.dataset.mode);
+  const row = event.target.closest('.step[data-expand]');
+  if (row) expandRow(row,row.nextElementSibling.hidden);
+});
+if (book.examples.length) section('examples','Examples',
+  'Each example starts fresh. Follow the arrows from top to bottom or switch to the table. Expand a step to inspect the details.',
+  `<div class="box">${examples}</div>`);
+if (book.checks.length) section('checks','Checks',
+  'This list shows the checks the rulebook selects for execution. It does not show run results.',
+  `<ol class="box numbered checks">${book.checks.map((x,i) => {
+    const ref = requirements.get(book.checkSources[i]);
+    const title = ref ? `<a href="#${ref.code}">${noteText(x)} <span class="serial">${ref.code}</span></a>` : noteText(x);
+    return `<li id="C${number(i+1)}"><span class="serial">C${number(i+1)}</span><span>${title}</span></li>`;
+  }).join('')}</ol>`);
+if (proofs.length) section('proofs','Proofs',
+  'Lean checks these theorems about the model. Expand a proof to see its assumptions and conclusion.',
+  `<div class="box">${proofs.map((p,i)=>`<details class="claim" id="P${number(i+1)}">
+    <summary><span class="serial">P${number(i+1)}</span><span>${noteText(p.title)}</span></summary>
+    <div class="inside">${leanBlock(p,[definitionIndex.get(p.id)])}${backLinks('Proves',p)}</div></details>`).join('')}</div>`);
+add(article,`<footer>Generated by Reglur v${escapeText(book.generatorVersion)}</footer>`);
+const tooltip = document.getElementById('lean-tip');
+let tipOwner;
+function showTip(event) {
+  const token = event.target.closest('[data-tip]');
+  if (!token) return;
+  hideTip();
+  tipOwner = token;
+  tooltip.replaceChildren();
+  function line(tag,content,style='') {
+    const part = document.createElement(tag);
+    part.className = style;
+    part.textContent = content;
+    tooltip.append(part);
+  }
+  if (token.dataset.hover!==undefined) {
+    const entry = definitions[token.closest('.lean').dataset.path.split(',').at(-1)];
+    const [start,end,name,type] = entry.hovers[token.dataset.hover];
+    const term = entry.statement.slice(start,end);
+    // The inferred type belongs to this expression, not to the underlying
+    // declaration (for example, equality has type Prop only after application).
+    const subject = term.length<=60 && !term.includes('\n') ? term : 'Expression';
+    line('code',`${subject} : ${type.length>280 ? type.slice(0,277)+'…' : type}`);
+    if (name && name!==subject) line('div',name,'origin');
+    const doc = entry.hoverDocs[name];
+    if (typeof doc==='string' && (!token.dataset.tip || token.matches('a,button')))
+      line('div',doc.length>320 ? doc.slice(0,317)+'…' : doc);
+  }
+  if (token.dataset.tip) line('div',token.dataset.tip,token.matches('a,button')?'hint':'');
+  tooltip.hidden = false;
+  token.setAttribute('aria-describedby',tooltip.id);
+  const rect = token.getBoundingClientRect();
+  const x = rect.left + (rect.width-tooltip.offsetWidth)/2;
+  tooltip.style.left = `${Math.max(8,Math.min(x,innerWidth-tooltip.offsetWidth-8))}px`;
+  const above = rect.top-15, below = innerHeight-rect.bottom-15;
+  tooltip.style.maxHeight = `${Math.max(above,below,0)}px`;
+  const fitsAbove = tooltip.offsetHeight<=above || above>=below;
+  tooltip.style.top = `${fitsAbove ? rect.top-tooltip.offsetHeight-7 : rect.bottom+7}px`;
+}
+function hideTip() {
+  if (!tipOwner) return;
+  tooltip.hidden = true;
+  tipOwner.removeAttribute('aria-describedby');
+  tipOwner = null;
+}
+article.addEventListener('pointerover',showTip);
+article.addEventListener('pointerout',hideTip);
+article.addEventListener('focusin',showTip);
+article.addEventListener('focusout',hideTip);
+addEventListener('keydown',event=>{if (event.key==='Escape') hideTip()});
+addEventListener('scroll',hideTip,{passive:true});
+addEventListener('resize',hideTip);
+// Keep a single set of anchors and item numbers in both reading modes.
+const sections = [...article.querySelectorAll('section')];
+const sectionLinks = [...nav.querySelectorAll('a')];
+const owner = id=>book.catalog.find(x=>x.id===id)?.chapter;
+const parts = new Map();
+function registerPart(element,owners) {
+  parts.set(element,new Set(owners.filter(Boolean)));
+}
+for (const el of article.querySelectorAll('.chapter,.graph')) {
+  const nodes = el.matches('.graph') ? el.querySelectorAll('[data-owner]') : [el];
+  registerPart(el,[...nodes].map(node=>chapters[node.dataset.owner]?.id));
+}
+article.querySelectorAll('.life').forEach((el,i)=>registerPart(el,[lives[i].chapter,owner(lives[i].entity)]));
+article.querySelectorAll('.example').forEach((el,i)=>registerPart(el,[scenarios[i]?.chapter]));
+article.querySelectorAll('.checks li').forEach((el,i)=>registerPart(el,[owner(book.checkSources[i])]));
+article.querySelectorAll('#proofs .claim').forEach((el,i)=>registerPart(el,[proofs[i].chapter,...proofs[i].targets.map(owner)]));
+const scopes = new Map(chapters.slice(1).map(c=>[c,new Set([c.id,...descendants(c.id).map(x=>x.id)])]));
+const includes = (c,id)=>scopes.get(c).has(id);
+function hasSection(chapter,section) {
+  return !chapter || [...parts].some(([el,ids])=>
+    section.contains(el) && [...ids].some(id=>includes(chapter,id)));
+}
+const available = chapters.slice(1).filter(c=>[...parts.values()].some(ids=>[...ids].some(id=>includes(c,id))));
+const chapterHash = c=>'chapter-'+encodeURIComponent(c.id);
+if (available.length) {
+  add(nav,`<div class="chapters"><span class="label">Chapters</span>
+    <a href="#whole"><span class="title">Whole book</span></a>${available.map(c=>
+      `<a href="#${chapterHash(c)}" class="${c.parent?'nested':''}"><span class="title">${noteText(c.title)}</span></a>`).join('')}</div>`);
+}
+const heading = document.createElement('header');
+heading.id='chapter-heading';
+article.querySelector('h1').after(heading);
+function previewDestination() {
+  const link = nav.querySelector('a.wider:hover') || nav.querySelector('a.wider:focus-visible');
+  const page = link?.hash.split('/')[0];
+  const destination = page?.startsWith('#chapter-') ? page : '#whole';
+  for (const chapter of nav.querySelectorAll('.chapters a')) {
+    chapter.classList.toggle('destination',!!link && chapter.hash===destination);
+  }
+}
+for (const link of sectionLinks) {
+  for (const event of ['pointerenter','pointerleave','focus','blur']) {
+    link.addEventListener(event,previewDestination);
+  }
+}
+function showChapter(chapter) {
+  heading.hidden = !chapter;
+  heading.innerHTML = chapter ? `<h2>${noteText(chapter.title)}</h2><p>${noteText(chapter.description)}</p>` : '';
+  for (const [el,ids] of parts) {
+    el.hidden = !!chapter && ![...ids].some(id=>includes(chapter,id));
+    el.classList.toggle('current',!!chapter && ids.has(chapter.id));
+  }
+  sections.forEach((section,i)=>{
+    let destination = chapter;
+    while (!hasSection(destination,section)) {
+      destination = book.chapters.find(c=>c.id===destination.parent);
+    }
+    section.hidden = destination!==chapter;
+    const link = sectionLinks[i];
+    link.href = '#'+(destination?chapterHash(destination)+'/':'')+section.id;
+    link.classList.toggle('wider',section.hidden);
+    if (section.hidden) {
+      link.title = `View ${link.querySelector('.title').textContent} in ${destination?.title || 'Whole book'}`;
+      link.setAttribute('aria-label',link.title);
+    } else {
+      link.removeAttribute('title');
+      link.removeAttribute('aria-label');
+    }
+  });
+  for (const link of nav.querySelectorAll('.chapters a')) {
+    const active = link.hash==='#'+(chapter?chapterHash(chapter):'whole');
+    link.classList.toggle('active',active);
+    if (active) link.setAttribute('aria-current','page'); else link.removeAttribute('aria-current');
+  }
+  previewDestination();
+  for (const link of article.querySelectorAll('a[href^="#"]')) {
+    const id = link.hash.split('/').at(-1).replace(/^#/,'');
+    const target = document.getElementById(id);
+    const part = target?.closest('.chapter,.graph,.life,.example,.checks li,#proofs .claim');
+    const destination = chapter && part ? (part.hidden ? available.find(c=>parts.get(part)?.has(c.id)) : chapter) : null;
+    link.href='#'+(destination?chapterHash(destination)+'/':'')+id;
+  }
+}
+let destinationFlash;
+function revealTarget() {
+  destinationFlash?.cancel();
+  const [page,fragment] = location.hash.slice(1).split('/');
+  const chapter = available.find(c=>chapterHash(c)===page);
+  showChapter(chapter);
+  highlight();
+  const target = chapter && !fragment ? heading : page==='whole' ? article.querySelector('h1') :
+    document.getElementById(fragment || page);
+  if (Number.isFinite(history.state?.readingPosition)) {
+    scrollTo(0,history.state.readingPosition);
+    highlight();
+    return;
+  }
+  if (!target) return;
+  if (target.matches('details.claim,details.example')) target.open = true;
+  if (target.matches('.step')) {
+    const example = target.closest('.example');
+    exampleMode(target.closest('.journal'),'table');
+    example.classList.add('revealing');
+    example.open = true;
+    expandRow(target,true);
+    requestAnimationFrame(()=>example.classList.remove('revealing'));
+  }
+  if (target===heading || page==='whole') scrollTo(0,0);
+  else target.scrollIntoView({block:target.matches('section,details')?'start':'center'});
+  const focus = target.querySelector(':scope > summary,:scope > .section-title,:scope > h2') || target;
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const color = 'color-mix(in srgb,var(--teal) 24%,var(--paper))';
+  destinationFlash = focus.animate([
+    {backgroundColor:color,offset:0},
+    {backgroundColor:color,offset:reduced ? 1 : .25}
+  ],reduced ? 900 : 1900);
+}
+addEventListener('hashchange',revealTarget);
+document.addEventListener('click',event=>{
+  if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || event.defaultPrevented) return;
+  const link = event.target.closest('a[href^="#"]');
+  if (!link) return;
+  if (location.hash && link.hash === location.hash) {
+    history.replaceState(null,'');
+    revealTarget();
+  } else history.replaceState({readingPosition:scrollY},'');
+});
+revealTarget();
+function highlight() {
+  const links = sectionLinks.filter((_,i)=>!sections[i].hidden);
+  const atEnd = scrollY > 0 && scrollY + innerHeight >= document.documentElement.scrollHeight - 2;
+  const current = atEnd ? links.at(-1) : links.filter(a => sections[sectionLinks.indexOf(a)].getBoundingClientRect().top<=75).pop() || links[0];
+  for (const a of sectionLinks) {
+    a.classList.toggle('active',a===current);
+    if (a===current) a.setAttribute('aria-current','location');
+    else a.removeAttribute('aria-current');
+  }
+}
+addEventListener('scroll',highlight,{passive:true});
+highlight();
+const contents = document.getElementById('contents');
+function toggleContents(open) {
+  document.querySelector('aside').classList.toggle('expanded',open);
+  contents.setAttribute('aria-expanded',String(open));
+}
+contents.onclick = () => toggleContents(contents.getAttribute('aria-expanded')!=='true');
+nav.onclick = event => {
+  if (event.target.closest('a[href]')) toggleContents(false);
+};
+document.getElementById('print').onclick = () => window.print();
+const themeButton = document.getElementById('theme');
+function syncThemeButton() {
+  const dark = document.documentElement.dataset.theme==='dark';
+  themeButton.setAttribute('aria-pressed',String(dark));
+  themeButton.title = dark ? 'Switch to light mode' : 'Switch to dark mode';
+}
+syncThemeButton();
+systemDark.addEventListener('change',syncThemeButton);
+themeButton.onclick = () => {
+  themeChoice = document.documentElement.dataset.theme==='dark' ? 'light' : 'dark';
+  try { localStorage.setItem('reglur.theme',themeChoice); } catch {}
+  applyTheme();
+  syncThemeButton();
+};
+let folded = [];
+addEventListener('beforeprint',()=> {
+  folded = [...document.querySelectorAll('details:not([open]):not(.formal:not(.fallback))')];
+  folded.forEach(d=>d.open=true);
+});
+addEventListener('afterprint',()=>folded.forEach(d=>d.open=false));
+</script>
+</body>
+</html>
