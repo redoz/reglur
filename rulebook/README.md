@@ -131,6 +131,20 @@ places files and exit statuses in `.lake/independent/search/`. The search
 checks cover discovery and replay, not the formatting of suggested Lean
 source. See [Exploring behaviour](reglur.html#chapter-ReglurSpec.Exploration).
 
+### Can another compiler produce the same domain propositions?
+
+Run `python independent/propositions.py` after `lake build`. [Fleet](Fixtures/Fleet.lean)
+uses `domain_valid%` and `domain_step%` in a hire decision, two observed laws
+and a proof. [Roster](Fixtures/Roster.lean) checks a relationship between
+workers and independent lifecycles for shifts and training. Its proofs use
+the generated conjunctions directly, including a relationship for which
+no decision procedure is supplied.
+
+Both compilers must accept the proofs, reject seven invalid uses and match
+an independent prediction for four propositions on each of 2,665 snapshot
+pairs. The publication comparison below also checks Fleet’s printed Lean,
+references, proof links, predictions and selected checks.
+
 ### Can another publisher produce the same reading edition?
 
 Run `python independent/publication.py` after `lake build`. Open either

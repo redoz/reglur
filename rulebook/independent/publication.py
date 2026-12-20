@@ -207,7 +207,7 @@ if __name__ == "__main__":
     for module in ("Second", "Domain", "Readings", "Effects", "Publication"):
         invoke(build, [module + ".lean", "-o", build / (module + ".olean")])
     failed = False
-    for name in ("Library", "Warehouse", "Dispatch", "Garden", "Signal"):
+    for name in ("Fleet", "Library", "Warehouse", "Dispatch", "Garden", "Signal"):
         source = (here.parent / f"Fixtures/{name}.lean").read_text(encoding="utf-8")
         actual = publish(name, source, "Second")
         expected = publish(name, source, "Reglur")

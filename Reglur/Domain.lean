@@ -215,6 +215,7 @@ def conjunction (claims : Array (String × Expr)) : Expr := Id.run do
 silently change the meaning of an existing claim. -/
 elab "domain_valid% " snapshot:term:max " [" relations:ident,* "]" : term => do
   let bank ← elabTermAndSynthesize snapshot none
+  tryPostponeIfMVar (← whnf (← inferType bank))
   return conjunction (← snapshotClaims bank relations.getElems)
 
 end Reglur.Domain

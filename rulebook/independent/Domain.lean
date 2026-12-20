@@ -11,6 +11,41 @@ structure Effect (View Returned : Type) where
   returned : Returned
   after : View
 
+namespace Domain
+
+structure Bounds where
+  lower : Nat
+  upper : Option Nat
+
+private def within (b : Bounds) (r : A → B → Prop) [∀ x y, Decidable (r x y)]
+    (xs : List A) (ys : List B) : Prop :=
+  ∀ x ∈ xs, let n := (ys.filter fun y => decide (r x y)).length
+            b.lower ≤ n ∧ n ≤ b.upper.getD n
+
+open scoped Classical in
+def CountsWithin (b : Bounds) (r : A → B → Prop) (xs : List A) (ys : List B) : Prop :=
+  within b r xs ys
+
+instance (b : Bounds) (r : A → B → Prop) [d : ∀ x y, Decidable (r x y)]
+    (xs : List A) (ys : List B) : Decidable (CountsWithin b r xs ys) := by
+  haveI : Decidable (within b r xs ys) := by unfold within; infer_instance
+  apply decidable_of_iff (within b r xs ys)
+  unfold CountsWithin
+  rw [Subsingleton.elim (fun x y => Classical.propDecidable (r x y)) d]
+
+abbrev ManyToOne (r : A → B → Prop) (xs : List A) (ys : List B) :=
+  CountsWithin ⟨1,some 1⟩ r xs ys
+
+def follows [DecidableEq K] [DecidableEq S] (life : Lifecycle S) (key : A → K)
+    (state : A → S) (before after : List A) : Bool :=
+  after.all fun y =>
+    let previous := before.filter fun x => decide (key x = key y)
+    if previous.isEmpty then decide (state y = life.initial)
+    else previous.all fun x =>
+      decide (state x = state y ∨ (state x,state y) ∈ life.transitions)
+
+end Domain
+
 namespace Compiler
 open Lean Meta Elab
 
@@ -126,60 +161,101 @@ def domainFields (entries : List Mark) (m : Mark) : MetaM Json := do
       seen := name :: seen
   return .null
 
-def follows [DecidableEq S] (life : Lifecycle S) (old : Option S) (new : S) : Bool :=
-  match old with
-  | none => decide (new = life.initial)
-  | some prior => decide (prior = new ∨ (prior,new) ∈ life.transitions)
-
-private def limits (bound : Json) : MetaM (Option (String × String)) := do
+private def limits (bound : Json) : MetaM (Option (String × Domain.Bounds)) := do
   let .ok lo := bound.getObjValAs? Nat "min" | throwError "expected minimum"
   let .ok hi := bound.getObjValAs? (Option Nat) "max" | throwError "expected maximum"
-  match hi with
-  | none => return if lo == 0 then none else some (s!"at least {lo}",s!"{lo} ≤ count")
-  | some n =>
-    if n == lo then return some (s!"exactly {lo}",s!"count = {lo}")
-    if lo == 0 then return some (s!"at most {n}",s!"count ≤ {n}")
-    return some (s!"{lo} to {n}",s!"{lo} ≤ count ∧ count ≤ {n}")
+  if lo == 0 && hi.isNone then return none
+  let text := match hi with
+    | none => s!"at least {lo}"
+    | some n => if n == lo then s!"exactly {lo}" else if lo == 0 then s!"at most {n}" else s!"{lo} to {n}"
+  return some (text,⟨lo,hi⟩)
 
-elab "domain_laws% " observer:ident "[" ids:ident,* "]" : term => do
-  let o ← resolveGlobalConstNoOverload observer
-  let some snapshot := (← getConstInfo o).type.appArg!.constName? | throwError "expected snapshot"
+inductive Selection where
+  | snapshot | step | laws
+deriving BEq
+
+structure Claim where
+  title : String
+  statement : Expr
+  transition : Bool := false
+
+private def claims (mode : Selection) (before after : Expr) (ids : Array Ident) :
+    Term.TermElabM (List Claim) := do
+  let type ← whnf (← inferType after)
+  unless ← isDefEq type (← inferType before) do throwError "different snapshot types"
+  let some snapshot := type.constName? | throwError "expected snapshot"
   let entries := (marks.getState (← getEnv)).toList
-  unless entries.any (fun m => m.decl == snapshot && m.tag == ``domain) do throwError "expected domain"
+  let some book := entries.find? (fun m => m.decl == snapshot && m.tag == ``domain)
+    | throwError "expected domain"
+  let _ ← domainFields entries book
   let mut fields := []
-  let mut checks := []
-  let mut transitions := []
+  let mut checks : List Claim := []
+  let mut transitions : List Claim := []
   for (field,t) in (← signature (snapshot ++ `mk)).1 do
     let_expr List elem := t | throwError "expected list"
     let some ty := elem.constName? | throwError "expected entity"
     let some mark := entries.find? (fun m => m.decl == ty && m.tag == ``entity) | throwError "expected entity"
-    fields := (ty,(field,mark.note)) :: fields
-    let title := s!"{ty.getString!}.{mark.note} is unique"
-    checks := checks ++ [s!"Reglur.stateLaw {o} {reprStr title} (fun v => decide (v.{field}.map (·.{mark.note})).Nodup)"]
-  for id in ids.getElems do
+    let rows := mkConst (snapshot ++ field.toName)
+    let key := mkConst (ty ++ mark.note.toName)
+    fields := (ty,(rows,key)) :: fields
+    if mode != .step then
+      let title := s!"{ty.getString!}.{mark.note} is unique"
+      let keys ← mkAppM ``List.map #[key,mkApp rows after]
+      checks := checks ++ [{ title, statement := ← mkAppM ``List.Nodup #[keys] }]
+  for id in ids do
     let name ← resolveGlobalConstNoOverload id
     let some m := entries.find? (·.decl == name) | throwError "unknown domain declaration"
     let data ← domainFields entries m
-    if m.tag == ``relationship then
+    if m.tag == ``relationship && mode != .step then
       let [( _,a),(_,b)] := (← signature name).1 | throwError "expected endpoints"
-      for (src,dst,key,params) in [(a,b,"perSource","x y"),(b,a,"perTarget","y x")] do
+      for (src,dst,key) in [(a,b,"perSource"),(b,a,"perTarget")] do
         let some (xs,_) := fields.lookup src.constName! | throwError "absent endpoint"
         let some (ys,_) := fields.lookup dst.constName! | throwError "absent endpoint"
-        let some (phrase,test) ← limits (data.getObjValD key) | continue
+        let some (phrase,bounds) ← limits (data.getObjValD key) | continue
         let title := s!"{name.getString!} requires {phrase} {dst.constName!.getString!} per {src.constName!.getString!}"
-        let count := s!"(v.{ys}.filter fun y => decide ({name} {params})).length"
-        checks := checks ++ [s!"Reglur.stateLaw {o} {reprStr title} (fun v => v.{xs}.all fun x => let count := {count}; decide ({test}))"]
-    else if m.tag == ``lifecycle then
+        let rel := if key == "perSource" then mkConst name else
+          mkLambda `b .default b (mkLambda `a .default a (mkApp2 (mkConst name) (mkBVar 0) (mkBVar 1)))
+        let args := #[rel,mkApp xs after,mkApp ys after]
+        let statement ← if bounds.lower == 1 && bounds.upper == some 1 then
+            mkAppM ``Domain.ManyToOne args
+          else
+            let range := mkApp2 (mkConst ``Domain.Bounds.mk) (toExpr bounds.lower) (toExpr bounds.upper)
+            mkAppM ``Domain.CountsWithin (#[range] ++ args)
+        checks := checks ++ [⟨title,statement,false⟩]
+    else if m.tag == ``lifecycle && mode != .snapshot then
       let [f] := m.targets | throwError "missing field"
       let some (rows,key) := fields.lookup f.getPrefix | throwError "absent collection"
       let title := s!"{f.getPrefix.getString!}.{f.getString!} follows {name.getString!}"
-      let previous := s!"(a.{rows}.filter fun x => decide (x.{key} = y.{key}))"
-      let field := f.getString!
-      transitions := transitions ++ [s!"Reglur.changeLaw {o} {reprStr title} (fun a b => b.{rows}.all fun y => let old := {previous}; if old.isEmpty then Reglur.Compiler.follows {name} none y.{field} else old.all fun x => Reglur.Compiler.follows {name} (some x.{field}) y.{field})"]
-    else throwError "expected a relationship or lifecycle"
-  let .ok term := Parser.runParserCategory (← getEnv) `term ("[" ++ String.intercalate "," (checks ++ transitions) ++ "]")
-    | throwError "invalid check expression"
-  Term.elabTerm term none
+      let result ← mkAppM ``Domain.follows #[mkConst name,key,mkConst f,mkApp rows before,mkApp rows after]
+      transitions := transitions ++ [⟨title,← mkEq result (toExpr true),true⟩]
+    else throwErrorAt id "invalid selection for this domain check"
+  return checks ++ transitions
+
+private def conjunction (xs : List Claim) : Expr :=
+  match xs with
+  | [] => mkConst ``True
+  | x :: rest => rest.foldl (fun p y => mkApp2 (mkConst ``And) p y.statement) x.statement
+
+elab "domain_valid% " v:term:max " [" ids:ident,* "]" : term => do
+  let view ← Term.elabTermAndSynthesize v none
+  Term.tryPostponeIfMVar (← whnf (← inferType view))
+  return conjunction (← claims .snapshot view view ids.getElems)
+
+elab "domain_step% " a:term:max b:term:max " [" ids:ident,* "]" : term => do
+  let before ← Term.elabTermAndSynthesize a none
+  let type ← inferType before
+  Term.tryPostponeIfMVar (← whnf type)
+  let after ← Term.elabTermAndSynthesize b (some type)
+  return conjunction (← claims .step before after ids.getElems)
+
+elab "domain_laws% " observer:term:max " [" ids:ident,* "]" : term => do
+  let o ← Term.elabTermAndSynthesize observer none
+  let_expr Observer model view := (← whnf (← inferType o)) | throwError "expected observer"
+  withLocalDeclD `a view fun a => withLocalDeclD `b view fun b => do
+    let laws ← (← claims .laws a b ids.getElems).mapM fun c => do
+      let check ← mkLambdaFVars (if c.transition then #[a,b] else #[b]) (← mkDecide c.statement)
+      mkAppM (if c.transition then ``changeLaw else ``stateLaw) #[o,toExpr c.title,check]
+    mkListLit (mkApp (mkConst ``Law) model) laws
 
 end Compiler
 end Reglur

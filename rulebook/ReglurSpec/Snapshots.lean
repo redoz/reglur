@@ -1,4 +1,6 @@
 import ReglurSpec.Lifecycles
+import Fixtures.Fleet
+import Fixtures.Roster
 
 namespace ReglurSpec.Validation.Snapshots
 open Reglur
@@ -29,16 +31,42 @@ structure Collection where
   key : Entity → Key
   entries : List Entity
 
-/-- domain_valid% snapshot [relationships] always checks every collection. It checks only the relationships in the list. Both ends of each selected relationship must occur in the snapshot type. -/
+/-- domain_valid% snapshot [relationships] always checks every collection. It checks only the relationships in the list. Both ends of each selected relationship must occur in the snapshot type, even for unrestricted bounds. Infer the snapshot type before inspecting its annotations, including for a local record update. Each key obligation is (List.map Entity.key snapshot.collection).Nodup. Then take the relationships in selection order, per source before per target. Omit unrestricted directions. -/
 @[invariant "Keys must be unique within each collection, even when no relationship is selected"]
 def unique (collection : Collection) : Prop :=
   (collection.entries.map collection.key).Nodup
+
+@[rule "A snapshot or step satisfies the declaration exactly when it satisfies every selected obligation"]
+def satisfies (obligations : List Prop) (claim : Prop) : Prop :=
+  claim ↔ ∀ p ∈ obligations, p
+
+@[evidence "Three obligations can be proved and used in declaration order"]
+theorem three (a b c : Prop) : satisfies [a,b,c] ((a ∧ b) ∧ c) := by
+  unfold satisfies
+  constructor
+  · intro h p hp
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hp
+    rcases hp with rfl | rfl | rfl
+    · exact h.1.1
+    · exact h.1.2
+    · exact h.2
+  · intro h
+    exact ⟨⟨h a (by simp), h b (by simp)⟩, h c (by simp)⟩
+
+run_meta do
+  Lean.addDocStringCore ``satisfies ("Both domain_valid% snapshot [relationships] and domain_step% before after [lifecycles] produce Lean propositions. Use parentheses around a compound argument. The brackets are required. Keep repeated selections. Combine the obligations from left to right with ∧, without an extra True. With no obligations the result is True. A single obligation stands alone. Thus for three obligations h.1.2 proves the second.\n\n" ++
+    "Fleet combines both expressions in a hire decision, proves an invariant by projection and selects both checks for the observer. Give the candidate snapshot an explicit type if Lean needs it to infer Decidable.\n\n```lean\n" ++
+    (include_str "../Fixtures/Fleet.lean").trimAscii.toString ++
+    "\n```\n\nRoster uses a single collection and two lifecycles. Its examples check the shape of the propositions by definitional equality, including repeated selections.\n\n```lean\n" ++
+    (include_str "../Fixtures/Roster.lean").trimAscii.toString ++ "\n```")
 
 structure Direction where
   bounds : Cardinality
   matchesPerEntity : List Nat
 
-/-- Count matching entries for each source, including sources with zero matches. Count repeated entries separately, even for exactly one. Key uniqueness is a separate check. Then reverse the predicate and apply the other bounds per target. The two arguments of a relationship are explicit entities and the result is a proposition. Specify bounds by argument name in order. -/
+/-- Count matching entries for each source, including sources with zero matches. Count repeated entries separately, even for exactly one. Key uniqueness is a separate check. Then reverse the predicate and apply the other bounds per target. The two arguments of a relationship are explicit entities and the result is a proposition. Specify bounds by argument name in order.
+
+Use Reglur.Domain.ManyToOne relation sources targets for exactly one and Reglur.Domain.CountsWithin { lower := minimum, upper := maximum } relation sources targets for other constrained bounds. For the reverse direction swap lists and use fun b a => relation a b. A proposition can name a relationship without a decision procedure. To evaluate it, supply Decidable for each pair and decidable key equality. -/
 @[invariant "Both bounds are inclusive. No upper bound means no maximum. An empty source collection satisfies its direction."]
 def cardinality (direction : Direction) : Prop :=
   ∀ count ∈ direction.matchesPerEntity, direction.bounds.minimum ≤ count ∧
@@ -61,7 +89,7 @@ def checks (selection : Selection) (count : Nat) : Prop :=
   count = selection.collections + selection.lifecycles +
     (selection.directions.filter fun b => b.minimum != 0 || b.maximum.isSome).length
 
-/-- domain_step% before after [lifecycles] requires snapshots of the same domain type and checks only the selected lifecycles. Check snapshot validity separately. If a key occurs more than once in the earlier snapshot, every matching record must permit the change. A disappeared identity creates no obligation. Reappearance after absence counts as creation. -/
+/-- domain_step% before after [lifecycles] uses the first snapshot’s type as the expected type of the second. Both must have the same domain type. For each selected lifecycle require Reglur.Domain.follows life Entity.key Entity.state before.collection after.collection = true. This requires decidable equality of keys and states. Reject a missing collection. Check snapshot validity separately. If a key occurs more than once in the earlier snapshot, every matching record must permit the change. A disappeared identity creates no obligation. Reappearance after absence counts as creation. -/
 @[transition "A new identity starts in the initial state. A continuing identity may stay still or take one declared transition."]
 def progress (before after : List Execution.Run) : Prop :=
   ∀ current ∈ after,

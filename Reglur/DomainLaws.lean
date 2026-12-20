@@ -61,6 +61,7 @@ private def stepClaims (before after : Expr) (lifecycles : Array Ident) :
 /-- Lifecycle obligations only. Use `domain_valid%` for snapshot validity. -/
 elab "domain_step% " before:term:max after:term:max " [" lives:ident,* "]" : term => do
   let first ← elabTermAndSynthesize before none
+  tryPostponeIfMVar (← whnf (← inferType first))
   let second ← elabTermAndSynthesize after (some (← inferType first))
   return conjunction (← stepClaims first second lives.getElems)
 
