@@ -202,14 +202,14 @@ private def caption (templates : List (String × String)) (action : Json) : Stri
   let [(name,inputs)] := obj.toList | return (action.compress,none)
   let .ok args := inputs.getObj? | return (action.compress,none)
   let template := templates.lookup name
-  let mut text := action.compress
+  let mut text := shown action
   if let some pattern := template then
     let parts := pattern.splitOn "{"
     text := parts.head!
     for part in parts.tail do
       let [key, rest] := part.splitOn "}" | return (action.compress,none)
       let value := inputs.getObjValD key
-      text := text ++ value.getStr?.toOption.getD value.compress ++ rest
+      text := text ++ shown value ++ rest
   let extra := args.toList.filter fun (_,value) =>
     (value.getArr?.isOk || value.getObj?.isOk) && !(template.isSome && text.contains value.compress)
   return (text,if extra.isEmpty then none else some (Json.mkObj extra))

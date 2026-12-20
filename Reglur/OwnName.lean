@@ -48,23 +48,28 @@ sees this. -/
 instance {kind : String} : ToJson (OwnName kind) where
   toJson name := Json.mkObj [("$own", Json.mkObj [("kind", kind), ("text", name.text)])]
 
+private def ownMarker (json : Json) : Option (String × String) := do
+  let .obj parts := json | none
+  guard (parts.size == 1)
+  let some (.obj body) := parts.get? "$own" | none
+  guard (body.size == 2)
+  let .str kind ← body.get? "kind" | none
+  let .str text ← body.get? "text" | none
+  return (kind, text)
+
 /-- Reading an own name back from what the SUT shows: the marked text, as it
 is. Two read this way are equal exactly when the SUT's names are. -/
 instance {kind : String} : FromJson (OwnName kind) where
   fromJson?
     | .str text => .ok ⟨text⟩
     | other =>
-      -- As the rules write it, when a law is held against the rules themselves.
-      match (other.getObjValD "$own").getObjValAs? String "text" with
-      | .ok text => .ok ⟨text⟩
-      | .error _ => .error s!"expected the name of a {kind}, got {other.compress}"
+      match ownMarker other with
+      | some (k,text) => if k == kind then .ok ⟨text⟩ else .error s!"expected a {kind}, got a {k}"
+      | none => .error s!"expected the name of a {kind}, got {other.compress}"
 
 /-- The text, if this piece of JSON is an own name not yet marked. -/
-def ownNameIn (json : Json) : Option String := do
-  let .obj parts := json | none
-  let [(key, inside)] := parts.toList | none
-  if key != "$own" then none
-  (inside.getObjValAs? String "text").toOption
+def ownNameIn (json : Json) : Option String :=
+  (ownMarker json).map Prod.snd
 
 /-- Mark every own name with the run's text: "Jane" in run `k7f3q2-014` is
 `Jane-k7f3q2-014`. With no run, as in a report, the name stays as written. -/

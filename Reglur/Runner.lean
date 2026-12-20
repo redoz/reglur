@@ -192,9 +192,9 @@ def difference (observer : String) (expected actual : Json) : Option Mismatch :=
 
 /-- What the rules expect, with every handle replaced by the SUT's name for
 it, after learning whatever names the SUT shows here for the first time. -/
-def settle (names : Names) (expected actual : Json) : Names × Json :=
+def settle (names : Names) (expected actual : Json) : Names × Option Json :=
   let names := names.learn expected actual
-  (names, names.fill Names.yetToBeNamed expected)
+  (names, names.fill? (fun _ _ => none) expected)
 
 structure DriverReport where
   returned : Json
@@ -225,21 +225,24 @@ def readReport (expected : List String) (answer : Json) (key : String)
 def compareReport (names : Names) (returned announced : Json) (sightings : List (String × Json))
     (report : DriverReport) : Except String (Names × Option Mismatch) := do
   let ⟨actualReturned, actualAnnounced, reported⟩ := report
-  let (names, returned) := settle names returned actualReturned
-  if !sameJson actualReturned returned then
+  let (names, response) := settle names returned actualReturned
+  if !response.any (sameJson actualReturned) then
     return (names, some { what := "what it handed back", observer := none,
-                          expected := returned, actual := actualReturned })
-  let (names, announced) := settle names announced actualAnnounced
-  if !actualAnnounced.isNull && !sameJson actualAnnounced announced then
+                          expected := response.getD (names.fill Names.yetToBeNamed returned), actual := actualReturned })
+  let (names, notices) := settle names announced actualAnnounced
+  if !actualAnnounced.isNull && !notices.any (sameJson actualAnnounced) then
     return (names, some { what := "what it announced", observer := none,
-                          expected := announced, actual := actualAnnounced })
+                          expected := notices.getD (names.fill Names.yetToBeNamed announced), actual := actualAnnounced })
   let mut names := names
   for (observer, expected) in sightings do
     match reported.lookup observer with
     | none => throw s!"no sighting from \"{observer}\""
     | some actual =>
-      let (learned, expected) := settle names expected actual
+      let (learned, resolved) := settle names expected actual
       names := learned
+      let some expected := resolved | return (names, some {
+        what := observer, observer := some observer,
+        expected := names.fill Names.yetToBeNamed expected, actual })
       if let some mismatch := difference observer expected actual then
         return (names, some mismatch)
   return (names, none)
@@ -382,7 +385,7 @@ def Rulebook.waysTogether (book : Rulebook Model Action Returned Announced)
         let (more, settled) := settle names expected actual
         names := more
         handedBack := (place, expected) :: handedBack
-        if !sameJson settled actual then fits := false
+        if !settled.any (sameJson actual) then fits := false
       if fits then
         todo := { state with names := names, remaining := [], handedBack := handedBack } :: todo
       continue
@@ -392,7 +395,7 @@ def Rulebook.waysTogether (book : Rulebook Model Action Returned Announced)
       let outcome := book.perform state.model action
       let expected := written outcome.returned
       let (learned, settled) := settle state.names expected actual
-      if !sameJson settled actual then continue
+      if !settled.any (sameJson actual) then continue
       -- What it announces has to be what the SUT announced next.
       let mut names := learned
       let mut fits := true
@@ -404,7 +407,7 @@ def Rulebook.waysTogether (book : Rulebook Model Action Returned Announced)
           | some actualItem =>
             let (more, settledItem) := settle names (written item) actualItem
             names := more
-            if !sameJson settledItem actualItem then fits := false
+            if !settledItem.any (sameJson actualItem) then fits := false
           position := position + 1
       if !fits then continue
       todo := { model := outcome.model, names := names,

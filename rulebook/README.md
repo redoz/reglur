@@ -64,7 +64,7 @@ forms it exercises.
 | `scenario`, `expect`, reads, `times`, `quickly`, `together` | [Recording](reglur.html#chapter-ReglurSpec.Recording) and [Concurrency](reglur.html#chapter-ReglurSpec.Execution.Concurrency): Mill, Board and Beacon cover helper signatures, equality and concurrent failures | Diagnostics for malformed Lean helper bodies |
 | `rule`, `invariant`, `transition`, `rules_for%`, `laws_for%` | [Writing a rulebook](reglur.html#chapter-ReglurSpec.Authoring) and [Composition](reglur.html#chapter-ReglurSpec.Composition): Scale predicate shapes, decision inference, Toll import conflicts and selection errors | Ambiguous unqualified Lean names |
 | `illustrates`, `evidence` | [Evidence](reglur.html#chapter-ReglurSpec.Evidence) and [Composition](reglur.html#chapter-ReglurSpec.Composition): Scale proof conclusions, axiom dependencies, Toll ownership, late annotations and Canal link error priority | No further gap identified in these examples |
-| Pickers, handles and own names | [Exploration](reglur.html#chapter-ReglurSpec.Exploration) and [Identity](reglur.html#chapter-ReglurSpec.Execution.Identity): sampling, binding and translation | Empty generator inputs, generated driver lookup APIs and malformed identity values |
+| Pickers, handles and own names | [Exploration](reglur.html#chapter-ReglurSpec.Exploration) and [Identity](reglur.html#chapter-ReglurSpec.Execution.Identity): sampling, binding, translation, Pressroom markers, law decoders and malformed reports | Empty generator inputs and generated driver lookup APIs |
 
 ### When is a domain declaration valid?
 
@@ -439,6 +439,23 @@ implementation the same reports and check the complete set of possible
 digits after every step. They also check that a scenario cannot choose
 different requests or observation modes depending on the winning writer.
 These checks use JSON replies in memory.
+
+### Which names can cross the driver boundary?
+
+Run `python -B cleanroom/declarations/compare_identity.py` after `./run.ps1 -Independent`.
+The [first reading](cleanroom/declarations/identity_reading.py) predicted
+which reports should match but could not determine the model JSON or
+how to decode observations for laws. The independent compiler used its
+own markers and lacked the decoders. The reference decoders accepted
+markers of the wrong kind. A conflicting driver name could also pass
+comparison when it happened to equal the diagnostic `(a new pass)`.
+
+The comparison extracts Pressroom from the edition. It checks both
+compilers against the published decisions, including malformed markers,
+translation of nested requests, captions, law inputs, conflicts in
+responses, announcements and sightings, and concurrent allocations.
+The first-reading predictions remain separate from the marker rules
+learned by comparing the implementations.
 
 ### Can another runner talk to the same driver?
 

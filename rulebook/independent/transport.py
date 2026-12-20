@@ -113,7 +113,7 @@ def main (args : List String) : IO Unit := do
 if __name__ == "__main__":
     build.mkdir(parents=True, exist_ok=True)
     for name in ("Second", "Transport"):
-        invoke(build, [name + ".lean", "-o", build / (name + ".olean")])
+        invoke(build, [here / (name + ".lean"), "-o", build / (name + ".olean")])
     second = run("Transport", build)
     original = run("Reglur", reference)
     mismatches = []

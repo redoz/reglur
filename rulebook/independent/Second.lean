@@ -7,36 +7,88 @@ open Lean
 
 structure Handle (kind : String) where
   index : Nat
-deriving DecidableEq, Repr, Inhabited
+deriving DecidableEq, Hashable, Ord, Inhabited
 
 instance : OfNat (Handle k) n := ⟨⟨n⟩⟩
-instance : ToJson (Handle k) := ⟨fun h => Json.mkObj [("$second.handle",toJson (k,h.index))]⟩
+instance : Repr (Handle k) := ⟨fun h _ => repr h.index⟩
+instance : ToString (Handle k) := ⟨fun h => toString h.index⟩
 
 structure OwnName (kind : String) where
   text : String
-deriving DecidableEq, Repr, Inhabited
+deriving DecidableEq, Hashable, Ord, Inhabited
 
-instance : ToJson (OwnName k) := ⟨fun n => Json.mkObj [("$second.own",n.text)]⟩
+instance : Coe String (OwnName k) := ⟨OwnName.mk⟩
+instance : Repr (OwnName k) := ⟨fun n _ => repr n.text⟩
+instance : ToString (OwnName k) := ⟨OwnName.text⟩
+
+private def marker (tag kind field : String) (payload : Json) : Json :=
+  Json.mkObj [(tag,Json.mkObj [("kind",kind),(field,payload)])]
+
+instance : ToJson (Handle k) := ⟨fun h => marker "$handle" k "index" (toJson h.index)⟩
+instance : ToJson (OwnName k) := ⟨fun n => marker "$own" k "text" n.text⟩
+
+private def unpack [FromJson α] (tag field : String) (value : Json) : Option (String × α) := do
+  let body ← (value.getObjVal? tag).toOption
+  guard ((← value.getObj?.toOption).size == 1 && (← body.getObj?.toOption).size == 2)
+  return (← (body.getObjValAs? String "kind").toOption, ← (body.getObjValAs? α field).toOption)
+
+def handleIn : Json → Option (String × Nat) := unpack "$handle" "index"
+private def ownIn : Json → Option (String × String) := unpack "$own" "text"
+def ownNameIn (j : Json) := (ownIn j).map Prod.snd
+
+private def decodeName (k : String) (read : Json → Option (String × α)) (wire : String → α)
+    (value : Json) : Except String α := do
+  if let .str text := value then return wire text
+  if let some (kind, v) := read value then
+    if kind == k then return v
+  throw s!"expected a {k} name"
+
+instance : FromJson (Handle k) := ⟨fun j => Handle.mk <$> decodeName k handleIn (fun s => (hash s).toNat) j⟩
+instance : FromJson (OwnName k) := ⟨fun j => OwnName.mk <$> decodeName k ownIn id j⟩
+
+private partial def substitute (read : Json → Option Json) (j : Json) : Json := Id.run do
+  if let some result := read j then return result
+  match j with
+  | .arr xs => return .arr (xs.map (substitute read))
+  | .obj xs => return Json.mkObj (xs.toList.map fun (k,v) => (k,substitute read v))
+  | _ => return j
+
+def markOwnNames (run : String) := substitute fun j =>
+  (ownNameIn j).map fun text => Json.str (if run.isEmpty then text else text ++ "-" ++ run)
+
+abbrev Names := List ((String × Nat) × String)
+def Names.neverNamed (k : String) (i : Nat) := Json.str s!"?{k}-{i}"
+def Names.yetToBeNamed (k : String) (_ : Nat) := Json.str s!"(a new {k})"
+def Names.fill (ns : Names) (unknown : String → Nat → Json) := substitute fun j =>
+  (handleIn j).map fun key => ((ns.lookup key).map Json.str).getD (unknown key.1 key.2)
+
+partial def Names.learn (ns : Names) (expected actual : Json) : Names := Id.run do
+  if let some key := handleIn expected then
+    let .str name := actual | return ns
+    if ns.any fun (other,v) => other == key || (other.1 == key.1 && v == name) then return ns
+    return (key,name) :: ns
+  match expected, actual with
+  | .arr xs, .arr ys => return (xs.zip ys).foldl (fun acc (x,y) => learn acc x y) ns
+  | .obj xs, .obj ys =>
+    return xs.toList.foldl (fun acc (k,x) => (ys.get? k).elim acc (learn acc x)) ns
+  | _, _ => return ns
+
+def shown [ToJson α] (value : α) : String :=
+  let plain := Names.fill [] (fun _ i => toJson i) (markOwnNames "" (toJson value))
+  plain.getStr?.toOption.getD plain.compress
 
 namespace Identity
 
-abbrev Bindings := List ((String × Nat) × String)
+abbrev Bindings := Names
 
 -- Only predictions contain markers. Driver strings remain opaque even when
 -- they look like an unknown name or already end with the run identifier.
-partial def translate (run : String) (names : Bindings) (j : Json) : Json := Id.run do
-  if let .ok key := j.getObjValAs? (String × Nat) "$second.handle" then
-    return .str ((names.lookup key).getD s!"?{key.1}-{key.2}")
-  if let .ok text := j.getObjValAs? String "$second.own" then
-    return .str (if run.isEmpty then text else text ++ "-" ++ run)
-  match j with
-  | .arr xs => return .arr (xs.map (translate run names))
-  | .obj xs => return Json.mkObj (xs.toList.map fun (k,v) => (k,translate run names v))
-  | _ => return j
+def translate (run : String) (names : Bindings) (j : Json) : Json :=
+  names.fill Names.neverNamed (markOwnNames run j)
 
 partial def matchValue (run : String) (names : Bindings) (expected actual : Json) :
     Option Bindings := do
-  if let .ok key := expected.getObjValAs? (String × Nat) "$second.handle" then
+  if let some key := handleIn expected then
     let .str value := actual | none
     if let some previous := names.lookup key then
       guard (previous == value)
@@ -44,7 +96,7 @@ partial def matchValue (run : String) (names : Bindings) (expected actual : Json
     guard (!names.any fun (other,v) => other.1 == key.1 && v == value)
     return ((key,value) :: names).mergeSort fun a b =>
       a.1.1 < b.1.1 || (a.1.1 == b.1.1 && a.1.2 ≤ b.1.2)
-  if (expected.getObjVal? "$second.own").isOk then
+  if (ownNameIn expected).isSome then
     guard (translate run names expected == actual)
     return names
   match expected, actual with

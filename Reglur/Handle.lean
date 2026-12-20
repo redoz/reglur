@@ -46,27 +46,25 @@ instance {kind : String} : ToJson (Handle kind) where
   toJson handle :=
     Json.mkObj [("$handle", Json.mkObj [("kind", kind), ("index", handle.index)])]
 
-/-- Reading a handle back from what the SUT shows, where it is the SUT's own
-name for the thing. The name is turned into a number that the same name always
-gives, so that two handles read this way are equal exactly when the names are.
-This is for laws held against the SUT; it does not give the rules' count. -/
+/-- The kind and index, if this piece of JSON is a handle not yet translated. -/
+def handleIn (json : Json) : Option (String × Nat) := do
+  let .obj parts := json | none
+  guard (parts.size == 1)
+  let some (.obj body) := parts.get? "$handle" | none
+  guard (body.size == 2)
+  let .str kind ← body.get? "kind" | none
+  let index ← (← body.get? "index").getNat?.toOption
+  return (kind, index)
+
+/-- A law reads the model's index or a stable hash of the SUT's name.
+The hash need not equal the model's index and can collide. -/
 instance {kind : String} : FromJson (Handle kind) where
   fromJson?
     | .str name => .ok ⟨(hash name).toNat⟩
     | other =>
-      -- As the rules write it, when a law is held against the rules themselves.
-      match (other.getObjValD "$handle").getObjValAs? Nat "index" with
-      | .ok index => .ok ⟨index⟩
-      | .error _ => .error s!"expected the SUT's name for a {kind}, got {other.compress}"
-
-/-- The kind and index, if this piece of JSON is a handle not yet translated. -/
-def handleIn (json : Json) : Option (String × Nat) := do
-  let .obj parts := json | none
-  let [(key, inside)] := parts.toList | none
-  if key != "$handle" then none
-  let kind ← (inside.getObjValAs? String "kind").toOption
-  let index ← (inside.getObjValAs? Nat "index").toOption
-  return (kind, index)
+      match handleIn other with
+      | some (k,index) => if k == kind then .ok ⟨index⟩ else .error s!"expected a {kind}, got a {k}"
+      | none => .error s!"expected the SUT's name for a {kind}, got {other.compress}"
 
 /-- Which of the SUT's names goes with which handle, as far as the runner has
 learned in this scenario. -/
@@ -74,18 +72,22 @@ abbrev Names := List ((String × Nat) × String)
 
 namespace Names
 
-/-- Replace every handle with the SUT's name for it. A handle with no name yet
-becomes whatever `unknown` makes of its kind and index. -/
-partial def fill (names : Names) (unknown : String → Nat → Json) : Json → Json
-  | .arr items => .arr (items.map (fill names unknown))
+/-- Without a fallback, an unresolved handle prevents comparison. -/
+partial def fill? (names : Names) (unknown : String → Nat → Option Json) : Json → Option Json
+  | .arr items => Json.arr <$> items.mapM (fill? names unknown)
   | json@(.obj parts) =>
     match handleIn json with
     | some (kind, index) =>
       match names.lookup (kind, index) with
-      | some name => .str name
+      | some name => some (.str name)
       | none => unknown kind index
-    | none => Json.mkObj (parts.toList.map fun (key, value) => (key, fill names unknown value))
-  | other => other
+    | none => Json.mkObj <$> parts.toList.mapM fun (key, value) => do
+        return (key, ← fill? names unknown value)
+  | other => some other
+
+/-- Replace every handle with its binding or the supplied fallback. -/
+def fill (names : Names) (unknown : String → Nat → Json) (json : Json) : Json :=
+  (fill? names (fun k i => some (unknown k i)) json).get!
 
 /-- What a driver is sent for a handle the SUT never named, such as the number
 of a booking that was never made: text that is no SUT's name for anything. -/

@@ -93,16 +93,6 @@ def parseRun (opts : Options) (args : List String) (lawMode := false) :
     parseRun {opts with runSeconds := some (← n.toNat?)} rest lawMode
   | cmd :: rest => if cmd.startsWith "--" then none else some (opts,cmd,rest)
 
-abbrev Names := Identity.Bindings
-def Names.neverNamed (key : String × Nat) := s!"?{key.1}-{key.2}"
-def Names.learn (ns : Names) (expected actual : Json) : Names :=
-  (Identity.matchValue "" ns expected actual).getD ns
-def Names.fill (ns : Names) (unknown : String × Nat → String) (j : Json) : Json :=
-  if let .ok key := j.getObjValAs? (String × Nat) "$second.handle" then
-    .str ((ns.lookup key).getD (unknown key))
-  else Identity.translate "" ns j
-def markOwnNames (run : String) := Identity.translate run []
-
 def checkAnswer (ns : Names) (response notices : Json) (views : Sightings) (reply : Json)
     (key := "performed") : Except String (Names × Option String) := do
   let count := if key == "performedTogether" then response.getArr?.toOption.map (·.size) else none
@@ -174,7 +164,8 @@ def foresee (b : Book M A R N) (h : Possibility M) (step : Step A) (order : List
   let request := match step.actions with
     | [a] => Request.perform a step.thorough
     | xs => Request.together xs step.thorough
-  return (Identity.translate run h.names (toJson request),seen.returned,seen.announced,model)
+  return (markOwnNames run (toJson request),markOwnNames run seen.returned,
+    markOwnNames run seen.announced,model)
 
 def rulesBreakLaws (b : Book M A R N) : List String := Id.run do
   let mut broken := []
