@@ -1,0 +1,18 @@
+<Project>
+  <PropertyGroup Condition="'$(MSBuildProjectExtension)' == '.csproj'">
+    <Instrument>TestCoverage</Instrument>
+    <IntermediateOutputPath>$(IntermediateOutputPath)instrumented/</IntermediateOutputPath>
+    <OutputPath>$(OutputPath)instrumented/</OutputPath>
+    <OutDir Condition="'$(OutDir)' != ''">$(OutDir)instrumented/</OutDir>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(Instrument)' == 'TestCoverage'">
+    <Compile Include="$(MSBuildThisFileDirectory)Flags.g.cs" />
+  </ItemGroup>
+  <Target Name="KeepInstrumentationLocal" AfterTargets="IncludeTransitiveProjectReferences" BeforeTargets="AssignProjectConfiguration">
+    <ItemGroup>
+      <ProjectReference Update="@(ProjectReference)">
+        <GlobalPropertiesToRemove>%(ProjectReference.GlobalPropertiesToRemove);CustomBeforeMicrosoftCommonTargets</GlobalPropertiesToRemove>
+      </ProjectReference>
+    </ItemGroup>
+  </Target>
+</Project>

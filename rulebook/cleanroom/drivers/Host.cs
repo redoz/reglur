@@ -53,7 +53,8 @@ internal abstract partial class Driver
 
 internal static partial class Codec
 {
-    private static JsonNode? Answer(JsonElement message, ref Driver? session, Func<global::Reglur.Driver.Run, Driver> start)
+    private static JsonNode? Answer(JsonElement message, ref Driver? session,
+        Func<global::Reglur.Driver.Run, Driver> start, global::Reglur.Driver.ProbeLog probes)
     {
         var (tag, body) = Choice(message);
         if (tag == "stop" && body.ValueKind == JsonValueKind.Undefined) return null;
@@ -80,6 +81,7 @@ internal static partial class Codec
             _ => throw new JsonException("unknown command")
         };
         var report = world.Perform(calls, tag == "together", thorough, ms);
+        if (probes.Collect() is { } reached) report["reached"] = reached;
         return new JsonObject { [tag == "perform" ? "performed" : "performedTogether"] = report };
     }
 
@@ -87,11 +89,12 @@ internal static partial class Codec
     {
         Console.InputEncoding = Console.OutputEncoding = new UTF8Encoding(false, true);
         Driver? session = null;
+        var probes = new global::Reglur.Driver.ProbeLog();
         try
         {
             while (Console.ReadLine() is { } line)
             {
-                var answer = Answer(Parse(line), ref session, start);
+                var answer = Answer(Parse(line), ref session, start, probes);
                 if (answer is null) break;
                 Console.WriteLine(answer.ToJsonString());
                 Console.Out.Flush();

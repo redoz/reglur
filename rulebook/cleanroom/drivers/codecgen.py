@@ -164,6 +164,7 @@ def build_csharp(directory, file, *, driver=None, namespace="Sample.Rulebook"):
         cs, outputs = driver
         flags = ["-p:DefineConstants=DRIVER"]
         template("Host.cs")
+        shutil.copy(here / "ProbeLog.cs", directory)
         shutil.copy(here / "Run.cs", directory)
     (directory / "Data.cs").write_text("\n".join([*csharp(file, outputs, namespace), *cs]), encoding="utf-8")
     subprocess.run(["dotnet", "build", "--nologo", "-v:q", "-p:NuGetAudit=false", *flags],

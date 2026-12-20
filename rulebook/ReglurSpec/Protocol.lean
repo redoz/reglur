@@ -252,4 +252,100 @@ private def agrees (group : Bool) (prediction : Prediction) (report : Report) : 
       [[a,b], [b,a], [a], [a,a,b], [a,b,⟨"extra","x"⟩], [a,⟨"owner","Joe"⟩]].all fun views =>
         agrees group prediction ⟨returned, notices, views⟩
 
+structure ProbeProject where
+  enabled : Bool
+  direct : Bool
+  marked : Bool
+  csharp : Bool
+
+@[rule "Instrument only the C# projects that the driver marks as systems under test, and only for a probe build."]
+def instrumented (project : ProbeProject) (enabled : Bool) : Prop :=
+  enabled = (project.enabled && project.direct && project.marked && project.csharp)
+
+run_meta do
+  addDocStringCore ``instrumented ("Import Reglur.Probes.targets after the driver's project references. Set ReglurSut=\"true\" on each direct ProjectReference to instrument. Build the driver with dotnet build -p:ReglurProbes=true. A reference from a marked project does not transfer the mark. The marked project must leave CustomBeforeMicrosoftCommonTargets available. Do not edit the SUT or add a runtime dependency to it. Build with the C# compiler's Instrument=TestCoverage and its payload helper, using separate intermediate and output directories. Run the driver from its normal location. Building again without probes restores plain assemblies there.\n\n" ++
+    "Silo implements the stock operations of Depot. Add these entries to its driver's project, adjusting the two relative paths.\n\n```xml\n<ItemGroup>\n  <ProjectReference Include=\"../Storage/Storage.csproj\" ReglurSut=\"true\" />\n</ItemGroup>\n<Import Project=\"../Reglur.Driver.Probes/Reglur.Probes.targets\" />\n```\n\nStorage/Silo.cs:\n\n```csharp\n" ++
+    (include_str "../cleanroom/drivers/Silo.cs").trimAscii.toString ++
+    "\n```\n\nDriver using the Depot vocabulary:\n\n```csharp\n" ++
+    (include_str "../cleanroom/drivers/SiloDriver.cs").trimAscii.toString ++ "\n```")
+
+structure ProbeSpan where
+  file : String
+  line : Nat
+  column : Nat
+
+def placeName (span : ProbeSpan) : Option String :=
+  let file := (span.file.splitToList fun c => c == '/' || c == '\\').getLast?.getD ""
+  if file.toLower.endsWith ".g.cs" then none
+  else some s!"{file}:{span.line + 1}:{span.column + 1}"
+
+/-- Use the compiler's zero-based start line and UTF-16 column. Discard directories using either slash. Ignore a .g.cs suffix in any letter case. Otherwise retain case and compare place names exactly. End positions, method numbers and assembly names do not distinguish places. -/
+@[rule "Name a C# probe by its source file and one-based start line and column. Exclude generated files."]
+def probeName (span : ProbeSpan) (name : Option String) : Prop :=
+  name = placeName span
+
+structure ProbeWindow where
+  reported : List String
+  hits : List ProbeSpan
+
+def discoveries (window : ProbeWindow) : List String :=
+  (window.hits.filterMap placeName).eraseDups.filter (!window.reported.contains ·)
+
+def reachedField (window : ProbeWindow) : Option (List String) :=
+  let fresh := discoveries window
+  if fresh.isEmpty then none else some fresh.mergeSort
+
+/-- A driver conversation has one set of reported names, initially empty. Collect all set flags from already loaded and newly loaded assemblies after a successful perform or together, after notices and all requested observations. Include startup, setup and any other hits since the previous collection. Do not collect on hello, start, stop or failure. A group has one collection. A later start replaces the session but keeps the set. A fresh driver process starts over.
+
+Add the new names to the set even on a fixture. The runner ignores fixture reports, so a place first reported during setup will not be rediscovered by repeating it in that conversation. The runner separately combines business hits across restarts. Order within reached is immaterial. Omit the field entirely when there are no new places.
+
+In Silo, a quick fill after start reports constructor, Fill and Shelf places. A second quick fill has no reached field. A thorough step adds Audit. The first zero delivery reaches Silo.cs:12:28 even if a positive delivery already ran. -/
+@[rule "Report each new place once across the C# driver conversation, including setup. Omit reached when there is nothing new."]
+def probeReport (window : ProbeWindow) (reached : Option (List String)) : Prop :=
+  reached.map (fun xs => xs.mergeSort) = reachedField window
+
+inductive ProbeEvent where
+  | hello | start | fixture | action | group | stop | failure
+
+structure ProbeInterval where
+  event : ProbeEvent
+  hits : List ProbeSpan
+
+def probeWindows (history : List ProbeInterval) : List ProbeWindow := Id.run do
+  let mut windows := []
+  let mut seen := []
+  let mut pending := []
+  for interval in history do
+    pending := pending ++ interval.hits
+    match interval.event with
+    | .hello | .start => continue
+    | .stop | .failure => break
+    | .fixture | .action | .group =>
+      let window := ProbeWindow.mk seen pending
+      windows := window :: windows
+      seen := discoveries window ++ seen
+      pending := []
+  return windows.reverse
+
+/-- Supply the hits up to and including each event in one conversation. For a completed step include all its requested observations. Give the resulting windows to probeReport in order. A new process starts with an empty history. -/
+@[rule "Collect once after each completed fixture, action or group. Carry startup hits forward and remember reported places across starts."]
+def probeHistory (history : List ProbeInterval) (reports : List (Option (List String))) : Prop :=
+  reports.map (fun names => names.map (fun xs => xs.mergeSort)) =
+    (probeWindows history).map reachedField
+
+structure ProbeFlag where
+  method : Nat
+  flag : Nat
+  set : Bool
+  spans : List ProbeSpan
+
+@[rule "A set compiler flag denotes the span at the same position in its method. Ignore flags without a span."]
+def probeHit (input : ProbeFlag) (place : Option String) : Prop :=
+  place = if input.set && input.method != 0 then input.spans[input.flag]?.bind placeName else none
+
+run_meta do
+  addDocStringCore ``probeHit ("For binary interoperability compile an internal static Microsoft.CodeAnalysis.Runtime.Instrumentation class excluded from code coverage into each marked assembly. Provide both public static bool[] CreatePayload(System.Guid mvid, int methodToken, int fileIndex, ref bool[] payload, int payloadLength) and the overload with int[] fileIndices instead of int fileIndex. Concurrent first calls must install and return the same flag array. Publish it in static bool[][][] Payloads[methodToken >> 12][methodToken & 4095] using 4096 slots per level. Increment static int[] Changes at index 0 after publishing. Method numbers are one-based MethodDef rows. Ignore dynamic, uninstrumented or unreadable assemblies and unresolvable spans. A set flag remains set; background changes missed at collection can appear later.\n\n" ++
+    "Read Roslyn's <DynamicAnalysisData> resource: ASCII DAMD, bytes 0 and 2, then four little-endian Int32 values: document count, method count, GUID heap bytes and blob heap bytes. Document rows contain a name blob offset, GUID index and hash blob offset. Method rows contain a span blob offset, zero for none. Then come the GUID and blob heaps. Each heap uses two-byte references through 65535 bytes, otherwise four. Blob lengths and numbers use ECMA-335 compressed integers. A name blob starts with a separator byte followed by offsets of UTF-8 path component blobs.\n\n" ++
+    "Start a span blob with a one-based document number. Read line extent and column extent; the latter is signed for a multiline span. Two zero extents instead switch to the next document number without consuming a flag. The first actual span starts at the next unsigned line and column. Later starts add signed line and column deltas to the previous start, even across a document switch.")
+
 end ReglurSpec.Protocol

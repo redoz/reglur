@@ -1,0 +1,7 @@
+<Project>
+  <ItemGroup Condition="'$(ReglurProbes)' == 'true'">
+    <ProjectReference Update="@(ProjectReference)">
+      <AdditionalProperties Condition="'%(ProjectReference.ReglurSut)' == 'true'">%(ProjectReference.AdditionalProperties);CustomBeforeMicrosoftCommonTargets=$(MSBuildThisFileDirectory)Coverage.targets;ReglurProbes=true</AdditionalProperties>
+    </ProjectReference>
+  </ItemGroup>
+</Project>

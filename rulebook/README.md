@@ -55,7 +55,7 @@ forms it exercises.
 |---|---|---|
 | Driver methods | [Generating a driver](reglur.html#chapter-ReglurSpec.Protocol.Vocabulary): signatures and wire keys for Parcel and Archive; keyword escapes and host collisions for Indexing and Schema; Unicode spelling, validity and collisions for Harbour | Target-specific limits on identifier length |
 | Generated data types | Same chapter: Freight and Studio constructors, choice matching, field names and `Copy`; Atlas and Dispatch codecs and numeric limits; Orchard, Nursery, Survey and Amendment recursion and option boundaries; Routes, Endless and Tower concrete generics and finite values; Readings and Transform type constructors; Parcels encoder selection and fidelity; Journeys and Loop mutual Lean declarations; Folders and Redirects recursion through user-defined containers | No further gap identified in these examples |
-| C# integration | [Protocol](reglur.html#chapter-ReglurSpec.Protocol): Depot driver, factory, session lifetime, cancellation, notices, concurrent dispatch and failure; Weir namespace, file selection and internal types | Probes and remaining generator diagnostics |
+| C# integration | [Protocol](reglur.html#chapter-ReglurSpec.Protocol): Depot driver, factory, session lifetime, cancellation, notices, concurrent dispatch and failure; Weir namespace, file selection and internal types; Silo compiler probes and reporting | Remaining generator diagnostics |
 | Rust integration | [Protocol](reglur.html#chapter-ReglurSpec.Protocol): Depot factory, ownership, step limits and conversation failures; Weir macro arguments, diagnostics, exports, direct session calls, visibility and rebuilds; Meter custom streams and panic reporting; Rainfall competing naming errors | No further gap identified in these examples |
 | Domain attributes and `domain_valid%`, `domain_step%`, `domain_laws%` | [Validation](reglur.html#chapter-ReglurSpec.Validation): Aviary annotations, Greenhouse selections and first diagnostics, cardinalities, snapshots, histories, derived checks | No further gap identified in these examples |
 | `chapter`, `declare_actions`, `declare_rulebook` | [Composition](reglur.html#chapter-ReglurSpec.Composition) and [Writing a rulebook](reglur.html#chapter-ReglurSpec.Authoring): Quay assembly, ownership, diamond imports, sibling chapter conflicts, Canal field names and term priorities | No further gap identified in these examples |
@@ -313,6 +313,22 @@ reads and writes expose when a reply is flushed, whether a later request
 is consumed, and what remains after a failure. It checks factory and
 session panics with borrowed, owned and non-text payloads, and evaluates
 the stream and diagnostic rules with both Lean compilers.
+
+### Which places does a C# step report?
+
+Run `python -B cleanroom/drivers/compare_probes.py` after `./run.ps1 -Independent`.
+The [first reading](cleanroom/drivers/probe_reading.py) guessed an explicit
+`Reach` call and per-step deduplication. The published Silo example uses
+compiler instrumentation. Startup, setup and observer hits can all appear
+in a step report. Starting another scenario does not clear the driver's
+history. The runner ignores setup reports when retaining discoveries.
+
+The comparison builds plain, instrumented and plain again, using the
+published Depot vocabulary. It crosses both instrumenters with both
+hosts, checks source positions and complete reports, and evaluates the
+report histories with both Lean compilers. Mapped source files exercise
+duplicate basenames, generated files and Unicode. A transitive project
+stays uninstrumented.
 
 ### Can independent hosts run the same driver?
 
