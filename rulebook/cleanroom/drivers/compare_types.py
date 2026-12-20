@@ -121,8 +121,8 @@ def exercise(directory, command, file, samples, invalid, *, inputs=None):
         raise ValueError(f"{command}: {p.stderr}\n{actual} vs {expected}")
     for bad in invalid:
         p, actual = run([bad])
-        if not p.returncode or actual != [hello, "started"]:
-            raise ValueError(f"{command}: did not reject {bad}: {actual} {p.stderr}")
+        if p.returncode != 1 or not p.stderr.strip() or actual != [hello, "started"]:
+            raise ValueError(f"{command}: invalid rejection for {bad}: exit {p.returncode}, {actual} {p.stderr}")
 
 
 def malformed(name, values):

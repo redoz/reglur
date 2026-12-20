@@ -261,12 +261,38 @@ def choiceEncoding (selected : SelectedCase) (encoded : Json) : Prop :=
   (encoded == if selected.parts.isEmpty then Json.str selected.tag
     else Json.mkObj [(selected.tag, Json.mkObj selected.parts)]) = true
 
+inductive EncoderSource where
+  | existing | derived
+deriving DecidableEq
+
+structure EncoderAvailability where
+  beforeParts : Bool
+  afterParts : Bool
+
+/-- At declare_rulebook validate the complete vocabulary from the Lean declarations first. A ToJson instance cannot make a function, adjacent options or any other unsupported type valid. Do not inspect sample output to infer types, field names, case tags or the fingerprint.
+
+Start with Action, the response, the notice and each observer's view. Use ordinary Lean instance resolution for the concrete type, including local instances and priorities. If it succeeds, stop there. A supplied encoder for a whole value need not use the encoders of its fields. Do not generate instances for its parts unless needed separately.
+
+Otherwise supply the missing encoders of the parts, including list and option items. Try resolution again: a generic encoder may now apply. Only then derive a missing encoder. Reuse an existing encoder for Action too. An action encoder supplied after declare_actions and before declare_rulebook takes precedence over derivation. -/
+@[rule "Use an available JSON encoder. Derive one only if the type still needs it after its parts have encoders."]
+def encoderSelection (available : EncoderAvailability) (source : EncoderSource) : Prop :=
+  source = if available.beforeParts || available.afterParts then .existing else .derived
+
+@[rule "An author's encoder must write the same JSON value as the declared representation of the original value."]
+def faithfulEncoding (declared written : Json) : Prop :=
+  (written == declared) = true
+
 /-- Reject an unknown type reference at any nesting depth or a definition with more than one shape. Driver is reserved for the generated class or trait. Reject anonymous fields and trailing question marks. Within a record or a case require distinct generated fields. Within a choice require distinct generated cases, including after any suffix is added. Do not silently drop, merge or number them. -/
 @[rule "Keep every field or case distinguishable after conversion to the target language"]
 def distinctMembers (generated : List String) (accepted : Bool) : Prop :=
   accepted = decide generated.Nodup
 
 run_meta do
+  addDocStringCore ``faithfulEncoding ("Compare JSON values, not the order of object members or the spelling of escapes. Preserve every declared field and its value, list order, choice tags and the action envelope. Write null for an absent option. This obligation also applies to responses, notices and views.\n\n" ++
+    "Parcels supplies a Label encoder. Derive the missing enclosing encoders. The second sample's first label must encode as {\"zone\":\"east\",\"priority\":null}. Reversing the key order is valid.\n\n```lean\n" ++
+    (include_str "../cleanroom/drivers/Parcels.lean").trimAscii.toString ++ "\n```\n\n" ++
+    "Assembly does not prove that arbitrary Lean code meets this obligation. Use the selected encoder's result without repairing it. The generator sees only the vocabulary. A driver receiving {\"area\":\"east\",\"priority\":null}, a missing priority key, a text priority or a bare string instead of this label must reject the request before calling the action. Exit 1 without a reply to that request.\n\n" ++
+    "Readers ignore additional valid record fields, but a writer adding one has changed the JSON value. A driver receiving zone north instead of east reads north. It cannot infer the original zone. Successful decoding alone does not establish that the encoder preserved the value.")
   addDocStringCore ``construction ("Take the type name from the types table. A record has a record entry, not a list of case sizes. For a choice count the fields of each case in order. Preserve field and case order. At declare_actions Lean derives Repr, DecidableEq and Inhabited for Action. At least one action must supply a constructor Lean can inhabit. Freight derives Inhabited for its input types.\n\n" ++
     "C# 15: emit an internal sealed positional record. Exception: if its only field is the record itself, directly or through an option, the constructor would conflict with the copy constructor. Give that field a public required init property instead. Construct it with an initializer, for example new Link { Next = null }. Keep the original JSON field name next.\n\n" ++
     "For a choice use an internal enum if every case is fieldless. Otherwise emit an internal closed record with an internal sealed nested record for each case, even fieldless ones. Use PascalCase for properties and cases. If a nested record would have its enclosing type's name, append Case. Construct a fieldless nested record with new and empty parentheses.\n\n" ++

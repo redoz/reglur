@@ -79,6 +79,12 @@ A type under `types` is one of:
 An action travels like a case of a choice: `"cancel"`, or
 `{"insert": {"coin": "dime"}}`.
 
+An author-supplied `Lean.ToJson` instance takes precedence over derivation.
+The vocabulary and fingerprint still describe the Lean declarations. Keep
+the same keys and values, including `null` for an absent option. The driver
+can reject a missing key but cannot tell that an encoder substituted another
+valid value. See Parcels in [Generating a driver](../rulebook/reglur.html#chapter-ReglurSpec.Protocol.Vocabulary).
+
 Use the original names in the vocabulary and messages. For example, the
 Rust method `r#match` receives an action tagged `match`, and the C# input
 `@class` reads the key `class`. The generator checks for collisions after

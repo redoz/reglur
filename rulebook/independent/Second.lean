@@ -700,7 +700,7 @@ structure Schema where
   types : Json := Json.mkObj []
   instances : List (String × Expr) := []
   alternatives : List (String × List (List String)) := []
-  encoders : Array (String × Expr) := #[]
+  dependencies : List (String × Array Expr) := []
 
 def field (key : String) (shape : Json) : MetaM Json := do
   if key.isEmpty || key.endsWith "?" then throwError "invalid wire field {key}"
@@ -748,11 +748,14 @@ partial def describe (type : Expr) : StateT Schema MetaM Json := do
   modify fun s => {s with instances := (label,type) :: s.instances}
   let mut cases := #[]
   let mut alternatives := []
+  let mut parts := #[]
   for ctor in info.ctors do
     let applied := mkAppN (mkConst ctor type.getAppFn.constLevels!) type.getAppArgs
-    let fields ← forallTelescope (← inferType applied) fun args _ => args.mapM fun arg => do
+    let columns ← forallTelescope (← inferType applied) fun args _ => args.mapM fun arg => do
       let binder ← arg.fvarId!.getDecl
-      field binder.userName.getString! (← describe binder.type)
+      return (← field binder.userName.getString! (← describe binder.type), binder.type)
+    let fields := columns.map Prod.fst
+    parts := parts ++ columns.map Prod.snd
     alternatives := (fields.toList.filterMap fun f =>
       ((f.getObjValD "type").getObjValAs? String "ref").toOption) :: alternatives
     cases := cases.push (Json.mkObj [("name",ctor.getString!),("fields",toJson fields)])
@@ -762,7 +765,7 @@ partial def describe (type : Expr) : StateT Schema MetaM Json := do
   modify fun s => {s with
     types := s.types.setObjVal! label entry
     alternatives := (label,alternatives) :: s.alternatives
-    encoders := s.encoders.push (label,type)}
+    dependencies := (label,parts) :: s.dependencies}
   return ref
 
 def schema (title : String) (ops : Array Operation) (views : Array Mark) : StateT Schema MetaM Json := do
@@ -862,11 +865,14 @@ private def selectedMarks (root : Name) : MetaM (Sugar.Declared × Array Mark) :
     selected := selected.push m
   return (chosen,selected)
 
+private def canEncode (t : Expr) : CommandElabM Bool :=
+  liftTermElabM do return (← synthInstance? (← mkAppM ``ToJson #[t])).isSome
+
 -- Generate a match from the completed schema. No generic ToJson constraint
 -- on α alone can encode an abstract F α.
 private def emitEncoder (t : Expr) (entry : Json) : CommandElabM Unit := do
   let some name := t.getAppFn.constName? | throwError "expected named type"
-  if ← liftTermElabM (do return (← synthInstance? (← mkAppM ``ToJson #[t])).isSome) then return
+  if ← canEncode t then return
   let info ← getConstInfoInduct name
   if !t.isApp || info.all.length > 1 then
     emit s!"deriving instance Lean.ToJson for {name}"
@@ -895,6 +901,20 @@ private def emitEncoder (t : Expr) (entry : Json) : CommandElabM Unit := do
     match x with $arms:matchAlt*))
   elabCommand (← `(instance : Lean.ToJson $target := ⟨$fn⟩))
 
+-- Validate the entire schema, but stop deriving at a supplied encoder.
+private partial def provideEncoder (state : Schema) (t : Expr) (stack : List String := []) :
+    CommandElabM Unit := do
+  if ← canEncode t then return
+  let t ← liftTermElabM (whnfR t)
+  if [``Array, ``List, ``Option].any t.getAppFn.isConstOf then
+    provideEncoder state t.appArg! stack
+    return
+  let label ← liftTermElabM (typeLabel t)
+  if stack.contains label then return
+  let some parts := state.dependencies.lookup label | throwError "no JSON encoder for {t}"
+  for part in parts do provideEncoder state part (label :: stack)
+  emitEncoder t (state.types.getObjValD label)
+
 syntax "declare_rulebook " str (" where "
     (withPosition(&"laws" " := " term))?
     (&"pickAction" " := " ident)?
@@ -912,10 +932,17 @@ elab_rules : command
   if ops.isEmpty then throwError "no actions"
   let views := all.filter (·.tag == ``observer)
   let (file,state) ← liftTermElabM ((schema title.getString ops views).run {})
-  for (label,t) in state.encoders do
-    emitEncoder t (state.types.getObjValD label)
-  emit s!"deriving instance Lean.ToJson for {declared.action}"
   let #[m,r,n] := ops[0]!.result.getAppArgs | throwError "expected outcome"
+  let action := mkConst declared.action
+  unless ← canEncode action do
+    for op in ops do
+      for (_,t) in op.input do provideEncoder state t
+    -- A conditional Action instance can now resolve through its inputs.
+    unless ← canEncode action do
+      emit s!"deriving instance Lean.ToJson for {declared.action}"
+  provideEncoder state r
+  provideEncoder state n
+  for v in views do provideEncoder state (← getConstInfo v.decl).type.appArg!
   let model ← liftTermElabM (render m)
   let reply ← liftTermElabM (render r)
   let notices ← liftTermElabM (render n)
