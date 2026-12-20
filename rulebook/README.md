@@ -58,13 +58,27 @@ forms it exercises.
 | C# integration | [Protocol](reglur.html#chapter-ReglurSpec.Protocol): Depot driver, factory, session lifetime, cancellation, notices, concurrent dispatch and failure | Namespace selection, probes and generator diagnostics |
 | Rust integration | [Protocol](reglur.html#chapter-ReglurSpec.Protocol): Depot macro, factory, ownership, step limits and conversation failures | Full module exports, custom transports, panic reporting and macro diagnostics |
 | Domain attributes and `domain_valid%`, `domain_step%`, `domain_laws%` | [Validation](reglur.html#chapter-ReglurSpec.Validation): cardinalities, snapshots, histories, derived checks | Full declaration grammar and error locations for each rejected annotation |
-| `chapter`, `declare_actions`, `declare_rulebook` | [Composition](reglur.html#chapter-ReglurSpec.Composition) and [Writing a rulebook](reglur.html#chapter-ReglurSpec.Authoring): assembly, ownership and diamond imports | Repeated and unknown fields, conflicting declarations and diagnostic precedence |
+| `chapter`, `declare_actions`, `declare_rulebook` | [Composition](reglur.html#chapter-ReglurSpec.Composition) and [Writing a rulebook](reglur.html#chapter-ReglurSpec.Authoring): Quay assembly, ownership, diamond imports, sibling chapter conflicts, field conflicts and first errors | Precedence between multiple invalid Lean terms |
 | `action`, `fixture`, `handler`, `observer` | [Tally](reglur.html#chapter-ReglurSpec.Authoring.Worked) and [Writing a rulebook](reglur.html#chapter-ReglurSpec.Authoring): Bakery binders, defaults, handler selection, title validation and observer naming | Diagnostic precedence for multiple simultaneous mistakes |
 | Action blocks | [Behaviour](reglur.html#chapter-ReglurSpec.Behaviour): Press and Pantry | Grouped inputs, other pattern failure branches, name capture and block error locations |
 | `scenario`, `expect`, reads, `times`, `quickly`, `together` | [Recording](reglur.html#chapter-ReglurSpec.Recording) and [Concurrency](reglur.html#chapter-ReglurSpec.Execution.Concurrency): Mill and Board | General helper signatures, overloaded equality and complete concurrent failure diagnostics |
 | `rule`, `invariant`, `transition`, `rules_for%`, `laws_for%` | [Behaviour](reglur.html#chapter-ReglurSpec.Behaviour) and [Decisions](reglur.html#chapter-ReglurSpec.Decisions): selection, composition and resolution | Full binder restrictions, inference failures and undecidable bodies |
 | `illustrates`, `evidence` | [Evidence](reglur.html#chapter-ReglurSpec.Evidence): declaration identity and proof discovery | Unsupported theorem shapes and precise errors for invalid links |
 | Pickers, handles and own names | [Exploration](reglur.html#chapter-ReglurSpec.Exploration) and [Identity](reglur.html#chapter-ReglurSpec.Execution.Identity): sampling, binding and translation | Empty generator inputs, generated driver lookup APIs and malformed identity values |
+
+### How is a book assembled?
+
+Run `python -B cleanroom/declarations/compare_assembly.py` after `./run.ps1 -Independent`.
+Quay reopens a chapter and supplies the book fields out of order. The
+[first reading](cleanroom/declarations/assembly_reading.py) predicted unordered
+fields. The independent compiler initially imposed a fixed sequence and
+accepted only a picker identifier. The published rule now specifies the
+ordinary Lean terms, defaults and precedence of competing errors.
+
+The comparison extracts Quay from the edition, varies namespace selection,
+initial state and field expressions, and compares chapters, catalog, vocabulary
+and predicted examples. For rejected books it checks the first error's source
+line and reason, including a bad value before a repeated or unknown key.
 
 ### Which declaration inputs become steps and sightings?
 

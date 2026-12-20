@@ -54,6 +54,7 @@ structure ActionSignature where
   step      : TaggedAction
   rule      : Name
   model     : Name
+  outcome   : Expr
   returned  : Term
   announced : Term
   /-- The action's inputs: everything after the model. -/
@@ -102,7 +103,7 @@ def signatureOf (step : TaggedAction) : MetaM ActionSignature := do
         forallTelescope (← getConstInfo ctor).type fun fields _ => fields.mapM namedInput
     unless (named.toList.map (·.1.getId)).Nodup do
       throwError "the inputs of `{rule}` must have distinct names"
-    return { step, rule, model := modelName, returned := ← typeAsWritten returned,
+    return { step, rule, model := modelName, outcome := result, returned := ← typeAsWritten returned,
              announced := ← typeAsWritten announced, inputs := named }
 
 syntax (name := declareActions)
@@ -120,6 +121,9 @@ elab_rules : command
       throwError "the steps must have distinct names"
     if let some other := signatures.find? (·.model != first.model) then
       throwError "the rules `{first.rule}` and `{other.rule}` are about different models"
+    for other in signatures do
+      unless ← liftTermElabM (isDefEq first.outcome other.outcome) do
+        throwError "the rules `{first.rule}` and `{other.rule}` have incompatible outcomes"
     let namespaceName ← getCurrNamespace
     let model := mkCIdent first.model
     let actionType := mkIdent `Action

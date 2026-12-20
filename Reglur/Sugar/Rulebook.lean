@@ -53,6 +53,20 @@ elab_rules : command
         | _ => throwError "more than one set of actions is declared, and none of them in \
             `{namespaceName}`"
 
+    if (← getEnv).contains (namespaceName ++ `rulebook) then
+      throwError "a rulebook is already declared in this namespace"
+    let mut assigned := [`name, `chapters, `catalog, `start, `perform, `isFixture,
+                         `observers, `scenarios, `vocabulary, `title]
+    let mut options := #[]
+    for field in fields.getD #[] do
+      let `(reglurField| $name:ident := $value) := field | throwUnsupportedSyntax
+      if assigned.contains name.getId then
+        throwErrorAt name "field `{name}` has already been specified"
+      unless [`laws, `pickAction, `randomScenarios, `shortest, `longest].contains name.getId do
+        throwErrorAt name "unknown rulebook field `{name}`"
+      assigned := name.getId :: assigned
+      options := options.push (← `(Lean.Parser.Term.structInstField| $name:ident := $value))
+
     let (observers, scenarios, returned, announced, views) ← liftTermElabM do
       let observers ← (observerExt.getState (← getEnv)).filterM fun observer =>
         return (← observerTypes observer).1 == declared.model
@@ -112,7 +126,7 @@ elab_rules : command
     let chapters ← chaptersFor environment namespaceName members
     let catalog ← liftTermElabM <| catalogFor namespaceName chapters tagged scenarios
     let chapterTerm ← liftTermElabM <| typeAsWritten (toExpr chapters)
-    let mut all : Array (TSyntax ``Lean.Parser.Term.structInstField) := #[
+    let generated : Array (TSyntax ``Lean.Parser.Term.structInstField) := #[
       ← `(Lean.Parser.Term.structInstField| name := $title),
       ← `(Lean.Parser.Term.structInstField| chapters := $chapterTerm),
       ← `(Lean.Parser.Term.structInstField| catalog := $(quote catalog.compress)),
@@ -123,11 +137,7 @@ elab_rules : command
       ← `(Lean.Parser.Term.structInstField| scenarios := [$scenarioTerms,*]),
       ← `(Lean.Parser.Term.structInstField| vocabulary := some $(quote vocabulary.compress)),
       ← `(Lean.Parser.Term.structInstField| title := $titleOf)]
-    for field in fields.getD #[] do
-      match field with
-      | `(reglurField| $name:ident := $value) =>
-        all := all.push (← `(Lean.Parser.Term.structInstField| $name:ident := $value))
-      | _ => throwUnsupportedSyntax
+    let all := generated ++ options
 
     elabCommand (← `(
       $[$doc:docComment]?

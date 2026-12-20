@@ -539,8 +539,10 @@ syntax "chapter " str (" where " &"description" " := " str)? : command
 elab_rules : command
 | `(chapter $title:str $[where description := $desc:str]?) => do
   let name ← getCurrNamespace
-  if title.getString.trimAscii.isEmpty || (marks.getState (← getEnv)).any
-      (fun m => m.tag == `chapterMark && m.decl == name) then throwError "invalid chapter"
+  if name.isAnonymous then throwError "a chapter needs a namespace"
+  if title.getString.trimAscii.isEmpty then throwErrorAt title "a chapter needs a title"
+  if (marks.getState (← getEnv)).any (fun m => m.tag == `chapterMark && m.decl == name) then
+    throwError "chapter `{name}` is already declared"
   let entry : Mark := { tag := `chapterMark, decl := name, title := title.getString,
                         note := (desc.map (·.getString)).getD "" }
   modifyEnv fun env => marks.addEntry env entry
@@ -703,28 +705,26 @@ def operations (all : Array Mark) : MetaM (Array Operation) := do
     unless op.result.isAppOfArity ``Outcome 3 do throwError "expected Outcome"
     unless model.isConst && (← isDefEq model op.result.getAppArgs[0]!) do
       throwError "expected the same named model for the first input and outcome"
-    if ops.any (fun (other : Operation) => other.name == op.name) then
-      throwError "the steps must have distinct names"
-    ops := ops.push op
+    let result := mkApp3 op.result.getAppFn model op.result.getAppArgs[1]! op.result.getAppArgs[2]!
+    ops := ops.push { op with result }
   return ops
 
-syntax "declare_actions" (&"starting" &"from" term)? : command
+syntax (docComment)? "declare_actions" (&"starting" &"from" term)? : command
 
 elab_rules : command
-| `(declare_actions $[starting from $initial]?) => do
+| `($[$_doc:docComment]? declare_actions $[starting from $initial]?) => do
   let all := marks.getState (← getEnv)
   let sets := Sugar.declaredExt.getState (← getEnv)
-  let taken := sets.flatMap (·.members)
   let models := sets.map (·.model)
-  let available ← liftTermElabM <| all.filterM fun m => do
-    if taken.contains m.decl then return false
-    if [``action,``fixture,``handler].contains m.tag && !isStructure (← getEnv) m.decl then
-      let .forallE _ model _ _ := (← getConstInfo m.decl).type | throwError "expected model"
-      if let some name := model.constName? then return !models.contains name
-    return true
-  let ops ← liftTermElabM (operations available)
+  let tagged := all.filter fun m => [``action,``fixture].contains m.tag
+  let pending := (tagged.zip (← liftTermElabM (operations all))).filter fun (_,op) =>
+    !models.contains op.result.getAppArgs[0]!.constName!
+  let sources := pending.map Prod.fst
+  let ops := pending.map Prod.snd
   let some first := ops[0]? | throwError "no actions"
+  unless (ops.toList.map (·.name)).Nodup do throwError "the steps must have distinct names"
   let #[model,reply,notice] := first.result.getAppArgs | throwError "expected outcome"
+  if ops.any (fun op => op.result.getAppArgs[0]! != model) then throwError "different models"
   let m ← liftTermElabM (render model)
   let r ← liftTermElabM (render reply)
   let n ← liftTermElabM (render notice)
@@ -751,9 +751,9 @@ elab_rules : command
   let fresh := model.constName! ++ `fresh
   emit s!"def _root_.{fresh} : {m} := {start.getD "{}"}"
   for step in steps do emit step
-  let members := available.filter fun m => [``action,``fixture,``handler].contains m.tag
+  let members := sources ++ all.filter fun h =>
+    h.tag == ``handler && sources.any (fun s => h.targets.contains s.decl)
   let env ← getEnv
-  let sources := members.filter (·.tag != ``handler)
   let descriptors := (sources.zip ops).map fun (source,op) =>
     let ctor := if isStructure env source.decl then some (source.decl ++ `mk) else none
     let title := source.template
@@ -913,11 +913,8 @@ elab "laws_for% " o:term:max " [" ids:ident,* "]" : term => do
     `(Reglur.Law.fromDeclaration $(quote m.decl) $test)
   Elab.Term.elabTerm (← `(([$items,*] : List Reglur.Law))) none
 
-private def selectedMarks (root : Name) : MetaM (Sugar.Declared × Array Mark) := do
+private def selectedMarks (root : Name) (chosen : Sugar.Declared) : MetaM (Array Mark) := do
   let all := marks.getState (← getEnv)
-  let sets := Sugar.declaredExt.getState (← getEnv)
-  let some chosen := sets.find? (·.action == root ++ `Action) <|> (if sets.size == 1 then sets[0]? else none)
-    | throwError "expected one action set"
   -- The consumer can reach a shared module earlier than the action module did.
   -- Preserve the order of the already generated constructors.
   let steps ← chosen.members.mapM fun name => do
@@ -943,7 +940,7 @@ private def selectedMarks (root : Name) : MetaM (Sugar.Declared × Array Mark) :
       if chapters.contains m.decl then throwError "duplicate chapter {m.decl}"
       chapters := chapters.insert m.decl
     selected := selected.push m
-  return (chosen,selected)
+  return selected
 
 private def canEncode (t : Expr) : CommandElabM Bool :=
   liftTermElabM do return (← synthInstance? (← mkAppM ``ToJson #[t])).isSome
@@ -1025,19 +1022,28 @@ private def provideEncoder (state : Schema) (t : Expr) : CommandElabM Unit := do
         continue
     emitEncoders state missing.toArray
 
-syntax "declare_rulebook " str (" where "
-    (withPosition(&"laws" " := " term))?
-    (&"pickAction" " := " ident)?
-    (&"randomScenarios" " := " num)?
-    (&"shortest" " := " num)?
-    (&"longest" " := " num)?)? : command
+syntax bookOption := ident " := " term
+syntax (docComment)? "declare_rulebook " str (" where" manyIndent(bookOption))? : command
 
 elab_rules : command
-| `(declare_rulebook $title:str $[where $[laws := $checks:term]?
-    $[pickAction := $picker:ident]? $[randomScenarios := $count:num]?
-    $[shortest := $lo:num]? $[longest := $hi:num]?]?) => do
+| `($[$doc:docComment]? declare_rulebook $title:str $[where $options*]?) => do
   let root ← getCurrNamespace
-  let (declared,all) ← liftTermElabM (selectedMarks root)
+  let sets := Sugar.declaredExt.getState (← getEnv)
+  if sets.isEmpty then throwError "no actions are declared"
+  let some declared := sets.find? (·.action == root ++ `Action) <|> (if sets.size == 1 then sets[0]? else none)
+    | throwError "more than one set of actions"
+  if (← getEnv).contains (root ++ `rulebook) then throwError "rulebook already declared"
+  let mut assigned := [`name, `catalog, `title, `chapters, `start, `perform, `isFixture,
+                       `observers, `scenarios, `vocabulary]
+  let mut fields := #[]
+  for option in options.getD #[] do
+    let `(bookOption| $key:ident := $value) := option | throwUnsupportedSyntax
+    if assigned.contains key.getId then throwErrorAt key "field `{key}` already specified"
+    unless [`laws, `pickAction, `shortest, `longest, `randomScenarios].contains key.getId do
+      throwErrorAt key "unknown rulebook field `{key}`"
+    assigned := key.getId :: assigned
+    fields := fields.push (← `(Lean.Parser.Term.structInstField| $key:ident := $value))
+  let all ← liftTermElabM (selectedMarks root declared)
   let ops ← liftTermElabM (operations all)
   if ops.isEmpty then throwError "no actions"
   let views := all.filter (·.tag == ``observer)
@@ -1061,11 +1067,7 @@ elab_rules : command
   let viewList := views.toList.map fun v => s!"Reglur.view {v.decl}"
   let scripts ← (all.filter (·.tag == ``scenario)).mapM fun s =>
     `(($(quote s.title), $(mkIdent s.decl)))
-  let laws := checks.join.getD (← `([]))
   emit s!"def observed : List (Reglur.View {model}) := [{String.intercalate "," viewList}]"
-  let pick ← match picker.join with
-    | some p => `(some $p)
-    | none => `(none)
   modifyEnv fun env => assemblies.modifyState env (·.insert root all)
   let parse : String → CommandElabM Term := fun text => do
     match Parser.runParserCategory (← getEnv) `term text with
@@ -1078,7 +1080,7 @@ elab_rules : command
   let observed := mkIdent (root ++ `observed)
   let fixture := mkIdent (declared.action.getPrefix ++ `isFixture)
   let templates := declared.steps.toList.filterMap fun s => s.title.map (s.short.getString!, ·)
-  elabCommand (← `(def $(mkIdent `rulebook) : $type := {
+  elabCommand (← `($[$doc:docComment]? def $(mkIdent `rulebook) : $type := {
     file := Reglur.Compiler.complete $(quote file.compress) $observed
     start := $(mkIdent declared.start)
     perform := $(mkIdent declared.perform)
@@ -1086,13 +1088,9 @@ elab_rules : command
     scenarios := [$scripts,*]
     isFixture := $fixture
     templates := $(quote templates)
-    laws := $laws
-    pickAction := $pick
-    randomScenarios := $(quote ((count.join.map (·.getNat)).getD 0))
-    shortest := $(quote ((lo.join.map (·.getNat)).getD 5))
-    longest := $(quote ((hi.join.map (·.getNat)).getD 35))
     metadata := $data
-    chapters := $chapters }))
+    chapters := $chapters
+    $fields:structInstField* }))
 
 end Compiler
 end Reglur

@@ -27,6 +27,41 @@ structure StepInput where
   requestField : Bool
   hasDefault : Bool
 
+inductive AssemblyProblem where
+  | missingActions | ambiguousActions | existingBook
+  | repeated (field : String) | unknown (field : String)
+deriving DecidableEq, Repr
+
+def firstFieldProblem (fields : List String) : Option AssemblyProblem := Id.run do
+  let mut assigned := ["name", "chapters", "catalog", "start", "perform", "isFixture",
+                       "observers", "scenarios", "vocabulary", "title"]
+  for field in fields do
+    if assigned.contains field then return some (.repeated field)
+    unless ["laws", "pickAction", "randomScenarios", "shortest", "longest"].contains field do
+      return some (.unknown field)
+    assigned := field :: assigned
+  return none
+
+structure Assembly where
+  visibleSets : Nat
+  localSet : Bool
+  existingBook : Bool
+  fields : List String
+
+@[rule "Select the actions first. Protect the existing book. Check field names in order before checking their values."]
+def assemblyProblem (request : Assembly) (first : Option AssemblyProblem) : Prop :=
+  first = if request.visibleSets == 0 then some .missingActions
+          else if request.visibleSets > 1 && !request.localSet then some .ambiguousActions
+          else if request.existingBook then some .existingBook
+          else firstFieldProblem request.fields
+
+run_meta do
+  Lean.addDocStringCore ``assemblyProblem ("Write chapter followed by a string literal inside a namespace. Optionally add where description := followed by one string literal. An unknown or second field is a syntax error. Check the namespace first, then reject an empty or ASCII-whitespace-only title, then a second declaration in the same namespace. Different chapters may share a title. Reopen the namespace without repeating chapter.\n\n" ++
+    "At declare_actions check visible step signatures before excluding models already assembled. Reject an empty selection, then duplicate step names, then different models, then incompatible response or announcement types. A second command cannot extend an existing Action. Use at most one starting from expression of the model type. In a reopened namespace qualify a generated call if the original function shadows it.\n\n" ++
+    "At declare_rulebook write a literal title, even an empty one. Prefer the current namespace's Action; otherwise require exactly one visible set. Reject an existing rulebook in this namespace. After an optional where write indented field assignments in any order. An empty block is valid. Report the first bad key at that key, before gathering observers or elaborating values. A generated field is already assigned. For example, laws := false followed by laws := [] fails at the second laws. Replace it with colour := true and the first error is unknown colour. Lean reports term errors when the keys are valid. Diagnostic wording need not match.\n\n" ++
+    "Use ordinary Lean terms in the author's scope. laws : List Reglur.Law defaults to []. pickAction : Option (Model → Reglur.Gen Action) defaults to none; a picker function coerces to some. The Nat fields randomScenarios, shortest and longest default to 0, 5 and 35. The Quay example starts with four ships. Its one arrival returns five.\n\n```lean\n" ++
+    (include_str "../cleanroom/declarations/Quay.lean").trimAscii.toString ++ "\n```")
+
 structure InputBinder where
   name : String
   explicit : Bool
