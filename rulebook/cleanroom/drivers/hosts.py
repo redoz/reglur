@@ -7,29 +7,30 @@ from integration import exports
 from methods import methods, native, spelling
 
 
-def generate(file, *, rust_only=False):
+def generate(file, *, rust_only=False, csharp_only=False):
     cases = [{"name": a["name"], "fields": a["inputs"]} for a in file["actions"]]
     types = {**file["types"], "Call": {"choice": cases}}
     data = {**file, "types": types, "returned": {"ref": "Call"}}
-    fingerprint = json.dumps(file["fingerprint"], ensure_ascii=False)
+    fingerprint = json.dumps(file["fingerprint"], ensure_ascii=csharp_only)
     outputs = {"Result": file["returned"]}
     cs = [] if rust_only else ["internal abstract partial class Driver {",
           f"public const string Fingerprint = {fingerprint};", *methods(file, "csharp")]
     mode = "thorough" if any(o["slow"] for o in file["observers"]) else "_thorough"
-    rs = [f"pub const FINGERPRINT: &str = {fingerprint};", "pub trait Driver {", *methods(file, "rust"),
+    rs = [] if csharp_only else [f"pub const FINGERPRINT: &str = {fingerprint};", "pub trait Driver {", *methods(file, "rust"),
           "fn limit(&mut self, _: Option<std::time::Duration>) {} }",
           f"fn report(world: &mut impl Driver, call: Call, {mode}: bool) -> reglur_driver::Performed {{",
           "let result = match call {"]
-    if not cases:
+    if not cases and not csharp_only:
         raise ValueError("no actions")
     cs.append("internal JsonNode? Invoke(Call call) => Codec.EncodeResult(call switch {")
     plain = all(not case["fields"] for case in cases)
     for case in cases:
-        tag = spelling(case["name"], "rust", variant=True)
-        args = [f"arg{i}" for i in range(len(case["fields"]))]
-        fields = [f'{spelling(f["name"], "rust")}: {arg}' for f, arg in zip(case["fields"], args)]
-        pattern = " { " + ", ".join(fields) + " }" if fields else ""
-        rs.append(f'Call::{tag}{pattern} => world.{spelling(case["name"], "rust")}({", ".join(args)}),')
+        if not csharp_only:
+            tag = spelling(case["name"], "rust", variant=True)
+            args = [f"arg{i}" for i in range(len(case["fields"]))]
+            fields = [f'{spelling(f["name"], "rust")}: {arg}' for f, arg in zip(case["fields"], args)]
+            pattern = " { " + ", ".join(fields) + " }" if fields else ""
+            rs.append(f'Call::{tag}{pattern} => world.{spelling(case["name"], "rust")}({", ".join(args)}),')
         if rust_only:
             continue
         tag = spelling(case["name"], "csharp")
@@ -53,12 +54,13 @@ def generate(file, *, rust_only=False):
     rs.append("let mut views = Vec::new();" if file["observers"] else "let views = Vec::new();")
     for i, observer in enumerate(sorted(file["observers"], key=lambda o: o["slow"])):
         outputs[f"View{i}"] = observer["view"]
-        name = json.dumps(observer["shownAs"], ensure_ascii=False)
+        name = json.dumps(observer["shownAs"], ensure_ascii=csharp_only)
         guard = "if (thorough) " if observer["slow"] else ""
         if not rust_only:
             cs.append(guard + f'views.Add(new JsonObject {{ ["observer"] = {name}, ["view"] = Codec.EncodeView{i}({spelling(observer["name"], "csharp")}()) }});')
-        guard = "if thorough " if observer["slow"] else ""
-        rs.append(guard + f'{{ views.push(reglur_driver::Sighting {{observer: {name}.into(), view: world.{spelling(observer["name"], "rust")}().write()}}); }}')
+        if not csharp_only:
+            guard = "if thorough " if observer["slow"] else ""
+            rs.append(guard + f'{{ views.push(reglur_driver::Sighting {{observer: {name}.into(), view: world.{spelling(observer["name"], "rust")}().write()}}); }}')
     cs.append("return views; } }")
     rs.append("""reglur_driver::Performed {returned: result.write(), announced: notices, sightings: views} }
 struct Adapter<D>(D);

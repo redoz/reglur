@@ -55,7 +55,7 @@ forms it exercises.
 |---|---|---|
 | Driver methods | [Generating a driver](reglur.html#chapter-ReglurSpec.Protocol.Vocabulary): signatures and wire keys for Parcel and Archive; keyword escapes and host collisions for Indexing and Schema; Unicode spelling, validity and collisions for Harbour | Target-specific limits on identifier length |
 | Generated data types | Same chapter: Freight and Studio constructors, choice matching, field names and `Copy`; Atlas and Dispatch codecs and numeric limits; Orchard, Nursery, Survey and Amendment recursion and option boundaries; Routes, Endless and Tower concrete generics and finite values; Readings and Transform type constructors; Parcels encoder selection and fidelity; Journeys and Loop mutual Lean declarations; Folders and Redirects recursion through user-defined containers | No further gap identified in these examples |
-| C# integration | [Protocol](reglur.html#chapter-ReglurSpec.Protocol): Depot driver, factory, session lifetime, cancellation, notices, concurrent dispatch and failure; Weir namespace, file selection and internal types; Silo compiler probes and reporting | Remaining generator diagnostics |
+| C# integration | [Protocol](reglur.html#chapter-ReglurSpec.Protocol): Depot driver, factory, session lifetime, cancellation, notices, concurrent dispatch and failure; Weir namespace, file selection and internal types; Silo compiler probes and reporting; Lake vocabulary and naming diagnostics | No further gap identified in these examples |
 | Rust integration | [Protocol](reglur.html#chapter-ReglurSpec.Protocol): Depot factory, ownership, step limits and conversation failures; Weir macro arguments, diagnostics, exports, direct session calls, visibility and rebuilds; Meter custom streams and panic reporting; Rainfall competing naming errors | No further gap identified in these examples |
 | Domain attributes and `domain_valid%`, `domain_step%`, `domain_laws%` | [Validation](reglur.html#chapter-ReglurSpec.Validation): Aviary annotations, Greenhouse selections and first diagnostics, cardinalities, snapshots, histories, derived checks | No further gap identified in these examples |
 | `chapter`, `declare_actions`, `declare_rulebook` | [Composition](reglur.html#chapter-ReglurSpec.Composition) and [Writing a rulebook](reglur.html#chapter-ReglurSpec.Authoring): Quay assembly, ownership, diamond imports, sibling chapter conflicts, Canal field names and term priorities | No further gap identified in these examples |
@@ -276,6 +276,22 @@ The independent C# generator takes the effective project settings directly.
 The [independent Cargo macro](cleanroom/drivers/rulebook.rs) invokes the
 Python vocabulary reader at build time. Its runtime and the reference
 runtime compile in separate projects.
+
+### Which C# generator error comes first?
+
+Run `python -B cleanroom/drivers/compare_csharp.py` after `./run.ps1 -Independent`.
+The [first reading](cleanroom/drivers/csharp_reading.py) tried Rust's
+diagnostic order on Lake. C# reads definitions before the interface,
+requires record views and accepts an empty action list. It checks method
+collisions immediately. A forward reference does not move a type's
+spelling check ahead of an earlier definition.
+
+The comparison supplies additional texts and project settings directly
+to Roslyn and the independent generator. It checks for a single REGLUR001,
+its severity, location, file name, first cause and absence of partial source.
+It builds successful outputs and reads back their fingerprints. Both Lean
+compilers evaluate `csharpDiagnostic`, `csharpVocabulary`, `csharpScope`
+and `csharpNaming` on the same cases and competing errors.
 
 ### Where does a Rust macro invocation fail?
 

@@ -42,9 +42,14 @@ def identifier(name, target):
     return "r#" + name if name in RUST_KEYWORDS else name
 
 
+def csharp_type(name):
+    return "@" + name if name in CSHARP_KEYWORDS or name in {"record", "file", "required", "scoped"} else name
+
+
 def type_name(name, target):
-    if target == "csharp" and name in {"record", "file", "required", "scoped"}:
-        return "@" + name
+    if target == "csharp":
+        validate(name, target)
+        return csharp_type(name)
     return identifier(name, target)
 
 
@@ -75,7 +80,8 @@ def native(t, target, *, box=(), shadow=()):
                         "bool": "bool", "string": "string" if cs else "String"}[t])
     [(kind, value)] = t.items()
     if kind == "ref":
-        name = type_name(value, target)
+        # A known C# definition checks its own name in declaration order.
+        name = csharp_type(value) if cs and value in shadow else type_name(value, target)
         return f"{builtin('Box')}<{name}>" if value in box else name
     if kind == "handle":
         return native("string", target, shadow=shadow)
@@ -106,23 +112,31 @@ def rust_scope(names, *, variant=False, types=False, reserved=()):
     return converted
 
 
+def csharp_method_names(file):
+    reserved = OBJECT_MEMBERS | {"Driver", "Serve", "Cancellation", "Fingerprint",
+                                 "AskObservers", "BindAction", "TakeAnnounced"}
+    if file["announced"] is not None:
+        reserved.add("Announce")
+    seen = {}
+    for entry in file["actions"] + file["observers"]:
+        original = entry["name"]
+        name = spelling(original, "csharp")
+        if name in reserved:
+            raise ValueError(f"{original!r} generates reserved method {name}")
+        if name in seen:
+            raise ValueError(f"{seen[name]!r} and {original!r} generate duplicate method {name}")
+        seen[name] = original
+    return list(seen)
+
+
 def methods(file, target):
     entries = file["actions"] + file["observers"]
-    reserved = set()
     if target == "csharp":
-        reserved = OBJECT_MEMBERS | {"Driver", "Serve", "Cancellation", "Fingerprint",
-                                     "AskObservers", "BindAction", "TakeAnnounced"}
-        if file["announced"] is not None:
-            reserved.add("Announce")
-        names = (spelling(entry["name"], target) for entry in entries)
+        names = csharp_method_names(file)
     else:
         host = ["limit"] if file["announced"] is None else ["announced", "limit"]
         names = rust_scope((entry["name"] for entry in entries), reserved=host)
     for entry, name in zip(entries, names):
-        if target == "csharp":
-            if name in reserved:
-                raise ValueError(f"reserved or duplicate method: {name}")
-            reserved.add(name)
         result = native(entry.get("view", file["returned"]), target, shadow=file["types"])
         fields = entry.get("inputs", [])
         keys = ([identifier(f["name"], target) for f in fields] if target == "csharp"
@@ -130,8 +144,11 @@ def methods(file, target):
         inputs = [(key, native(field["type"], target, shadow=file["types"]))
                   for key, field in zip(keys, fields)]
         if target == "csharp":
-            if len(set(keys)) != len(keys):
-                raise ValueError(f"duplicate parameter in {name}")
+            seen = set()
+            for key in keys:
+                if key in seen:
+                    raise ValueError(f"duplicate parameter {key} in {name}")
+                seen.add(key)
             args = ", ".join(f"{t} {key}" for key, t in inputs)
             yield f"protected abstract {result} {name}({args});"
         else:

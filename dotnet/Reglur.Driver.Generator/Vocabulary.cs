@@ -147,8 +147,8 @@ internal sealed class Vocabulary
             Text(Get(file, "rulebook"), "\"rulebook\""),
             Text(Get(file, "fingerprint"), "\"fingerprint\""),
             [.. Items(Get(file, "actions"), "\"actions\"").Select(action => ReadCase(action, "inputs"))],
-            ReadType(Get(file, "returned")),
-            file.TryGetValue("announced", out var announced) && announced is not null ? ReadType(announced) : null,
+            ReadType(Get(file, "returned"), "returned"),
+            file.TryGetValue("announced", out var announced) && announced is not null ? ReadType(announced, "announced") : null,
             [.. Items(Get(file, "observers"), "\"observers\"").Select(ReadObserver)],
             types);
         vocabulary.CheckNames();
@@ -274,9 +274,12 @@ internal sealed class Vocabulary
     {
         var observer = Entries(value, "an observer");
         var name = Text(Get(observer, "name"), "an observer's name");
-        return ReadType(Get(observer, "view")) is Named view
-            ? new ObserverDef(name, Text(Get(observer, "shownAs"), "\"shownAs\""), Get(observer, "slow") is true, view)
-            : throw new VocabularyException($"what the observer \"{name}\" sees is not a record");
+        if (ReadType(Get(observer, "view"), "view") is not Named view)
+            throw new VocabularyException($"what the observer \"{name}\" sees is not a record");
+        var display = Text(Get(observer, "shownAs"), "\"shownAs\"");
+        if (Get(observer, "slow") is not bool slow)
+            throw new VocabularyException($"\"slow\" for observer \"{name}\" is not a Boolean");
+        return new ObserverDef(name, display, slow, view);
     }
 
     private static Case ReadCase(object? value, string fieldsKey)
@@ -289,28 +292,29 @@ internal sealed class Vocabulary
         [.. Items(value, "a list of fields").Select(field =>
         {
             var entries = Entries(field, "a field");
-            return new Field(Text(Get(entries, "name"), "a field's name"), ReadType(Get(entries, "type")));
+            var name = Text(Get(entries, "name"), "a field's name");
+            return new Field(name, ReadType(Get(entries, "type"), $"field \"{name}\""));
         })];
 
-    private static TypeRef ReadType(object? value)
+    private static TypeRef ReadType(object? value, string where)
     {
         switch (value)
         {
             case "nat" or "int" or "string" or "bool":
                 return new Simple((string)value);
             case Dictionary<string, object?> { Count: 1 } shape when shape.TryGetValue("list", out var item):
-                return new ListOf(ReadType(item));
+                return new ListOf(ReadType(item, where));
             case Dictionary<string, object?> { Count: 1 } shape when shape.TryGetValue("option", out var item):
-                var inner = ReadType(item);
+                var inner = ReadType(item, where);
                 return inner is OptionOf
-                    ? throw new VocabularyException("adjacent options both encode absence as null; use a named choice")
+                    ? throw new VocabularyException($"{where}: adjacent options both encode absence as null; use a named choice")
                     : new OptionOf(inner);
             case Dictionary<string, object?> { Count: 1 } shape when shape.TryGetValue("ref", out var name):
                 return new Named(Text(name, "the name of a type"));
             case Dictionary<string, object?> { Count: 1 } shape when shape.TryGetValue("handle", out var kind):
                 return new Handle(Text(kind, "the kind of a handle"));
             default:
-                throw new VocabularyException("it uses a kind of type this generator does not know");
+                throw new VocabularyException($"{where}: it uses a kind of type this generator does not know");
         }
     }
 

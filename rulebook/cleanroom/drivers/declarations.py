@@ -87,9 +87,7 @@ def declarations(file, target):
     cs = target == "csharp"
     types = file["types"]
     require_finite(types)
-    if cs:
-        distinct([type_name(name, target) for name in types] + ["Driver", "Codec", "var"])
-    else:
+    if not cs:
         rust_type_names(types)
     copy = set() if cs else copy_types(types)
     boxed = {}
@@ -98,10 +96,10 @@ def declarations(file, target):
             boxed.setdefault(owner, set()).add(target_name)
     for action in file["actions"]:
         for field in action["inputs"]:
-            native(field["type"], target)
-    native(file["returned"], target)
+            native(field["type"], target, shadow=types)
+    native(file["returned"], target, shadow=types)
     if file["announced"] is not None:
-        native(file["announced"], target)
+        native(file["announced"], target, shadow=types)
 
     def field_type(t):
         while isinstance(t, dict) and ("option" in t or "list" in t):
@@ -110,13 +108,14 @@ def declarations(file, target):
             raise ValueError(f"undefined type: {t['ref']}")
 
     def fields(owner, items, record=False, case=None):
-        if cs:
-            distinct(item["name"] for item in items)
-        names = [spelling(item["name"], target) for item in items]
+        names = []
+        for item in items:
+            name = spelling(item["name"], target)
+            if cs and name in RECORD_MEMBERS | {case or owner}:
+                raise ValueError(f"reserved field {name} in {case or owner}")
+            names.append(name)
         if cs:
             distinct(names)
-        if cs and set(names) & (RECORD_MEMBERS | {case or owner}):
-            raise ValueError(f"reserved field name in {case or owner}")
         values = []
         for item, name in zip(items, names):
             field_type(item["type"])
@@ -128,6 +127,8 @@ def declarations(file, target):
         return ", ".join(values)
 
     for name, definition in types.items():
+        if cs and name in ("Driver", "Codec", "var"):
+            raise ValueError(f"reserved type {name}")
         declared = type_name(name, target)
         if set(definition) not in ({"record"}, {"choice"}):
             raise ValueError(f"{name} must be a record or a choice")
@@ -146,20 +147,24 @@ def declarations(file, target):
                 yield f"pub struct {declared} {{ {params} }}"
             continue
         cases = definition["choice"]
-        if cs:
-            distinct(c["name"] for c in cases)
-        tags = [spelling(c["name"], target, variant=True) for c in cases]
-        if cs:
-            distinct(tags)
-        if cs and all(not c["fields"] for c in cases):
+        plain = all(not c["fields"] for c in cases)
+        tags = []
+        seen = set()
+        for c in cases:
+            tag = spelling(c["name"], target, variant=True)
+            if cs and not plain and tag == name:
+                tag += "Case"
+            if tag in seen:
+                raise ValueError(f"duplicate case {tag} in {name}")
+            seen.add(tag)
+            tags.append(tag)
+        if cs and plain:
             yield f"internal enum {declared} {{ {', '.join(tags)} }}"
         elif cs:
-            tags = [tag + "Case" if tag == name else tag for tag in tags]
-            distinct(tags)
-            if set(tags) & RECORD_MEMBERS:
-                raise ValueError(f"reserved case name in {name}")
             yield f"internal closed record {declared} {{"
             for case, tag in zip(cases, tags):
+                if tag in RECORD_MEMBERS:
+                    raise ValueError(f"reserved case {tag} in {name}")
                 payload = fields(name, case["fields"], case=tag)
                 params = f"({payload})" if payload else ""
                 yield f"    internal sealed record {tag}{params} : {declared};"

@@ -24,17 +24,19 @@ private def distinctFromNull (item : Json) : Bool :=
   !(item.getObjVal? "option").isOk
 
 /-- A reference {"ref":"Booking"} looks up Booking under types. Use the unqualified type name, followed for applied types by Of and the argument labels in order. Refuse distinct types with the same label. Lists and arrays share {"list":T}; {"option":T} adds null. A {"handle":"booking"} travels as text. OwnName is string. -/
-partial def shape (types value : Json) : Bool :=
+private partial def typeShape (types : Option Json) (value : Json) : Bool :=
   match value with
   | .str name => ["nat","int","bool","string"].contains name
   | .obj fields =>
     match fields.toList with
     | [("handle", .str _)] => true
-    | [("ref", .str name)] => (types.getObjVal? name).isOk
-    | [("list", item)] => shape types item
-    | [("option", item)] => distinctFromNull item && shape types item
+    | [("ref", .str name)] => types.all fun table => (table.getObjVal? name).isOk
+    | [("list", item)] => typeShape types item
+    | [("option", item)] => distinctFromNull item && typeShape types item
     | _ => false
   | _ => false
+
+def shape (types : Json) := typeShape (some types)
 
 structure AppliedType where
   head : String
@@ -482,6 +484,89 @@ def macroDiagnostic (problems : List MacroIssue) (first : Option MacroIssue) : P
     .fingerprint, .actions, .returned, .announced, .observers, .definitions, .finite,
     .generation].find? problems.contains
 
+inductive GeneratorIssue where
+  | multiple | root | unreadable | json | object | version | types | definitions
+  | rulebook | fingerprint | actions | returned | announced | observers
+  | reference | recordView | finite | methods | members | inputs
+deriving DecidableEq
+
+inductive GeneratorOutput where
+  | ignored | source | error (file : String) (reason : GeneratorIssue)
+deriving DecidableEq
+
+def csharpOrder : List GeneratorIssue :=
+  [.multiple, .root, .unreadable, .json, .object, .version, .types, .definitions,
+   .rulebook, .fingerprint, .actions, .returned, .announced, .observers,
+   .reference, .recordView, .finite, .methods, .members, .inputs]
+
+def generatorResult (project : CSharpProject) (issues : List GeneratorIssue) : GeneratorOutput :=
+  let files := project.additionalFiles.filter (·.toLower.endsWith ".rulebook.json")
+  match files with
+  | [] => .ignored
+  | first :: rest =>
+    let file := (first.splitToList fun c => c == '/' || c == '\\').getLast?.getD ""
+    if !rest.isEmpty then .error file .multiple
+    else if selectedNamespace project = .invalid then .error file .root
+    else match csharpOrder.find? issues.contains with
+      | some issue => .error file issue
+      | none => .source
+
+/-- Take the matching additional files in analyzer order. On failure report one REGLUR001 of severity Error at Location.None, naming the first matching file without its directory and explaining the first cause. Emit no source. On success emit one source; ignore projects with no match. Check file count and RootNamespace before diagnosing a missing text or invalid contents.
+
+Parse all text as JSON, including ignored fields. Require unique decoded keys, paired surrogates, standard escapes and whitespace, signed 64-bit integers without leading zeros and at most 128 nested containers. Reject decimal fractions and exponents. Preserve arbitrary text in generated literals and comments: even a newline in a title, display name or fingerprint must not split a source line. Diagnostic wording is not fixed.
+
+Lake: a file east/Lake.rulebook.json containing {"reglur":1,"types":{"Depth":{}}} gives REGLUR001 naming Lake.rulebook.json and the invalid definition Depth, before the missing rulebook title. -/
+@[rule "Report only the first C# generator failure. Identify the vocabulary by file name and emit no partial source."]
+def csharpDiagnostic (request : CSharpProject × List GeneratorIssue) (result : GeneratorOutput) : Prop :=
+  result = generatorResult request.1 request.2
+
+private def csharpShape := typeShape none
+
+private def csharpFields (owner : Json) (key : String) : Bool :=
+  (entries owner key).any fun items => items.all fun f =>
+    (text f "name").isSome && csharpShape (f.getObjValD "type")
+
+def csharpFileIssue (file : Json) : Option GeneratorIssue := Id.run do
+  unless file.getObj?.isOk do return some .object
+  if file.getObjValD "reglur" != toJson (1 : Nat) then return some .version
+  let types := file.getObjValD "types"
+  let .ok table := types.getObj? | return some .types
+  for (_, entry) in table.toList do
+    match entry.getObj?.toOption.map (·.toList) with
+    | some [("record", _)] =>
+      unless csharpFields entry "record" do return some .definitions
+    | some [("choice", _)] =>
+      unless (entries entry "choice").any (fun cases => cases.all fun c =>
+          (text c "name").isSome && csharpFields c "fields") do return some .definitions
+    | _ => return some .definitions
+  if (text file "rulebook").isNone then return some .rulebook
+  if (text file "fingerprint").isNone then return some .fingerprint
+  let some actions := entries file "actions" | return some .actions
+  unless actions.all (fun a => (text a "name").isSome && csharpFields a "inputs") do return some .actions
+  let returned := file.getObjValD "returned"
+  unless csharpShape returned do return some .returned
+  let notices := file.getObjValD "announced"
+  unless notices.isNull || csharpShape notices do return some .announced
+  let some observers := entries file "observers" | return some .observers
+  unless observers.all (fun o => (text o "name").isSome &&
+      (text (o.getObjValD "view") "ref").isSome && csharpShape (o.getObjValD "view") &&
+      (text o "shownAs").isSome && (o.getObjValD "slow").getBool?.isOk) do return some .observers
+  unless actions.all (fun a => validFields (fun _ => true) types a "inputs") &&
+      validDefinitions (fun _ => true) types &&
+      observers.all (fun o => shape types (o.getObjValD "view")) &&
+      shape types returned && (notices.isNull || shape types notices) do return some .reference
+  unless observers.all (fun o => (text (o.getObjValD "view") "ref").any fun name =>
+      ((types.getObjValD name).getObjVal? "record").isOk) do return some .recordView
+  unless constructible types do return some .finite
+  return none
+
+/-- Check parsed JSON before converting any C# identifiers. Require an object of version 1. Read type definitions in file order before the rulebook title, fingerprint and interface. Accept empty actions and observers. Copy the fingerprint string. Ignore fixture metadata. Missing or null announced means silence. Check each name before its fields or inputs, and each field name before its type. For observers check name, a named view reference, shownAs text and Boolean slow, in order.
+
+After reading every shape resolve references in action inputs, definition fields (type keys in ordinal UTF-16 order), observer views, returned and announced. Strip list and option wrappers. Report the first absent type by name. Then require every observer to see a record, then check finite values. Visit arrays in file order throughout. -/
+@[rule "Read C# vocabulary shapes before resolving references. Check observer records and finite values before native names."]
+def csharpVocabulary (file : Json) (issue : Option GeneratorIssue) : Prop :=
+  issue = csharpFileIssue file
+
 def rustFileIssue (file : Json) (nativeNamesValid : Bool) : Option MacroIssue := Id.run do
   if file.getObjValD "reglur" != toJson (1 : Nat) then return some .version
   let types := file.getObjValD "types"
@@ -551,6 +636,47 @@ def availableMethods (input : MethodSet) (accepted : Bool) : Prop :=
   accepted = (input.names.all (fun n => validName ⟨input.target, .method, n⟩) &&
     decide (generated ++ hostMembers input.target input.notices).Nodup)
 
+inductive CSharpScope where
+  | methods (notices : Bool)
+  | fields (owner : String)
+  | inputs
+  | cases (owner : String) (plain : Bool)
+
+inductive CSharpNameIssue where
+  | invalid (original : String)
+  | reserved (member : String)
+  | duplicate (member : String)
+deriving DecidableEq
+
+private def recordReserved (owner : String) :=
+  [owner, "Clone", "EqualityContract", "PrintMembers", "Deconstruct"] ++ objectMembers
+
+def csharpScopeIssue (scope : CSharpScope) (names : List String) : Option CSharpNameIssue := Id.run do
+  let (role, reserved, immediate) := match scope with
+    | .methods notices => (NameUse.method, hostMembers .csharp notices, true)
+    | .inputs => (.input, [], false)
+    | .fields owner => (.field, recordReserved owner, false)
+    | .cases .. => (.variant, [], true)
+  let mut seen := []
+  let mut repeated := none
+  for original in names do
+    unless validName ⟨.csharp,role,original⟩ do return some (.invalid original)
+    let stem := identifier .csharp role original
+    let member := match scope with
+      | .cases owner false => if stem == owner then stem ++ "Case" else stem
+      | _ => stem
+    if reserved.contains member then return some (.reserved member)
+    if seen.contains member then
+      if immediate then return some (.duplicate member)
+      if repeated.isNone then repeated := some (CSharpNameIssue.duplicate member)
+    seen := member :: seen
+  return repeated
+
+/-- Check action then observer methods as one list. For each check spelling, reservation and collision immediately. Next finish each type in ordinal UTF-16 key order: reserve Driver, Codec and var, check the type identifier, then its members. Check choice tags for spelling and collisions as you go, applying the Case suffix only for mixed choices. After all tags pass, visit each mixed case as a nested record: check its name against reserved record members, then its fields. For record fields check spelling and reservation together, delaying duplicates until all names pass. Check action input lists last, in action order, checking all spellings before duplicates. -/
+@[rule "In C# check method and case collisions immediately. Check all field or input spellings before reporting a duplicate."]
+def csharpScope (request : CSharpScope × List String) (issue : Option CSharpNameIssue) : Prop :=
+  issue = csharpScopeIssue request.1 request.2
+
 inductive RustNameIssue where
   | invalid (original : String)
   | collision (earlier later converted : String)
@@ -575,17 +701,51 @@ def scopeIssue (role : NameUse) (names : List String) (reserved : List String :=
 def rustScope (input : NameUse × List String) (issue : Option RustNameIssue) : Prop :=
   issue = scopeIssue input.1 input.2
 
-inductive RustMembers where
+inductive NativeMembers where
   | record (fields : List String)
   | choice (cases : List (String × List String))
 
-structure RustNames where
-  types : List (String × RustMembers)
+structure NativeNames where
+  types : List (String × NativeMembers)
   actions : List (String × List String)
   observers : List String
   notices : Bool
 
-def firstRustNameIssue (book : RustNames) : Option RustNameIssue := Id.run do
+private def ordinalKey (name : String) : List Nat :=
+  name.toList.flatMap fun c =>
+    let n := c.toNat
+    if n < 65536 then [n]
+    else [0xd800 + (n - 65536) / 1024, 0xdc00 + (n - 65536) % 1024]
+
+def firstCSharpNameIssue (book : NativeNames) : Option CSharpNameIssue := Id.run do
+  let methods := book.actions.map Prod.fst ++ book.observers
+  if let some issue := csharpScopeIssue (.methods book.notices) methods then return some issue
+  for (owner, members) in book.types.mergeSort (fun a b => decide (ordinalKey a.1 ≤ ordinalKey b.1)) do
+    if ["Driver", "Codec", "var"].contains owner then return some (.reserved owner)
+    unless validName ⟨.csharp, .typeName, owner⟩ do return some (.invalid owner)
+    match members with
+    | .record fields =>
+      if let some issue := csharpScopeIssue (.fields owner) fields then return some issue
+    | .choice cases =>
+      let plain := cases.all (·.2.isEmpty)
+      if let some issue := csharpScopeIssue (.cases owner plain) (cases.map Prod.fst) then
+        return some issue
+      unless plain do
+        for (tag, fields) in cases do
+          let stem := identifier .csharp .variant tag
+          let member := if stem == owner then stem ++ "Case" else stem
+          if (recordReserved owner).contains member then return some (.reserved member)
+          if let some issue := csharpScopeIssue (.fields member) fields then return some issue
+  for (_, inputs) in book.actions do
+    if let some issue := csharpScopeIssue .inputs inputs then return some issue
+  return none
+
+/-- In Lake, a method named serve takes precedence over any bad field name. With valid methods, a bad field in Area takes precedence over one in Zone even if Zone came first in the file. A mixed choice must have distinct final case names before any payload is checked. -/
+@[rule "Check C# methods first, then each type in ordinal name order, then action inputs."]
+def csharpNaming (book : NativeNames) (issue : Option CSharpNameIssue) : Prop :=
+  issue = firstCSharpNameIssue book
+
+def firstRustNameIssue (book : NativeNames) : Option RustNameIssue := Id.run do
   let types := book.types.map Prod.fst
   if let some issue := scopeIssue .typeName types then return some issue
   if types.contains "Driver" then return some .driverType
@@ -610,7 +770,7 @@ For methods use actions (including fixtures), then observer code names, then ann
 
 In Rainfall, if Zone has field bad-z and Area has field bad-a, listing Zone first gives bad-z even though Area sorts first. Fix both fields before an observer named bad-observer can be the first error. -/
 @[rule "Finish each Rust naming scope before the next: types, their members, driver methods, then action inputs."]
-def rustNaming (book : RustNames) (issue : Option RustNameIssue) : Prop :=
+def rustNaming (book : NativeNames) (issue : Option RustNameIssue) : Prop :=
   issue = firstRustNameIssue book
 
 #guard identifier .rust .method "Match" == "r#match"

@@ -113,7 +113,7 @@ def decisions(books, independent):
 open Lean ReglurSpec.Protocol.Vocabulary
 def priority := rules_for% [rustNaming]
 def scope := rules_for% [rustScope]
-def describe (book : RustNames) : List String :=
+def describe (book : NativeNames) : List String :=
   let issue := firstRustNameIssue book
   if !priority.permits book issue || priority.permits book none then []
   else match issue with
@@ -128,7 +128,7 @@ def describe (book : RustNames) : List String :=
 set_option maxHeartbeats 2000000
 """
     inputs = ",".join(map(request, books.values()))
-    source += f'#eval IO.println (toJson (([{inputs}] : List RustNames).map describe)).compress\n'
+    source += f'#eval IO.println (toJson (([{inputs}] : List NativeNames).map describe)).compress\n'
     p = subprocess.run([lean, "--stdin"], input=source, cwd=here, env=dict(os.environ, LEAN_PATH=search),
                        capture_output=True, encoding="utf8", timeout=90)
     assert not p.returncode, (p.stdout + p.stderr)[:900]

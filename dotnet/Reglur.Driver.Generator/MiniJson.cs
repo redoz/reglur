@@ -19,12 +19,12 @@ internal sealed class MiniJson
     public static object? Parse(string text)
     {
         var reader = new MiniJson(text);
-        var value = reader.Value();
+        var value = reader.Value(0);
         reader.Blanks();
         return reader._at == text.Length ? value : throw reader.Wrong("something after the end");
     }
 
-    private object? Value()
+    private object? Value(int depth)
     {
         Blanks();
         if (_at >= _text.Length)
@@ -32,12 +32,16 @@ internal sealed class MiniJson
             throw Wrong("the text ends too soon");
         }
 
+        if (depth >= 128 && _text[_at] is '{' or '[')
+        {
+            throw Wrong("more than 128 nested containers");
+        }
         switch (_text[_at])
         {
             case '{':
-                return Object();
+                return Object(depth + 1);
             case '[':
-                return Array();
+                return Array(depth + 1);
             case '"':
                 return Text();
             case 't':
@@ -54,7 +58,7 @@ internal sealed class MiniJson
         }
     }
 
-    private Dictionary<string, object?> Object()
+    private Dictionary<string, object?> Object(int depth)
     {
         var entries = new Dictionary<string, object?>(StringComparer.Ordinal);
         _at++;
@@ -71,7 +75,8 @@ internal sealed class MiniJson
             var name = Text();
             Blanks();
             Expect(':');
-            entries[name] = Value();
+            if (entries.ContainsKey(name)) throw Wrong("a repeated object key");
+            entries.Add(name, Value(depth));
             Blanks();
             if (Peek() == ',')
             {
@@ -84,7 +89,7 @@ internal sealed class MiniJson
         }
     }
 
-    private List<object?> Array()
+    private List<object?> Array(int depth)
     {
         var items = new List<object?>();
         _at++;
@@ -97,7 +102,7 @@ internal sealed class MiniJson
 
         while (true)
         {
-            items.Add(Value());
+            items.Add(Value(depth));
             Blanks();
             if (Peek() == ',')
             {
@@ -124,11 +129,19 @@ internal sealed class MiniJson
             var next = _text[_at++];
             if (next == '"')
             {
-                return text.ToString();
+                var decoded = text.ToString();
+                for (var i = 0; i < decoded.Length; i++)
+                {
+                    if (!char.IsSurrogate(decoded[i])) continue;
+                    if (!char.IsSurrogatePair(decoded, i)) throw Wrong("an unpaired surrogate");
+                    i++;
+                }
+                return decoded;
             }
 
             if (next != '\\')
             {
+                if (next < ' ') throw Wrong("an unescaped control character");
                 text.Append(next);
                 continue;
             }
@@ -148,7 +161,7 @@ internal sealed class MiniJson
                 case 'f': text.Append('\f'); break;
                 case 'u':
                     if (_at + 4 > _text.Length
-                        || !int.TryParse(_text.Substring(_at, 4), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var code))
+                        || !int.TryParse(_text.Substring(_at, 4), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out var code))
                     {
                         throw Wrong("a broken \\u escape");
                     }
@@ -156,7 +169,8 @@ internal sealed class MiniJson
                     text.Append((char)code);
                     _at += 4;
                     break;
-                default: text.Append(escaped); break;
+                case '"': case '\\': case '/': text.Append(escaped); break;
+                default: throw Wrong("an unknown escape");
             }
         }
     }
@@ -164,7 +178,9 @@ internal sealed class MiniJson
     private long Number()
     {
         var start = _at;
-        while (_at < _text.Length && (char.IsDigit(_text[_at]) || _text[_at] == '-'))
+        if (Peek() == '-') _at++;
+        if (Peek() == '0') _at++;
+        else while (Peek() is >= '0' and <= '9')
         {
             _at++;
         }
@@ -186,7 +202,7 @@ internal sealed class MiniJson
 
     private void Blanks()
     {
-        while (_at < _text.Length && char.IsWhiteSpace(_text[_at]))
+        while (Peek() is ' ' or '\n' or '\r' or '\t')
         {
             _at++;
         }

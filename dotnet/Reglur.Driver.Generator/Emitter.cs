@@ -52,6 +52,7 @@ internal sealed class Emitter(Vocabulary vocabulary, string @namespace)
             {
                 throw new VocabularyException($"the type name \"{type.Key}\" is reserved for the generated driver");
             }
+            ValidateIdentifier(type.Key);
             var typeName = TypeName(type.Key);
             Line(0, "");
             switch (type.Value)
@@ -607,21 +608,30 @@ internal sealed class Emitter(Vocabulary vocabulary, string @namespace)
         return member.ToString();
     }
 
+    // Forward references must not diagnose a later type ahead of its declaration.
     private static string TypeName(string name) =>
-        name is "record" or "file" or "required" or "scoped" ? "@" + name : Identifier(name);
+        name is "record" or "file" or "required" or "scoped" ? "@" + name : EscapeKeyword(name);
 
-    private static string Identifier(string name)
+    private static void ValidateIdentifier(string name)
     {
         if (!Identifiers.Valid(name))
         {
             throw new VocabularyException($"\"{name}\" is not a valid C# identifier");
         }
-        return SyntaxFacts.GetKeywordKind(name) == SyntaxKind.None ? name : "@" + name;
     }
 
-    private static string Quote(string text) => "\"" + Escape(text) + "\"";
+    private static string EscapeKeyword(string name) =>
+        SyntaxFacts.GetKeywordKind(name) == SyntaxKind.None ? name : "@" + name;
 
-    private static string Escape(string text) => text.Replace("\\", "\\\\").Replace("\"", "\\\"");
+    private static string Identifier(string name)
+    {
+        ValidateIdentifier(name);
+        return EscapeKeyword(name);
+    }
+
+    private static string Quote(string text) => SymbolDisplay.FormatLiteral(text, quote: true);
+
+    private static string Escape(string text) => SymbolDisplay.FormatLiteral(text, quote: false);
 
     private void Line(int indent, string text) =>
         _code.Append(text.Length == 0 ? "" : new string(' ', indent * 4)).Append(text).Append('\n');
