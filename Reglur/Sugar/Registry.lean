@@ -193,6 +193,7 @@ initialize registerBuiltinAttribute {
 initialize registerBuiltinAttribute {
   name := `fixture
   descr := "scenario setup implemented in the model and by the driver"
+  applicationTime := .afterCompilation
   add := registerStep true
 }
 

@@ -38,6 +38,21 @@ open Lean Elab Command Meta
 
 syntax reglurField := ident " := " term
 
+-- Lean elaborates a structure literal in constructor order. Check the author's
+-- values once in source order, then embed the checked terms in the literal.
+open Lean.Parser.Term in
+elab "reglur_fields% " "{" generated:structInstField,* "}" "[" options:reglurField,* "]" : term <= expected => do
+  let mut fields := generated.getElems
+  for option in options.getElems do
+    let `(reglurField| $key:ident := $value) := option | throwUnsupportedSyntax
+    let ty ← withLocalDeclD `book expected fun book => do
+      inferType (← mkAppM (``Reglur.Rulebook ++ key.getId) #[book])
+    let expr ← Term.elabTermEnsuringType value ty
+    Term.synthesizeSyntheticMVarsNoPostponing
+    let checked ← Term.exprToSyntax (← instantiateMVars expr)
+    fields := fields.push (← `(structInstField| $key:ident := $checked))
+  Term.elabTerm (← `({ $fields:structInstField,* })) expected
+
 syntax (name := declareRulebook)
   (docComment)? "declare_rulebook " str (" where" manyIndent(reglurField))? : command
 
@@ -57,15 +72,14 @@ elab_rules : command
       throwError "a rulebook is already declared in this namespace"
     let mut assigned := [`name, `chapters, `catalog, `start, `perform, `isFixture,
                          `observers, `scenarios, `vocabulary, `title]
-    let mut options := #[]
-    for field in fields.getD #[] do
-      let `(reglurField| $name:ident := $value) := field | throwUnsupportedSyntax
+    let options := fields.getD #[]
+    for field in options do
+      let `(reglurField| $name:ident := $_) := field | throwUnsupportedSyntax
       if assigned.contains name.getId then
         throwErrorAt name "field `{name}` has already been specified"
       unless [`laws, `pickAction, `randomScenarios, `shortest, `longest].contains name.getId do
         throwErrorAt name "unknown rulebook field `{name}`"
       assigned := name.getId :: assigned
-      options := options.push (← `(Lean.Parser.Term.structInstField| $name:ident := $value))
 
     liftCoreM <| checkAnnotations fun role name =>
       [`requirement, `proof, `domain].contains role && namespaceName.isPrefixOf name
@@ -142,12 +156,10 @@ elab_rules : command
       ← `(Lean.Parser.Term.structInstField| scenarios := [$scenarioTerms,*]),
       ← `(Lean.Parser.Term.structInstField| vocabulary := some $(quote vocabulary.compress)),
       ← `(Lean.Parser.Term.structInstField| title := $titleOf)]
-    let all := generated ++ options
-
     elabCommand (← `(
       $[$doc:docComment]?
       def $(mkIdent `rulebook) :
           Reglur.Rulebook $model $(mkCIdent declared.action) $returnedType $announcedType :=
-        { $all:structInstField,* }))
+        reglur_fields% { $generated:structInstField,* } [ $options:reglurField,* ]))
 
 end Reglur.Sugar

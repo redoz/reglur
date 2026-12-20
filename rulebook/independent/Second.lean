@@ -620,9 +620,11 @@ private def validateStep (tag decl : Name) (title : String) : CoreM Unit := do
   let inputs := names.toList.drop skip
   let parts := title.splitOn "{"
   if parts.head!.contains '}' then throwError "unmatched closing brace in title"
-  for part in parts.tail do
+  let keys ← parts.tail.mapM fun part => do
     let [key, _] := part.splitOn "}" | throwError "unbalanced braces in title"
     if key.isEmpty then throwError "empty placeholder in title"
+    return key
+  for key in keys do
     unless inputs.contains (Name.mkSimple key) do throwError "the title mentions an unknown input `{key}`"
 
 private def predicateTags := [``rule, ``«invariant», ``transition]
@@ -714,18 +716,20 @@ initialize
             throwError "already tagged as a requirement"
           validatePredicate tag decl
         if [``action, ``fixture, ``handler].contains tag then
-          if prior.any (fun m => m.decl == decl && [``action,``fixture,``handler].contains m.tag) then
-            throwError "a declaration cannot have multiple step or handler roles"
+          let conflict := prior.any (fun m => m.decl == decl && annotationRole m.tag == `step)
           if tag == ``handler then
             let .defnInfo fn ← getConstInfo decl | throwError "a handler must be a definition"
             let .forallE _ _ (.forallE _ (.const request _) _ .default) .default := fn.type
               | throwError "a handler takes the model and an `@[action]` request"
             unless isStructure (← getEnv) request && prior.any (fun m => m.decl == request && m.tag == ``action) do
               throwError "`{request}` must be a structure tagged `@[action]`"
+            if conflict then throwError "a handler cannot also be a scenario step"
             if prior.any (fun m => m.tag == ``handler && m.targets.contains request) then
               throwError "`{request}` already has a handler"
             targets := [request]
-          else validateStep tag decl title
+          else
+            if conflict then throwError "a declaration cannot have multiple step or handler roles"
+            validateStep tag decl title
         if tag == ``illustrates then
           unless prior.any (fun m => m.decl == decl && m.tag == ``scenario) do
             throwError "put illustrates after scenario"
@@ -764,6 +768,21 @@ def signature (name : Name) : MetaM (Fields × Expr) := do
         | _ => ""
       return (key,binding.type)
     return (fields, ← whnfR result)
+
+private def stepResult (name : Name) (handler : Bool) : MetaM Expr := do
+  let type := (← getConstInfo name).type
+  forallTelescope type fun args result => do
+    let some arg := args[0]? | throwError "missing model"
+    let b ← arg.fvarId!.getDecl
+    unless b.binderInfo == .default do throwError "the model must be explicit"
+    let model := b.type.consumeMData
+    unless model.isConst do throwError "expected a named model"
+    let ret ← whnfR result
+    unless ret.isAppOfArity ``Outcome 3 do throwError "expected Outcome"
+    let parts := ret.getAppArgs
+    unless ← isDefEq model parts[0]! do throwError "expected the same model for input and outcome"
+    if handler && args.size != 2 then throwError "handler arity"
+    return mkApp3 ret.getAppFn model parts[1]! parts[2]!
 
 def render (e : Expr) : MetaM String := do
   withOptions (fun options => options.setBool `pp.fullNames true) do
@@ -808,43 +827,37 @@ private def stepInputs (decl : Name) (request : Bool) : MetaM (Fields × String)
       if !request && i == 0 then continue
       if b.userName.hasMacroScopes then throwError "every step input needs a name"
       let .str _ key := b.userName | throwError "every step input needs a name"
-      if (fields.lookup key).isSome then throwError "step inputs must have distinct names"
       let ty := b.type.consumeTypeAnnotations
       if ty.hasFVar then throwError "every step input needs a fixed type"
       if !request && b.type.containsFVar args[0]!.fvarId! then
         throwError "an input default cannot read the model"
       fields := (key,ty) :: fields
       binders := s!"({asBinder key} : {← render b.type})" :: binders
+    unless (fields.map Prod.fst).Nodup do throwError "step inputs must have distinct names"
     return (fields.reverse, String.intercalate " " binders.reverse)
 
 def operations (all : Array Mark) : MetaM (Array Operation) := do
-  let handlers ← (all.filter (·.tag == ``handler)).mapM fun h => do
-    let (args, ret) ← signature h.decl
-    let [(_,model),(_,request)] := args | throwError "handler arity"
-    return (request,h.decl,model,ret)
+  let handlers := all.filter (·.tag == ``handler)
   let mut ops := #[]
   for step in all do
     unless [``action,``fixture].contains step.tag do continue
     let name := step.decl.getString!
     let setup := step.tag == ``fixture
-    let (model, op) ← if isStructure (← getEnv) step.decl then do
+    let op ← if isStructure (← getEnv) step.decl then do
         if setup then throwError "a fixture must be a function"
-        let #[( _,h,model,ret)] := handlers.filter (fun t => t.1 == mkConst step.decl)
+        let #[h] := handlers.filter (·.targets.contains step.decl)
           | throwError "expected exactly one handler for {name}"
+        let ret ← stepResult h.decl true
         let ctor := (← getConstInfoInduct step.decl).ctors.head!
         let (fields,binders) ← stepInputs ctor true
         let values := arguments fields
-        pure (model, Operation.mk (requestStep name) fields s!"{h} __prior ({ctor} {values})" false ret binders)
+        pure (Operation.mk (requestStep name) fields s!"{h.decl} __prior ({ctor} {values})" false ret binders)
       else do
-        let ((_,model) :: _, ret) ← signature step.decl | throwError "missing model"
+        let ret ← stepResult step.decl false
         let (fields,binders) ← stepInputs step.decl false
         let values := arguments fields
-        pure (model, Operation.mk name fields s!"{step.decl} __prior {values}" setup ret binders)
-    unless op.result.isAppOfArity ``Outcome 3 do throwError "expected Outcome"
-    unless model.isConst && (← isDefEq model op.result.getAppArgs[0]!) do
-      throwError "expected the same named model for the first input and outcome"
-    let result := mkApp3 op.result.getAppFn model op.result.getAppArgs[1]! op.result.getAppArgs[2]!
-    ops := ops.push { op with result }
+        pure (Operation.mk name fields s!"{step.decl} __prior {values}" setup ret binders)
+    ops := ops.push op
   return ops
 
 syntax (docComment)? "declare_actions" (&"starting" &"from" term)? : command
@@ -979,6 +992,9 @@ def schema (title : String) (ops : Array Operation) (views : Array Mark) : State
       field key (← describe t)
     let item := Json.mkObj [("name",op.name),("inputs",toJson inputs)]
     return if op.setup then item.setObjVal! "fixture" (.bool true) else item
+  let #[_,r,n] := ops[0]!.result.getAppArgs | throwError "expected outcome"
+  let response ← describe r
+  let notice ← describe n
   let mut codes : List String := []
   let mut names : List String := []
   let mut observers := #[]
@@ -986,20 +1002,17 @@ def schema (title : String) (ops : Array Operation) (views : Array Mark) : State
     let t ← whnfR (← whnfR (← getConstInfo v.decl).type).appArg!
     let .lit (.strVal display) ← whnf (← mkAppM ``Observer.name #[mkConst v.decl])
       | throwError "the observer name must be written out as text"
+    if display.trimAscii.isEmpty then throwError "an observer needs a nonblank display name"
+    if codes.contains v.decl.getString! then throwError "duplicate observer name"
+    if names.contains display then throwError "duplicate observer display name"
     let flag ← whnf (← mkAppM ``Observer.slow #[mkConst v.decl])
     unless flag.isConstOf ``Bool.true || flag.isConstOf ``Bool.false do
       throwError "the slow flag must reduce to true or false"
-    if display.trimAscii.isEmpty then throwError "an observer needs a nonblank display name"
-    if names.contains display then throwError "duplicate observer display name"
-    if codes.contains v.decl.getString! then throwError "duplicate observer name"
     names := display :: names
     codes := v.decl.getString! :: codes
     let some record := t.getAppFn.constName? | throwError "expected observer structure"
     unless isStructure (← getEnv) record do throwError "expected observer structure"
     observers := observers.push (Json.mkObj [("name",v.decl.getString!),("view",← describe t)])
-  let #[_,r,n] := ops[0]!.result.getAppArgs | throwError "expected outcome"
-  let response ← describe r
-  let notice ← describe n
   let mut missing := (← get).alternatives
   while !missing.isEmpty do
     let blocked := missing.filter fun (_,cases) =>
@@ -1076,7 +1089,6 @@ private def selectedMarks (root : Name) (chosen : Sugar.Declared) : MetaM (Array
   let #[model,reply,notice] := first.result.getAppArgs | throwError "expected outcome"
   let scenarioType := mkAppN (mkConst ``Reglur.Scenario)
     #[model,mkConst chosen.action,reply,notice,mkConst ``Unit]
-  let mut chapters : NameSet := {}
   let mut selected := steps
   for m in all do
     if [``action,``fixture,``handler].contains m.tag then continue
@@ -1085,15 +1097,9 @@ private def selectedMarks (root : Name) (chosen : Sugar.Declared) : MetaM (Array
       unless ← isDefEq observed model do continue
     else if m.tag == ``scenario || m.tag == ``illustrates then
       unless ← isDefEq (← getConstInfo m.decl).type scenarioType do continue
-    else if m.tag == `chapterMark then
-      unless root.isPrefixOf m.decl && m.decl != root do continue
-      if chapters.contains m.decl then throwError "duplicate chapter {m.decl}"
-      chapters := chapters.insert m.decl
+    else if m.tag == `chapterMark && (!root.isPrefixOf m.decl || m.decl == root) then continue
     selected := selected.push m
   uniqueAnnotations selected [`observer, `scenario, `illustration]
-  for m in selected do
-    if m.tag == ``illustrates && !m.targets.all (root.isPrefixOf ·) then
-      throwError "illustration outside the book"
   return selected
 
 private def canEncode (t : Expr) : CommandElabM Bool :=
@@ -1177,6 +1183,23 @@ private def provideEncoder (state : Schema) (t : Expr) : CommandElabM Unit := do
     emitEncoders state missing.toArray
 
 syntax bookOption := ident " := " term
+
+elab "book_options% " "[" entries:bookOption,* "]" base:term : term <= ty => do
+  let #[model, action, _, _] := ty.getAppArgs | throwUnsupportedSyntax
+  let mut checked := #[]
+  for entry in entries.getElems do
+    let `(bookOption| $key:ident := $value) := entry | throwUnsupportedSyntax
+    let expected ← match key.getId with
+      | `laws => mkAppM ``List #[mkConst ``Law]
+      | `pickAction => mkAppM ``Option #[← mkArrow model (← mkAppM ``Gen #[action])]
+      | _ => pure (mkConst ``Nat)
+    let item ← Elab.Term.elabTermEnsuringType value expected
+    Elab.Term.synthesizeSyntheticMVarsNoPostponing
+    let resolved ← Elab.Term.exprToSyntax (← instantiateMVars item)
+    checked := checked.push (← `(Lean.Parser.Term.structInstField| $key:ident := $resolved))
+  if checked.isEmpty then Elab.Term.elabTerm base ty
+  else Elab.Term.elabTerm (← `({ ($base : $(← Elab.Term.exprToSyntax ty)) with $checked:structInstField,* })) ty
+
 syntax (docComment)? "declare_rulebook " str (" where" manyIndent(bookOption))? : command
 
 elab_rules : command
@@ -1189,14 +1212,13 @@ elab_rules : command
   if (← getEnv).contains (root ++ `rulebook) then throwError "rulebook already declared"
   let mut assigned := [`name, `catalog, `title, `chapters, `start, `perform, `isFixture,
                        `observers, `scenarios, `vocabulary]
-  let mut fields := #[]
-  for option in options.getD #[] do
-    let `(bookOption| $key:ident := $value) := option | throwUnsupportedSyntax
+  let fields := options.getD #[]
+  for option in fields do
+    let `(bookOption| $key:ident := $_) := option | throwUnsupportedSyntax
     if assigned.contains key.getId then throwErrorAt key "field `{key}` already specified"
     unless [`laws, `pickAction, `shortest, `longest, `randomScenarios].contains key.getId do
       throwErrorAt key "unknown rulebook field `{key}`"
     assigned := key.getId :: assigned
-    fields := fields.push (← `(Lean.Parser.Term.structInstField| $key:ident := $value))
   let all ← liftTermElabM (selectedMarks root declared)
   let ops ← liftTermElabM (operations all)
   if ops.isEmpty then throwError "no actions"
@@ -1215,6 +1237,14 @@ elab_rules : command
   for v in views do
     let ty ← liftTermElabM (whnfR (← getConstInfo v.decl).type)
     provideEncoder state ty.appArg!
+  let mut chapterNames : NameSet := {}
+  for m in all do
+    if m.tag == `chapterMark then
+      if chapterNames.contains m.decl then throwError "duplicate chapter {m.decl}"
+      chapterNames := chapterNames.insert m.decl
+  for m in all do
+    if m.tag == ``illustrates && !m.targets.all (root.isPrefixOf ·) then
+      throwError "illustration outside the book"
   let model ← liftTermElabM (render m)
   let reply ← liftTermElabM (render r)
   let notices ← liftTermElabM (render n)
@@ -1234,7 +1264,7 @@ elab_rules : command
   let observed := mkIdent (root ++ `observed)
   let fixture := mkIdent (declared.action.getPrefix ++ `isFixture)
   let templates := declared.steps.toList.filterMap fun s => s.title.map (s.short.getString!, ·)
-  elabCommand (← `($[$doc:docComment]? def $(mkIdent `rulebook) : $type := {
+  elabCommand (← `($[$doc:docComment]? def $(mkIdent `rulebook) : $type := book_options% [$fields:bookOption,*] {
     file := Reglur.Compiler.complete $(quote file.compress) $observed
     start := $(mkIdent declared.start)
     perform := $(mkIdent declared.perform)
@@ -1243,8 +1273,7 @@ elab_rules : command
     isFixture := $fixture
     templates := $(quote templates)
     metadata := $data
-    chapters := $chapters
-    $fields:structInstField* }))
+    chapters := $chapters }))
 
 end Compiler
 end Reglur

@@ -175,7 +175,16 @@ def check_imports(source, path):
             subprocess.run([lean, "--root=" + directory, "-o", file.with_suffix(".olean"), file], cwd=here,
                            env=dict(os.environ, LEAN_PATH=search), timeout=40, check=True)
         combined = source.replace("import Reglur", "import East\nimport West")
+        bad_view = combined.replace("declare_rulebook", """@[observer] def count : Reglur.Observer Model Nat where
+  name := "ships"
+  sees m := m.ships
+declare_rulebook""")
+        bad_link = combined.replace("\nnamespace Quay", """
+@[invariant "Outside"] def external (n : Nat) : Prop := n = n
+namespace Quay""", 1).replace('scenario "One arrival"', 'scenario "One arrival", illustrates [external]')
         for text, reason in [(combined, "chapter"),
+                             (bad_view, "structure"),
+                             (bad_link, "chapter"),
                              (combined.replace("longest := 8", "size := 8"), "unknown")]:
             ok, out = compile_source(text, search)
             first = next((line for line in out.splitlines() if "error" in line), "")
@@ -195,4 +204,4 @@ if __name__ == "__main__":
         errors = list(pool.map(check_error, rejected(source)))
         list(pool.map(lambda p: check_imports(source, p), paths))
     print(f"Quay: both compilers matched {len(books)} assembled books and {len(errors)} first errors by line and reason")
-    print("Sibling chapter imports: matched duplicate, unknown field before duplicate and out-of-scope cases")
+    print("Sibling chapter imports: matched field and view before duplicate, duplicate before link, and outside scope")

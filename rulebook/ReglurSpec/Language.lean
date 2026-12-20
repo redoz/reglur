@@ -62,6 +62,78 @@ run_meta do
     "Use ordinary Lean terms in the author's scope. laws : List Reglur.Law defaults to []. pickAction : Option (Model → Reglur.Gen Action) defaults to none; a picker function coerces to some. The Nat fields randomScenarios, shortest and longest default to 0, 5 and 35. The Quay example starts with four ships. Its one arrival returns five.\n\n```lean\n" ++
     (include_str "../cleanroom/declarations/Quay.lean").trimAscii.toString ++ "\n```")
 
+inductive AttributeIssue where
+  | scope | conflict | kind | braces | unknownInput
+  | definition | parameters | request | secondHandler
+deriving DecidableEq
+
+structure AttributeIssues where
+  handler : Bool
+  problems : List AttributeIssue
+
+/-- Read action, fixture and handler attributes on one declaration from left to right. Report the first problem at the offending attribute. A malformed title includes an empty placeholder. Only after the whole title parses, look up placeholders in their order of appearance. -/
+@[rule "Check step roles before titles, and the request before handler conflicts."]
+def firstAttributeIssue (input : AttributeIssues) (issue : Option AttributeIssue) : Prop :=
+  let order : List AttributeIssue := if input.handler then
+    [.scope, .definition, .parameters, .request, .conflict, .secondHandler]
+    else [.scope, .conflict, .kind, .braces, .unknownInput]
+  issue = order.find? input.problems.contains
+
+inductive StepIssue where
+  | missingHandler | model | result | wrongModel | handlerArity
+  | implicitInput | anonymousInput | dependentType | modelDefault | repeatedName
+deriving DecidableEq
+
+structure StepIssues where
+  signature : List StepIssue
+  inputs : List (List StepIssue)
+  repeatedName : Bool
+
+def stepIssue (step : StepIssues) : Option StepIssue :=
+  let head := [.missingHandler, .model, .result, .wrongModel, .handlerArity].find?
+    fun issue => step.signature.contains issue
+  let input := step.inputs.findSome? fun issues =>
+    [.implicitInput, .anonymousInput, .dependentType, .modelDefault].find? issues.contains
+  head <|> input <|> (if step.repeatedName then some .repeatedName else none)
+
+/-- At declare_actions check each signature completely in step order. A handler belongs at the position of its request, not the position of the function. Require the handler first, then a present, explicit, named model type, then an Outcome for that model. Only then check for extra handler arguments. Check each input in order: explicit, named, fixed type, default independent of the model. Check repeated names last. Report signature problems at declare_actions. -/
+@[rule "Finish checking an earlier step before diagnosing a later handler. Check the result before the step inputs."]
+def firstStepIssue (steps : List StepIssues) (issue : Option StepIssue) : Prop :=
+  issue = steps.findSome? stepIssue
+
+inductive BookIssue where
+  | fieldName | annotation | observerType | modelAnnotation | interfaceType
+  | displayLiteral | blank | code | display | slow | view
+  | chapter | illustration | value (field : Lean.Name)
+deriving DecidableEq
+
+structure BookIssues where
+  beforeObservers : List BookIssue
+  observers : List (List BookIssue)
+  duplicateChapter : Bool
+  externalIllustration : Bool
+  invalidValues : List Lean.Name
+
+def bookIssue (issues : BookIssues) : Option BookIssue :=
+  let early := [.fieldName, .annotation, .observerType, .modelAnnotation, .interfaceType].find?
+    issues.beforeObservers.contains
+  let observer := issues.observers.findSome? fun problems =>
+    [.displayLiteral, .blank, .code, .display, .slow, .view].find? problems.contains
+  early <|> observer <|>
+    (if issues.duplicateChapter then some .chapter
+     else if issues.externalIllustration then some .illustration
+     else issues.invalidValues.head?.map .value)
+
+@[rule "Check each observer in order. Resolve chapter and illustration errors before checking field values in the order written."]
+def firstBookIssue (issues : BookIssues) (issue : Option BookIssue) : Prop :=
+  issue = bookIssue issues
+
+run_meta do
+  Lean.addDocStringCore ``firstBookIssue ("After selecting actions and protecting the existing book, check field names, namespace annotation conflicts, observer types for model selection, then conflicts among annotations selected by model. Describe step inputs, response and announcements before the selected observers. For each observer check the display literal, nonblank text, duplicate code name, duplicate display name, slow flag and record view, in that order. Finish the vocabulary and encoders before checking duplicate chapters, then illustration targets. Report these observer and link errors at declare_rulebook.\n\n" ++
+    "Check optional field values last, in source order with the declared expected type of each field. Resolve postponed checks such as a missing numeral instance before moving to the next field. Point to the offending term. Only the first error is required; Lean may report further problems. Keep each expression in the author's scope.\n\n" ++
+    "Canal: rename downstream to Far.upstream and change lower to upper. The duplicate code name wins. Remove the handler and make amount implicit: raiseBy comes first, so report its implicit input. Replace 8 with false and [] with false: report longest first. Move laws above longest and report laws first.\n\n```lean\n" ++
+    (include_str "../cleanroom/declarations/Canal.lean").trimAscii.toString ++ "\n```")
+
 structure InputBinder where
   name : String
   explicit : Bool
