@@ -314,6 +314,7 @@ Follow a Lean statement or example link to the appendix and use the return link 
   #block(sticky: true, caption(title))
   #codeblock(json.encode(value, pretty: false), lang: "json")
 ]
+#let participant(p) = if p.name == none { p.role } else { p.name + " (" + p.role + ")" }
 #let step-cells(step) = {
   let predicted = not step.setup and "response" in step
   let nested = predicted and type(step.response) in (array, dictionary)
@@ -321,7 +322,19 @@ Follow a Lean statement or example link to the appendix and use the return link 
     else if nested { [See below] }
     else if type(step.response) == str and "stringResponse" not in step { literal(words(step.response)) }
     else { literal(json.encode(step.response)) }
-  let cells = (step.text, response)
+  let route = step.at("interaction", default: none)
+  let action = if route != none and route.requester != none {
+    [#caption(participant(route.requester) + " → " + route.system) #linebreak() #step.text]
+  } else { step.text }
+  let cells = (action, response)
+  if route != none and route.notifications.len() > 0 {
+    cells.push(table.cell(colspan: 2)[
+      #caption("Expected notifications")
+      #for n in route.notifications {
+        block(route.system + " → " + participant(n.recipient) + ": " + n.message)
+      }
+    ])
+  }
   if "inputs" in step { cells.push(payload("Inputs", step.inputs)) }
   if nested { cells.push(payload("Expected response", step.response)) }
   cells

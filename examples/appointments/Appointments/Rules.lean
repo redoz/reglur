@@ -215,7 +215,7 @@ def Model.search (model : Model) (day : Nat) (length : Nat) (notBefore : Time) :
 /-- Book a slot as the given customer. It need not be one that was offered:
 any slot that is still free, has not started, is inside opening hours and on
 the quarter hour will do. -/
-@[action "{as} books {slot}"]
+@[action "{as} books an appointment"]
 def Model.book (model : Model) (as : Customer) (slot : Slot) : Outcome :=
   match model.problemWith slot with
   | some reason => refuse model reason
@@ -253,6 +253,19 @@ def Model.wait (model : Model) (minutes : Nat) : Outcome :=
 /-- Everything that can be done to the system. Scenarios are made of these, and
 every driver must be able to carry out each one on the real thing. -/
 declare_actions
+
+def customer (who : Customer) : Reglur.Participant := ⟨"Customer", some who.text⟩
+
+def participants : Reglur.Participants Action Notice where
+  system := "Appointments"
+  requester
+    | .book who _ | .cancel who _ => some (customer who)
+    | .search .. => some { role := "Customer" }
+    | .wait _ => none
+  notification
+    | .confirmationSent number who => ⟨customer who, s!"Confirmation for booking {number.index}"⟩
+    | .cancellationSent number who => ⟨customer who, s!"Cancellation for booking {number.index}"⟩
+    | .reminderSent number who => ⟨customer who, s!"Reminder for booking {number.index}"⟩
 
 /-! ## 5. Who can see what
 

@@ -167,6 +167,26 @@ the steps without predicting a particular ordering. Review the example
 values before sharing the file: it contains the observations, including
 those in collapsed sections. Generating a report doesn't run the SUT.
 
+### Who takes part?
+
+In [appointments](../examples/appointments/appointments.html#E25), Omar books
+first. Jane's appointment starts earlier, so her reminder goes out first.
+The blue arrows show the expected notifications in announcement order.
+The example does not specify their timing relative to the response.
+
+To name the lanes, define `Reglur.Participants Action Notice` after
+`declare_actions` and set `participants := participants` in `declare_rulebook`.
+See [the appointment roles](../examples/appointments/Appointments/Rules.lean).
+`system` names the recipient of requests. `requester` maps an action to
+a role and optional name, or `none` for an event such as time passing.
+`notification` maps each announcement to a recipient and message. A role
+and name together identify a lane. Use the same values for the same person
+in the same role.
+
+Check `participants.notifications (← announced)` in a scenario to verify
+the recipients and messages. The runner compares the original announcements
+when the driver reports them. An unknown announcement list cannot confirm delivery.
+
 ## The author's side, in Lean
 
 ### 1. The model

@@ -311,6 +311,9 @@ def severalReminders : Scenario Unit := do
     | fail "not booked"
   wait (minutes := hours 4)
   expect (← announced) = [reminderSent janes "Jane", reminderSent omars "Omar"]
+  expect participants.notifications (← announced) =
+    [⟨⟨"Customer", some "Jane"⟩, "Reminder for booking 2"⟩,
+     ⟨⟨"Customer", some "Omar"⟩, "Reminder for booking 1"⟩]
   wait (minutes := hours 24)
   expect (← announced) = [reminderSent anas "Ana"]
 

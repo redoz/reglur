@@ -12,6 +12,28 @@ The one declaration that ties a rulebook together and hands it to the tool.
 
 namespace Reglur
 
+/-- A business role, optionally bound to a named participant in an example. -/
+structure Participant where
+  role : String
+  name : Option String := none
+deriving DecidableEq, Repr, Lean.ToJson
+
+structure Notification where
+  recipient : Participant
+  message : String
+deriving DecidableEq, Repr, Lean.ToJson
+
+/-- Project the same actions and announcements used in replay onto business
+participants. An event such as time passing has no requester. -/
+structure Participants (Action Announced : Type) where
+  system : String
+  requester : Action → Option Participant
+  notification : Announced → Notification
+
+def Participants.notifications (people : Participants Action Announced)
+    (notices : List Announced) : List Notification :=
+  notices.map people.notification
+
 /-- A rulebook describes how a system should behave, apart from the code that
 implements it. The real system is the system under test, or SUT. The author supplies four types:
 
@@ -57,6 +79,7 @@ structure Rulebook (Model Action Returned Announced : Type) where
   vocabulary : Option String := none
   /-- Reader-facing metadata captured while the Lean environment is available. -/
   catalog : String := "[]"
+  participants : Option (Participants Action Announced) := none
 
 variable {Model Action Returned Announced : Type}
 

@@ -55,6 +55,10 @@ def Rulebook.examples (book : Rulebook Model Action Returned Announced) :
         if vocabulary.getObjValD "returned" == .str "string" then
           data := data.setObjVal! "stringResponse" true
         if !book.isFixture action then
+          if let some people := book.participants then
+            data := data.setObjVal! "interaction" (Json.mkObj [
+              ("system", people.system), ("requester", toJson (people.requester action)),
+              ("notifications", toJson (people.notifications out.announced))])
           -- Keep structured inputs available even when the action's title
           -- omits them. Scalar inputs normally appear in the sentence itself.
           if let .obj cases := toJson action then

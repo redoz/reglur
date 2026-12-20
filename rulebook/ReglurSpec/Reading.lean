@@ -84,6 +84,21 @@ private def interactions := rules_for% [interaction]
          { reminders.step with earlierGroup := true } ].all fun step =>
   interactions.permits { reminders with step } none && !interactions.permits { reminders with step } reminders.expected
 
+#guard Id.run do
+  let garden := { Garden.rulebook with participants := some {
+    system := "Garden"
+    requester := fun _ => some { role := "Gardener" }
+    notification := fun message => ⟨⟨"Owner", some "Jane"⟩, message⟩ } }
+  let .ok [first, second] := garden.examples | return false
+  let .ok [setup, duplicate, planted] := first.getObjValAs? (List Lean.Json) "steps" | return false
+  let .ok [group, later] := second.getObjValAs? (List Lean.Json) "steps" | return false
+  let route := planted.getObjValD "interaction"
+  return [setup, group, later].all (·.getObjVal? "interaction" |>.toOption.isNone) &&
+    (duplicate.getObjValD "interaction").getObjValD "notifications" == .arr #[] &&
+    route.getObjValD "system" == .str "Garden" &&
+    (route.getObjValD "requester").getObjValD "role" == .str "Gardener" &&
+    route.getObjValD "notifications" == Lean.toJson [Reglur.Notification.mk ⟨"Owner", some "Jane"⟩ "planted"]
+
 structure Contents where
   ancestors : List String
   available : List String
