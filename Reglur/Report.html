@@ -259,6 +259,35 @@ pre [data-tip]:is(:hover,:focus-visible){background:#d6e8df}
 #lean-tip div+div,#lean-tip code+div{margin-top:5px}
 #lean-tip .hint{opacity:.82;font-style:italic}
 .journal{overflow-x:auto;margin-left:40px}
+.example-mode{display:flex;gap:4px;justify-content:center;margin:5px 0 14px}
+.example-mode button{font-size:13px;color:var(--soft);padding:5px 14px;border:1px solid transparent;border-radius:4px}
+.example-mode button:hover{border-color:var(--line)}
+.example-mode [aria-pressed=true]{color:var(--teal);background:var(--pale);font-weight:600}
+@media screen{
+ .journal[data-mode=sequence]>.step-table,.journal[data-mode=table]>.sequence{display:none}
+}
+.sequence{--rail:clamp(34px,7vw,72px);max-width:680px;margin:0 auto 18px}
+.participants{display:flex;justify-content:space-between;color:var(--teal);font-weight:600}
+.participants span{width:calc(2 * var(--rail));text-align:center;padding:5px 0;border-block:1px solid var(--line)}
+.sequence ol{list-style:none;padding:0;margin:0 var(--rail);border-inline:1px dashed var(--line);counter-reset:request}
+.exchange{position:relative;text-align:center;padding:16px 0 9px;counter-increment:request}
+.exchange:last-child{padding-bottom:18px}
+.message{position:relative;padding:0 12px 5px;border-bottom:1.5px solid var(--teal);font-size:.96rem}
+.message:before{content:counter(request);position:absolute;bottom:-12px;left:-12px;width:24px;border-radius:50%;background:var(--teal);color:var(--paper);font:600 12px/24px system-ui}
+.message:after,.reply:after{content:'';position:absolute;bottom:-4.5px;right:0;width:8px;height:8px;border:solid var(--teal);border-width:1.5px 1.5px 0 0;transform:rotate(45deg)}
+.reply{position:relative;color:var(--soft);padding:9px 12px 6px;border-bottom:1px dashed var(--soft);font-size:12px}
+.reply:after{left:0;right:auto;transform:rotate(-135deg);border-color:var(--soft)}
+.reply .literal-value{color:var(--teal);font-size:13px;margin-left:4px}
+.flow-note{margin:8px 10px 0;text-align:left}
+.flow-note>summary{justify-content:center;color:var(--soft);gap:8px;font-size:13px;text-align:center}
+.flow-note>summary:after{margin:0;font-size:16px}
+.flow-note>summary:hover,.flow-note[open]>summary{color:var(--teal)}
+.flow-note .change{padding:4px 10px}
+.flow-note .view{overflow-wrap:anywhere}
+.flow-unchanged{padding:10px 10px 4px;color:var(--soft)}
+.flow-setup{color:var(--soft);text-align:center;margin:0 0 13px}
+.flow-setup strong{font-weight:600;color:var(--ink)}
+.sequence li.flow-setup{padding:10px 8px;margin:0}
 .journal table{width:100%;border-collapse:collapse;text-align:left;font-size:inherit;line-height:1.45}
 .journal th,.step td{padding:10px;vertical-align:middle}
 .journal th{color:var(--soft);vertical-align:bottom;border-bottom:1px solid var(--line)}
@@ -343,6 +372,7 @@ article{container-type:inline-size}
  [data-theme=dark] pre [data-tip]:is(:hover,:focus-visible){background:#354a45}
 }
 @media print{
+ .sequence,.example-mode{display:none}
  .journal{overflow:visible}.journal table,.step button{font-size:9pt}.journal .track,.step td:first-child,.response{min-width:0}
   .journal .expanded[hidden]{display:table-row}.step button:before{display:none}
  aside,summary:after,#lean-tip{display:none}main{padding:0}body{display:block;font-size:11pt;background:white}
@@ -869,7 +899,11 @@ function fieldValue(field,v) {
     return literal(`€${Math.floor(v/100)}.${number(v%100)}`);
   return value(v,field.type==='String')+(field.type==='Cents'?' cents':'');
 }
-function viewChanges(view,stepLink) {
+function recordName(entity,row) {
+  const title = entity.fields.find(f=>f.type==='String' && ['owner','name'].includes(f.name) && f.name!==entity.key);
+  return title ? escapeText(row[title.name]) : label(entity.name);
+}
+function viewChanges(view,stepLink,summary) {
   const changes = [];
   function compare(a,b,path,fields=[],property) {
     if (JSON.stringify(a)===JSON.stringify(b)) return;
@@ -902,7 +936,7 @@ function viewChanges(view,stepLink) {
                   if (edge && !illustrations.has(edge)) illustrations.set(edge,stepLink);
                 }
               }
-              compare(v,next,`${label(entity.name)} ${value(v[entity.key])}`,entity.fields);
+              compare(v,next,`${recordName(entity,v)} · ${value(v[entity.key])}`,entity.fields);
             }
             if ([...left.keys()].some((k,i)=>k!==JSON.stringify(b[i][entity.key]))) changes.push(`${path}: order changed`);
             return;
@@ -915,11 +949,17 @@ function viewChanges(view,stepLink) {
       }
     }
     const format = v=>property?fieldValue(property,v):value(v);
-    changes.push(`<span>${path}</span><strong><s>${format(a)}</s> → ${format(b)}</strong>`);
+    const old = format(a), current = format(b);
+    if (property) summary.push(`${path} ${old} → ${current}`);
+    changes.push(`<span>${path}</span><strong><s>${old}</s> → ${current}</strong>`);
   }
-  compare(view.before,view.after,'');
-  return `<div class="view"><header>${label(view.name)} · ${changes.length?'Before → After':'No change'}</header>
+  const unchanged = Object.hasOwn(view,'before') && Object.hasOwn(view,'after') &&
+    JSON.stringify(view.before)===JSON.stringify(view.after);
+  if (!unchanged) compare(view.before,view.after,'');
+  const name = label(view.name);
+  const html = `<div class="view"><header>${name} · ${unchanged?'No change':'Before → After'}</header>
     ${changes.map(c=>`<div class="change">${c}</div>`).join('')}</div>`;
+  return {name,unchanged,html};
 }
 // Follow the opening cast by identity. New records belong in the row details.
 function tracks(views) {
@@ -934,10 +974,8 @@ function tracks(views) {
       if (!states.length) continue;
       const keys = rows.map(row=>JSON.stringify(row[entity.key]));
       if (new Set(keys).size!==rows.length) continue;
-      const title = entity.fields.find(f=>f.type==='String' && ['owner','name'].includes(f.name) && f.name!==entity.key);
       rows.forEach((row,i)=>{
-        const name = title ? escapeText(row[title.name]) : label(entity.name);
-        const header = `${name} · ${value(row[entity.key])}`;
+        const header = `${recordName(entity,row)} · ${value(row[entity.key])}`;
         const find = snapshot=>snapshot?.[field]?.find?.(r=>JSON.stringify(r[entity.key])===keys[i]);
         const opening = entity.fields.filter(f=>f.type==='EuroCents' || states.some(l=>l.field===f.name && row[f.name]!==l.initial))
           .map(f=>fieldValue(f,row[f.name])).join('<br>');
@@ -1025,21 +1063,41 @@ function inputDetails(name,input) {
   return `<div class="view inputs">${notes.join('')}${tables}
     <details class="formal"><summary>View original input</summary><pre>${highlightJson(input)}</pre></details></div>`;
 }
+function sequenceDiagram(steps) {
+  const opening = steps[0]?.setup ? steps[0].setup : '';
+  const exchanges = steps.slice(opening?1:0).map(({setup,action,response,summary,details,unchanged})=>{
+    if (setup) return `<li class="flow-setup">${setup}</li>`;
+    const note = summary.length ? summary.slice(0,2).join('<br>')+
+      (summary.length>2?`<br>+ ${summary.length-2} more`:'') : 'View details';
+    return `<li class="exchange"><div class="message">${action}</div>
+      ${response?`<div class="reply">Expected response ${response}</div>`:''}
+      ${unchanged?`<div class="flow-unchanged">${unchanged}</div>`:''}
+      ${details?`<details class="flow-note"><summary><span>${note}</span></summary>${details}</details>`:''}</li>`;
+  });
+  return `<div class="sequence">${opening?`<div class="flow-setup">${opening}</div>`:''}
+    <div class="participants"><span>Requester</span><span>System</span></div>
+    <ol aria-label="Requests and expected responses">${exchanges.join('')}</ol></div>`;
+}
 function example(ex,i) {
   const columns = tracks(ex.steps.find(s=>!s.setup)?.views || []);
   const cells = render=>columns.map(c=>`<td class="track">${render(c)}</td>`).join('');
   const rows = [];
+  const sequence = [];
   for (let j=0;j<ex.steps.length;j++) {
     const step = ex.steps[j];
     const id = `step-${i+1}-${j+1}`;
     const text = escapeText(step.text).replace(/^./,c=>c.toUpperCase());
     const link = `<a href="#${id}">${text}</a>`;
+    const response = !step.setup && Object.hasOwn(step,'response') ? value(step.response,step.stringResponse) : '';
     let action = text, details = '', values;
+    const summary = [];
     if (step.setup) {
       const start = j;
       while (ex.steps[j+1]?.setup) j++;
       action = start===0 && columns.some(c=>c.balance) ? 'Opening balances' : 'Setup';
-      details = ex.steps.slice(start,j+1).map(s=>`<div class="view"><div class="change">${escapeText(s.text.replace(/^setup: /i,''))}</div></div>`).join('');
+      const fixtures = ex.steps.slice(start,j+1).map(s=>escapeText(s.text.replace(/^setup: /i,'')));
+      sequence.push({setup:`<strong>Setup</strong> · ${fixtures.join(' · ')}`});
+      details = fixtures.map(s=>`<div class="view"><div class="change">${s}</div></div>`).join('');
       values = cells(c=>start===0?c.opening:'');
     } else {
       for (const [name,input] of Object.entries(step.inputs||{})) {
@@ -1047,19 +1105,34 @@ function example(ex,i) {
           action += `: ${input.length ? input.map(v=>value(v,step.stringLists?.includes(name))).join(', ') : 'None'}`;
         } else details += inputDetails(name,input);
       }
-      details += (step.views||[]).map(view=>viewChanges(view,link)).join('');
+      const views = (step.views||[]).map(view=>viewChanges(view,link,summary));
+      const unchanged = views.length && views.every(v=>v.unchanged) ?
+        `${views.map(v=>v.name).join(', ')} · No change` : '';
+      const inputs = details;
+      details += views.map(v=>v.html).join('');
+      sequence.push({action,response,summary,details:unchanged?inputs:details,unchanged});
       values = cells(c=>c.changes(step));
     }
     const control = details ? `<button aria-controls="${id}-detail" aria-expanded="false">${action}</button>` : action;
     rows.push(`<tr id="${id}" class="step${step.setup?' setup':''}"${details?' data-expand':''}>
-      <td>${control}</td><td class="response">${!step.setup && step.response!=null?value(step.response,step.stringResponse):''}</td>${values}</tr>`);
+      <td>${control}</td><td class="response">${response}</td>${values}</tr>`);
     if (details) rows.push(`<tr class="expanded" id="${id}-detail" hidden><td colspan="${columns.length+2}">${details}</td></tr>`);
   }
+  const flow = sequence.some(s=>!s.setup);
+  const mode = flow && ex.steps.length>1 ? 'sequence' : 'table';
+  const controls = flow ? `<div class="example-mode" role="group" aria-label="Example view">
+    ${['sequence','table'].map(m=>`<button data-mode="${m}" aria-pressed="${m===mode}">${label(m)}</button>`).join('')}
+    </div>${sequenceDiagram(sequence)}` : '';
   return `<details id="E${number(i+1)}" class="example" ${i===0?'open':''}><summary><span class="serial">E${number(i+1)}</span>
-    ${noteText(ex.title)}</summary><div class="inside journal"><table>
+    ${noteText(ex.title)}</summary><div class="inside journal" data-mode="${mode}">${controls}<table class="step-table">
     <thead><tr><th class="label">Action</th><th class="label">Expected response</th>
     ${columns.map(c=>`<th class="track">${c.header}</th>`).join('')}</tr></thead>
     <tbody>${rows.join('')}</tbody></table>${scenarios[i]?backLinks('Illustrates',scenarios[i]):''}</div></details>`;
+}
+function exampleMode(journal,mode) {
+  journal.dataset.mode = mode;
+  for (const button of journal.querySelectorAll('.example-mode button'))
+    button.setAttribute('aria-pressed',String(button.dataset.mode===mode));
 }
 function expandRow(row,open) {
   const button = row.querySelector('button');
@@ -1068,11 +1141,13 @@ function expandRow(row,open) {
   document.getElementById(button.getAttribute('aria-controls')).hidden = !open;
 }
 article.addEventListener('click',event=>{
+  const mode = event.target.closest('.example-mode button');
+  if (mode) exampleMode(mode.closest('.journal'),mode.dataset.mode);
   const row = event.target.closest('.step[data-expand]');
   if (row) expandRow(row,row.nextElementSibling.hidden);
 });
 if (book.examples.length) section('examples','Examples',
-  'Each example starts fresh. Expand a row to see the setup or the expected changes.',
+  'Each example starts fresh. Follow the arrows from top to bottom or switch to the table. Expand a step to inspect the details.',
   `<div class="box">${examples}</div>`);
 if (book.checks.length) section('checks','Checks',
   'This list shows the checks the rulebook selects for execution. It does not show run results.',
@@ -1239,6 +1314,7 @@ function revealTarget() {
   if (target.matches('details.claim,details.example')) target.open = true;
   if (target.matches('.step')) {
     const example = target.closest('.example');
+    exampleMode(target.closest('.journal'),'table');
     example.classList.add('revealing');
     example.open = true;
     expandRow(target,true);

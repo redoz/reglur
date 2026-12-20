@@ -154,6 +154,13 @@ shows Lean directly.
 The separate checks list shows the checks
 actually selected for execution. Declaring a rule alone doesn't select it.
 
+Open **Examples** in the HTML book and choose **Sequence** to follow a
+request from left to right and its expected response back. Read down the
+page to see what changes. Select **+** for details or **Table** to compare
+steps side by side with their observations. In the banking example E02,
+the repeated payment gets the same response, but only the first request
+changes the balances.
+
 Written scenarios supply the examples. Their responses and before/after
 observations come from the model. After a `together` group the report shows
 the steps without predicting a particular ordering. Review the example
