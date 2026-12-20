@@ -423,6 +423,106 @@ structure ScenarioDeclaration where
 def scenarioShape (declaration : ScenarioDeclaration) (wellFormed : Bool) : Prop :=
   wellFormed = (declaration.title.isSome && declaration.closedScenarioUnit)
 
+inductive ScenarioHelper where
+  | quickly | times | together | see | returned | announced | fail
+  | expectThat | expectEqual | verify | check | checkEqual
+deriving DecidableEq
+
+def helperArguments (helper : ScenarioHelper) : List String :=
+  let context := ["Model", "Action", "Returned", "Announced"]
+  match helper with
+  | .quickly => context ++ ["α", "steps"]
+  | .times => context ++ ["α", "count", "steps"]
+  | .together => context ++ ["steps"]
+  | .see => context ++ ["View", "observer"]
+  | .returned | .announced => context
+  | .fail => context ++ ["α", "message"]
+  | .expectThat => context ++ ["condition", "otherwise"]
+  | .expectEqual => context ++ ["α", "actual", "expected"]
+  | .verify => context ++ ["verdict"]
+  | .check => ["what", "holds"]
+  | .checkEqual => ["α", "what", "actual", "expected"]
+
+/-- In Reglur.Scenario the first four type arguments of a scenario operation are implicit. So are α (the result or compared type) and View. Ordinary Lean named arguments can supply them. Use the exact names, including case. For example, times (α := Nat) 2 reading is valid. An unknown name such as amount in times (amount := 2) reading points to the opening parenthesis.
+
+The pure helpers check (what : String) (holds : Bool) and checkEqual (what : String) (actual expected : α) return Option String for verify. Success gives none. Failure gives some what, with the usual labelled values appended for checkEqual. The latter requires Repr α and Decidable (actual = expected), not BEq α. -/
+@[rule "Allow named arguments for the scenario helper's declared inputs and implicit types."]
+def helperArgument (input : ScenarioHelper × String) (accepted : Bool) : Prop :=
+  accepted = (helperArguments input.1).contains input.2
+
+inductive ScenarioStage where
+  | bodyError | helper | wrongSignature | record
+deriving DecidableEq
+
+structure ScenarioBody where
+  wellTyped : Bool
+  tagged : Bool
+  closedScenarioUnit : Bool
+
+structure LocalDefinition where
+  name : String
+  references : List String
+  recovered : Bool
+
+def affectedDefinitions (definitions : List LocalDefinition) : List String := Id.run do
+  let mut affected := (definitions.filter (·.recovered)).map (·.name)
+  for _ in definitions do
+    for d in definitions do
+      if !affected.contains d.name && d.references.any affected.contains then
+        affected := d.name :: affected
+  return affected
+
+/-- Take the definitions of this module, identified by qualified name. Mark a definition as recovered if Lean inserted a synthetic placeholder for a body error. Include all references in the body, even in a branch that would not execute. Recursion by itself is not an error. -/
+@[rule "A body error prevents recording every scenario that depends on the faulty definition, but not unrelated scenarios."]
+def blockedByBody (input : List LocalDefinition × String) (blocked : Bool) : Prop :=
+  blocked = (affectedDefinitions input.1).contains input.2
+
+@[rule "Check the entire body before recording. Run only a well-typed, tagged scenario with the required signature."]
+def scenarioStage (body : ScenarioBody) (stage : ScenarioStage) : Prop :=
+  stage = if !body.wellTyped then .bodyError else if !body.tagged then .helper
+    else if !body.closedScenarioUnit then .wrongSignature else .record
+
+run_meta do
+  Lean.addDocStringCore ``scenarioStage ("Elaborate every helper as an ordinary Lean definition, even when never called. Type-check a repeated body even at count zero and statements after a failing condition. Do not execute an untagged helper until called. A well-typed helper can therefore contain a failing expectation, a read before any step or an empty group. In a do block let n := ← returned is a read, just like let n ← returned.\n\n" ++
+    "Keep Lean's body diagnostics. If Lean recovered from an error with a synthetic placeholder in this scenario or in a definition it depends on in this module, do not evaluate or register that scenario. Follow local references through helper calls. Do not add a failure at the attribute or a secondary cannot-evaluate error. Check unrelated declarations independently. An explicit sorry is not error recovery: reject an unevaluable scenario at its attribute.\n\n" ++
+    "Tide: replacing times 2 reading by together reading fails at reading: the group requires Scenario Unit. Replacing it by times 0 42 fails at 42: Lean needs OfNat for the expected scenario type. Replacing checkLevel 2 by checkLevel 3 instead gives a scenario failure at the attribute after two steps.\n\n```lean\n" ++
+    (include_str "../cleanroom/scenarios/Tide.lean").trimAscii.toString ++ "\n```")
+
+structure EqualitySupport where
+  decidable : Bool
+  boolean : Bool
+  printable : Bool
+
+/-- For a direct equality, lack of a printer suppresses extra detail, not the check. The explicit Boolean helper and the pure equality verdict both promise to print values. -/
+@[rule "Require the comparison and printing capabilities of the chosen equality check."]
+def equalityChecks (support : EqualitySupport) (available : Bool × Bool × Bool) : Prop :=
+  let expectEquality := support.decidable
+  let expectEqual := support.boolean && support.printable
+  let checkEqual := support.decidable && support.printable
+  available = (expectEquality, expectEqual, checkEqual)
+
+inductive ConditionSite where
+  | argument | expectation | helper
+deriving DecidableEq
+
+inductive ConditionProblem where
+  | operand | notProposition | undecidable
+
+inductive ConditionForm where
+  | «expect» | expectThat
+deriving DecidableEq
+
+/-- Elaborate expect p as a decision on the parenthesized condition, decide (p), with the call located at expect. Retain the source positions of nested expressions and lifted reads. If a direct equality cannot supply printable values, discard that attempt and elaborate the ordinary decision. Do not report errors from the printing attempt.
+
+In Tide, expect "high" and expect (← see gauge) fail at expect: neither is a proposition or Boolean. In expect (← returned) = "high" the error is at the string, which must be a Nat. In expect 2 = "two" Lean infers String and needs OfNat String 2 at the numeral. A missing Decidable instance points at expect or the explicit expectThat call. Explicit expectEqual requires BEq and Repr at that call. Preserve Lean's first cause and position; generated names, hints and subsequent recovery diagnostics need not match. -/
+@[rule "Point at the bad operand inside a condition. Point at expect when the whole condition cannot be decided."]
+def conditionLocation (input : ConditionForm × ConditionProblem) (site : ConditionSite) : Prop :=
+  let (form, problem) := input
+  site = match problem with
+    | .operand => .argument
+    | .notProposition => if form == .«expect» then .expectation else .argument
+    | .undecidable => if form == .«expect» then .expectation else .helper
+
 structure Expectation where
   title : String
   completed : Nat

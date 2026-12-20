@@ -61,7 +61,7 @@ forms it exercises.
 | `chapter`, `declare_actions`, `declare_rulebook` | [Composition](reglur.html#chapter-ReglurSpec.Composition) and [Writing a rulebook](reglur.html#chapter-ReglurSpec.Authoring): Quay assembly, ownership, diamond imports, sibling chapter conflicts, Canal field names and term priorities | No further gap identified in these examples |
 | `action`, `fixture`, `handler`, `observer` | [Tally](reglur.html#chapter-ReglurSpec.Authoring.Worked) and [Writing a rulebook](reglur.html#chapter-ReglurSpec.Authoring): Bakery binders, defaults, handler selection, title validation, observer naming and Canal diagnostic precedence | No further gap identified in these examples |
 | Action blocks | [Behaviour](reglur.html#chapter-ReglurSpec.Behaviour): Press, Pantry and Sorting cover grouped inputs, mismatch endings, scope and error positions | Interleaving other Lean commands and declarations inside a block |
-| `scenario`, `expect`, reads, `times`, `quickly`, `together` | [Recording](reglur.html#chapter-ReglurSpec.Recording) and [Concurrency](reglur.html#chapter-ReglurSpec.Execution.Concurrency): Mill, Board and Beacon cover helper signatures, equality and concurrent failures | Diagnostics for malformed Lean helper bodies |
+| `scenario`, `expect`, reads, `times`, `quickly`, `together` | [Recording](reglur.html#chapter-ReglurSpec.Recording) and [Concurrency](reglur.html#chapter-ReglurSpec.Execution.Concurrency): Mill, Board, Beacon and Tide cover helper signatures, malformed bodies, equality and concurrent failures | No further gap identified in these examples |
 | `rule`, `invariant`, `transition`, `rules_for%`, `laws_for%` | [Writing a rulebook](reglur.html#chapter-ReglurSpec.Authoring) and [Composition](reglur.html#chapter-ReglurSpec.Composition): Scale predicate shapes, Canopy name resolution, decision inference, Toll import conflicts and selection errors | No further gap identified in these examples |
 | `illustrates`, `evidence` | [Evidence](reglur.html#chapter-ReglurSpec.Evidence) and [Composition](reglur.html#chapter-ReglurSpec.Composition): Scale proof conclusions, axiom dependencies, Toll ownership, late annotations and Canal link error priority | No further gap identified in these examples |
 | Pickers, handles and own names | [Exploration](reglur.html#chapter-ReglurSpec.Exploration) and [Identity](reglur.html#chapter-ReglurSpec.Execution.Identity): sampling, binding, translation, Pressroom markers, law decoders and malformed reports | Empty generator inputs and generated driver lookup APIs |
@@ -488,6 +488,14 @@ accepted it there. The independent compiler deferred other failures too.
 The reference also let a custom `BEq` change an `expect x = y` verdict when
 `Repr` was available. Beacon distinguishes that proposition from `x == y`
 and checks which order explains a failure after several groups.
+
+Run `python -B cleanroom/scenarios/compare_tide.py` after `./run.ps1 -Independent`.
+Tide checks the same bodies as ordinary helpers and tagged scenarios. The
+[first reading](cleanroom/scenarios/tide_reading.py) missed Lean's numeral
+inference and the valid read `let n := ← returned`. The comparison checks
+the first cause and position, including inside lifted reads, and rejects
+secondary evaluation errors. It also checks named implicit arguments,
+the two recorded scripts and the published decisions on both import paths.
 
 ### Can another compiler build this rulebook?
 

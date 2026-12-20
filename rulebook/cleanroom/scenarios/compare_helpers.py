@@ -104,11 +104,9 @@ def compare(case):
             assert [[step[1] for step in steps] for _, steps in a] == [[False, True, True], [True, False, True]]
         return
     a, b = (diagnostics(p, src) for p in paths)
-    if name == "together value":
-        # Compare Lean's type errors, not downstream names of uncompiled functions.
-        a, b = ([m for m in errors if "OfNat Unit 5" in m[2]] for errors in (a, b))
     assert a == b and a, (name, a, b)
     if name == "together value":
+        assert all("OfNat Unit 5" in message for _, _, message in a), a
         return
     [(line, col, message)] = a
     assert src.splitlines()[line - 1][col:].startswith("scenario"), (name, message)

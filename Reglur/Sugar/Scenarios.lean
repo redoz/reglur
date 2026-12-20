@@ -71,6 +71,20 @@ def scenarioProblem? (scenario : Name) : MetaM (Option String) := do
 
 syntax (name := scenario) "scenario " str : attr
 
+/-- Lean may apply attributes even after recovering from an error in a helper.
+Only follow definitions in this module: imported modules have already compiled. -/
+private def recoveredBody (env : Environment) (scenario : Name) : Bool := Id.run do
+  let mut pending := [scenario]
+  let mut seen : NameSet := {}
+  while let name :: rest := pending do
+    pending := rest
+    if seen.contains name || (env.getModuleIdxFor? name).isSome then continue
+    seen := seen.insert name
+    let some body := (env.find? name).bind (·.value? true) | continue
+    if body.hasSyntheticSorry then return true
+    pending := body.getUsedConstants.toList ++ pending
+  return false
+
 initialize registerBuiltinAttribute {
   name := `scenario
   descr := "a scenario with its title: checked against the rules here, and gathered by \
@@ -81,6 +95,7 @@ initialize registerBuiltinAttribute {
       throwError "`@[scenario]` cannot be local or scoped"
     let `(attr| scenario $title:str) := stx
       | throwError "`@[scenario]` needs a title: `@[scenario \"what this shows\"]`"
+    if recoveredBody (← getEnv) declaration then return
     if let some problem ← (scenarioProblem? declaration).run' then
       throwError "the rules do not meet the scenario \"{title.getString}\"\n{problem}"
     assignAnnotation `scenario declaration

@@ -158,6 +158,7 @@ abbrev Scenario (M A R N : Type) := StateT (Recording M A R N) Paths
 
 namespace Scenario
 variable {M A R N X : Type}
+variable {Model Action Returned Announced : Type}
 
 class Consume (R X : Type) where
   take : R → X
@@ -169,7 +170,7 @@ instance : Consume R Unit := ⟨fun _ => (),some ()⟩
 private def stop (reason : String) : Scenario M A R N X := do
   throw s!"after {(← get).steps.size} steps: {reason}"
 
-def fail (message : String) : Scenario M A R N X := do
+def fail {α : Type} (message : String) : Scenario Model Action Returned Announced α := do
   let orders := (← get).orders
   if orders.isEmpty then stop message else
     let trace := orders.map fun xs => String.intercalate ", " (xs.map toString)
@@ -211,7 +212,8 @@ private def explore [BEq M] (start : Recording M A R N) (actions : List A) :
         stack := (after, pending.filter (·.2 != i), i :: order) :: stack
   return some results.toList
 
-def together [BEq M] (steps : Scenario M A R N Unit) : Scenario M A R N Unit := do
+def together [BEq Model] (steps : Scenario Model Action Returned Announced Unit) :
+    Scenario Model Action Returned Announced Unit := do
   let start ← get
   if start.pending.isSome then return ← stop "`together` cannot be used inside `together`"
   set {start with pending := some []}
@@ -225,7 +227,8 @@ def together [BEq M] (steps : Scenario M A R N Unit) : Scenario M A R N Unit := 
     model, last := none, orders := start.orders ++ [order]
     steps := start.steps.push ⟨actions,start.thorough⟩ }
 
-def see (observer : Observer M X) : Scenario M A R N X := do
+def see {View : Type} (observer : Observer Model View) :
+    Scenario Model Action Returned Announced View := do
   return observer.sees (← get).model
 
 def latest (what : String) : Scenario M A R N (R × List N) := do
@@ -234,53 +237,62 @@ def latest (what : String) : Scenario M A R N (R × List N) := do
     else stop s!"the latest steps were taken together, so no one thing was {what}"
   return pair
 
-def returned : Scenario M A R N R := Prod.fst <$> latest "handed back"
-def announced : Scenario M A R N (List N) := Prod.snd <$> latest "announced"
+def returned : Scenario Model Action Returned Announced Returned := Prod.fst <$> latest "handed back"
+def announced : Scenario Model Action Returned Announced (List Announced) := Prod.snd <$> latest "announced"
 
-def quickly (steps : Scenario M A R N X) : Scenario M A R N X := do
+def quickly {α : Type} (steps : Scenario Model Action Returned Announced α) :
+    Scenario Model Action Returned Announced α := do
   let previous := (← get).thorough
   modify fun state => {state with thorough := false}
   let result ← steps
   modify fun state => {state with thorough := previous}
   return result
 
-def times (count : Nat) (steps : Scenario M A R N X) : Scenario M A R N Unit := do
+def times {α : Type} (count : Nat) (steps : Scenario Model Action Returned Announced α) :
+    Scenario Model Action Returned Announced Unit := do
   for _ in [:count] do discard steps
 
 def expectThat (condition : Prop) [Decidable condition]
-    (otherwise := "what was expected does not hold") : Scenario M A R N Unit :=
+    (otherwise := "what was expected does not hold") : Scenario Model Action Returned Announced Unit :=
   if condition then pure () else fail otherwise
 
-def expectEqual [BEq X] [Repr X] (actual expected : X) : Scenario M A R N Unit :=
+def expectEqual {α : Type} [BEq α] [Repr α] (actual expected : α) :
+    Scenario Model Action Returned Announced Unit :=
   if actual == expected then pure ()
   else fail s!"expected {repr expected}\nbut the rules give {repr actual}"
 
-def verify (verdict : Option String) : Scenario M A R N Unit :=
+def verify (verdict : Option String) : Scenario Model Action Returned Announced Unit :=
   verdict.elim (pure ()) fail
 
-class Details (T : Type) where
-  render : T → T → String
+def check (what : String) (holds : Bool) : Option String :=
+  if holds then none else some what
 
-instance (priority := low) : Details X := ⟨fun _ _ => ""⟩
-instance [Repr X] : Details X :=
-  ⟨fun x y => s!"\n  expected:       {repr y}\n  the rules give: {repr x}"⟩
-
-def equality [Details X] (whereAt : String) (x y : X) [Decidable (x = y)] :
-    Scenario M A R N Unit :=
-  if x = y then pure () else fail (whereAt ++ Details.render x y)
+def checkEqual {α : Type} [Repr α] (what : String) (actual expected : α)
+    [Decidable (actual = expected)] : Option String :=
+  if decide (actual = expected) then none
+  else some s!"{what}\n  expected:       {repr expected}\n  the rules give: {repr actual}"
 
 elab "expect_location% " text:str : term => do
   let pos := (← getFileMap).toPosition ((← getRef).getPos?.getD 0)
   let file := (System.FilePath.mk (← getFileName)).fileName.getD ""
   return toExpr s!"{file}:{pos.line}: expect {text.getString}"
 
+open Elab Term in
+elab "scenario_verdict% " location:term:max p:term : term => do
+  if let `($left = $right) := p then
+    let detailed ← `(checkEqual $location ($left) ($right))
+    let result ← observing? <| withoutErrToSorry do
+      let value ← elabTerm detailed none
+      synthesizeSyntheticMVarsNoPostponing
+      instantiateMVars value
+    if let some value := result then return value
+  elabTerm (← `(check $location (decide ($p)))) none
+
 syntax "expect " term : doElem
 macro_rules
   | `(doElem| expect $p) => do
     let location ← withRef p `(expect_location% $(quote (p.raw.reprint.getD "").trimAscii.toString))
-    match p with
-    | `($x = $y) => `(doElem| equality $location $x $y)
-    | _ => `(doElem| expectThat $p $location)
+    `(doElem| verify (scenario_verdict% ($location) $p))
 
 end Scenario
 
@@ -742,6 +754,14 @@ private unsafe def evaluateScenario (decl : Name) : CoreM (Option String) := Met
 @[implemented_by evaluateScenario]
 private opaque checkScenario (decl : Name) : CoreM (Option String)
 
+private partial def hasBodyError (env : Environment) (name : Name) : StateM NameSet Bool := do
+  if (env.getModuleIdxFor? name).isSome || (← get).contains name then return false
+  modify (·.insert name)
+  let some info := env.find? name | return false
+  let some value := info.value? true | return false
+  if value.hasSyntheticSorry then return true
+  value.getUsedConstants.anyM (hasBodyError env)
+
 initialize
   for tag in [``action, ``fixture, ``handler, ``observer, ``scenario, ``transition, ``«invariant»,
       ``illustrates, ``rule, ``evidence] do
@@ -757,6 +777,7 @@ initialize
         let mut targets := []
         let prior := marks.getState (← getEnv)
         if tag == ``scenario then
+          if Id.run ((hasBodyError (← getEnv) decl).run' {}) then return
           if let some error ← checkScenario decl then
             throwError "the rules do not meet the scenario \"{title}\"\n{error}"
         if [``observer, ``scenario].contains tag &&
