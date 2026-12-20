@@ -234,13 +234,93 @@ private def snake (previous : Char) : List Char → List Char
 def methodStem (target : Target) (name : String) : String :=
   match target with
   | .csharp => String.join ((name.splitOn "_").map String.capitalize)
-  | .rust => String.ofList (snake '_' name.toList)
+    | .rust => String.ofList (snake '_' name.toList)
+
+inductive NameUse where
+  | typeName | method | input | field | variant
+deriving DecidableEq
+
+def csharpKeywords := ("abstract as base bool break byte case catch char checked class const continue " ++
+  "decimal default delegate do double else enum event explicit extern false finally fixed float for foreach " ++
+  "goto if implicit in int interface internal is lock long namespace new null object operator out override " ++
+  "params private protected public readonly ref return sbyte sealed short sizeof stackalloc static string " ++
+  "struct switch this throw true try typeof uint ulong unchecked unsafe ushort using virtual void volatile " ++
+  "while __arglist __makeref __reftype __refvalue").splitOn " "
+
+def rustKeywords := ("abstract as async await become box break const continue do dyn else enum extern " ++
+  "false final fn for gen if impl in let loop macro match mod move mut override priv pub ref return " ++
+  "static struct trait true try type typeof unsafe unsized use virtual where while yield").splitOn " "
+
+def identifier (target : Target) (role : NameUse) (name : String) : String :=
+  let stem := match target, role with
+    | _, .typeName | .csharp, .input => name
+    | _, .variant => methodStem .csharp name
+    | _, _ => methodStem target name
+  match target with
+    | .csharp =>
+      if csharpKeywords.contains stem ||
+        (role == .typeName && ["record", "file", "required", "scoped"].contains stem)
+      then "@" ++ stem else stem
+    | .rust =>
+      if ["self", "Self", "crate", "super"].contains stem then stem ++ "_"
+      else if rustKeywords.contains stem then "r#" ++ stem else stem
+
+structure NativeName where
+  target : Target
+  role : NameUse
+  original : String
+
+@[rule "Apply keyword escapes after converting the name for its role. Keep the original spelling in JSON."]
+def escaping (input : NativeName) (nativeName : String) : Prop :=
+  nativeName = identifier input.target input.role input.original
+
+def objectMembers := ["Equals", "ReferenceEquals", "GetHashCode", "GetType", "ToString",
+  "MemberwiseClone", "Finalize"]
+
+def hostMembers (target : Target) (notices : Bool) : List String :=
+  match target with
+    | .csharp => ["Driver", "Serve", "Fingerprint", "Cancellation", "BindAction", "TakeAnnounced",
+        "AskObservers"] ++ objectMembers ++ if notices then ["Announce"] else []
+    | .rust => ["limit"] ++ if notices then ["announced"] else []
+
+structure MethodSet where
+  target : Target
+  notices : Bool
+  names : List String
+
+@[rule "An action, fixture or observer cannot hide another driver method or a reserved host member."]
+def availableMethods (input : MethodSet) (accepted : Bool) : Prop :=
+  let generated := input.names.map (identifier input.target .method)
+  accepted = decide (generated ++ hostMembers input.target input.notices).Nodup
+
+#guard identifier .rust .method "Match" == "r#match"
+#guard identifier .rust .variant "self" == "Self_"
+#guard identifier .csharp .input "class" == "@class"
+#guard identifier .csharp .field "class" == "Class"
 
 @[rule "The driver generator adapts the method name. Keep the original action name or observer display name in messages."]
 def driverNames (member : Member) (methodAndWire : String × String) : Prop :=
-  methodAndWire = (methodStem member.target member.name, member.shownAs.getD member.name)
+  methodAndWire = (identifier member.target .method member.name, member.shownAs.getD member.name)
 
 run_meta do
+  addDocStringCore ``escaping ("Preserve type names and C# input names. Apply PascalCase to cases in both languages and to C# methods and properties. Use snake_case for Rust methods, fields and inputs. Compare keywords case-sensitively. Apply the same escape to every declaration and use, including references inside containers. Neither an escape nor a suffix changes a wire key, case tag or observer display name.\n\n" ++
+    "Prefix these C# keywords with @: " ++ String.intercalate ", " csharpKeywords ++
+    ". Also prefix record, file, required and scoped when naming a type. Leave contextual input names such as async unchanged.\n\n" ++
+    "Prefix these Rust keywords with r#: " ++ String.intercalate ", " rustKeywords ++
+    ". Instead append one underscore for self, Self, super and crate. Thus self as a method becomes self_, but as a variant it becomes Self_.\n\n" ++
+    "Lean quotes such as «match» let the author use a keyword as a name. Preserve the identifier when generating Lean constructors, binders and step functions. The quotation marks are syntax, not part of the name. Indexing: match receives class, type and event. An observer named async reports last match.\n\n```lean\n" ++
+    (include_str "../cleanroom/drivers/Indexing.lean").trimAscii.toString ++
+    "\n```\n\nC#:\n\n```csharp\n" ++ (include_str "../cleanroom/drivers/Indexing.cs").trimAscii.toString ++
+    "\n```\n\nRust:\n\n```rust\n" ++ (include_str "../cleanroom/drivers/Indexing.rs").trimAscii.toString ++ "\n```")
+  addDocStringCore ``availableMethods ("Validate the converted identifier before escaping it. For ASCII require a letter or underscore first, then only letters, digits or underscores. Rust rejects a lone underscore. Reject empty names, punctuation, pre-escaped names and leading digits. Report a generator error before compiling invalid source.\n\n" ++
+    "Check the final names within each scope: all types, all methods together, inputs of one method, cases of one choice and fields of one record or case. Reject duplicates even with different signatures. For example, Rust self and self_ both become self_. Never number a collision. Check C# cases again after adding Case. Do not compare display names with method names.\n\n" ++
+    "Reserve Driver as a type in both languages. In C# also reserve Codec and var as types: even @var would hide local type inference. Input names occupy a different scope. In Rust a vocabulary type may be named bool, i32, u32 or str. Keep built-in types distinct by qualifying them with ::std::primitive, just as library types such as String and Option must not be hidden by vocabulary names.\n\nReserve these C# methods: " ++
+    String.intercalate ", " (hostMembers .csharp false) ++
+    ". Reserve limit in Rust. When notices are possible also reserve Announce in C# and announced in Rust. A C# property cannot have its containing record's name. For properties and nested cases also reserve Clone, EqualityContract, PrintMembers, Deconstruct and the object members " ++
+    String.intercalate ", " objectMembers ++ ".\n\nSchema: the same keyword names a type and an input. These are separate scopes.\n\n```lean\n" ++
+    (include_str "../cleanroom/drivers/Schema.lean").trimAscii.toString ++
+    "\n```\n\nC#:\n\n```csharp\n" ++ (include_str "../cleanroom/drivers/Schema.cs").trimAscii.toString ++
+    "\n```\n\nRust:\n\n```rust\n" ++ (include_str "../cleanroom/drivers/Schema.rs").trimAscii.toString ++ "\n```")
   addDocStringCore ``driverNames ("Generate methods from name, never from shownAs. The runner writes the same vocabulary and sends the same requests to every language. Only the driver maps them to native calls. For observers report shownAs in sightings. Keep input keys, choice tags and record keys unchanged on the wire. Reject two methods with the same generated name rather than merging their requests.\n\n" ++
     "For ordinary ASCII identifiers, C# removes underscores and capitalizes the first letter of each nonempty part. Keep the rest, including capitals. Rust keeps underscores and lowercases letters. Insert an underscore before a capital after a lowercase letter or digit, and before the last capital of a run when a lowercase letter follows. Apply Rust keyword escaping after this conversion.\n\n" ++
     "Generate actions and fixtures in order, then observers. C# uses protected abstract methods on Driver. Keep the input names, escaping reserved words with @. Rust uses methods on the Driver trait with &mut self, followed by owned snake_case inputs. Use vocabulary order and the common response type. An observer takes no inputs and returns its view. When notices are possible C# supplies Announce and Rust requires announced returning a Vec of notices since the previous call, oldest first.\n\n" ++

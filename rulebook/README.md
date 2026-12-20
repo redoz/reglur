@@ -53,8 +53,8 @@ forms it exercises.
 
 | Surface | Published evidence | Remaining gaps |
 |---|---|---|
-| Driver methods | [Generating a driver](reglur.html#chapter-ReglurSpec.Protocol.Vocabulary): types, signatures, spelling, collisions and wire keys for Parcel and Archive | Unicode case conversion, keyword lists, invalid target identifiers and collisions with runtime helpers |
-| Generated data types | Same chapter: Freight and Studio constructors, choice matching, field names and `Copy`; Atlas and Dispatch codecs and numeric limits; Orchard, Nursery, Survey and Amendment recursion and option boundaries | Complete reserved-word handling, non-terminating type definitions and recursive generic instantiations |
+| Driver methods | [Generating a driver](reglur.html#chapter-ReglurSpec.Protocol.Vocabulary): signatures and wire keys for Parcel and Archive; keyword escapes, ASCII identifiers and host collisions for Indexing and Schema | Unicode case conversion and identifier validity |
+| Generated data types | Same chapter: Freight and Studio constructors, choice matching, field names and `Copy`; Atlas and Dispatch codecs and numeric limits; Orchard, Nursery, Survey and Amendment recursion and option boundaries | Non-terminating type definitions and recursive generic instantiations |
 | C# integration | [Protocol](reglur.html#chapter-ReglurSpec.Protocol): Depot driver, factory, session lifetime, cancellation, notices, concurrent dispatch and failure | Namespace selection, probes and generator diagnostics |
 | Rust integration | [Protocol](reglur.html#chapter-ReglurSpec.Protocol): Depot macro, factory, ownership, step limits and conversation failures | Full module exports, custom transports, panic reporting and macro diagnostics |
 | Domain attributes and `domain_valid%`, `domain_step%`, `domain_laws%` | [Validation](reglur.html#chapter-ReglurSpec.Validation): cardinalities, snapshots, histories, derived checks | Full declaration grammar and error locations for each rejected annotation |
@@ -147,6 +147,20 @@ that a renamed action cannot silently share a fixture's method.
 The original reading predicted public C# methods and missed Rust's notice
 method. The C# generator emitted `Load_batch` instead of `LoadBatch`.
 The generated C# method has changed; the JSON key remains `load_batch`.
+
+Run `python -B cleanroom/drivers/compare_names.py` after `./run.ps1 -Independent`.
+Both Lean compilers read Indexing and Schema from the published edition.
+The same C# and Rust sessions compile against the independent and reference
+generators. They accept the original wire keys and reject native spellings
+in their place. The comparison also checks the executable spelling rule
+against the independent reader and requires generator diagnostics for
+invalid names, rather than a failure compiling the emitted code.
+
+The first reading predicted `@class`, `r#match`, `self_` and `Self_`.
+Compiler feedback exposed missing rules for C# record and host members,
+`var` hiding local type inference, and Rust vocabulary types hiding primitives.
+The independent Lean compiler also had to quote names when generating Lean
+source for a step such as `«match»`.
 
 ### Can a reader implement action blocks?
 

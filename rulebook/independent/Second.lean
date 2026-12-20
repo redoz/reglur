@@ -592,6 +592,12 @@ structure Operation where
   result : Expr
 deriving Inhabited
 
+-- A name is data in the vocabulary but may be a keyword when parsed as Lean source.
+private def asBinder (key : String) : String := "«" ++ key ++ "»"
+
+private def arguments (fields : Fields) : String :=
+  String.intercalate " " (fields.map (asBinder ·.1))
+
 def operations (all : Array Mark) : MetaM (Array Operation) := do
   let handlers ← (all.filter (·.tag == ``handler)).mapM fun h => do
     let (args, ret) ← signature h.decl
@@ -607,11 +613,11 @@ def operations (all : Array Mark) : MetaM (Array Operation) := do
         let #[( _,h,_,ret)] := handlers.filter (fun t => t.1 == mkConst step.decl)
           | throwError "expected exactly one handler for {name}"
         let (fields,_) ← signature (step.decl ++ `mk)
-        let values := String.intercalate " " (fields.map Prod.fst)
+        let values := arguments fields
         pure (Operation.mk name.decapitalize fields s!"{h} __prior ({step.decl}.mk {values})" false ret)
       else do
         let (_ :: fields, ret) ← signature step.decl | throwError "missing model"
-        let values := String.intercalate " " (fields.map Prod.fst)
+        let values := arguments fields
         pure (Operation.mk name fields s!"{step.decl} __prior {values}" setup ret)
     let parts := step.title.splitOn "{"
     if parts.head!.contains '}' then throwError "unbalanced title"
@@ -649,13 +655,14 @@ elab_rules : command
   for op in ops do
     unless ← liftTermElabM (isDefEq op.result first.result) do throwError "inconsistent outcome"
     let params ← op.input.mapM fun (key,type) => do
-      return s!"({key} : {← liftTermElabM (render type)})"
+      return s!"({asBinder key} : {← liftTermElabM (render type)})"
     let args := String.intercalate " " params
-    let pattern := "." ++ op.name ++ " " ++ String.intercalate " " (op.input.map Prod.fst)
-    cases := cases ++ s!"  | {op.name} {args}\n"
+    let ctor := asBinder op.name
+    let pattern := "." ++ ctor ++ " " ++ arguments op.input
+    cases := cases ++ s!"  | {ctor} {args}\n"
     dispatch := dispatch ++ s!"  | {pattern} => {op.call}\n"
-    setup := setup ++ s!"  | .{op.name} .. => {op.setup}\n"
-    steps := steps.push ("def " ++ op.name ++ " {X : Type} [Reglur.Scenario.Consume (" ++ r ++
+    setup := setup ++ s!"  | .{ctor} .. => {op.setup}\n"
+    steps := steps.push ("def " ++ ctor ++ " {X : Type} [Reglur.Scenario.Consume (" ++ r ++
       ") X] " ++ args ++ " : Scenario X := Reglur.Scenario.issue (" ++ pattern ++ ")")
   emit (cases ++ "deriving DecidableEq, Repr, Inhabited")
   emit dispatch

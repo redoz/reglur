@@ -2,19 +2,9 @@
 import json
 import sys
 
-from methods import native, spelling
+from methods import OBJECT_MEMBERS, identifier, native, spelling, type_name
 
-RUST_KEYWORDS = set("""
-abstract as async await become box break const continue do dyn else enum extern false final fn
-for gen if impl in let loop macro match mod move mut override priv pub ref return static struct
-trait true try type typeof unsafe unsized use virtual where while yield
-""".split())
-
-
-def rust_identifier(name):
-    if name in {"self", "Self", "crate", "super"}:
-        return name + "_"
-    return "r#" + name if name in RUST_KEYWORDS else name
+RECORD_MEMBERS = OBJECT_MEMBERS | {"Clone", "EqualityContract", "PrintMembers", "Deconstruct"}
 
 
 def distinct(names):
@@ -82,8 +72,7 @@ def needs_initializer(name, fields):
 def declarations(file, target):
     cs = target == "csharp"
     types = file["types"]
-    if "Driver" in types:
-        raise ValueError("Driver is reserved")
+    distinct([type_name(name, target) for name in types] + (["Driver", "Codec", "var"] if cs else ["Driver"]))
     copy = set() if cs else copy_types(types)
     boxed = {}
     if not cs:
@@ -102,16 +91,16 @@ def declarations(file, target):
         if isinstance(t, dict) and "ref" in t and t["ref"] not in types:
             raise ValueError(f"undefined type: {t['ref']}")
 
-    def fields(owner, items, record=False):
+    def fields(owner, items, record=False, case=None):
         distinct(item["name"] for item in items)
         names = [spelling(item["name"], target) for item in items]
-        if not cs:
-            names = [rust_identifier(name) for name in names]
         distinct(names)
+        if cs and set(names) & (RECORD_MEMBERS | {case or owner}):
+            raise ValueError(f"reserved field name in {case or owner}")
         values = []
         for item, name in zip(items, names):
             field_type(item["type"])
-            ty = native(item["type"], target, box=boxed.get(owner, ()))
+            ty = native(item["type"], target, box=boxed.get(owner, ()), shadow=types)
             if cs:
                 values.append(f"{ty} {name}")
             else:
@@ -119,37 +108,42 @@ def declarations(file, target):
         return ", ".join(values)
 
     for name, definition in types.items():
+        declared = type_name(name, target)
         if set(definition) not in ({"record"}, {"choice"}):
             raise ValueError(f"{name} must be a record or a choice")
         if not cs:
+            if not name[0].isupper():
+                yield "#[allow(non_camel_case_types)]"
             traits = "Debug, Clone, PartialEq, Eq" + (", Copy" if name in copy else "")
             yield f"#[derive({traits})]"
         if "record" in definition:
             params = fields(name, definition["record"], record=True)
             if cs and needs_initializer(name, definition["record"]):
-                yield f"internal sealed record {name} {{ public required {params} {{ get; init; }} }}"
+                yield f"internal sealed record {declared} {{ public required {params} {{ get; init; }} }}"
             elif cs:
-                yield f"internal sealed record {name}({params});"
+                yield f"internal sealed record {declared}({params});"
             else:
-                yield f"pub struct {name} {{ {params} }}"
+                yield f"pub struct {declared} {{ {params} }}"
             continue
         cases = definition["choice"]
         distinct(c["name"] for c in cases)
-        tags = [spelling(c["name"], "csharp") for c in cases]
+        tags = [identifier(spelling(c["name"], "csharp"), target) for c in cases]
         distinct(tags)
         if cs and all(not c["fields"] for c in cases):
-            yield f"internal enum {name} {{ {', '.join(tags)} }}"
+            yield f"internal enum {declared} {{ {', '.join(tags)} }}"
         elif cs:
             tags = [tag + "Case" if tag == name else tag for tag in tags]
             distinct(tags)
-            yield f"internal closed record {name} {{"
+            if set(tags) & RECORD_MEMBERS:
+                raise ValueError(f"reserved case name in {name}")
+            yield f"internal closed record {declared} {{"
             for case, tag in zip(cases, tags):
-                payload = fields(name, case["fields"])
+                payload = fields(name, case["fields"], case=tag)
                 params = f"({payload})" if payload else ""
-                yield f"    internal sealed record {tag}{params} : {name};"
+                yield f"    internal sealed record {tag}{params} : {declared};"
             yield "}"
         else:
-            yield f"pub enum {name} {{"
+            yield f"pub enum {declared} {{"
             for case, tag in zip(cases, tags):
                 payload = fields(name, case["fields"])
                 yield f"    {tag}" + (f" {{ {payload} }}" if payload else "") + ","

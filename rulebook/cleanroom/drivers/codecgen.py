@@ -5,8 +5,8 @@ from pathlib import Path
 import shutil
 import subprocess
 
-from declarations import declarations, needs_initializer, rust_identifier
-from methods import native, spelling
+from declarations import declarations, needs_initializer
+from methods import identifier, native, spelling, type_name
 
 here = Path(__file__).resolve().parent
 
@@ -53,16 +53,17 @@ def csharp(file, outputs=None):
     yield from declarations(file, "csharp")
     yield "internal static partial class Codec {"
     for name, definition in file["types"].items():
-        yield f"private static {name} Read{name}(JsonElement node) {{"
+        declared = type_name(name, "csharp")
+        yield f"private static {declared} Read{name}(JsonElement node) {{"
         if "record" in definition:
             fields = definition["record"]
             values = args(fields, "node")
             if needs_initializer(name, fields):
                 prop = spelling(fields[0]["name"], "csharp")
-                yield f'Object(node); return new {name} {{ {prop} = {values} }}; }}'
+                yield f'Object(node); return new {declared} {{ {prop} = {values} }}; }}'
             else:
-                yield f'Object(node); return new {name}({values}); }}'
-            yield f'private static JsonNode Write{name}({name} value) => {record(fields, "value")};'
+                yield f'Object(node); return new {declared}({values}); }}'
+            yield f'private static JsonNode Write{name}({declared} value) => {record(fields, "value")};'
             continue
         plain = all(not case["fields"] for case in definition["choice"])
         yield "var (tag, body) = Choice(node); return (tag, body.ValueKind) switch {"
@@ -72,7 +73,7 @@ def csharp(file, outputs=None):
             member = spelling(case["name"], "csharp")
             if not plain and member == name:
                 member += "Case"
-            path = f"{name}.{member}"
+            path = f"{declared}.{member}"
             fields = case["fields"]
             kind = "Object" if fields else "Undefined"
             ctor = path if plain else f'new {path}({args(fields, "body")})'
@@ -82,7 +83,7 @@ def csharp(file, outputs=None):
             pattern = path + (" item" if fields else "")
             writers.append(f"{pattern} => {output},")
         yield "_ => throw new JsonException() }; }"
-        yield f"private static JsonNode Write{name}({name} value) => value switch {{"
+        yield f"private static JsonNode Write{name}({declared} value) => value switch {{"
         yield from writers
         if plain:
             yield "_ => throw new JsonException(),"
@@ -95,7 +96,7 @@ def csharp(file, outputs=None):
 
 def rust(file):
     def field_name(f):
-        return rust_identifier(spelling(f["name"], "rust"))
+        return spelling(f["name"], "rust")
 
     def members(fields, source):
         return ", ".join(f'{field_name(f)}: {source}.field({json.dumps(f["name"], ensure_ascii=False)})?'
@@ -108,7 +109,7 @@ def rust(file):
 
     yield from declarations(file, "rust")
     for name, definition in file["types"].items():
-        yield f"impl Codec for {name} {{"
+        yield f'impl Codec for {type_name(name, "rust")} {{'
         yield "fn read(node: &Json) -> Result<Self> {"
         if "record" in definition:
             fields = definition["record"]
@@ -121,7 +122,7 @@ def rust(file):
         for case in definition["choice"]:
             fields = case["fields"]
             tag = json.dumps(case["name"], ensure_ascii=False)
-            path = "Self::" + spelling(case["name"], "csharp")
+            path = "Self::" + identifier(spelling(case["name"], "csharp"), "rust")
             if fields:
                 yield f'({tag}, Some(body)) => Ok({path} {{ {members(fields, "body")} }}),'
                 pattern = ", ".join(map(field_name, fields))
@@ -134,7 +135,7 @@ def rust(file):
         yield "fn write(&self) -> Json { match self {"
         yield from writers
         yield "} } }"
-    yield f'type Payload = {file["returned"]["ref"]};'
+    yield f'type Payload = {native(file["returned"], "rust")};'
 
 
 def build(directory, file, *, driver=None):

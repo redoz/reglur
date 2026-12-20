@@ -347,7 +347,7 @@ fn conversation(vocabulary: &Vocabulary) -> Result<String, String> {
     Ok(format!(
         "#[doc = {fingerprint_doc:?}]
 #[allow(dead_code)]
-pub const FINGERPRINT: &str = {fingerprint:?};
+pub const FINGERPRINT: &::std::primitive::str = {fingerprint:?};
 
 #[doc = {session_doc:?}]
 #[allow(dead_code)]
@@ -357,7 +357,7 @@ pub fn session<D: {TRAIT}>(driver: D) -> impl ::reglur_driver::Session {{
         fn perform(
             &mut self,
             action: &{JSON},
-            {thorough}: bool,
+            {thorough}: ::std::primitive::bool,
             limit: {OPTION}<{DURATION}>,
         ) -> {RESULT}<::reglur_driver::Performed, {STRING}> {{
             {TRAIT}::limit(&mut self.0, limit);
@@ -484,10 +484,10 @@ fn field_type(vocabulary: &Vocabulary, owner: &str, ty: &Type) -> Result<String,
 
 fn rust_type(ty: &Type) -> Result<String, String> {
     Ok(match ty {
-        Type::Nat => "u32".to_string(),
-        Type::Int => "i32".to_string(),
+        Type::Nat => "::std::primitive::u32".to_string(),
+        Type::Int => "::std::primitive::i32".to_string(),
         Type::String => STRING.to_string(),
-        Type::Bool => "bool".to_string(),
+        Type::Bool => "::std::primitive::bool".to_string(),
         Type::List(item) => format!("{VEC}<{}>", rust_type(item)?),
         Type::Option(inner) => format!("{OPTION}<{}>", rust_type(inner)?),
         Type::Ref(name) => names::type_name(name)?,
@@ -598,7 +598,7 @@ mod tests {
     fn the_trait_has_a_required_method_for_every_action_and_observer() {
         let code = squeezed(&generated(SMALL).unwrap());
         for method in [
-            "fn push(&mut self, item: Item, how_many: u32) -> ::std::option::Option<Item>;",
+            "fn push(&mut self, item: Item, how_many: ::std::primitive::u32) -> ::std::option::Option<Item>;",
             "fn pop_all(&mut self) -> ::std::option::Option<Item>;",
             "fn top(&mut self) -> Top;",
             "fn on_disk(&mut self) -> Top;",
@@ -625,7 +625,7 @@ mod tests {
         let code = squeezed(&generated(SMALL).unwrap());
         assert!(
             code.contains(
-                "fn perform( &mut self, action: &::reglur_driver::Json, thorough: bool, \
+                "fn perform( &mut self, action: &::reglur_driver::Json, thorough: ::std::primitive::bool, \
                  limit: ::std::option::Option<::std::time::Duration>, ) \
                  -> ::std::result::Result<::reglur_driver::Performed, ::std::string::String> { \
                  Driver::limit(&mut self.0, limit); \
@@ -658,7 +658,7 @@ mod tests {
         let code = squeezed(&generated(SMALL).unwrap());
         assert!(code.contains(
             "#[derive(Debug, Clone, Copy, PartialEq, Eq)] \
-             pub enum Item { Red, Numbered { number: i32, }, }"
+             pub enum Item { Red, Numbered { number: ::std::primitive::i32, }, }"
         ));
         assert!(code.contains(
             "#[derive(Debug, Clone, PartialEq, Eq)] \
@@ -672,7 +672,7 @@ mod tests {
         assert!(code.contains("Some((\"popAll\", ::std::option::Option::None))"));
         assert!(code.contains("field(inputs, \"push\", \"howMany\")"));
         assert!(code.contains("sighting(\"the saved stack\", &Driver::on_disk(&mut self.0))"));
-        assert!(code.contains("pub const FINGERPRINT: &str = \"7\";"));
+        assert!(code.contains("pub const FINGERPRINT: &::std::primitive::str = \"7\";"));
     }
 
     #[test]
@@ -686,7 +686,7 @@ mod tests {
         ));
 
         let none_slow = generated(&SMALL.replace("\"slow\": true", "\"slow\": false")).unwrap();
-        assert!(none_slow.contains("_thorough: bool"));
+        assert!(none_slow.contains("_thorough: ::std::primitive::bool"));
         assert!(!none_slow.contains("if thorough"));
     }
 

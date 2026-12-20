@@ -3,7 +3,7 @@ import json
 import shutil
 
 import codecgen
-from methods import methods, native, spelling
+from methods import identifier, methods, native, spelling
 
 
 def build(directory, file, session):
@@ -14,18 +14,20 @@ def build(directory, file, session):
     outputs = {"Result": file["returned"]}
     cs = [f"internal static partial class Codec {{ const string Fingerprint = {fingerprint}; }}",
           "internal abstract partial class Driver {", *methods(file, "csharp")]
+    mode = "thorough" if any(o["slow"] for o in file["observers"]) else "_thorough"
     rs = [f"const FINGERPRINT: &str = {fingerprint};", "trait Driver {", *methods(file, "rust"),
           "fn limit(&mut self, _: Option<std::time::Duration>) {} }",
           session.with_suffix(".rs").read_text(encoding="utf8"),
-          "fn report(world: &mut impl Driver, call: Call, thorough: bool) -> Json {",
+          f"fn report(world: &mut impl Driver, call: Call, {mode}: bool) -> Json {{",
           "let result = match call {"]
     cs.append("internal JsonNode? Invoke(Call call) => Codec.EncodeResult(call switch {")
     plain = all(not case["fields"] for case in cases)
     for case in cases:
         tag = spelling(case["name"], "csharp")
-        args = [spelling(f["name"], "rust") for f in case["fields"]]
-        pattern = " { " + ", ".join(args) + " }" if args else ""
-        rs.append(f'Call::{tag}{pattern} => world.{spelling(case["name"], "rust")}({", ".join(args)}),')
+        args = [f"arg{i}" for i in range(len(case["fields"]))]
+        fields = [f'{spelling(f["name"], "rust")}: {arg}' for f, arg in zip(case["fields"], args)]
+        pattern = " { " + ", ".join(fields) + " }" if fields else ""
+        rs.append(f'Call::{identifier(tag, "rust")}{pattern} => world.{spelling(case["name"], "rust")}({", ".join(args)}),')
         props = ", ".join("item." + spelling(f["name"], "csharp") for f in case["fields"])
         cs.append(f'Call.{tag}{" item" if props else ""} => {tag}({props}),')
     if plain:
@@ -42,7 +44,7 @@ def build(directory, file, session):
         cs.append("internal JsonArray Drain() => new();")
         rs.append("let notices = Json::Array(vec![]);")
     cs.append("internal JsonArray Observe(bool thorough) { var views = new JsonArray();")
-    rs.append("let mut views = Vec::new();")
+    rs.append("let mut views = Vec::new();" if file["observers"] else "let views = Vec::new();")
     for i, observer in enumerate(sorted(file["observers"], key=lambda o: o["slow"])):
         outputs[f"View{i}"] = observer["view"]
         name = json.dumps(observer["shownAs"], ensure_ascii=False)

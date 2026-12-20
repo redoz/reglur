@@ -79,6 +79,12 @@ A type under `types` is one of:
 An action travels like a case of a choice: `"cancel"`, or
 `{"insert": {"coin": "dime"}}`.
 
+Use the original names in the vocabulary and messages. For example, the
+Rust method `r#match` receives an action tagged `match`, and the C# input
+`@class` reads the key `class`. The generator checks for collisions after
+conversion. See [Generating a driver](../rulebook/reglur.html#chapter-ReglurSpec.Protocol.Vocabulary)
+for the keyword lists and reserved names in each scope.
+
 Do not put an option immediately inside another option: `none` and
 `some none` would both be `null`. Use a named choice to distinguish them.
 An optional list of optional values is valid: `null`, `[]` and `[null]`

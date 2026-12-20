@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
+using Microsoft.CodeAnalysis.CSharp;
 
 namespace Reglur.Driver.Generator;
 
@@ -10,15 +11,9 @@ internal sealed class Emitter(Vocabulary vocabulary, string @namespace)
     private const string Wire = "global::Reglur.Driver.Wire";
     private const string Nodes = "global::System.Text.Json.Nodes";
 
-    private static readonly HashSet<string> Keywords =
+    private static readonly HashSet<string> ObjectMembers =
     [
-        "abstract", "as", "base", "bool", "break", "byte", "case", "catch", "char", "checked", "class", "const",
-        "continue", "decimal", "default", "delegate", "do", "double", "else", "enum", "event", "explicit", "extern",
-        "false", "finally", "fixed", "float", "for", "foreach", "goto", "if", "implicit", "in", "int", "interface",
-        "internal", "is", "lock", "long", "namespace", "new", "null", "object", "operator", "out", "override",
-        "params", "private", "protected", "public", "readonly", "ref", "return", "sbyte", "sealed", "short",
-        "sizeof", "stackalloc", "static", "string", "struct", "switch", "this", "throw", "true", "try", "typeof",
-        "uint", "ulong", "unchecked", "unsafe", "ushort", "using", "virtual", "void", "volatile", "while",
+        "Equals", "ReferenceEquals", "GetHashCode", "GetType", "ToString", "MemberwiseClone", "Finalize",
     ];
 
     private readonly StringBuilder _code = new();
@@ -30,6 +25,12 @@ internal sealed class Emitter(Vocabulary vocabulary, string @namespace)
         foreach (var name in vocabulary.Actions.Select(a => a.Name).Concat(vocabulary.Observers.Select(o => o.Name)))
         {
             var method = Pascal(name);
+            if (method is "Driver" or "Serve" or "Fingerprint" or "Cancellation" or "BindAction" or
+                "TakeAnnounced" or "AskObservers" || ObjectMembers.Contains(method) ||
+                (method == "Announce" && vocabulary.Announced is not null))
+            {
+                throw new VocabularyException($"\"{name}\" generates the reserved driver member \"{method}\"");
+            }
             if (methods.TryGetValue(method, out var previous))
             {
                 throw new VocabularyException($"\"{previous}\" and \"{name}\" both generate the method \"{method}\"");
@@ -47,26 +48,27 @@ internal sealed class Emitter(Vocabulary vocabulary, string @namespace)
 
         foreach (var type in vocabulary.Types)
         {
-            if (type.Key == "Driver")
+            if (type.Key is "Driver" or "Codec" or "var")
             {
-                throw new VocabularyException("the type name \"Driver\" is reserved for the generated driver");
+                throw new VocabularyException($"the type name \"{type.Key}\" is reserved for the generated driver");
             }
+            var typeName = TypeName(type.Key);
             Line(0, "");
             switch (type.Value)
             {
                 case RecordDef record when record.NeedsInitializer(type.Key):
                     var field = record.Fields[0];
-                    Line(0, $"internal sealed record {type.Key}");
+                    Line(0, $"internal sealed record {typeName}");
                     Line(0, "{");
-                    Line(1, $"public required {Type(field.Type)} {Pascal(field.Name)} {{ get; init; }}");
+                    Line(1, $"public required {Type(field.Type)} {RecordMember(type.Key, Pascal(field.Name))} {{ get; init; }}");
                     Line(0, "}");
                     break;
                 case RecordDef record:
-                    Line(0, $"internal sealed record {type.Key}({Parameters(record.Fields, pascal: true)});");
+                    Line(0, $"internal sealed record {typeName}({Parameters(record.Fields, type.Key)});");
                     break;
                 case ChoiceDef { IsPlain: true } choice:
                     CheckDistinct(type.Key, choice.Cases.Select(one => Pascal(one.Name)));
-                    Line(0, $"internal enum {type.Key}");
+                    Line(0, $"internal enum {typeName}");
                     Line(0, "{");
                     foreach (var one in choice.Cases)
                     {
@@ -78,12 +80,13 @@ internal sealed class Emitter(Vocabulary vocabulary, string @namespace)
                 case ChoiceDef choice:
                     CheckDistinct(type.Key, choice.Cases.Select(one => CaseName(type.Key, one)));
                     Line(0, $"/// <summary>Exactly one of its cases. A <c>switch</c> over them needs no default.</summary>");
-                    Line(0, $"internal closed record {type.Key}");
+                    Line(0, $"internal closed record {typeName}");
                     Line(0, "{");
                     foreach (var one in choice.Cases)
                     {
-                        var fields = one.Fields.Count == 0 ? "" : $"({Parameters(one.Fields, pascal: true)})";
-                        Line(1, $"internal sealed record {CaseName(type.Key, one)}{fields} : {type.Key};");
+                        var tag = RecordMember(type.Key, CaseName(type.Key, one));
+                        var fields = one.Fields.Count == 0 ? "" : $"({Parameters(one.Fields, tag)})";
+                        Line(1, $"internal sealed record {tag}{fields} : {typeName};");
                     }
 
                     Line(0, "}");
@@ -182,7 +185,7 @@ internal sealed class Emitter(Vocabulary vocabulary, string @namespace)
         {
             Line(1, "");
             Line(1, $"/// <summary>Carry out the action <c>{action.Name}</c> on the system under test.</summary>");
-            Line(1, $"protected abstract {Type(vocabulary.Returned)} {Pascal(action.Name)}({Parameters(action.Fields, pascal: false)});");
+            Line(1, $"protected abstract {Type(vocabulary.Returned)} {Pascal(action.Name)}({Parameters(action.Fields)});");
         }
 
         foreach (var observer in vocabulary.Observers)
@@ -500,7 +503,7 @@ internal sealed class Emitter(Vocabulary vocabulary, string @namespace)
                 var some = Fresh("some");
                 return $"({value} is {{ }} {some} ? {Write(option.Item, some, depth + 1)} : null)";
             case Named:
-                return $"Codec.Write({value})";
+                return $"{Qualified("Codec")}.Write({value})";
             default:
                 throw new VocabularyException("it uses a kind of type this generator does not know");
         }
@@ -525,7 +528,7 @@ internal sealed class Emitter(Vocabulary vocabulary, string @namespace)
                 var some = Fresh("some");
                 return $"({node} is {{ }} {some} ? {Read(option.Item, some, depth + 1)} : default({Type(option)}))";
             case Named named:
-                return $"Codec.Read{named.Name}({node})";
+                return $"{Qualified("Codec")}.Read{named.Name}({node})";
             default:
                 throw new VocabularyException("it uses a kind of type this generator does not know");
         }
@@ -548,7 +551,7 @@ internal sealed class Emitter(Vocabulary vocabulary, string @namespace)
         _ => throw new VocabularyException("it uses a kind of type this generator does not know"),
     };
 
-    private string Qualified(string name) => $"global::{@namespace}.{name}";
+    private string Qualified(string name) => $"global::{@namespace}.{TypeName(name)}";
 
     // Wire.Case returns null fields for both "tag" and {"tag":null}. Only the string is fieldless.
     private static string CasePattern(Case one, string node) =>
@@ -566,9 +569,21 @@ internal sealed class Emitter(Vocabulary vocabulary, string @namespace)
         }
     }
 
-    private string Parameters(IReadOnlyList<Field> fields, bool pascal)
+    private static string RecordMember(string owner, string member)
     {
-        var names = fields.Select(field => pascal ? Pascal(field.Name) : Parameter(field.Name)).ToArray();
+        if (member == owner || ObjectMembers.Contains(member) ||
+            member is "Clone" or "EqualityContract" or "PrintMembers" or "Deconstruct")
+        {
+            throw new VocabularyException($"\"{member}\" is reserved in the record \"{owner}\"");
+        }
+        return member;
+    }
+
+    private string Parameters(IReadOnlyList<Field> fields, string? record = null)
+    {
+        var names = fields.Select(field => record is null
+            ? Identifier(field.Name)
+            : RecordMember(record, Pascal(field.Name))).ToArray();
         CheckDistinct("the parameter list", names);
         return string.Join(", ", fields.Select((field, i) => $"{Type(field.Type)} {names[i]}"));
     }
@@ -585,14 +600,24 @@ internal sealed class Emitter(Vocabulary vocabulary, string @namespace)
             if (word.Length == 0) continue;
             member.Append(char.ToUpperInvariant(word[0])).Append(word, 1, word.Length - 1);
         }
-        if (member.Length == 0 || char.IsDigit(member[0]) || name.EndsWith("?", System.StringComparison.Ordinal))
+        if (!SyntaxFacts.IsValidIdentifier(member.ToString()))
         {
             throw new VocabularyException($"\"{name}\" does not give a valid C# member name");
         }
         return member.ToString();
     }
 
-    private static string Parameter(string name) => Keywords.Contains(name) ? "@" + name : name;
+    private static string TypeName(string name) =>
+        name is "record" or "file" or "required" or "scoped" ? "@" + name : Identifier(name);
+
+    private static string Identifier(string name)
+    {
+        if (!SyntaxFacts.IsValidIdentifier(name))
+        {
+            throw new VocabularyException($"\"{name}\" is not a valid C# identifier");
+        }
+        return SyntaxFacts.GetKeywordKind(name) == SyntaxKind.None ? name : "@" + name;
+    }
 
     private static string Quote(string text) => "\"" + Escape(text) + "\"";
 

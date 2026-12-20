@@ -113,14 +113,14 @@ def predictions(file):
                            for label, messages in conversations(file)}
 
 
-def reference(d, file):
+def reference(d, file, name="Depot"):
     (d / "sample.rulebook.json").write_text(json.dumps(file))
-    shutil.copy(here / "Depot.cs", d / "Program.cs")
+    shutil.copy(here / f"{name}.cs", d / "Program.cs")
     csharp(d)
     rust(d)
     (d / "src").mkdir()
-    session = (here / "Depot.rs").read_text()
-    (d / "src/main.rs").write_text("use sample::*;\n" + session)
+    session = (here / f"{name}.rs").read_text(encoding="utf8")
+    (d / "src/main.rs").write_text("use sample::*;\n" + session, encoding="utf8")
     subprocess.run(["cargo", "build", "--offline", "--quiet"], cwd=d, check=True, timeout=90)
     return [["dotnet", "bin/Debug/net11.0/Sample.dll"],
             [d / "target/debug" / ("sample.exe" if os.name == "nt" else "sample")]]

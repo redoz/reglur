@@ -16,10 +16,10 @@ root = here.parents[2]
 lean = shutil.which("lean") or Path.home() / ".elan/bin/lean"
 
 
-def vocabulary(name, source):
+def vocabulary(name, source, *, path=root / ".lake/build/lib/lean"):
     source += f"\n#eval IO.println {name}.rulebook.vocabulary.get!\n"
     result = subprocess.run(
-        [lean, "--stdin"], cwd=here, env=dict(os.environ, LEAN_PATH=str(root / ".lake/build/lib/lean")),
+        [lean, "--stdin"], cwd=here, env=dict(os.environ, LEAN_PATH=str(path)),
         input=source, encoding="utf-8", capture_output=True, timeout=60,
     )
     if result.returncode:
