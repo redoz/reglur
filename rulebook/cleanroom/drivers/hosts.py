@@ -20,6 +20,8 @@ def generate(file, *, rust_only=False):
           "fn limit(&mut self, _: Option<std::time::Duration>) {} }",
           f"fn report(world: &mut impl Driver, call: Call, {mode}: bool) -> reglur_driver::Performed {{",
           "let result = match call {"]
+    if not cases:
+        raise ValueError("no actions")
     cs.append("internal JsonNode? Invoke(Call call) => Codec.EncodeResult(call switch {")
     plain = all(not case["fields"] for case in cases)
     for case in cases:

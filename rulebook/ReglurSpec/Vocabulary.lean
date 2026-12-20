@@ -538,7 +538,7 @@ def hostMembers (target : Target) (notices : Bool) : List String :=
   match target with
     | .csharp => ["Driver", "Serve", "Fingerprint", "Cancellation", "BindAction", "TakeAnnounced",
         "AskObservers"] ++ objectMembers ++ if notices then ["Announce"] else []
-    | .rust => ["limit"] ++ if notices then ["announced"] else []
+    | .rust => (if notices then ["announced"] else []) ++ ["limit"]
 
 structure MethodSet where
   target : Target
@@ -550,6 +550,68 @@ def availableMethods (input : MethodSet) (accepted : Bool) : Prop :=
   let generated := input.names.map (identifier input.target .method)
   accepted = (input.names.all (fun n => validName ⟨input.target, .method, n⟩) &&
     decide (generated ++ hostMembers input.target input.notices).Nodup)
+
+inductive RustNameIssue where
+  | invalid (original : String)
+  | collision (earlier later converted : String)
+  | driverType
+  | noActions
+deriving DecidableEq
+
+def scopeIssue (role : NameUse) (names : List String) (reserved : List String := []) :
+    Option RustNameIssue := Id.run do
+  if let some bad := names.find? (fun n => !validName ⟨.rust, role, n⟩) then
+    return some (.invalid bad)
+  let mut seen : List (String × String) := []
+  for original in names ++ reserved do
+    let converted := identifier .rust role original
+    if let some earlier := seen.lookup converted then
+      return some (.collision earlier original converted)
+    seen := (converted, original) :: seen
+  return none
+
+/-- In one scope, check spelling from left to right, including the converted stem. Only if every spelling is legal, compare final Rust identifiers in order. Report the first repeated identifier, naming both original spellings and the shared Rust name. For example, loadBatch, load_batch, bad-name fails at bad-name. Without that last entry the collision is load_batch. -/
+@[rule "An invalid spelling takes precedence over a collision in the same Rust scope."]
+def rustScope (input : NameUse × List String) (issue : Option RustNameIssue) : Prop :=
+  issue = scopeIssue input.1 input.2
+
+inductive RustMembers where
+  | record (fields : List String)
+  | choice (cases : List (String × List String))
+
+structure RustNames where
+  types : List (String × RustMembers)
+  actions : List (String × List String)
+  observers : List String
+  notices : Bool
+
+def firstRustNameIssue (book : RustNames) : Option RustNameIssue := Id.run do
+  let types := book.types.map Prod.fst
+  if let some issue := scopeIssue .typeName types then return some issue
+  if types.contains "Driver" then return some .driverType
+  for (_, members) in book.types do
+    match members with
+    | .record names =>
+      if let some issue := scopeIssue .field names then return some issue
+    | .choice cases =>
+      if let some issue := scopeIssue .variant (cases.map Prod.fst) then return some issue
+      for (_, names) in cases do
+        if let some issue := scopeIssue .field names then return some issue
+  let methods := book.actions.map Prod.fst ++ book.observers
+  if let some issue := scopeIssue .method methods (hostMembers .rust book.notices) then
+    return some issue
+  for (_, inputs) in book.actions do
+    if let some issue := scopeIssue .input inputs then return some issue
+  return if book.actions.isEmpty then some .noActions else none
+
+/-- After checking vocabulary structure and finite values, keep type keys in the order written in the JSON file. Keep every array in order. Check type names together, then the reserved type Driver. Finish one type before visiting the next. Check all cases of a choice before any case fields. Each record, each case payload and each action input list has its own field scope.
+
+For methods use actions (including fixtures), then observer code names, then announced if notices are possible, then limit. Thus an action named limit does not conceal a collision between two other actions. Check inputs only after all methods. Report an empty action list last.
+
+In Rainfall, if Zone has field bad-z and Area has field bad-a, listing Zone first gives bad-z even though Area sorts first. Fix both fields before an observer named bad-observer can be the first error. -/
+@[rule "Finish each Rust naming scope before the next: types, their members, driver methods, then action inputs."]
+def rustNaming (book : RustNames) (issue : Option RustNameIssue) : Prop :=
+  issue = firstRustNameIssue book
 
 #guard identifier .rust .method "Match" == "r#match"
 #guard identifier .rust .variant "self" == "Self_"

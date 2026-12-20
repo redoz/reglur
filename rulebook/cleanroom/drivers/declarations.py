@@ -2,7 +2,7 @@
 import json
 import sys
 
-from methods import OBJECT_MEMBERS, native, spelling, type_name
+from methods import OBJECT_MEMBERS, native, rust_scope, spelling, type_name
 from generic import require_finite
 
 RECORD_MEMBERS = OBJECT_MEMBERS | {"Clone", "EqualityContract", "PrintMembers", "Deconstruct"}
@@ -70,11 +70,27 @@ def needs_initializer(name, fields):
     return len(fields) == 1 and fields[0]["type"] in (ref, {"option": ref})
 
 
+def rust_type_names(types):
+    if "Driver" in rust_scope(types, types=True):
+        raise ValueError("reserved type Driver")
+    for definition in types.values():
+        if "record" in definition:
+            rust_scope(f["name"] for f in definition["record"])
+        elif "choice" in definition:
+            cases = definition["choice"]
+            rust_scope((c["name"] for c in cases), variant=True)
+            for case in cases:
+                rust_scope(f["name"] for f in case["fields"])
+
+
 def declarations(file, target):
     cs = target == "csharp"
     types = file["types"]
     require_finite(types)
-    distinct([type_name(name, target) for name in types] + (["Driver", "Codec", "var"] if cs else ["Driver"]))
+    if cs:
+        distinct([type_name(name, target) for name in types] + ["Driver", "Codec", "var"])
+    else:
+        rust_type_names(types)
     copy = set() if cs else copy_types(types)
     boxed = {}
     if not cs:
@@ -94,9 +110,11 @@ def declarations(file, target):
             raise ValueError(f"undefined type: {t['ref']}")
 
     def fields(owner, items, record=False, case=None):
-        distinct(item["name"] for item in items)
+        if cs:
+            distinct(item["name"] for item in items)
         names = [spelling(item["name"], target) for item in items]
-        distinct(names)
+        if cs:
+            distinct(names)
         if cs and set(names) & (RECORD_MEMBERS | {case or owner}):
             raise ValueError(f"reserved field name in {case or owner}")
         values = []
@@ -128,9 +146,11 @@ def declarations(file, target):
                 yield f"pub struct {declared} {{ {params} }}"
             continue
         cases = definition["choice"]
-        distinct(c["name"] for c in cases)
+        if cs:
+            distinct(c["name"] for c in cases)
         tags = [spelling(c["name"], target, variant=True) for c in cases]
-        distinct(tags)
+        if cs:
+            distinct(tags)
         if cs and all(not c["fields"] for c in cases):
             yield f"internal enum {declared} {{ {', '.join(tags)} }}"
         elif cs:

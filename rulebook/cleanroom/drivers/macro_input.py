@@ -1,6 +1,7 @@
 """Read a Rust macro's vocabulary before choosing native names or emitting items."""
 import json
 
+from declarations import rust_type_names
 from generic import require_finite
 
 
@@ -101,6 +102,5 @@ def vocabulary(text):
         else:
             raise ValueError(f"types.{name}: expected a record or choice")
     require_finite(types)
-    if not file["actions"]:
-        raise ValueError("no actions")
+    rust_type_names(types)
     return file

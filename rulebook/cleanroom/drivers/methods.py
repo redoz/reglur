@@ -89,25 +89,49 @@ def native(t, target, *, box=(), shadow=()):
     return f"{inner}?" if cs else f"{builtin('Option')}<{inner}>"
 
 
+def rust_scope(names, *, variant=False, types=False, reserved=()):
+    originals = list(names)
+    converted = []
+    for original in originals:
+        try:
+            converted.append(type_name(original, "rust") if types else
+                             spelling(original, "rust", variant=variant))
+        except ValueError as error:
+            raise ValueError(f"invalid Rust identifier: {original!r}") from error
+    seen = {}
+    for source, name in zip([*originals, *reserved], [*converted, *reserved]):
+        if name in seen:
+            raise ValueError(f"{seen[name]!r} and {source!r} both map to `{name}`")
+        seen[name] = source
+    return converted
+
+
 def methods(file, target):
-    reserved = {"limit"}
+    entries = file["actions"] + file["observers"]
+    reserved = set()
     if target == "csharp":
         reserved = OBJECT_MEMBERS | {"Driver", "Serve", "Cancellation", "Fingerprint",
                                      "AskObservers", "BindAction", "TakeAnnounced"}
-    if file["announced"] is not None:
-        reserved.add("Announce" if target == "csharp" else "announced")
-    for entry in file["actions"] + file["observers"]:
-        name = spelling(entry["name"], target)
-        if name in reserved:
-            raise ValueError(f"reserved or duplicate method: {name}")
-        reserved.add(name)
-        result = native(entry.get("view", file["returned"]), target, shadow=file["types"])
-        inputs = [(identifier(field["name"], target) if target == "csharp" else spelling(field["name"], target),
-                   native(field["type"], target, shadow=file["types"]))
-                  for field in entry.get("inputs", [])]
-        if len(set(key for key, _ in inputs)) != len(inputs):
-            raise ValueError(f"duplicate parameter in {name}")
+        if file["announced"] is not None:
+            reserved.add("Announce")
+        names = (spelling(entry["name"], target) for entry in entries)
+    else:
+        host = ["limit"] if file["announced"] is None else ["announced", "limit"]
+        names = rust_scope((entry["name"] for entry in entries), reserved=host)
+    for entry, name in zip(entries, names):
         if target == "csharp":
+            if name in reserved:
+                raise ValueError(f"reserved or duplicate method: {name}")
+            reserved.add(name)
+        result = native(entry.get("view", file["returned"]), target, shadow=file["types"])
+        fields = entry.get("inputs", [])
+        keys = ([identifier(f["name"], target) for f in fields] if target == "csharp"
+                else rust_scope(f["name"] for f in fields))
+        inputs = [(key, native(field["type"], target, shadow=file["types"]))
+                  for key, field in zip(keys, fields)]
+        if target == "csharp":
+            if len(set(keys)) != len(keys):
+                raise ValueError(f"duplicate parameter in {name}")
             args = ", ".join(f"{t} {key}" for key, t in inputs)
             yield f"protected abstract {result} {name}({args});"
         else:

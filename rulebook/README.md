@@ -56,7 +56,7 @@ forms it exercises.
 | Driver methods | [Generating a driver](reglur.html#chapter-ReglurSpec.Protocol.Vocabulary): signatures and wire keys for Parcel and Archive; keyword escapes and host collisions for Indexing and Schema; Unicode spelling, validity and collisions for Harbour | Target-specific limits on identifier length |
 | Generated data types | Same chapter: Freight and Studio constructors, choice matching, field names and `Copy`; Atlas and Dispatch codecs and numeric limits; Orchard, Nursery, Survey and Amendment recursion and option boundaries; Routes, Endless and Tower concrete generics and finite values; Readings and Transform type constructors; Parcels encoder selection and fidelity; Journeys and Loop mutual Lean declarations; Folders and Redirects recursion through user-defined containers | No further gap identified in these examples |
 | C# integration | [Protocol](reglur.html#chapter-ReglurSpec.Protocol): Depot driver, factory, session lifetime, cancellation, notices, concurrent dispatch and failure; Weir namespace, file selection and internal types | Probes and remaining generator diagnostics |
-| Rust integration | [Protocol](reglur.html#chapter-ReglurSpec.Protocol): Depot factory, ownership, step limits and conversation failures; Weir macro arguments, diagnostics, exports, direct session calls, visibility and rebuilds; Meter custom streams and panic reporting | Precedence among multiple Rust naming failures |
+| Rust integration | [Protocol](reglur.html#chapter-ReglurSpec.Protocol): Depot factory, ownership, step limits and conversation failures; Weir macro arguments, diagnostics, exports, direct session calls, visibility and rebuilds; Meter custom streams and panic reporting; Rainfall competing naming errors | No further gap identified in these examples |
 | Domain attributes and `domain_valid%`, `domain_step%`, `domain_laws%` | [Validation](reglur.html#chapter-ReglurSpec.Validation): Aviary annotations, Greenhouse selections and first diagnostics, cardinalities, snapshots, histories, derived checks | No further gap identified in these examples |
 | `chapter`, `declare_actions`, `declare_rulebook` | [Composition](reglur.html#chapter-ReglurSpec.Composition) and [Writing a rulebook](reglur.html#chapter-ReglurSpec.Authoring): Quay assembly, ownership, diamond imports, sibling chapter conflicts, Canal field names and term priorities | No further gap identified in these examples |
 | `action`, `fixture`, `handler`, `observer` | [Tally](reglur.html#chapter-ReglurSpec.Authoring.Worked) and [Writing a rulebook](reglur.html#chapter-ReglurSpec.Authoring): Bakery binders, defaults, handler selection, title validation, observer naming and Canal diagnostic precedence | No further gap identified in these examples |
@@ -290,6 +290,16 @@ diagnostic positions, the offending path and the first reason for each
 failure, then compiles the valid modules separately. It also invokes
 each macro without Cargo's manifest environment and checks the published
 argument, precedence and vocabulary rules on both Lean import paths.
+
+### Which Rust name needs fixing first?
+
+Run `python -B cleanroom/drivers/compare_naming.py` after `./run.ps1 -Independent`.
+The [first reading](cleanroom/drivers/naming_reading.py) assumed that the
+order of scopes in the description was diagnostic order and that each
+collision was checked immediately. Rainfall contradicted 12 of 17 predictions.
+The comparison supplies the same ordered names to `rustNaming` and to both
+Cargo macros. It checks the failing invocation, the original invalid
+spelling or both colliding names, and the converted name for a collision.
 
 ### Can a Rust caller supply its own streams?
 
