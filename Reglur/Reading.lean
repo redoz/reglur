@@ -32,7 +32,7 @@ deriving ToJson, Inhabited
 
 abbrev Clauses := List Clause
 
-private def words (name : Name) : String :=
+def words (name : Name) : String :=
   name.getString!.toList.foldl (fun s c =>
     if c == '_' then s ++ " "
     else if c.isUpper && !s.isEmpty then (s ++ " ").push c.toLower
@@ -226,40 +226,56 @@ private def uniqueField (env : Environment) (body : Expr) : Option (Name × Expr
   let_expr List.Nodup _ values := body | none
   mappedField env values
 
-/-- The slots in a conditional numeric invariant. The editor fills these
+/-- The slots in a conditional requirement. The editor fills these
 from the snapshot; the reader recovers them from the checked expression. -/
 structure EntityRequirement where
   entity : String := "{entity}"
   property : String := "{property}"
   value : String := "{value}"
   field : String := "{field}"
-  number : String := "{number}"
-
-def EntityRequirement.named (entity property value field : Name) : EntityRequirement :=
-  { entity := words entity, property := words property, value := (words value).capitalize,
-    field := words field }
+  expected : String := "{number}"
+  prohibited : Bool := false
 
 def EntityRequirement.condition (r : EntityRequirement) : String :=
-  s!"For each {r.entity} with {r.property} {r.value}"
+  if r.entity.isEmpty then s!"If the {r.property} is {r.value}"
+  else s!"For each {r.entity} with {r.property} {r.value}"
 
-def EntityRequirement.obligation (r : EntityRequirement) : String :=
-  s!"The {r.field} must be {r.number}."
+def EntityRequirement.obligation (r : EntityRequirement) (pending := false) : String :=
+  let action := if pending then "{obligation}" else
+    (if r.prohibited then "not be " else "be ") ++ r.expected
+  s!"The {r.field} must {action}."
 
-def EntityRequirement.sentence (r : EntityRequirement) : String :=
-  r.condition ++ ", " ++ r.obligation.decapitalize
+def EntityRequirement.sentence (r : EntityRequirement) (pending := false) : String :=
+  r.condition ++ ", " ++ (r.obligation pending).decapitalize
+
+private def conditional (env : Environment) (item test claim : Expr) (entity : Option Name)
+    (response : Option Expr := none) :
+    Option Clauses := do
+  let_expr Eq _ property value := test | none
+  let (field, amount, prohibited) ← match_expr (meta := false) claim with
+    | Eq _ field amount => some (field, amount, false)
+    | Ne _ field amount => some (field, amount, true)
+    | _ => none
+  let (label, expected) ← if let some answer := response then
+      guard (field == answer)
+      pure ("response", ← enumValue env amount)
+    else do
+      let label := words (← fieldOf env item field)
+      if let some other := fieldOf env item amount then
+        pure (label, s!"the {words other}")
+      else
+        let_expr OfNat.ofNat _ n inst := amount | none
+        guard (inst.isAppOf ``instOfNatNat)
+        pure (label, toString (← n.rawNatLit?))
+  let r : EntityRequirement := {
+    entity := entity.map words |>.getD "", property := words (← fieldOf env item property)
+    value := ← enumValue env value, field := label
+    expected, prohibited }
+  return [⟨r.condition, [r.obligation], [], entity.map eachEntity⟩]
 
 private def invariant (env : Environment) (book body : Expr) : Option Clauses := do
   if let some (test, claim) := implication body then
-    let_expr Eq _ property value := test | none
-    let_expr Eq _ field amount := claim | none
-    let expected ← if let some other := fieldOf env book amount then
-        pure s!"the {words other}"
-      else do
-        let_expr OfNat.ofNat _ n inst := amount | none
-        guard (inst.isAppOf ``instOfNatNat)
-        pure (toString (← n.rawNatLit?))
-    return [⟨s!"If the {words (← fieldOf env book property)} is {← enumValue env value}",
-      [s!"The {words (← fieldOf env book field)} must be {expected}."], [], none⟩]
+    return ← conditional env book test claim none
   if let some (field, rows) := uniqueField env body then
     guard (rows == book)
     return [⟨"", [s!"Each entry must have a unique {words field}."], [], none⟩]
@@ -269,14 +285,7 @@ private def invariant (env : Environment) (book body : Expr) : Option Clauses :=
   let col ← collection env book (← memberOf mem a)
   if rest.isAppOf ``And then return ← relatedRecords env book col rest
   let (test, claim) ← implication rest
-  let_expr Eq _ property value := test | none
-  let_expr Eq _ field amount := claim | none
-  let_expr OfNat.ofNat _ n inst := amount | none
-  guard (inst.isAppOf ``instOfNatNat)
-  let r := EntityRequirement.named col.entity (← fieldOf env a property)
-    (← enumName env value) (← fieldOf env a field)
-  let r := { r with value := "“" ++ r.value ++ "”", number := toString (← n.rawNatLit?) }
-  return [⟨r.condition, [r.obligation], [], some (eachEntity col.entity)⟩]
+  conditional env a test claim (some col.entity)
 
 private def preservedFields (env : Environment) (before after body : Expr) : Option String := do
   let .forallE _ type rest _ := body | none
@@ -313,12 +322,22 @@ private def calculation (env : Environment) (body : Expr) : Option String := do
     return s!"The sum of all {item} {pluralField label}."
   return s!"The sum of the {label} values in the {words col.field} list."
 
-private def calculatedTerm (env : Environment) (name : Name) : Option Meaning := do
+def calculatedTerm (env : Environment) (name : Name) : Option Meaning := do
   guard (env.getProjectionFnInfo? name |>.isNone)
   let some (.defnInfo d) := env.find? name | none
   let .lam _ _ body _ := d.value | none
   let explanation := (calculation env body).filter fun s => (s.splitOn " ").length ≤ 25
   return { term := words name, declaration := name, preceding := "The ", explanation }
+
+inductive Change where
+  | unchanged | nonIncreasing | nonDecreasing
+
+def Change.sentence (change : Change) (name : Name) : String :=
+  let verb := match change with
+    | .unchanged => "stay the same"
+    | .nonIncreasing => "not increase"
+    | .nonDecreasing => "not decrease"
+  s!"The {words name} must {verb}."
 
 private def transition (env : Environment) (before after body : Expr) : Option Clauses := do
   if let some fields := preservedFields env before after body then
@@ -333,18 +352,18 @@ private def transition (env : Environment) (before after body : Expr) : Option C
         guard (memberOf check (mkBVar 0) == some (mkApp old.appFn! after))
         let label := words field
         return [⟨"", [s!"Every entry in the original {label} list must also occur in the new {label} list."], [], none⟩]
-  let comparison (x y : Expr) (requirement : String) : Option Clauses := do
+  let comparison (x y : Expr) (change : Change) : Option Clauses := do
     let .app (.const name _) base := x | none
     guard (base == after && y == mkApp x.appFn! before)
     let .forallE _ (.const type _) _ _ := (← env.find? name).type | none
     guard (name.getPrefix == type)
-    return [{ when := "", requirements := [s!"The {words name} must {requirement}."],
+    return [{ when := "", requirements := [change.sentence name],
               meaning := calculatedTerm env name }]
   match_expr (meta := false) body with
-  | Eq _ x y => comparison x y "stay the same"
+  | Eq _ x y => comparison x y .unchanged
   | LE.le _ inst x y =>
     guard (inst.isConstOf ``instLENat)
-    comparison x y "not increase"
+    comparison x y .nonIncreasing <|> comparison y x .nonDecreasing
   | _ => none
 
 private partial def selectedFields (env : Environment) (e : Expr) : Option (List Name) := do
@@ -611,6 +630,8 @@ private partial def domainConditions (env : Environment) (book body : Expr) : Op
 
 private def stateless (env : Environment) (request response body : Expr) : Option Clauses := do
   let (test, claim) ← implication body
+  if let some clauses := conditional env request test claim none (some response) then
+    return clauses
   if test.isAppOf ``Ne then
     let_expr Ne _ answer value := test | none
     guard (answer == response)

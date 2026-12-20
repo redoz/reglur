@@ -173,7 +173,7 @@ def complete (statement : Translation) (reading : Option (List String)) : Prop :
 def inclusion (field : String) (sentence : String) : Prop :=
   sentence = s!"Every entry in the original {field} list must also occur in the new {field} list."
 
-/-- For natural numbers, read after.field ≤ before.field as “must not increase”. Equality means the field must stay the same. A match on selected fields places no restriction on the other fields. The order and number of entries can change. One new entry can match several original entries. -/
+/-- For natural numbers, read after.field ≤ before.field as “must not increase”. Read before.field ≤ after.field as “must not decrease”. Both permit equality. Equality means the field must stay the same. A match on selected fields places no restriction on the other fields. The order and number of entries can change. One new entry can match several original entries. -/
 @[rule "For each original entry, the new list must contain a match on the selected fields at any position."]
 def retained (original : List (List String)) (result : List (List String)) : Prop :=
   ∀ fields ∈ original, ∃ entry ∈ result, entry = fields
@@ -329,7 +329,19 @@ def closedAccountsAreEmpty (book : Ledger) : Prop :=
   requirement% book "For each account with status Closed, the balance must be 0."
 ```
 
-Match the displayed names, including spaces and case. Reject unfinished sentences, unknown names and ambiguous matches. Never select the first of several meanings. The checked proposition must quantify over every matching entity in the specified collection. Read it back using the same condition and obligation as a handwritten invariant. -/
+For a single record, offer “If the … is …” instead of quantifying over a collection. In both forms, “must be” requires equality and “must not be” forbids equality. The condition limits both obligations. A single record can also compare two different natural number fields of the same declared type. Keep distinct type aliases separate when offering comparisons.
+
+With two views of the same type, offer unchanged fields. For natural number fields and named totals or counts, also offer “must not increase” and “must not decrease”. The first view is the original one.
+
+With an input record and an enumeration response, use the input field's values for the condition. Offer only response values for the obligation. “Must be” selects a response. “Must not be” excludes it without choosing a replacement. Neither constrains the response when the condition is false.
+
+```lean
+requirement% run "If the status is Passed, the completed step count must be the planned step count."
+requirement% before after "The total must stay the same."
+requirement% result status "If the finding is Interrupted, the response must be Cut short."
+```
+
+Match the displayed names, including spaces and case. Reject unfinished sentences, unknown names and ambiguous matches. Never select the first of several meanings. For a collection, quantify over every matching entity. Read the result back using the same condition and obligation as a handwritten requirement. -/
 @[rule "A completed sentence must identify exactly one meaning in the current domain."]
 def uniqueMeaning (matchesFound : Nat) (accepted : Bool) : Prop :=
   accepted = (matchesFound == 1)

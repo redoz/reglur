@@ -50,7 +50,7 @@ do not count. If Git metadata is unavailable,
 the version ends after the Lean version. Each printed page carries this
 credit in the centre of its footer.
 
-### Write an invariant in controlled English
+### Write a requirement in controlled English
 
 In the [banking rules](../examples/banking/Banking/Rules.lean), start
 with an empty sentence:
@@ -64,14 +64,53 @@ def closedAccountsAreEmpty (book : Ledger) : Prop :=
 Place the cursor on the string. In Lean's **Infoview**, choose **apply**
 beside a suggested sentence. Each choice fills one more placeholder.
 For this example, choose **account**, **status**, **Closed**, then
-**balance**. Replace `{number}` with `0` and keep the final full stop.
+**balance** and **must be**. Replace `{number}` with `0` and keep the final full stop.
 Lean treats the sentence as incomplete until you fill every placeholder.
 
-This first template covers a condition on an enumeration and a required
-natural number on the same entity. The snapshot must have `@[domain]`.
-Only fields from that snapshot's entities are available. The wording,
-spaces and case matter. If two declarations have the same English reading,
-use their Lean names in a handwritten proposition instead.
+Choose **must not be** to forbid a value under the same condition.
+For example, “For each account with status Active, the balance must not
+be 0.” restricts active accounts only. This is an illustration, not a
+requirement of the bank.
+
+For a single record, start with `requirement% run ""`. Select an
+enumeration field and a value, then the field to constrain. You can
+compare it with a natural number or another field of the same declared
+numeric type. Here is [Reglur's own rule for a passing run](../rulebook/ReglurSpec/Execution.lean):
+
+```lean
+@[invariant "A passing run must complete every planned step."]
+def complete (run : Run) : Prop :=
+  requirement% run "If the status is Passed, the completed step count must be the planned step count."
+```
+
+For a rule with an enumeration as its answer, supply the input and the
+answer. The first choices come from the input. The final choices come
+from the answer type. For example, using Reglur's `Result` and `Status`:
+
+```lean
+@[rule "An interruption cuts the run short."]
+def interrupted (result : Result) (status : Status) : Prop :=
+  requirement% result status "If the finding is Interrupted, the response must be Cut short."
+```
+
+**Must not be** excludes just one response. When the condition is false,
+the rule leaves every response open.
+
+For a transition, supply both views, **before first**. Start with
+`requirement% before after ""` to see the available changes.
+
+```lean
+@[transition "Money is neither created nor lost"]
+def conservesMoney (before after : Ledger) : Prop :=
+  requirement% before after "The total must stay the same."
+```
+
+You can keep a field unchanged or compare a named sum or count that
+Reglur can explain. For natural numbers, **must not increase** allows a
+decrease or no change. **Must not decrease** allows an increase or no change.
+
+The wording, spaces and case matter. If two declarations have the same
+English reading, use their Lean names in a handwritten proposition instead.
 
 ### Preview a rule as you write it
 

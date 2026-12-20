@@ -57,7 +57,7 @@ deriving instance Lean.FromJson for Action
 
 @[transition "Withdrawals cannot increase the balance"]
 def neverIncreases (before after : Model) : Prop :=
-  after.balance ≤ before.balance
+  requirement% before after "The balance must not increase."
 
 theorem withdrawal_follows_rules (before : Model) (amount : Nat) :
     let outcome := perform before (.withdraw amount)

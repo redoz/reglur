@@ -32,11 +32,11 @@ def progress : Reglur.Lifecycle Status where
 
 @[invariant "If a script never started, its completed step count must be zero."]
 def unstarted (run : Run) : Prop :=
-  run.status = .notRun → run.completedStepCount = 0
+  requirement% run "If the status is Not run, the completed step count must be 0."
 
 @[invariant "A passing run must complete every planned step."]
 def complete (run : Run) : Prop :=
-  run.status = .passed → run.completedStepCount = run.plannedStepCount
+  requirement% run "If the status is Passed, the completed step count must be the planned step count."
 
 inductive Finding where
   | neverStarted | interrupted | disagreement | agreement

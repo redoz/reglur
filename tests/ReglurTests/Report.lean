@@ -105,6 +105,91 @@ For each ticket with status “Open ticket”:
 #guard_msgs in
 #eval Reglur.preview ``openPriority
 
+@[invariant "Allocated tickets cannot have zero priority"]
+def allocatedPriority (queue : Queue) : Prop :=
+  requirement% queue "For each ticket with status Allocated, the priority must not be 0."
+
+example (queue : Queue) :
+    allocatedPriority queue ↔ ∀ t ∈ queue.tickets, t.status = .allocated → t.priority ≠ 0 := Iff.rfl
+
+@[transition "Ticket priority cannot fall"]
+def priorityFloor (before after : Ticket) : Prop :=
+  requirement% before after "The priority must not decrease."
+
+example (before after : Ticket) :
+    priorityFloor before after ↔ before.priority ≤ after.priority := Iff.rfl
+
+/--
+info: Ticket priority cannot fall
+
+The priority must not decrease.
+-/
+#guard_msgs in
+#eval Reglur.preview ``priorityFloor
+
+/-- error: both views must have the same type; expected `Ticket`, found `Queue` -/
+#guard_msgs in
+example (before : Ticket) (after : Queue) : Prop :=
+  requirement% before after "The priority must not increase."
+
+/--
+info: Allocated tickets cannot have zero priority
+
+For each ticket with status “Allocated”:
+  The priority must not be 0.
+-/
+#guard_msgs in
+#eval Reglur.preview ``allocatedPriority
+
+abbrev Minutes := Nat
+abbrev Identifier := Nat
+
+structure Window where
+  identifier : Identifier
+  status : Status
+  elapsed : Minutes
+  allowed : Minutes
+
+example (w : Window) :
+    (requirement% w "If the status is Allocated, the elapsed must not be the allowed.") ↔
+      (w.status = .allocated → w.elapsed ≠ w.allowed) := Iff.rfl
+
+/--
+info: Choose a sentence:
+  [apply] "If the status is Allocated, the elapsed must be {number}."
+  [apply] "If the status is Allocated, the elapsed must be the allowed."
+  [apply] "If the status is Allocated, the elapsed must not be {number}."
+  [apply] "If the status is Allocated, the elapsed must not be the allowed."
+---
+error: complete the requirement using the fields of `Window`
+-/
+#guard_msgs in
+example (w : Window) : Prop :=
+  requirement% w "If the status is Allocated, the elapsed must {obligation}."
+
+inductive AssignmentDecision where
+  | accept | deferTicket | reject
+deriving DecidableEq
+
+@[rule "An allocated ticket cannot be accepted again"]
+def noRepeat (ticket : Ticket) (answer : AssignmentDecision) : Prop :=
+  requirement% ticket answer "If the status is Allocated, the response must not be Accept."
+
+private def assignmentRules := rules_for% [noRepeat]
+#guard !assignmentRules.permits ⟨1, 2, 3, .allocated⟩ .accept
+#guard assignmentRules.permits ⟨1, 2, 3, .allocated⟩ .deferTicket
+#guard assignmentRules.permits ⟨1, 2, 3, .allocated⟩ .reject
+#guard assignmentRules.permits ⟨1, 2, 3, .openTicket⟩ .accept
+
+/--
+info: An allocated ticket cannot be accepted again
+
+If the status is “Allocated”:
+  The response must not be “Accept”.
+-/
+#guard_msgs in
+#eval Reglur.preview ``noRepeat
+
 /--
 info: Choose a sentence:
   [apply] "For each ticket with status Open ticket, the {field} must be {number}."

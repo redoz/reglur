@@ -4,7 +4,7 @@ namespace Banking
 
 @[transition "Money is neither created nor lost"]
 def conservesMoney (before after : Ledger) : Prop :=
-  after.total = before.total
+  requirement% before after "The total must stay the same."
 
 @[invariant "Closed accounts hold no money"]
 def closedAccountsAreEmpty (book : Ledger) : Prop :=
