@@ -10,8 +10,10 @@ structure Completion where
   announcements : List String
   deriving DecidableEq
 
-/-- Number requests from zero in written order. Execute one permutation of those positions sequentially, passing each resulting model to the next action. Use the same order to explain every part of the report. Record one script only if all orders meet every expectation and yield identical steps, including the thorough flags. -/
-@[rule "Use each position once. Return responses in request order, announcements in execution order and observations from the final model."]
+/-- Number requests from zero in written order. Choose one permutation of the request positions. Execute the actions one at a time in that order. Pass the resulting model to the next action. Use the same order to explain the entire report.
+
+Every order must meet every expectation. All orders must produce identical steps, including the thorough flags. Only then can Reglur record a single script. -/
+@[rule "Each request position must occur once. Expected responses must follow request order. Announcements must follow execution order. Observations must come from the final model."]
 def groupOutcome (execution : List Completion × List Observation) (outcome : ExpectedOutcome) : Prop :=
   let order := execution.1
   order.length ≥ 2 ∧ (order.map (·.position)).Perm (List.range order.length) ∧
@@ -25,7 +27,7 @@ structure BoardEvidence where
   display : Option Nat
   laterReads : List Nat
 
-@[rule "On the shared board, keep both possible last writers until a report distinguishes them"]
+@[rule "Until a report distinguishes the two possible last writers on the shared board, Reglur must retain both."]
 def lastWriters (evidence : BoardEvidence) (remaining : List Nat) : Prop :=
   remaining.Nodup ∧ ∀ digit : Nat, digit ∈ remaining ↔
     (digit = 4 ∨ digit = 7) ∧
@@ -34,10 +36,10 @@ def lastWriters (evidence : BoardEvidence) (remaining : List Nat) : Prop :=
     (∀ value ∈ evidence.laterReads, value = digit)
 
 run_meta do
-  addDocStringCore ``lastWriters ("Write 4 and 7 together. Both orders return [4,7]. With no announcements reported and the slow screen omitted, either digit can remain. Announcements [7,4] require 4. A later read of 7 then contradicts that order. Without announcements, two reads of 7 agree but reads of 7 then 4 cannot both be right. Expand for the complete source.\n\n```lean\n" ++
+  addDocStringCore ``lastWriters ("Write 4 and 7 together. In both orders, the expected responses are [4,7]. If the driver omits announcements and the slow screen, either digit can remain on the board.\n\nIf the driver reports announcements [7,4], the board must show 4. A later read of 7 contradicts that order. Without announcements, two reads of 7 agree. A read of 7 followed by a read of 4 contradicts both orders. Expand the example to see the complete source.\n\n```lean\n" ++
     (include_str "../Fixtures/Board.lean").trimAscii.toString ++ "\n```")
 
-@[evidence "A read cannot change which digit the preceding group left on the board"]
+@[evidence "A read cannot change the digit that the preceding group left on the board."]
 theorem stable (e : BoardEvidence) (remaining : List Nat)
     (valid : lastWriters e remaining) (digit : Nat) :
     lastWriters {e with laterReads := digit :: e.laterReads} (remaining.filter (· == digit)) := by
@@ -51,7 +53,7 @@ def candidates (e : BoardEvidence) : List Nat :=
     e.notices.all (· == (if d == 4 then [7,4] else [4,7])) &&
     e.display.all (· == d) && e.laterReads.all (· == d)
 
-@[evidence "For any reports, filtering the two possible last writers gives exactly the permitted digits"]
+@[evidence "For any reports, filtering the two possible last writers gives exactly the permitted digits."]
 theorem exact (e : BoardEvidence) : lastWriters e (candidates e) := by
   refine ⟨(by decide : ([4,7] : List Nat).Nodup).filter _, ?_⟩
   intro d

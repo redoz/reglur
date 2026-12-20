@@ -6,7 +6,7 @@ namespace ReglurSpec.Validation.Snapshots
 open Reglur
 
 chapter "Laws derived from a domain" where
-  description := "Use @[value] on a structure or inductive type compared by Lean equality. Use @[entity key] on a structure identified by one of its fields. A @[domain] snapshot is a structure with one List per included entity type. These types have no parameters or indices. Reject other fields and repeated entity types."
+  description := "Use @[value] on a structure or inductive type that uses Lean equality for comparison. If one field identifies each instance of a structure, use @[entity key]. A @[domain] snapshot is a structure with one List per included entity type. These types must have no parameters or indices. Reject other snapshot fields and repeated entity types."
 
 inductive Bound where
   | exactly (n : Nat)
@@ -15,8 +15,8 @@ inductive Bound where
   | between (lo hi : Nat)
   | any
 
-/-- In @[relationship (per order := .exactly 1) (per customer := .any)] the arguments must be named order and customer, in that order. This example is equivalent to @[relationship .manyToOne]. The source and target can have the same type. -/
-@[rule "Interpret each directional bound independently. Reject a range whose upper limit is smaller than its lower limit."]
+/-- For @[relationship (per order := .exactly 1) (per customer := .any)], name the arguments order and customer, in that order. This example is equivalent to @[relationship .manyToOne]. The source and target can have the same type. -/
+@[rule "Reglur must interpret each directional bound independently. If the upper limit is below the lower limit, Reglur must reject the range."]
 def bounds (written : Bound) (accepted : Option Cardinality) : Prop :=
   accepted = match written with
     | .exactly n => some ⟨n,some n⟩
@@ -57,8 +57,8 @@ def domainSyntax : List AttributeToken → Bool
     | _ => false
   | _ => false
 
-/-- Read the tokens of one attribute after any scope modifier. Use word for fixed keywords and punctuation, identifier for a Lean ident (including a qualified or quoted name), and numeral for a Lean num. Omit whitespace, comments and the enclosing attribute brackets. Parsing precedes declaration checks. -/
-@[rule "A domain annotation must supply exactly the arguments of its written form."]
+/-- After any scope modifier, read the tokens of one attribute. Use word for fixed keywords and punctuation. Use identifier for a Lean ident, including a qualified or quoted name. Use numeral for a Lean num. Omit whitespace, comments and the enclosing attribute brackets. Parse the attribute before checking the declaration. -/
+@[rule "A domain annotation must supply exactly the arguments that its syntax requires."]
 def annotationSyntax (tokens : List AttributeToken) (accepted : Bool) : Prop :=
   accepted = domainSyntax tokens
 
@@ -66,7 +66,7 @@ inductive IssueLocation where
   | token | attribute | field | firstBound | secondBound
 deriving DecidableEq
 
-@[rule "Point at the unexpected token, unresolved field or reversed bound when possible. Otherwise point at the annotation name."]
+@[rule "Reglur must report errors at the unexpected token, unresolved field or reversed bound. For other errors, Reglur must identify the annotation name."]
 def annotationLocation (issue : AnnotationIssue) (location : IssueLocation) : Prop :=
   location = match issue with
     | .grammar => .token
@@ -102,15 +102,15 @@ structure TypeDeclaration where
   record : Bool
   role : TypeRole
 
-@[rule "Check the declared type before the identity field or snapshot collections. Finish each collection in field order."]
+@[rule "Reglur must check the declared type before the identity field or snapshot collections. It must complete each collection check in field order."]
 def domainType (input : TypeDeclaration) (issue : Option AnnotationIssue) : Prop :=
   issue = typeIssue input.inductiveDecl input.closed input.record input.role
 
 open Lean in
 run_meta do
-  addDocStringCore ``domainType ("Write @[value], @[entity key] or @[domain]. The declaration itself must be inductive (including a structure), of type Type, without parameters or indices. Do not unfold aliases. A value need not be a record. An entity needs a structure and one identifier naming a direct field, not a computed property or an inherited projection. The key's own type is unrestricted here.\n\n" ++
-    "For a snapshot require a structure. An empty snapshot is valid. For each direct field require List E with a named constant E, then its existing entity annotation, then no earlier collection of E. Inspect the elaborated projection result without unfolding aliases. Field defaults do not change this test.\n\n" ++
-    "Aviary: the two directional limits require one nest per bird and allow up to four birds per nest.\n\n```lean\n" ++
+  addDocStringCore ``domainType ("Write @[value], @[entity key] or @[domain]. The declaration itself must define an inductive type, which can be a structure. Its type must be Type. It must have no parameters or indices. Do not unfold aliases. A value need not be a record. An entity must be a structure. For the key, supply one identifier that names a direct field. Do not use a computed property or an inherited projection. This check permits any key type.\n\n" ++
+    "A snapshot must be a structure. An empty snapshot is valid. For each direct field, inspect the elaborated projection result without unfolding aliases. First, require List E with a named constant E. Next, check that E already has an entity annotation. Then check that no earlier field contains a collection of E. Field defaults do not affect these checks.\n\n" ++
+    "In Aviary, each bird must have exactly one nest. Each nest can have up to four birds.\n\n```lean\n" ++
     (include_str "../cleanroom/declarations/Aviary.lean").trimAscii.toString ++ "\n```")
 
 inductive Directions where
@@ -138,8 +138,8 @@ def relationshipIssue (binary sourceEntity targetEntity : Bool) (limits : Direct
       else if reversedRange b then some .targetRange
       else none
 
-/-- Write @[relationship .manyToOne] or @[relationship (per x := bound) (per y := bound)]. There are no other shorthands. A bound is .any, .exactly n, .atLeast n, .atMost n or .between lo hi with Lean natural numeral tokens, not expressions. Require exactly two explicit binders of named constant types returning Prop. Check the source entity before the target, without unfolding aliases. No body or decision procedure is required here. The shorthand permits anonymous arguments. For named directions require distinct binder names and the two matching identifiers in order. Point at the dot of the first reversed range. -/
-@[rule "Check the relationship signature and endpoints before the argument names, then the source limit before the target limit."]
+/-- Write @[relationship .manyToOne] or @[relationship (per x := bound) (per y := bound)]. No other shorthand exists. A bound is .any, .exactly n, .atLeast n, .atMost n or .between lo hi. Use Lean natural numeral tokens for the numbers. Do not use expressions. The relationship must have exactly two explicit binders of named constant types. It must return Prop. Check the source entity before the target without unfolding aliases. This check requires neither a body nor a decision procedure. The shorthand permits anonymous arguments. For named directions, use distinct binder names. Supply the two matching identifiers in binder order. Report the first reversed range at its dot. -/
+@[rule "Reglur must check the relationship signature and endpoints before argument names. It must then check the source limit before the target limit."]
 def relationshipDeclaration (input : RelationshipShape) (issue : Option AnnotationIssue) : Prop :=
   issue = relationshipIssue input.binary input.sourceEntity input.targetEntity input.limits
 
@@ -148,8 +148,8 @@ structure Annotation where
   globalScope : Bool
   occupied : Bool
 
-/-- Check annotations at declaration, including those added later by attribute, before any use or rulebook assembly. Lean syntax errors point to the unexpected token. Resolve a lifecycle field at its identifier. Except for these and reversed ranges, report the first cause at the attribute name. Check each attribute in written order. Only global annotations are allowed. The five domain annotations compete for one role. -/
-@[rule "Check the annotation's contents before its scope and check scope before a competing domain annotation."]
+/-- Check each annotation when the author declares it, before any use or rulebook assembly. This includes annotations that the author adds later with attribute. Check attributes in written order. Lean reports syntax errors at the unexpected token. Resolve a lifecycle field at its identifier. Except for syntax errors, unresolved fields and reversed ranges, report the first cause at the attribute name. Only global annotations qualify. The five domain annotations compete for one role. -/
+@[rule "Reglur must check the annotation contents before its scope. It must check scope before competing domain annotations."]
 def annotationResult (input : Annotation) (issue : Option AnnotationIssue) : Prop :=
   issue = (input.contents.orElse fun _ =>
     if !input.globalScope then some .scope else if input.occupied then some .duplicate else none)
@@ -196,8 +196,8 @@ def lifecycleIssue (shape : LifecycleShape) : Option AnnotationIssue :=
   else if !shape.knownStartAndLists then some .unknownState
   else graphIssue shape.states shape.edges
 
-/-- Write @[lifecycle Entity.field] with one Lean identifier. Resolve it without overloading. Its owner must be an entity and the field a direct projection. Require the exact type Reglur.Lifecycle S for a named S and the field's declared result S, without unfolding type aliases. S must be an inductive enumeration of nullary constructors; @[value] is optional. Reduce the initial state, terminal list and its elements, then the transition list at build time. For each edge read both constructors before checking its source. Preserve repeated terminals and edges. In constructor order check reachability before the need for an exit for that state. Cycles are allowed. -/
-@[rule "Check the lifecycle field before the graph. Reject transitions from terminal states before checking each state's reachability and exits."]
+/-- Write @[lifecycle Entity.field] with one Lean identifier. Resolve it without overloading. Its owner must be an entity. The field must be a direct projection. Require the exact type Reglur.Lifecycle S for a named S. The field must declare S as its result type. Do not unfold type aliases. S must be an inductive enumeration whose constructors take no arguments. The @[value] annotation is optional. At build time, reduce the initial state, then the terminal list and its elements, then the transition list. For each edge, read both constructors before checking its source. Preserve repeated terminal states and edges. Check states in constructor order. For each state, check reachability before checking whether it needs an exit. A lifecycle can contain cycles. -/
+@[rule "Reglur must check the lifecycle field before the graph. Before checking reachability and exits, Reglur must reject transitions from terminal states."]
 def lifecycleDeclaration (shape : LifecycleShape) (issue : Option AnnotationIssue) : Prop :=
   issue = lifecycleIssue shape
 
@@ -229,8 +229,8 @@ inductive SelectionSite where
   | expression | observer | item (position : Nat)
 deriving DecidableEq
 
-/-- Count from one in the original list, including repetitions, even when the law generator groups the selections by role. An expression error points at the opening macro name. Syntax errors such as a trailing comma are ordinary Lean parser errors at the unexpected token. -/
-@[rule "Point at the selected identifier for a bad name, role or missing collection. Point at the observer for a non-observer argument."]
+/-- Count from one in the original list, including repetitions. Use these positions even when the law generator groups selections by role. Report expression errors at the opening macro name. The Lean parser reports syntax errors, such as a trailing comma, at the unexpected token. -/
+@[rule "For name, role or missing collection errors, Reglur must identify the selected identifier. For an invalid observer, Reglur must identify the observer argument."]
 def selectionLocation (issue : SelectionIssue) (site : SelectionSite) : Prop :=
   site = match issue with
     | .unknown n | .ambiguous n | .role n | .collection n _ => .item n
@@ -279,14 +279,14 @@ def selectionIssue (request : DomainRequest) : Option SelectionIssue := Id.run d
       | _ => false) then return some .decision
   return lives.findSome? (requiredRows rows)
 
-@[rule "Check each proposition selection in order. For outside laws check all names first, then snapshot obligations, then lifecycles."]
+@[rule "For propositions, Reglur must check selections in order. For outside laws, Reglur must check all names, then snapshot obligations, then lifecycles."]
 def firstSelectionIssue (request : DomainRequest) (issue : Option SelectionIssue) : Prop :=
   issue = selectionIssue request
 
 run_meta do
-  Lean.addDocStringCore ``firstSelectionIssue ("Write domain_valid% snapshot [relationships], domain_step% before after [lifecycles] or domain_laws% observer [relationships and lifecycles]. Each argument is one Lean term at maximum precedence. Parenthesise a compound term. Use a comma-separated list of identifiers, possibly empty, without a trailing comma. Keep repetitions. Lean reports syntax and argument elaboration errors at their source before selection checks.\n\n" ++
-    "For a step use the first type as the expected type of the second, then require definitionally equal types. Reduce the snapshot type to weak head normal form. No collections value means the type lacks @[domain]; an empty list means a valid empty domain. For a proposition check the domain before any name. Resolve each global identifier without overloading, then check its role and required collections before moving on. Require source before target even for .any in both directions. A lifecycle needs its entity collection and decidable key and state equality.\n\n" ++
-    "For laws require an expression of type Reglur.Observer M V, registered or not. Resolve and classify every selection from left to right before checking V. Check all relationship collections in selection order before building any executable check. For each key in field order and then each constrained direction require Decidable of its obligation, then Lean.FromJson V. Each collection pairs the entity name with whether key uniqueness is decidable. An empty domain with no obligations needs neither. Only then check lifecycle collections and equality. A predicate without a decision procedure can still appear in a proposition or an unconstrained relationship.\n\n" ++
+  Lean.addDocStringCore ``firstSelectionIssue ("Write domain_valid% snapshot [relationships], domain_step% before after [lifecycles] or domain_laws% observer [relationships and lifecycles]. Each argument is one Lean term at maximum precedence. Parenthesise a compound term. Use a comma-separated list of identifiers without a trailing comma. The list can be empty. Keep repetitions. Before selection checks, Lean reports syntax and argument elaboration errors at their source.\n\n" ++
+    "For a step, use the first snapshot's type as the expected type of the second. Then require definitionally equal types. Reduce the snapshot type to weak head normal form. If collections has no value, the type lacks @[domain]. An empty list indicates a valid empty domain. For a proposition, check the domain before any name. Resolve each global identifier without overloading. Before moving to the next identifier, check its role and required collections. Even if both directions use .any, require the source collection before the target collection. A lifecycle requires its entity collection. Equality must be decidable for both keys and states.\n\n" ++
+    "For laws, require an expression of type Reglur.Observer M V. The observer need not be registered. Before checking V, resolve and classify every selection from left to right. Before building any executable check, check all relationship collections in selection order. Process each key in field order, then each constrained direction. For each obligation, first require Decidable for that obligation. Then require Lean.FromJson V. Each collection pairs the entity name with a flag that indicates whether Lean can decide key uniqueness. An empty domain with no obligations needs neither Decidable nor Lean.FromJson V. Only then check lifecycle collections and equality. A predicate without a decision procedure can still appear in a proposition or an unconstrained relationship.\n\n" ++
     "A local binder does not hide a global selection. If two open namespaces supply a name, qualify it even when only one declaration has the required role. In Greenhouse, domain_valid% m [near, missing] with m : MapOnly fails at near for lack of Bed. For an observer of MapOnly, domain_laws% observer [near, missing] fails at missing first.\n\n```lean\n" ++
     (include_str "../cleanroom/declarations/Greenhouse.lean").trimAscii.toString ++ "\n```")
 
@@ -296,16 +296,16 @@ structure Collection where
   key : Entity → Key
   entries : List Entity
 
-/-- domain_valid% snapshot [relationships] always checks every collection. It checks only the relationships in the list. Both ends of each selected relationship must occur in the snapshot type, even for unrestricted bounds. Infer the snapshot type before inspecting its annotations, including for a local record update. Each key obligation is (List.map Entity.key snapshot.collection).Nodup. Then take the relationships in selection order, per source before per target. Omit unrestricted directions. -/
-@[invariant "Keys must be unique within each collection, even when no relationship is selected"]
+/-- domain_valid% snapshot [relationships] always checks every collection. It checks only the relationships in the list. Even for unrestricted bounds, the snapshot type must include both ends of each selected relationship. Even for a local record update, infer the snapshot type before inspecting its annotations. Each key obligation is (List.map Entity.key snapshot.collection).Nodup. Then process relationships in selection order. For each relationship, check the source direction before the target direction. Omit unrestricted directions. -/
+@[invariant "Even with no selected relationships, keys must be unique within each collection."]
 def unique (collection : Collection) : Prop :=
   (collection.entries.map collection.key).Nodup
 
-@[rule "A snapshot or step satisfies the declaration exactly when it satisfies every selected obligation"]
+@[rule "A snapshot or step satisfies the declaration exactly when it satisfies every selected obligation."]
 def satisfies (obligations : List Prop) (claim : Prop) : Prop :=
   claim ↔ ∀ p ∈ obligations, p
 
-@[evidence "Three obligations can be proved and used in declaration order"]
+@[evidence "The conjunction of three obligations preserves their declaration order."]
 theorem three (a b c : Prop) : satisfies [a,b,c] ((a ∧ b) ∧ c) := by
   unfold satisfies
   constructor
@@ -319,8 +319,8 @@ theorem three (a b c : Prop) : satisfies [a,b,c] ((a ∧ b) ∧ c) := by
     exact ⟨⟨h a (by simp), h b (by simp)⟩, h c (by simp)⟩
 
 run_meta do
-  Lean.addDocStringCore ``satisfies ("Both domain_valid% snapshot [relationships] and domain_step% before after [lifecycles] produce Lean propositions. Use parentheses around a compound argument. The brackets are required. Keep repeated selections. Combine the obligations from left to right with ∧, without an extra True. With no obligations the result is True. A single obligation stands alone. Thus for three obligations h.1.2 proves the second.\n\n" ++
-    "Fleet combines both expressions in a hire decision, proves an invariant by projection and selects both checks for the observer. Give the candidate snapshot an explicit type if Lean needs it to infer Decidable.\n\n```lean\n" ++
+  Lean.addDocStringCore ``satisfies ("Both domain_valid% snapshot [relationships] and domain_step% before after [lifecycles] produce Lean propositions. Use parentheses around a compound argument. Always include the brackets. Keep repeated selections. Combine the obligations from left to right with ∧, without an extra True. With no obligations, the result is True. A single obligation stands alone. With three obligations, h.1.2 proves the second.\n\n" ++
+    "Fleet combines both expressions in a hire decision. It proves an invariant by projection and selects both checks for the observer. If Lean needs an explicit type to infer Decidable, give the candidate snapshot that type.\n\n```lean\n" ++
     (include_str "../Fixtures/Fleet.lean").trimAscii.toString ++
     "\n```\n\nRoster uses a single collection and two lifecycles. Its examples check the shape of the propositions by definitional equality, including repeated selections.\n\n```lean\n" ++
     (include_str "../Fixtures/Roster.lean").trimAscii.toString ++ "\n```")
@@ -329,15 +329,15 @@ structure Direction where
   bounds : Cardinality
   matchesPerEntity : List Nat
 
-/-- Count matching entries for each source, including sources with zero matches. Count repeated entries separately, even for exactly one. Key uniqueness is a separate check. Then reverse the predicate and apply the other bounds per target. The two arguments of a relationship are explicit entities and the result is a proposition. Specify bounds by argument name in order.
+/-- Count matching entries for each source, including sources with zero matches. Even if the bound requires exactly one match, count repeated entries separately. Check key uniqueness separately. Then reverse the predicate. Apply the other bounds to each target. A relationship takes two explicit entity arguments and returns a proposition. Specify bounds by argument name in argument order.
 
-Use Reglur.Domain.ManyToOne relation sources targets for exactly one and Reglur.Domain.CountsWithin { lower := minimum, upper := maximum } relation sources targets for other constrained bounds. For the reverse direction swap lists and use fun b a => relation a b. A proposition can name a relationship without a decision procedure. To evaluate it, supply Decidable for each pair and decidable key equality. -/
-@[invariant "Both bounds are inclusive. No upper bound means no maximum. An empty source collection satisfies its direction."]
+For exactly one match, use Reglur.Domain.ManyToOne relation sources targets. For other constrained bounds, use Reglur.Domain.CountsWithin { lower := minimum, upper := maximum } relation sources targets. For the reverse direction, swap the lists. Use fun b a => relation a b. A proposition can name a relationship without a decision procedure. To evaluate it, supply Decidable for each pair. Also supply decidable key equality. -/
+@[invariant "Each match count must meet the inclusive minimum and any inclusive maximum. An empty source collection satisfies its direction."]
 def cardinality (direction : Direction) : Prop :=
   ∀ count ∈ direction.matchesPerEntity, direction.bounds.minimum ≤ count ∧
     ∀ limit ∈ direction.bounds.maximum.toList, count ≤ limit
 
-@[evidence "The count checker respects the minimum and any maximum, including zero"]
+@[evidence "Every count that the checker accepts meets the minimum and any maximum, including zero."]
 theorem accepted (bounds : Domain.Bounds) (count : Nat) (ok : bounds.accepts count) :
     cardinality ⟨⟨bounds.lower, bounds.upper⟩, [count]⟩ := by
   cases bounds with
@@ -348,21 +348,21 @@ structure Selection where
   directions : List Cardinality
   lifecycles : Nat
 
-/-- domain_laws% observer [selections] checks keys in snapshot field order, then relationships, then lifecycles. Keep selection order within each group. For each relationship check per source before per target. Use the after-view. A many-to-one relationship requires exactly one target per source and imposes no reverse bound. Each selected lifecycle compares both views. Prefix each title with the observer display name and a colon. Derived checks have no source requirement: use null in checkSources. -/
-@[rule "Generate one check per key, one per constrained direction and one per selected lifecycle"]
+/-- domain_laws% observer [selections] checks keys in snapshot field order, then relationships, then lifecycles. Keep selection order within each group. For each relationship, check the source direction before the target direction. Use the view after the step for keys and relationships. A many-to-one relationship requires exactly one target per source. It imposes no reverse bound. Each selected lifecycle compares both views. Prefix each title with the observer display name and a colon. Derived checks have no source requirement. For these checks, use null in checkSources. -/
+@[rule "Reglur must generate one check per key, one per constrained direction and one per selected lifecycle."]
 def checks (selection : Selection) (count : Nat) : Prop :=
   count = selection.collections + selection.lifecycles +
     (selection.directions.filter fun b => b.minimum != 0 || b.maximum.isSome).length
 
-/-- domain_step% before after [lifecycles] uses the first snapshot’s type as the expected type of the second. Both must have the same domain type. For each selected lifecycle require Reglur.Domain.follows life Entity.key Entity.state before.collection after.collection = true. This requires decidable equality of keys and states. Reject a missing collection. Check snapshot validity separately. If a key occurs more than once in the earlier snapshot, every matching record must permit the change. A disappeared identity creates no obligation. Reappearance after absence counts as creation. -/
-@[transition "A new identity starts in the initial state. A continuing identity may stay still or take one declared transition."]
+/-- domain_step% before after [lifecycles] uses the first snapshot's type as the expected type of the second. Both snapshots must have the same domain type. For each selected lifecycle, require Reglur.Domain.follows life Entity.key Entity.state before.collection after.collection = true. This requires decidable equality of keys and states. Reject a missing collection. Check snapshot validity separately. If a key occurs more than once in the earlier snapshot, every matching record must permit the change. If an identity disappears, it creates no obligation. If it reappears after an absence, treat it as new. -/
+@[transition "A new identity must start in the initial state. A continuing identity must keep its state or follow one declared transition."]
 def progress (before after : List Execution.Run) : Prop :=
   ∀ current ∈ after,
     ((∀ old ∈ before, old.number ≠ current.number) → current.status = Execution.progress.initial) ∧
     ∀ old ∈ before, old.number = current.number →
       old.status = current.status ∨ (old.status,current.status) ∈ Execution.progress.transitions
 
--- Exercise every state pair, including disappearance and creation with a reused number.
+-- Check every state pair, including disappearance and creation with a reused number.
 private def runs : List (List Execution.Run) :=
   [] :: [⟨1,"script",.waiting,1,0⟩,⟨1,"script",.passed,1,0⟩] ::
   [Execution.Status.waiting, .running, .notRun, .failed, .cutShort, .passed].flatMap fun status =>

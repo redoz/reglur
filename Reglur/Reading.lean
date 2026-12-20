@@ -211,7 +211,7 @@ private def relatedRecords (env : Environment) (book : Expr) (outer : Domain.Col
   let other := words inner.entity
   return [⟨s!"For each {item}", [
     s!"If the {condition} is {label}, at least one {other} must have the same {key} as the {item}.",
-    s!"For any other {condition}, no {other} may have that {key}.",
+    s!"For any other {condition}, there must be no {other} with that {key}.",
     s!"Every {other} with that {key} must match the {item}’s {names}."], [], some (eachEntity outer.entity)⟩]
 
 private def mappedField (env : Environment) (e : Expr) : Option (Name × Expr) := do
@@ -237,7 +237,7 @@ private def invariant (env : Environment) (book body : Expr) : Option Clauses :=
       [s!"The {words (← fieldOf env book field)} must be {expected}."], [], none⟩]
   if let some (field, rows) := uniqueField env body then
     guard (rows == book)
-    return [⟨"", [s!"No two entries may have the same {words field}."], [], none⟩]
+    return [⟨"", [s!"Each entry must have a unique {words field}."], [], none⟩]
   let .forallE _ _ p _ := body | none
   let (mem, rest) ← implication p
   let a := mkBVar 0
@@ -264,11 +264,17 @@ private def preservedFields (env : Environment) (before after body : Expr) : Opt
   guard ((← memberOf mem' (mkBVar 0)) == after)
   return enumerate (← sharedFields env fields)
 
+private def pluralField (label : String) : String :=
+  if label.endsWith "y" && !(["ay", "ey", "iy", "oy", "uy"].any fun ending => label.endsWith ending) then
+    (label.dropEnd 1).toString ++ "ies"
+  else if ["s", "x", "z", "ch", "sh"].any (fun ending => label.endsWith ending) then label ++ "es"
+  else label ++ "s"
+
 private def calculation (env : Environment) (body : Expr) : Option String := do
   if body.isAppOf ``List.length then
     let_expr List.length _ rows := body | none
     let col ← collection env (mkBVar 0) rows
-    return s!"Count the entries in the {words col.field} list."
+    return s!"The number of entries in the {words col.field} list."
   let_expr List.sum _ add zero values := body | none
   guard (add.isConstOf ``instAddNat)
   let_expr Zero.ofOfNat0 _ inst := zero | none
@@ -276,7 +282,11 @@ private def calculation (env : Environment) (body : Expr) : Option String := do
   let (field, rows) ← mappedField env values
   let col ← collection env (mkBVar 0) rows
   guard (field.getPrefix == col.entity)
-  return s!"Add the {fieldLabel env field} of each entry in the {words col.field} list."
+  let item := words col.entity
+  let label := fieldLabel env field
+  if words col.field == item ++ "s" && !label.startsWith (item ++ " ") then
+    return s!"The sum of all {item} {pluralField label}."
+  return s!"The sum of the {label} values in the {words col.field} list."
 
 private def calculatedTerm (env : Environment) (name : Name) : Option Meaning := do
   guard (env.getProjectionFnInfo? name |>.isNone)
@@ -542,7 +552,7 @@ private def optionalLimit (env : Environment) (row test : Expr) : Option String 
   guard (fallback == lower)
   let lo := words (← fieldOf env (mkBVar 0) lower)
   let hi := words (← fieldOf env (mkBVar 0) upper)
-  return s!"the {lo} {words field} does not exceed the {hi} {words field}, if one is set."
+  return s!"if the {hi} {words field} exists, the {lo} {words field} must not exceed it."
 
 private partial def rowConditions (env : Environment) (book body : Expr) : Option (List String) := do
   if body.isAppOf ``And then
@@ -554,10 +564,10 @@ private partial def rowConditions (env : Environment) (book body : Expr) : Optio
   let rows ← memberOf body value
   let name := words (← fieldOf env row value)
   if let some field := fieldOf env row rows then
-    return [s!"the {name} is one of its {words field}."]
+    return [s!"the {name} must be one of its {words field}."]
   let (field, records) ← mappedField env rows
   let col ← collection env book records
-  return [s!"the {name} matches a {words field} in the list of {words col.field}."]
+  return [s!"the {name} must match a {words field} in the list of {words col.field}."]
 
 private partial def domainConditions (env : Environment) (book body : Expr) : Option (List String) := do
   if let .letE _ _ value rest _ := body then
@@ -567,7 +577,7 @@ private partial def domainConditions (env : Environment) (book body : Expr) : Op
     return (← domainConditions env book a) ++ (← domainConditions env book b)
   if let some (field, rows) := uniqueField env body then
     let col ← collection env book rows
-    return [s!"No two {words col.field} have the same {words field}."]
+    return [s!"Each {words col.entity} must have a unique {words field}."]
   let .forallE _ _ rest _ := body | none
   let (mem, conditions) ← implication rest
   let col ← collection env book (← memberOf mem (mkBVar 0))
@@ -712,7 +722,7 @@ private partial def branches (term response : Expr → Option String) (e : Expr)
   return [⟨"Otherwise", ← response e⟩]
 
 private def table (heading : String) (rows : List Decision) : Clauses :=
-  [⟨heading, ["The response must match the first condition that applies."], rows, none⟩]
+  [⟨heading, ["The first matching row gives the expected response."], rows, none⟩]
 
 -- A lookup by key, then a match on the current and requested values of an
 -- enumeration. The outer rule can restrict the requested value by = or ≠.

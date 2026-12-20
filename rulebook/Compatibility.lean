@@ -64,12 +64,12 @@ private def commands (program driver : String) : IO Unit := do
   let observed ← invoke program #["laws",driver] 0
   unless decide (lawSummary expected.length observed) do
     throw (IO.userError s!"incorrect driver law counts: {observed}")
-  let fault ← invoke program #["laws","--only","Report a conflict",driver,"--first-only"] 1
+  let fault ← invoke program #["laws","--only","report a conflict",driver,"--first-only"] 1
   unless decide (lawSummary (expected.length - 1) fault) do
     throw (IO.userError s!"incorrect conflict count: {fault}")
   let filter : Selection := ⟨expected.map (·.name),some "Reversing"⟩
-  let chosen := ["Reversing the requirements cannot resolve a conflict",
-    "Reversing the declaration order leaves the domain valid"]
+  let chosen := ["Reversing the requirements does not resolve a conflict.",
+    "Reversing the declaration order leaves the domain valid."]
   letI : Decidable (selected filter chosen) := by unfold selected; infer_instance
   unless decide (selected filter chosen) do throw (IO.userError "unexpected reference selection")
   let summary ← invoke program #["run","--only","--jobs","--only","Reversing","--jobs","02",driver] 0

@@ -159,6 +159,7 @@ section>p,.inputs>p{font-style:italic}
 section>p+.chapter:has(>.box:first-child),.chapter>.box:first-child{margin-top:8px}
 #rules .chapter:not([hidden])~.chapter{border-top:1px solid var(--line);padding-top:24px}
 .chapter p{margin-top:7px}
+#chapter-heading p,.chapter>p,.claim p{white-space:pre-line}
 .chapter h4.label{margin:16px 0 8px;color:var(--teal);font-size:13px}
 .actions+h4.label{border-top:1px solid var(--line);padding-top:16px}
 .chapter h4+.box{margin-top:0}
@@ -723,7 +724,7 @@ function acceptance(m) {
     ? `<button type="button" class="term" aria-expanded="false" aria-controls="${id}">expected response</button>`
     : 'expected response';
   const table = m.responseTable.length ? explanationPanel(id,
-    `Use the first condition that applies.${decisionTable(m.responseTable)}`) : '';
+    `The first matching row gives the expected response.${decisionTable(m.responseTable)}`) : '';
   return `The ${term} must be one of the following:
     <ul>${m.responses.map(r=>`<li>${readingText(r)}</li>`).join('')}</ul>${table}`;
 }
@@ -752,7 +753,7 @@ function clause(c) {
   return `<div class="clause">${content}</div>`;
 }
 function claim(x) {
-  const blocks = (x.description || '').split(/\n\n```(lean|json|csharp|rust)\n([\s\S]*?)\n```(?=\n|$)/);
+  const blocks = (x.description || '').split(/\n\n```(lean|json|csharp|rust|text)\n([\s\S]*?)\n```(?=\n|$)/);
   const note = blocks[0];
   let codeSample = '';
   for (let i=1; i<blocks.length; i+=3) {
@@ -815,7 +816,7 @@ function grouped(list, includeActions) {
 if (actions.length || rules.length) section('rules','Actions &amp; rules',
   'Expand a rule to read its requirements and the checked Lean statement.',grouped(rules,true));
 if (laws.length) section('laws','Laws',
-  'Some promises hold at every observation. Others compare what we see before and after a step.',grouped(laws,false));
+  'An invariant must hold at each observation. A transition law compares the observations before and after a step.',grouped(laws,false));
 
 function value(v,isString=false) {
   if (typeof v!=='string') return escapeText(JSON.stringify(v));
@@ -1032,7 +1033,7 @@ if (book.examples.length) section('examples','Examples',
   'Each example starts fresh. Expand a row to see the setup or the expected changes.',
   `<div class="box">${examples}</div>`);
 if (book.checks.length) section('checks','Checks',
-  'These checks are selected for execution. The list includes checks derived from the domain. It is not a test result.',
+  'This list shows the checks the rulebook selects for execution. It does not show run results.',
   `<ol class="box numbered checks">${book.checks.map((x,i) => {
     const ref = requirements.get(book.checkSources[i]);
     const title = ref ? `<a href="#${ref.code}">${escapeText(x)} <span class="serial">${ref.code}</span></a>` : escapeText(x);

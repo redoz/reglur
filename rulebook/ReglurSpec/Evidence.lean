@@ -3,7 +3,7 @@ import Reglur
 namespace ReglurSpec.Evidence
 
 chapter "Evidence" where
-  description := "Follow a requirement to its examples, executable checks and proofs. A check can be selected before anyone has run it."
+  description := "Follow a requirement to its examples, executable checks and proofs. Authors can select a check before anyone runs it."
 
 structure Sources where
   requirement : Lean.Name
@@ -16,17 +16,17 @@ structure Links where
   check : Bool
   proof : Bool
 
-/-- Place one global illustrates [names] after scenario "Title" in the attribute list. Require a nonempty list. Resolve each identifier at the attribute and reject a target that is not already a rule or law. At assembly reject targets outside the book namespace. Keep order and repetitions in the catalog. Executing a relevant step alone does not establish an illustration link. -/
-@[rule "An example illustrates the requirements its author names"]
+/-- In the attribute list, place one global illustrates [names] after scenario "Title". Supply at least one name. Resolve each identifier at the attribute. If the target is not already a rule or law, reject it. At assembly, reject targets outside the book namespace. Preserve order and repetitions in the catalog. Executing a relevant step alone does not establish an illustration link. -/
+@[rule "An example illustrates exactly the requirements its author names."]
 def illustration (sources : Sources) (links : Links) : Prop :=
   links.illustration = true ↔ sources.requirement ∈ sources.illustrated
 
-@[rule "Link a selected check to the declaration it executes, even if another requirement has the same title"]
+@[rule "Even if titles match, Reglur must link each selected check to the declaration it executes."]
 def selection (sources : Sources) (links : Links) : Prop :=
   links.check = true ↔ sources.requirement ∈ sources.checked
 
-/-- Put @[evidence "Title"] on a theorem before assembling the book. Follow universal conclusions, local let bindings and both sides of conjunctions. Do not follow hypotheses, negations, disjunctions or proof terms. Permit only propext, Classical.choice and Quot.sound as axioms. Read the statement for its assumptions. -/
-@[rule "A proof must conclude the requirement. Using it as an assumption is not enough."]
+/-- Before assembly, put @[evidence "Title"] on a theorem. Follow universal conclusions, local let bindings and both sides of conjunctions. Do not follow hypotheses, negations, disjunctions or proof terms. Permit only propext, Classical.choice and Quot.sound as axioms. Read the theorem statement to identify its assumptions. -/
+@[rule "A proof must conclude the requirement. An assumption alone does not establish it."]
 def conclusion (sources : Sources) (links : Links) : Prop :=
   links.proof = true ↔ sources.requirement ∈ sources.concluded
 
@@ -42,14 +42,14 @@ def Claim.targets : Claim → List Lean.Name
   | .both left right => left.targets ++ right.targets
   | .other => []
 
-@[rule "Publish each conclusion in order, including repeated requirements. Omit a proof with no conclusion in this book."]
+@[rule "Reglur must publish conclusions in order, including repetitions. If a proof concludes no requirement in this book, Reglur must omit it."]
 def publishedProof (input : Lean.Name × Claim) (targets : Option (List Lean.Name)) : Prop :=
   let localNames := input.2.targets.filter (input.1.isPrefixOf ·)
   targets = if localNames.isEmpty then none else some localNames
 
 run_meta do
-  Lean.addDocStringCore ``publishedProof ("Give a theorem one global evidence annotation with a nonblank literal title. At the attribute inspect the theorem type. Ignore metadata, substitute local lets and follow the result of every universal binder, including implication. Traverse And left to right. Otherwise take only a direct application headed by an already tagged requirement. Do not unfold aliases or search inside other connectives, including equivalence. Reject a theorem with no such conclusion before checking its transitive axiom dependencies.\n\n" ++
-    "At assembly include proofs declared under this book and retain their in-book conclusions. In Scale the proof concludes inRange, rises and inRange again. The example illustrates exactWeight and rises. Its two executable checks come from rises and inRange, in that order.\n\n```lean\n" ++
+  Lean.addDocStringCore ``publishedProof ("Give a theorem one global evidence annotation with a nonblank literal title. At the attribute, inspect the theorem type. Ignore metadata. Substitute local let bindings. Follow the result of every universal binder, including implication. Traverse And from left to right. Otherwise, accept only a direct application whose head is an already tagged requirement. Do not unfold aliases. Do not search inside other connectives, including equivalence. If the theorem has no such conclusion, reject it before checking its transitive axiom dependencies.\n\n" ++
+    "At assembly, consider proofs declared under this book. Keep only their conclusions about requirements in this book. In Scale, the proof concludes inRange, rises and inRange again. The example illustrates exactWeight and rises. Its two executable checks come from rises and inRange, in that order.\n\n```lean\n" ++
     (include_str "../cleanroom/declarations/Scale.lean").trimAscii.toString ++ "\n```")
 
 def rules := rules_for% [illustration, selection, conclusion]

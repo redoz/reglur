@@ -2,11 +2,11 @@ import ReglurSpec.Chapters
 
 namespace ReglurSpec.Composition
 
-@[invariant "Chapter names are unique"]
+@[invariant "Chapter names must be unique."]
 def uniqueNames (contents : Contents) : Prop :=
   (contents.map (·.name)).Nodup
 
-@[evidence "Correct placement guarantees unique chapter names"]
+@[evidence "Correct placement guarantees unique chapter names."]
 theorem placement_implies_unique_names (input : Assembly) (contents : Contents)
     (placed : placeChapters input contents) : uniqueNames contents := by
   simp only [placeChapters, wellFormed, Bool.and_eq_true, decide_eq_true_eq] at placed

@@ -25,8 +25,8 @@ try {
     if ($LASTEXITCODE) { throw 'Compatibility checks failed.' }
     & "$bin/compatibility$ext" --tally "$bin/tally$ext"
     if ($LASTEXITCODE) { throw 'Tally interoperability failed.' }
-    $conflict = & "$bin/spec$ext" laws --only 'Report a conflict' "$bin/subject$ext" --first-only
-    if ($LASTEXITCODE -ne 1 -or !($conflict -match 'the law: Report a conflict')) {
+    $conflict = & "$bin/spec$ext" laws --only 'report a conflict' "$bin/subject$ext" --first-only
+    if ($LASTEXITCODE -ne 1 -or !($conflict -match 'the law: .*must report a conflict\.')) {
         throw "Expected a conflict when the driver ignored the second requirement. Got: $conflict"
     }
     Write-Host 'Negative check passed: Reglur caught a resolver that ignores later requirements.'

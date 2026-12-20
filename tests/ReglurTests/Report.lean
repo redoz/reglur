@@ -158,7 +158,7 @@ run_meta do
   let some [clause] ← read ``consistent | throwError "expected a reading of related records"
   unless clause.when == "For each ticket" && clause.requirements == [
       "If the status is “Allocated”, at least one assignment must have the same code as the ticket.",
-      "For any other status, no assignment may have that code.",
+      "For any other status, there must be no assignment with that code.",
       "Every assignment with that code must match the ticket’s owner and priority."] do
     throwError "lost a direction of the equivalence or a field comparison"
   for name in [``mismatched, ``oneWay] do
@@ -241,8 +241,8 @@ run_meta do
   let some [total] ← read ``samePriority | throwError "missing calculated value"
   let some [filtered] ← read ``sameOpenPriority | throwError "missing filtered value"
   let some [count] ← read ``noGrowth | throwError "missing count"
-  unless total.meaning.bind (·.explanation) == some "Add the priority of each entry in the tickets list." &&
-      count.meaning.bind (·.explanation) == some "Count the entries in the tickets list." &&
+  unless total.meaning.bind (·.explanation) == some "The sum of all ticket priorities." &&
+      count.meaning.bind (·.explanation) == some "The number of entries in the tickets list." &&
       filtered.meaning.map (·.declaration) == some ``Queue.openPriority &&
       (filtered.meaning.bind (·.explanation)).isNone do
     throwError "a filtered sum must not be explained as a sum over all tickets"
@@ -261,7 +261,7 @@ run_meta do
   unless choice.when == "If the list of choices includes “Allocated” but not “Open ticket”" do
     throwError "lost a negative membership condition"
   let some [reject] ← read ``rejectDuplicates | throwError "expected a uniqueness reading"
-  unless reject.when.contains "fails" && reject.requirements == ["No two tickets have the same code."] do
+  unless reject.when.contains "fails" && reject.requirements == ["Each ticket must have a unique code."] do
     throwError "the response is required on a violation, not on success"
   let some [entry] ← read ``register | throwError "missing first entry"
   unless entry.requirements.any (·.contains "code, priority and owner") &&

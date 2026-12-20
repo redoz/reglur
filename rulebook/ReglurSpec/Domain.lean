@@ -3,8 +3,8 @@ import Reglur
 /-!
 # The domain of Reglur
 
-An entity definition has an identity of its own: its qualified name. The
-field it names as the identity of its instances is a different thing.
+The qualified name identifies the entity definition.
+The key field identifies each instance of the entity.
 For example, `ReglurSpec.EntityDefinition` identifies its instances by `name`.
 -/
 
@@ -39,7 +39,7 @@ deriving Repr, DecidableEq, Inhabited, ToJson, FromJson, ToExpr
 def sourceEntity (relationship : RelationshipDefinition) (entity : EntityDefinition) : Prop :=
   relationship.source = entity.name
 
-/-- It also names one target entity. The two ends may name the same entity. -/
+/-- Each relationship names one target entity. The source and target can name the same entity. -/
 @[relationship .manyToOne]
 def targetEntity (relationship : RelationshipDefinition) (entity : EntityDefinition) : Prop :=
   relationship.target = entity.name
@@ -50,7 +50,7 @@ instance (r : RelationshipDefinition) (e : EntityDefinition) : Decidable (source
 instance (r : RelationshipDefinition) (e : EntityDefinition) : Decidable (targetEntity r e) :=
   inferInstanceAs (Decidable (r.target = e.name))
 
-/-- The part of a rulebook we can describe so far. -/
+/-- A domain definition lists the entities and relationships in a rulebook. -/
 @[domain]
 structure DomainDefinition where
   entities : List EntityDefinition
@@ -64,7 +64,7 @@ deriving Repr, DecidableEq, ToJson, FromJson
 
 namespace Validation
 chapter "Domain validation" where
-  description := "Reglur checks the declarations themselves before checking any records."
+  description := "Reglur checks the declarations before it checks any records."
 
 @[action "validate the domain"]
 structure Validate where
@@ -72,13 +72,13 @@ structure Validate where
 
 namespace Relationships
 chapter "Relationships" where
-  description := "A minimum of zero allows an entity to have no matches. It does not make the entity declaration optional."
+  description := "If the minimum is zero, an entity can have no matches. The author must still declare the entity."
 end Relationships
 end Validation
 
 namespace Decisions
 chapter "Combining rules" where
-  description := "Should a chapter appear in a book? Consider both answers. Each selected requirement must hold, regardless of its position."
+  description := "To decide whether to include a chapter, consider both inclusion and omission. Each selected requirement must hold, regardless of its position."
 
 inductive Requirement where
   | includeChapter | omitChapter

@@ -56,9 +56,9 @@ requirement to the relevant chapter and check it against the implementation.
 ## Reading the evidence
 
 Try **Reversing the
-requirements cannot resolve a conflict**. Neither order gives one rule
-priority over the other. Then open **Accept a range of 1 to 1 but reject a
-range of 2 to 1** and expand the two rows to inspect the actual declarations.
+requirements does not resolve a conflict.** Neither order gives one rule
+priority over the other. Then open **With a maximum of 1, Reglur accepts a
+minimum of 1 and rejects a minimum of 2.** Expand both rows to inspect the declarations.
 The model supplies the expected response in each example. The driver reports
 the actual response during a run.
 

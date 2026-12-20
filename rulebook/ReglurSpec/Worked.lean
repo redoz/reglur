@@ -6,14 +6,14 @@ namespace ReglurSpec.Authoring.Worked
 open Lean
 
 chapter "A complete example" where
-  description := "Start with Tally: one action, one observer, one transition law and two requests. Expand the requirements for the source, vocabulary and messages. Derive each output from the source. Then change the second response to distinguish a model disagreement from a broken law.\n\nFor larger books, use Rulebook composition and Domain validation to assemble declarations. From scenario to script defines recording. Talking to a driver defines the wire exchange; Generating a driver defines the native interfaces. Running a script and Combining rules determine verdicts. Exploring behaviour specifies generation and search. Using a rulebook and The reading edition and the driver specify what readers and tools receive."
+  description := "Start with Tally: one action, one observer, one transition law and two requests. Expand the requirements to see the source, vocabulary and messages. Derive each output from the source. Then change the second actual response to distinguish a model disagreement from a law violation.\n\nFor larger books, use Rulebook composition and Domain validation to assemble declarations. From scenario to script defines recording. Talking to a driver defines the wire exchange. Generating a driver defines the native interfaces. Running a script and Combining rules determine verdicts. Exploring behaviour specifies generation and search. Using a rulebook and The reading edition and the driver specify what readers and tools receive."
 
-@[rule "Compile Tally. The two additions must be the only recorded steps, both thorough."]
+@[rule "The compiled Tally script must contain only the two additions. Both steps must be thorough."]
 def script (title : String) (steps : List (Nat × Bool)) : Prop :=
   title = "Add twice" ∧ steps = [(2,true), (3,true)]
 
 run_meta do
-  addDocStringCore ``script ("Compile this source with import Reglur. Run list to check the script, vocabulary to inspect the driver contract and laws to check the model. With a driver, compare run DRIVER and laws DRIVER against the same replies. Preserve the order of the requests. The run identifier and remaining time depend on the execution.\n\n```lean\n" ++
+  addDocStringCore ``script ("Compile this source with import Reglur. Use list to check the script. Use vocabulary to inspect the driver contract. Use laws to check the model. With a driver, compare run DRIVER and laws DRIVER using the same actual responses. Preserve the request order. The run identifier and remaining time depend on the execution.\n\n```lean\n" ++
     (include_str "../Fixtures/Tally.lean").trimAscii.toString ++
     "\n\ndef main (args : List String) : IO UInt32 := Tally.rulebook.main args\n```")
 
@@ -21,13 +21,13 @@ private def requests (steps : List (Reglur.Step Tally.Action)) :=
   steps.flatMap fun step => step.actions.map fun
     | .add amount => (amount,step.thorough)
 
-@[evidence "Recording the compiled Tally scenario yields the required script"]
+@[evidence "Recording the compiled Tally scenario produces the required script."]
 theorem recorded :
     script (Tally.rulebook.scripts.map (·.name)).head! (requests (Tally.rulebook.scripts.flatMap (·.steps))) := by
   unfold script
   decide
 
-@[rule "Generate the Tally vocabulary. Use the display name for sightings and the action name for requests."]
+@[rule "The Tally vocabulary must specify the display name for sightings. It must specify the action name for requests."]
 def vocabulary (file : Json) (names : String × String) : Prop :=
   (file.getObjValD "actions" == toJson [Json.mkObj [("name",names.1),
     ("inputs",toJson [Json.mkObj [("name","amount"),("type","nat")]])]]) ∧
@@ -46,8 +46,8 @@ run_meta do
   addDocStringCore ``vocabulary ("Compare the generated JSON, including the fingerprint, with this complete file.\n\n```json\n" ++
     file.pretty ++ "\n```")
 
-/-- In the first step the system returns 2, announces added and displays 2. In the second it must return and display 5. A total of 4 instead still satisfies the transition law, so run fails while laws passes. -/
-@[rule "Distinguish agreement with the model from satisfaction of the law"]
+/-- In the first step, the system under test returns 2, announces added and displays 2. In the second step, the expected response is 5. The display must also show 5. If the actual response and display both give 4, the run command fails. The total still increases from 2 to 4, so the laws command passes. -/
+@[rule "Reglur must check the expected total and the transition law separately."]
 def verdicts (lastTotal : Nat) (passes : Bool × Bool) : Prop :=
   passes.1 = decide (lastTotal = 5) ∧ passes.2 = decide (2 ≤ lastTotal)
 
@@ -83,8 +83,8 @@ private def check (lastTotal : Nat) : Bool := Id.run do
 
 #guard [0,1,2,4,5,6].all check
 
--- A model-only law sees a group, not just the value returned by the
--- last addition. A false control also checks that the law really ran.
+-- A model-only law sees the whole group. A failing case with only
+-- the last addition's response confirms that Reglur ran the law.
 private def grouped (responses : List Nat) : Bool :=
   let total := fun n : Nat => [("display",Json.mkObj [("total",toJson n)])]
   let expected : Behaviour.OutsideStep := ⟨[toJson (Tally.Action.add 2), toJson (Tally.Action.add 3)],
@@ -99,7 +99,7 @@ private def grouped (responses : List Nat) : Bool :=
 
 #guard grouped [2,5] && !grouped [5]
 
-@[rule "Replay the exchange in order. Alternate runner and driver lines until stop."]
+@[rule "The runner and driver must alternate lines in the specified order until stop."]
 def exchange (amounts : List Nat) (returned : List Nat) : Prop :=
   amounts = [2,3] ∧ returned = [2,5]
 

@@ -24,15 +24,15 @@ def recognised (value : Json) : Option Marker := do
   guard (value == markerJson marker)
   return marker
 
-@[rule "Recognise a model identity only when the whole value is the exact marker for its kind and value."]
+@[rule "For Reglur to recognise a model identity, the entire JSON value must match the marker for that kind and value."]
 def modelMarker (value : Json) (result : Option Marker) : Prop :=
   result = recognised value
 
 run_meta do
-  addDocStringCore ``modelMarker ("Before translation, Lean.ToJson writes a Handle as {\"$handle\":{\"kind\":\"pass\",\"index\":0}} and an OwnName as {\"$own\":{\"kind\":\"journalist\",\"text\":\"Ada\"}}. Use the actual kind string. Require exactly these keys at both levels, in any order. The index is a Lean JSON Nat (including zero, without a driver integer limit); kind and text are strings, including empty strings. Never trim, normalise or coerce. These two shapes are reserved in model JSON.\n\n" ++
-    "Reglur.handleIn gives some (kind,index) and Reglur.ownNameIn gives some text for their respective markers. Otherwise return none. An unrecognised object is ordinary data: keep its keys and recursively visit its values. Visit array elements in order. markOwnNames run changes only own names. Names.fill bindings unknown changes only handles, calling unknown kind index for each unbound handle. Apply marking before filling. Use Names.neverNamed for requests. Neither operation interprets strings as markers.\n\n" ++
-    "Rulebook.foresee marks own names in the request, response and announcements but leaves handles for later binding. For captions, shown replaces handles with their numeric indices and own names with their original text, then uses compact JSON except that a top-level string reads without quotes. Structured example inputs, responses and views retain the model markers.\n\n" ++
-    "Pressroom: for run r, issue sends Ada-r. If the driver returns serial P7, holder Ada-r and note Ada, and announces P7, inspectPass sends the same three strings. A numeric serial or a marker object in the response disagrees with the model.\n\n```lean\n" ++
+  addDocStringCore ``modelMarker ("Before translation, Lean.ToJson writes a Handle as {\"$handle\":{\"kind\":\"pass\",\"index\":0}}. It writes an OwnName as {\"$own\":{\"kind\":\"journalist\",\"text\":\"Ada\"}}. Model JSON reserves these two shapes. Use the actual kind string. At both levels, require exactly the keys shown, in any order. The index is a Lean JSON Nat, including zero. The driver's integer limit does not apply. Both kind and text are strings and can be empty. Do not trim, normalise or coerce values.\n\n" ++
+    "For a handle marker, Reglur.handleIn returns some (kind,index). For an own name marker, Reglur.ownNameIn returns some text. For other values, each function returns none. Treat an unrecognised object as ordinary data. Keep its keys. Visit its values recursively. Visit array elements in order.\n\nmarkOwnNames run changes only own names. Names.fill bindings unknown changes only handles. For each unbound handle, it calls unknown kind index. Apply marking before filling. For requests, use Names.neverNamed. Neither operation interprets strings as markers.\n\n" ++
+    "Rulebook.foresee marks own names in the request, expected response and announcements. It leaves handles for later binding. For captions, shown replaces handles with their numeric indices. It replaces own names with their original text. It then uses compact JSON. For a top-level string, it omits the quotes. Structured example inputs, expected responses and views retain the model markers.\n\n" ++
+    "In the Pressroom example, issue sends Ada-r for run r. Suppose the driver reports serial P7, holder Ada-r and note Ada in the actual response. It also announces P7. Then inspectPass sends the same three strings. A numeric serial or a marker object in the actual response disagrees with the model.\n\n```lean\n" ++
     (include_str "../cleanroom/declarations/Pressroom.lean").trimAscii.toString ++ "\n```")
 
 inductive IdentityType where
@@ -52,8 +52,10 @@ def decoded (input : IdentityInput) : Option Marker :=
     | .handle kind, .handle k _ | .own kind, .own k _ => kind == k
     | _, _ => false
 
-/-- Lean.FromJson reads both model values and observations for laws. A marker must match the requested type and kind exactly. Reject every other non-string, including an unwrapped number, a missing or surplus field, a wrong kind and a malformed payload. For a driver string the handle index is Lean's (hash text).toNat, not the model's allocation number. This is a hash, not a guarantee of uniqueness. Keep observed own names exactly as received, including any run suffix. -/
-@[rule "Decode a matching model marker or a string for a law. Reject other identity values."]
+/-- For laws, Lean.FromJson reads both model values and observations. A marker must match the requested type and kind exactly. Reject all other non-string values. These include unwrapped numbers and objects with missing or extra fields, the wrong kind or a malformed payload.
+
+For a string from the driver, the handle index is Lean's (hash text).toNat. This hash does not use the model's allocation number or guarantee uniqueness. Keep observed own names exactly as received, including any run suffix. -/
+@[rule "For laws, Reglur must decode strings and matching model markers. It must reject all other identity values."]
 def decodedIdentity (input : IdentityInput) (answer : Option Marker) : Prop :=
   answer = decoded input
 
@@ -71,8 +73,10 @@ def agrees (input : ReportedIdentity) : Bool :=
     input.known.all fun ((k,i),name) => k != kind || ((i == index) == (name == actual))
   | _, _ => false
 
-/-- Match identities in responses, known announcements and requested sightings as strings only. This is a comparison, not FromJson decoding. A mismatch rules out that history. Names.learn bindings expected actual adds new nonconflicting pairs at matching positions and skips missing, non-string or conflicting occurrences. Keep checking agreement separately. Names.yetToBeNamed renders an unresolved handle as (a new kind) for diagnostics only. That spelling and ?kind-index are ordinary strings when returned by the driver. Neither permits two handles of one kind to share a name. -/
-@[rule "A driver identity must be a string consistent with the run and every existing binding, even if it looks like a diagnostic."]
+/-- In actual responses, known announcements and requested sightings, compare identities as strings only. This comparison does not use FromJson decoding. A mismatch rules out that history. Names.learn bindings expected actual adds new pairs at matching positions if they do not conflict. It skips missing, non-string or conflicting occurrences. Check agreement separately.
+
+For diagnostics only, Names.yetToBeNamed displays an unresolved handle as (a new kind). If the driver returns that spelling or ?kind-index, treat it as an ordinary string. Neither spelling permits two handles of one kind to share a name. -/
+@[rule "Even if an identity looks like a diagnostic, the driver must report it as a string. The string must agree with the run and every existing binding."]
 def reportedIdentity (input : ReportedIdentity) (accepted : Bool) : Prop :=
   accepted = agrees input
 
@@ -95,8 +99,8 @@ def discovered (input : NameDiscovery) : Reglur.Names :=
       else known
     | _ => known) input.known
 
-/-- Visit expected handles in array order and in ascending Lean string order of object keys, descending into each child before the next sibling. Take the actual value at that path or none if absent. Prepend each new binding. Discovery alone does not accept a report: a later string cannot repair an earlier mismatch. -/
-@[rule "Learn the first available name for each handle. A missing, non-string or conflicting occurrence adds no binding."]
+/-- In arrays, visit expected handles in array order. In objects, visit keys in ascending Lean string order. Finish each child before visiting its next sibling. Use the actual value at that path. If the value is absent, use none. Prepend each new binding. Discovery alone does not establish agreement. A later string cannot correct an earlier mismatch. -/
+@[rule "For each handle, Reglur must learn the first available name. Missing, non-string or conflicting occurrences must not add bindings."]
 def learnedNames (input : NameDiscovery) (result : Reglur.Names) : Prop :=
   result = discovered input
 
@@ -106,28 +110,28 @@ structure Reservations where
   announcements : Option (List String)
   ledger : Option (List String)
 
-/-- In the locker example the model issues keys 1 and 2 in allocation order. The driver reports a receipt for each request in written order. Only announcements and the ledger reveal allocation order. -/
+/-- In the locker example, the model issues keys 1 and 2 in allocation order. The driver reports a receipt for each request in written order. Only announcements and the ledger reveal allocation order. -/
 def permitsOrder (r : Reservations) (order : List String) : Prop :=
   r.firstResponse ≠ r.secondResponse ∧
   (order = [r.firstResponse,r.secondResponse] ∨ order = [r.secondResponse,r.firstResponse]) ∧
   (∀ reported ∈ r.announcements.toList, reported = order) ∧
   (∀ shown ∈ r.ledger.toList, shown = order)
 
-@[rule "Keep every allocation order that explains both receipts, the announcements and the ledger"]
+@[rule "Reglur must retain exactly the allocation orders that explain both receipts, the reported announcements and the reported ledger."]
 def allocations (r : Reservations) (orders : List (List String)) : Prop :=
   orders.Nodup ∧ (∀ order ∈ orders, permitsOrder r order) ∧
     ∀ order ∈ [[r.firstResponse,r.secondResponse],[r.secondResponse,r.firstResponse]],
       permitsOrder r order → order ∈ orders
 
 run_meta do
-  addDocStringCore ``allocations ("Reserve two lockers together. If the receipts contain B and A, either name could mean key 1. A ledger of [A,B] or announcements [A,B] select A. If neither is available, firstKey can still be sent: it names no locker. Its response settles the choice. Sending openDoor 1 instead would require guessing. Expand for the complete source.\n\n```lean\n" ++
+  addDocStringCore ``allocations ("Reserve two lockers together. If the receipts contain B and A, either name could refer to key 1. If the ledger or announcements show [A,B], A refers to key 1.\n\nIf neither is available, Reglur can still send firstKey because it names no locker. The actual response identifies key 1. To send openDoor 1 instead, Reglur would have to guess the name. Expand the example to see the complete source.\n\n```lean\n" ++
     (include_str "../Fixtures/Lockers.lean").trimAscii.toString ++ "\n```")
 
-@[rule "If the ledger reports both names, every surviving order must match it"]
+@[rule "If the ledger reports both names, every remaining allocation order must match the ledger."]
 def agreesWithLedger (ledger : List String) (orders : List (List String)) : Prop :=
   ∀ order ∈ orders, order = ledger
 
-@[evidence "Opposite allocation orders cannot both explain a reported ledger"]
+@[evidence "Opposite allocation orders cannot both explain a reported ledger."]
 theorem ledgerDeterminesOrder (r : Reservations) (orders : List (List String))
     (allowed : allocations r orders) (ledger : List String) (reported : r.ledger = some ledger) :
     agreesWithLedger ledger orders := by

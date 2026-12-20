@@ -33,7 +33,7 @@ namespace Validation.Relationships.Endpoints
 
 open Reglur.Scenario
 
-@[scenario "An optional relationship still needs a declared source", illustrates [endpoints]]
+@[scenario "Reglur rejects an optional relationship with an unknown source.", illustrates [endpoints]]
 def missingSource : Scenario Unit := do
   let broken := ourDomain.relationships.map fun r =>
     { r with source := "Unknown", perSource := ⟨0, none⟩ }
@@ -92,11 +92,15 @@ private def published (catalog : Array Json) (name : Name) : Evidence.Links :=
     "What counts as agreement", "Generating a driver", "Reading checked statements",
     "Lifecycles", "Relationships", "Laws derived from a domain"]
 def contents := Composition.describe rulebook.chapters
+private def assemblyFailure (source : Name) : Option (List String) := do
+  let law ← Composition.assemblyLaws.find? (·.source == some source)
+  return [law.title]
+
 #guard (Composition.checkAssembly assembly.inScope contents).toOption == some []
-#guard (Composition.checkAssembly assembly.inScope (contents ++ contents)).toOption ==
-  some ["table of contents: Chapter names are unique"]
-#guard (Composition.checkAssembly assembly.inScope contents.tail).toOption ==
-  some ["table of contents: Assembly preserves every declared chapter title"]
+#guard (assemblyFailure ``Composition.uniqueNames).any fun expected =>
+  (Composition.checkAssembly assembly.inScope (contents ++ contents)).toOption == some expected
+#guard (assemblyFailure ``Composition.preservesTitles).any fun expected =>
+  (Composition.checkAssembly assembly.inScope contents.tail).toOption == some expected
 #guard Composition.assemblyRules.permits assembly contents
 #guard Composition.assemblyRules.permits assembly contents.reverse
 #guard !Composition.assemblyRules.permits assembly contents.tail
