@@ -63,6 +63,13 @@ def checkIndex (input : List String × List (Option String)) (pairs : List (Stri
 def referenceEnd (throughTerm : String) (offset : Nat) : Prop :=
   offset = Lean.String.utf16Length throughTerm
 
+/-- In a checked statement or definition, show the type that Lean infers in the local context. For a named declaration, include its qualified name and available documentation. Keep explanations of notation and links to the domain or definition.
+
+Each entry in hovers gives the start, exclusive end, declaration name and type. Use UTF-16 offsets. An empty name indicates no named declaration. Look up documentation by qualified name in hoverDocs. On hover or keyboard focus, use the innermost matching range. Never infer a declaration from spelling alone. For source samples without compiler information, explain only the syntax. -/
+@[rule "If several terms contain the same token, the tooltip must describe the innermost term with type information."]
+def hover (innerFirst : List (Option String)) (shown : Option String) : Prop :=
+  shown = innerFirst.findSome? id
+
 /-- Show one initial marker and a shared end marker for the terminal states. On narrow screens and for complex graphs use the table. Mark starting and final states there and link each illustrated change to the first example step showing it. -/
 @[rule "The diagram and table must preserve the declared transitions in order. A shared end marker must not add a transition."]
 def transitions (declared rows : List (String × String)) : Prop :=
@@ -90,7 +97,7 @@ Show parameter types in Lean functions, including functions inside an expanded d
 def parameterTypes (checked : List String) (shown : List String) : Prop :=
   shown = checked
 
-/-- In generated readings and decision tables, use monospace for enumeration values and literal strings. Give inline values a subtle background and a thin border in both light and dark themes. Use the readable label for an enumeration value. Keep the spelling, case and spaces of a string. Include the double quotes and escape special characters as in JSON. Distinguish the two by their types, even when both have the same JSON representation in an example. -/
+/-- In generated readings and decision tables, use monospace for numbers, enumeration values and literal strings. Give inline values a subtle background and a thin border in both light and dark themes. Use the readable label for an enumeration value. Keep the spelling, case and spaces of a string. Include the double quotes and escape special characters as in JSON. Distinguish the two by their types, even when both have the same JSON representation in an example. -/
 @[rule "Literal strings must have double quotes. Enumeration values must not have quotes."]
 def literal (labelAndIsString : String × Bool) (displayed : String) : Prop :=
   displayed = if labelAndIsString.2 then (Lean.Json.str labelAndIsString.1).compress else labelAndIsString.1

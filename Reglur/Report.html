@@ -251,7 +251,11 @@ pre button[aria-expanded=true]:after,.term[aria-expanded=true]:after,.formal[ope
 .definition pre{border-left-color:#b3cbc2}
 pre [data-tip]:is(:hover,:focus-visible){background:#d6e8df}
 #domain :target{scroll-margin-top:15vh}
-#lean-tip{position:fixed;z-index:2;width:max-content;max-width:min(440px,90vw);padding:3px 7px;background:var(--ink);color:var(--paper);font-size:13px;line-height:1.4;pointer-events:none}
+#lean-tip{position:fixed;z-index:2;width:max-content;max-width:min(460px,90vw);padding:8px 11px;background:var(--ink);color:var(--paper);font-size:13px;line-height:1.45;pointer-events:none;overflow-wrap:anywhere;overflow:hidden;border-radius:4px;box-shadow:0 3px 10px #0002}
+#lean-tip code{display:block;font:13px/1.45 Consolas,monospace;white-space:pre-wrap}
+#lean-tip .origin{opacity:.8;font:12px/1.45 Consolas,monospace}
+#lean-tip div+div,#lean-tip code+div{margin-top:5px}
+#lean-tip .hint{opacity:.82;font-style:italic}
 .journal{overflow-x:auto;margin-left:40px}
 .journal table{width:100%;border-collapse:collapse;text-align:left;font-size:inherit;line-height:1.45}
 .journal th,.step td{padding:10px;vertical-align:middle}
@@ -636,6 +640,16 @@ const explanations = new Map(Object.entries({
   '↔':'Each side implies the other.', '∧':'Both conditions must hold.', '∨':'At least one condition must hold.',
   '¬':'The following statement must be false.', '=':'Both sides have the same value.',
   '≠':'The two values differ.', '≤':'Less than or equal to.', '≥':'Greater than or equal to.',
+  '<':'Less than.', '>':'Greater than.', '==':'Checks equality and returns a Boolean value.',
+  '!=':'Checks whether the values differ and returns a Boolean value.',
+  '&&':'Both Boolean values must be true.', '||':'At least one Boolean value must be true.',
+  '!':'Reverses a Boolean value.', '++':'Appends the right side to the left side.',
+  '::':'Adds the item on the left to the front of the list on the right.',
+  '←':'Names the result of the operation on the right.', '|':'Introduces a case.',
+  'Prop':'The type of statements that can be proved or disproved.',
+  'Nat':'A whole number starting at zero.', 'Bool':'Either true or false.',
+  'Option':'A value that can be present or absent.', 'List':'An ordered collection that can contain repeated values.',
+  'by':'The proof steps follow.', 'have':'Introduces a local fact or value.',
   ':':'The type of the value comes next.', ':=':'Gives a name to the expression on the right.',
   if:'Tests a condition.', then:'Use this result when the condition holds.', else:'Use this result otherwise.',
   let:'Names a value for use in the rest of the expression.', match:'Choose a case based on this value.',
@@ -644,12 +658,22 @@ const explanations = new Map(Object.entries({
 const definitions = book.catalog.filter(x=>x.statement);
 const definitionIndex = new Map(definitions.map((d,i)=>[d.id,i]));
 let nextPanel = 0;
-function highlightLean(source,refs,path) {
+function highlightLean(source,refs,path,hovers=[]) {
   const targets = new Map();
   for (const [end,name] of refs) {
     if ((destinations.has(name) || definitionIndex.has(name)) && !targets.has(end)) targets.set(end,name);
   }
+  // Lean sends nested ranges, children first. Open outer ranges first at
+  // each offset and keep the innermost matching one on top.
+  const pending = hovers.map((_,i)=>i).sort((a,b)=>hovers[b][0]-hovers[a][0] || a-b);
+  const active = [];
   return source.replace(leanTokens,(token,offset) => {
+    if (!token.trim()) return token;
+    while (pending.length && hovers[pending.at(-1)][0]<=offset) active.push(pending.pop());
+    const end = offset+token.length;
+    while (active.length && hovers[active.at(-1)][1]<end) active.pop();
+    const index = active.at(-1);
+    const hover = index===undefined ? '' : ` data-hover="${index}"`;
     let kind;
     if (keywords.has(token)) kind = 'keyword';
     else if (/^["'\d]/.test(token)) kind = 'literal';
@@ -657,24 +681,25 @@ function highlightLean(source,refs,path) {
     else if (source[offset-1]==='.' && /^\p{L}/u.test(token)) kind = 'field';
     else if (/^[\p{Sm}+:*/%-]/u.test(token)) kind = 'operator';
     const text = escapeText(token);
-    const name = targets.get(offset+token.length);
+    const name = targets.get(end);
     if (name && endName(name)===token) {
       const title = escapeText(name).replaceAll('"','&quot;');
       if (destinations.has(name))
-        return `<a class="${kind || 'field'}" href="#${destinations.get(name)}" data-tip="View ${title} in the domain model">${text}</a>`;
+        return `<a class="${kind || 'field'}" href="#${destinations.get(name)}"${hover} data-tip="View ${title} in the domain model">${text}</a>`;
       const index = definitionIndex.get(name);
       if (!path.includes(index))
         return `<button type="button" class="${kind || 'field'}" data-definition="${index}" aria-expanded="false"
-          aria-controls="definition-${++nextPanel}" data-tip="Show definition of ${title}">${text}</button>`;
+          aria-controls="definition-${++nextPanel}"${hover} data-tip="Show definition of ${title}">${text}</button>`;
     }
     const tip = explanations.get(token==='map' && source.slice(Math.max(0,offset-5),offset)==='List.' ? 'List.map' : token);
-    if (tip) return `<span class="${kind}" tabindex="0" data-tip="${tip}">${text}</span>`;
+    if (tip || (hover && !/^[.,;()[\]{}]$/.test(token)))
+      return `<span class="${kind || ''}" tabindex="0"${hover} data-tip="${escapeText(tip || '').replaceAll('"','&quot;')}">${text}</span>`;
     return kind ? `<span class="${kind}">${text}</span>` : text;
   });
 }
 function leanBlock(entry,path) {
   return `<div class="lean" data-path="${path.join(',')}"><code>${escapeText(entry.id)}</code>` +
-    `<pre>${highlightLean(entry.statement,entry.refs,path)}</pre></div>`;
+    `<pre>${highlightLean(entry.statement,entry.refs,path,entry.hovers)}</pre></div>`;
 }
 article.addEventListener('click',event=>{
   const button = event.target.closest('button[data-definition]');
@@ -708,10 +733,13 @@ article.addEventListener('click',event=>{
 function explanationPanel(id,body) {
   return `<div id="${id}" class="explanation" inert><div><div class="meaning">${body}</div></div></div>`;
 }
-// Generated readings mark enum labels with curly quotes and JSON strings with straight quotes.
+function literal(html) {
+  return `<span class="literal-value">${html}</span>`;
+}
+// Match quoted values first so numbers inside strings keep their exact spelling.
 function readingText(text) {
-  return escapeText(text).replace(/“([^”]*)”|"(?:\\.|[^"\\])*"/g,
-    (token,choice)=>`<span class="literal-value">${choice ?? token}</span>`);
+  return escapeText(text).replace(/“([^”]*)”|"(?:\\.|[^"\\])*"|(?<![\p{L}\p{N}_])(?:[-−]?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?|true|false|null)(?![\p{L}\p{N}_])/gu,
+    (token,choice)=>literal(choice ?? token));
 }
 function decisionTable(rows) {
   return `<table class="decisions">
@@ -733,7 +761,7 @@ function explainTerm(text,m) {
   if (!m || !text.startsWith(m.preceding+m.term)) return [readingText(text),''];
   const record = entities.find(e=>e.id===m.declaration);
   const index = definitionIndex.get(m.declaration);
-  const english = record ? entityFields(record,()=>'') : m.explanation ? escapeText(m.explanation) : acceptance(m);
+  const english = record ? entityFields(record,()=>'') : m.explanation ? readingText(m.explanation) : acceptance(m);
   const lean = index===undefined ? '' : leanBlock(definitions[index],[index]);
   if (!english && !lean) return [readingText(text),''];
   const definition = english && lean
@@ -821,12 +849,11 @@ if (laws.length) section('laws','Laws',
   'An invariant must hold at each observation. A transition law compares the observations before and after a step.',grouped(laws,false));
 
 function value(v,isString=false) {
-  if (typeof v!=='string') return escapeText(JSON.stringify(v));
-  return `<span class="literal-value">${isString?escapeText(JSON.stringify(v)):label(v)}</span>`;
+  return literal(typeof v==='string' && !isString ? label(v) : escapeText(JSON.stringify(v)));
 }
 function fieldValue(field,v) {
   if (field.type==='EuroCents' && Number.isSafeInteger(v) && v>=0)
-    return `€${Math.floor(v/100)}.${number(v%100)}`;
+    return literal(`€${Math.floor(v/100)}.${number(v%100)}`);
   return value(v,field.type==='String')+(field.type==='Cents'?' cents':'');
 }
 function viewChanges(view,stepLink) {
@@ -942,11 +969,11 @@ function inputDetails(name,input) {
     if (Array.isArray(v)) return v.length ? v.map(display).join(', ') : 'None';
     if (v && typeof v==='object' && Object.keys(v).length===2 &&
         Number.isInteger(v.minimum) && (v.maximum===null || Number.isInteger(v.maximum))) {
-      if (v.maximum!==null && v.minimum>v.maximum) return `Minimum ${v.minimum} exceeds maximum ${v.maximum}`;
-      return range({min:v.minimum,max:v.maximum});
+      if (v.maximum!==null && v.minimum>v.maximum) return `Minimum ${value(v.minimum)} exceeds maximum ${value(v.maximum)}`;
+      return readingText(range({min:v.minimum,max:v.maximum}));
     }
     if (v && typeof v==='object') return Object.entries(v).map(([k,x])=>`${label(k)}: ${display(x)}`).join(' · ');
-    return v==null ? 'None' : names.get(v) ?? escapeText(v);
+    return names.get(v) ?? value(v,true);
   };
   const notes = [];
   function group(title,rows) {
@@ -1054,14 +1081,36 @@ function showTip(event) {
   if (!token) return;
   hideTip();
   tipOwner = token;
-  tooltip.textContent = token.dataset.tip;
+  tooltip.replaceChildren();
+  function line(tag,content,style='') {
+    const part = document.createElement(tag);
+    part.className = style;
+    part.textContent = content;
+    tooltip.append(part);
+  }
+  if (token.dataset.hover!==undefined) {
+    const entry = definitions[token.closest('.lean').dataset.path.split(',').at(-1)];
+    const [start,end,name,type] = entry.hovers[token.dataset.hover];
+    const term = entry.statement.slice(start,end);
+    // The inferred type belongs to this expression, not to the underlying
+    // declaration (for example, equality has type Prop only after application).
+    const subject = term.length<=60 && !term.includes('\n') ? term : 'Expression';
+    line('code',`${subject} : ${type.length>280 ? type.slice(0,277)+'…' : type}`);
+    if (name && name!==subject) line('div',name,'origin');
+    const doc = entry.hoverDocs[name];
+    if (typeof doc==='string' && (!token.dataset.tip || token.matches('a,button')))
+      line('div',doc.length>320 ? doc.slice(0,317)+'…' : doc);
+  }
+  if (token.dataset.tip) line('div',token.dataset.tip,token.matches('a,button')?'hint':'');
   tooltip.hidden = false;
   token.setAttribute('aria-describedby',tooltip.id);
   const rect = token.getBoundingClientRect();
   const x = rect.left + (rect.width-tooltip.offsetWidth)/2;
   tooltip.style.left = `${Math.max(8,Math.min(x,innerWidth-tooltip.offsetWidth-8))}px`;
-  const above = rect.top-tooltip.offsetHeight-7;
-  tooltip.style.top = `${above>=8 ? above : rect.bottom+7}px`;
+  const above = rect.top-15, below = innerHeight-rect.bottom-15;
+  tooltip.style.maxHeight = `${Math.max(above,below,0)}px`;
+  const fitsAbove = tooltip.offsetHeight<=above || above>=below;
+  tooltip.style.top = `${fitsAbove ? rect.top-tooltip.offsetHeight-7 : rect.bottom+7}px`;
 }
 function hideTip() {
   if (!tipOwner) return;

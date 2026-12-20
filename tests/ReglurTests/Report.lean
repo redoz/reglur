@@ -10,6 +10,24 @@ private def entries (text : String) : Array Json :=
 
 private def catalog := entries Fixtures.rulebook.catalog
 
+-- These projections have the same spelling but different owners. The local
+-- parameter must also retain its type outside its binder.
+#guard catalog.any fun entry => Id.run do
+  unless entry.getObjValD "id" == .str (``Fixtures.refuseOverdraft).toString do return false
+  let .ok ranges := entry.getObjValAs? (Array Json) "hovers" | return false
+  let .ok source := entry.getObjValAs? String "statement" | return false
+  let mut fields := #[]
+  let mut requests := 0
+  for range in ranges do
+    let .ok #[start, stop, .str name, .str type] := range.getArr? | return false
+    let .ok a := start.getNat? | return false
+    let .ok b := stop.getNat? | return false
+    let term := ((source.take b).drop a).toString
+    if term == "request" && type.endsWith "Withdrawal" then requests := requests + 1
+    if term.endsWith ".balance" && type == "Nat" then fields := fields.push name
+  return requests ≥ 3 && fields.contains (``Fixtures.Model.balance).toString &&
+    fields.contains (``Fixtures.Withdrawal.balance).toString
+
 -- The same scenario also makes an affordable withdrawal. That is not an
 -- illustration unless the author says so.
 private def targets (kind : String) := (catalog.filter fun entry =>

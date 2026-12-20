@@ -102,19 +102,51 @@ private def domainEntry (name : Name) (decl : Domain.Declaration) : MetaM Json :
       ("edges", toJson (graph.transitions.map fun (a,b) => [a.getString!, b.getString!]))]
   | _ => return .null
 
-/-- Keep the end of each printed name or projection in browser string coordinates.
-The same spelling can refer to different declarations within one statement. -/
+private structure Printed where
+  offset : Nat := 0
+  refs : Array (Nat × Name) := #[]
+  hovers : Array Json := #[]
+  docs : NameMap String := {}
+
+-- A tag's local context includes the binders introduced by delaboration.
+-- In particular, infer the type of the applied projection, not its generic signature.
+private def recordHover (start : Nat) (ctx : LocalContext) (expr : Expr) (decl : Option Name) :
+    StateT Printed MetaM Unit := do
+  let stop := (← get).offset
+  if start == stop then return
+  let some type ← liftM (m := MetaM) (withLCtx ctx #[] do
+    try
+      return some (← ppExpr (← inferType expr)).pretty
+    catch _ => return none) | return
+  let name := (decl.map Name.toString).getD ""
+  let hover := Json.arr #[toJson start, toJson stop, .str name, .str type]
+  modify fun s => { s with hovers := s.hovers.push hover }
+  if let some n := decl then
+    unless (← get).docs.contains n do
+      let doc := (← findDocString? (← getEnv) n).getD ""
+      let intro := (doc.splitOn "\n\n").head!.trimAscii.toString
+      modify fun s => { s with docs := s.docs.insert n intro }
+
+-- Keep the same UTF-16 coordinates for links and hovers. Visit children
+-- first so that an inner term wins when two printed ranges coincide.
 private partial def references (root : Name) (infos : SubExpr.PosMap Elab.Info)
-    (text : Widget.TaggedText (Nat × Nat)) : StateM (Nat × Array (Nat × Name)) Unit := do
+    (text : Widget.TaggedText (Nat × Nat)) : StateT Printed MetaM Unit := do
   match text with
-  | .text s => modify fun (pos, refs) => (pos + Lean.String.utf16Length s, refs)
+  | .text s => modify fun p => { p with offset := p.offset + Lean.String.utf16Length s }
   | .append parts => for part in parts do references root infos part
   | .tag (tag, _) body =>
+    let start := (← get).offset
     references root infos body
-    let some (.ofTermInfo term) := infos.get? tag | return
-    let some decl := term.expr.getAppFn.constName? | return
-    if root.isPrefixOf decl then
-      modify fun (pos, refs) => (pos, refs.push (pos, decl))
+    match infos.get? tag with
+    | some (.ofTermInfo term) =>
+      let name := term.expr.getAppFn.constName?
+      if let some decl := name then
+        if root.isPrefixOf decl then
+          modify fun s => { s with refs := s.refs.push (s.offset, decl) }
+      recordHover start term.lctx term.expr name
+    | some (.ofFieldInfo field) =>
+      recordHover start field.lctx field.val (some field.projName)
+    | _ => pure ()
 
 private def statement (root : Name) (value : Expr) : MetaM (Json × Array Name) := do
   let ⟨fmt, infos⟩ ← withOptions (·.setBool `pp.funBinderTypes true) do
@@ -122,10 +154,13 @@ private def statement (root : Name) (value : Expr) : MetaM (Json × Array Name) 
   -- Break long records at Lean's indentation points before the browser
   -- has to wrap the last field all the way back to the left margin.
   let text := Widget.TaggedText.prettyTagged fmt (w := 88)
-  let (_, (_, refs)) := (references root infos text).run (0, #[])
+  let (_, printed) ← (references root infos text).run {}
+  let docs := printed.docs.toList.filterMap fun (n, doc) =>
+    if doc.isEmpty then none else some (n.toString, Json.str doc)
   let data := Json.mkObj [("statement", text.stripTags),
-    ("refs", toJson (refs.map fun (pos, decl) => (pos, decl.toString)))]
-  return (data, refs.map Prod.snd)
+    ("hovers", .arr printed.hovers), ("hoverDocs", Json.mkObj docs),
+    ("refs", toJson (printed.refs.map fun (pos, decl) => (pos, decl.toString)))]
+  return (data, printed.refs.map Prod.snd)
 
 private def claim (root name : Name) (kind title : String) : MetaM (Json × Array Name) := do
   let value := (← getConstInfo name).value?.get!
