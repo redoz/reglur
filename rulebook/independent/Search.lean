@@ -46,6 +46,75 @@ partial def visit (types : Json) (who path : String) (shape : Json)
 
 end Targets
 
+namespace Suggestions
+
+private def entries (j : Json) (key : String) :=
+  (j.getObjValAs? (List Json) key).toOption.getD []
+
+private def text (j : Json) (key : String) :=
+  (j.getObjValAs? String key).toOption.getD ""
+
+private def positional (s : String) :=
+  if ["[","{","\""].any (s.startsWith ·) || (!s.contains ' ' && !s.startsWith "-")
+  then s else "(" ++ s ++ ")"
+
+private def tagAndBody (j : Json) : String × Json :=
+  match j with
+  | .str t => (t,.null)
+  | .obj fields => fields.toList.headD ("",.null)
+  | _ => ("",.null)
+
+private partial def literal (types shape value : Json) : String := Id.run do
+  if let some (_,n) := handleIn value then return toString n
+  if let some s := ownNameIn value then return reprStr s
+  if let .ok inner := shape.getObjVal? "option" then
+    return if value.isNull then "none" else "some " ++ positional (literal types inner value)
+  if let .ok inner := shape.getObjVal? "list" then
+    let items := value.getArr?.toOption.getD #[]
+    return "[" ++ ", ".intercalate (items.toList.map (literal types inner)) ++ "]"
+  let .ok ref := shape.getObjValAs? String "ref" | return value.compress
+  let desc := types.getObjValD ref
+  let field := fun (obj f : Json) =>
+    literal types (f.getObjValD "type") (obj.getObjValD (text f "name"))
+  if (desc.getObjVal? "record").isOk then
+    let parts := (entries desc "record").map fun f => text f "name" ++ " := " ++ field value f
+    return "{ " ++ ", ".intercalate parts ++ " }"
+  let (tag,body) := tagAndBody value
+  let some item := (entries desc "choice").find? (text · "name" == tag) | return value.compress
+  let args := (entries item "fields").map fun f => positional (field body f)
+  return " ".intercalate (("." ++ tag) :: args)
+
+private def call (file action : Json) : String := Id.run do
+  let (name,body) := tagAndBody action
+  let some decl := (entries file "actions").find? (text · "name" == name) | return name
+  let inputs := entries decl "inputs"
+  let parts := inputs.map fun input =>
+    let key := text input "name"
+    let arg := literal (file.getObjValD "types") (input.getObjValD "type") (body.getObjValD key)
+    if inputs.length == 1 then positional arg else s!"({key} := {arg})"
+  return " ".intercalate (name :: parts)
+
+def scenario (file : Json) (labels : List String) (actions : List Json) (response : Json) :
+    String := Id.run do
+  let first := labels.headD ""
+  let words := first.splitToList (!Char.isAlphanum ·)
+  let id := "reaches" ++ String.join (words.map String.capitalize)
+  let title := reprStr ("reaches " ++ first)
+  let steps := actions.map (call file)
+  let mut lines := #["", "/-- Found by `reach`. It reaches:", "",
+    "\n".intercalate (labels.map ("* " ++ ·)) ++ " -/", s!"@[scenario {title}]",
+    s!"def {id} : Scenario Unit := do"]
+  let mut rest := steps.dropLast
+  while let step :: _ := rest do
+    let count := (rest.takeWhile (· == step)).length
+    lines := lines.push (if count == 1 then "  " ++ step else s!"  times {count} ({step})")
+    rest := rest.drop count
+  let expected := literal (file.getObjValD "types") (file.getObjValD "returned") response
+  return "\n".intercalate (lines.toList ++ ["  let result ← " ++ steps.getLast?.getD "",
+    "  expect result = " ++ expected])
+
+end Suggestions
+
 namespace Book
 variable {M A R N : Type}
 

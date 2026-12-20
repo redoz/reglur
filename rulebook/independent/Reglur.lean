@@ -248,10 +248,35 @@ private def reach (b : Book M A R N) (args : List String) : IO UInt32 := do
       | _ => return ← usage
   if tries.isSome || places.isSome then return ← usage
   let known ← IO.ofExcept (b.covered everything)
-  let (found,_) := b.search pick (b.targets.filter (!known.contains ·)) (models.getD 5000) (draws.getD 40)
-  for ((target,path),i) in found.zipIdx do
-    IO.println s!"@[scenario {reprStr target}]\ndef suggestion{i+1} : Scenario Unit := do"
-    for action in path do IO.println s!"  Reglur.Scenario.issue ({reprStr action})"
+  let targets := b.targets
+  let wanted := targets.filter (!known.contains ·)
+  let (found,visits) := b.search pick wanted (models.getD 5000) (draws.getD 40)
+  let missing := wanted.filter fun label => !(found.map Prod.fst).contains label
+  let title ← IO.ofExcept (b.file.getObjValAs? String "rulebook")
+  let basis := if everything then "there from the start" else "reached by the written scenarios"
+  IO.println s!"rulebook \"{title}\": {targets.length} things to reach"
+  IO.println s!"  {targets.length - wanted.length} {basis}"
+  IO.println s!"  {found.length} more found by searching {visits} models"
+  IO.println s!"  {missing.length} not found"
+  unless missing.isEmpty do
+    IO.println "\nNot found. Either the rules cannot do it, or the search did not go far enough:"
+    let random := b.randomScripts.map fun (name,steps) =>
+      (name, b.reachedByScripts [⟨name,steps.toList⟩])
+    for label in missing do
+      let note := match random.find? (·.2.contains label) with
+        | none => ""
+        | some (name,_) => s!"   (the scenario \"{name}\" reaches it)"
+      IO.println ("  " ++ label ++ note)
+  unless found.isEmpty do IO.println "\nScenarios for what was found:"
+  for path in (found.map Prod.snd).eraseDups do
+    let labels := found.filterMap fun (label,steps) => if steps == path then some label else none
+    let mut model := b.start
+    let mut response := Json.null
+    for action in path do
+      let outcome := b.perform model action
+      model := outcome.model
+      response := toJson outcome.returned
+    IO.println (Suggestions.scenario b.file labels (path.map toJson) response)
   return 0
 
 def main (b : Book M A R N) (args : List String) : IO UInt32 := do

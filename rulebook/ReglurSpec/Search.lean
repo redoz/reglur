@@ -163,6 +163,79 @@ run_meta do
   letI : Decidable (signal randomZero (amounts path)) := by unfold signal; infer_instance
   return decide (signal randomZero (amounts path))
 
+structure SearchReport where
+  book : String
+  total : Nat
+  everything : Bool
+  visits : Nat
+  found : Nat
+  missing : List (String × Option String)
+
+/-- For model search count targets, not distinct paths. The initial count includes initial observations in both modes. Keep missing targets in vocabulary order. Name only the first random script reaching each missing target. A random hit does not change any count. Omit empty sections. Print each line including the last with a newline. -/
+@[rule "Report coverage and visits before listing missing targets and suggested scenarios."]
+def searchReport (r : SearchReport) (lines : List String) : Prop :=
+  let known := r.total - r.found - r.missing.length
+  let heading := if r.everything then "there from the start" else "reached by the written scenarios"
+  let missing := if r.missing.isEmpty then [] else
+    ["", "Not found. Either the rules cannot do it, or the search did not go far enough:"] ++
+    r.missing.map fun (target, hit) =>
+      "  " ++ target ++ (hit.map fun title => s!"   (the scenario \"{title}\" reaches it)").getD ""
+  lines = [s!"rulebook \"{r.book}\": {r.total} things to reach", s!"  {known} {heading}",
+    s!"  {r.found} more found by searching {r.visits} models", s!"  {r.missing.length} not found"] ++
+    missing ++ (if r.found = 0 then [] else ["", "Scenarios for what was found:"])
+
+/-- Each discovery pairs its label with the first complete action list that reached it. Here a number identifies an action list by equality of the actions and their inputs, not by the spelling of the printed steps. Keep paths and labels in first discovery order. -/
+@[rule "Suggest one scenario per distinct path and list every new target it reaches."]
+def suggestionGroups (found : List (String × Nat)) (groups : List (Nat × List String)) : Prop :=
+  groups = (found.map Prod.snd).eraseDups.map fun path =>
+    (path, found.filterMap fun (label, witness) => if witness = path then some label else none)
+
+structure SuggestedCall where
+  action : String
+  inputs : List (String × String)
+
+def argument (value : String) : String :=
+  if (value.contains ' ' || value.startsWith "-") &&
+      !["[", "{", "\""].any (value.startsWith ·) then "(" ++ value ++ ")" else value
+
+/-- Use the Lean action name and input order from the vocabulary. Include defaults. Write numbers and Booleans as literals and strings with escapes. Use the handle index and original own-name text. Write lists as [a, b], options as none or some followed by one argument, records as { field := value, other := value } and choices as .tag followed by positional arguments in field order. Parenthesize a positional argument starting with a minus or containing a space, except lists, records and quoted strings. Named inputs already delimit their values. -/
+@[rule "Print a single input positionally. Name every input when there is more than one."]
+def suggestedCall (step : SuggestedCall) (line : String) : Prop :=
+  line = match step.inputs with
+    | [] => step.action
+    | [(_, value)] => step.action ++ " " ++ argument value
+    | inputs => step.action ++ String.join (inputs.map fun (key, value) => s!" ({key} := {value})")
+
+structure Suggestion where
+  targets : List String
+  steps : List String
+  response : String
+
+def foldedSteps (steps : List String) : List String :=
+  let runs := steps.foldr (fun step (rest : List (String × Nat)) =>
+    match rest with
+    | (next, count) :: tail =>
+      if step = next then (step, count+1) :: tail else (step, 1) :: rest
+    | [] => [(step, 1)]) []
+  runs.map fun (step, count) =>
+    if count = 1 then "  " ++ step else s!"  times {count} ({step})"
+
+@[rule "Fold consecutive identical calls before the final step. Check its predicted response separately."]
+def suggestedScenario (s : Suggestion) (lines : List String) : Prop :=
+  let first := s.targets.headD ""
+  let words := (first.map fun c => if c.isAlphanum then c else ' ').splitOn " "
+  let name := "reaches" ++ String.join (words.map String.capitalize)
+  let bullets := s.targets.map ("* " ++ ·)
+  lines = ["", "/-- Found by `reach`. It reaches:", ""] ++ bullets.dropLast ++
+    [bullets.getLast?.getD "" ++ " -/",
+    "@[scenario " ++ reprStr ("reaches " ++ first) ++ "]",
+    s!"def {name} : Scenario Unit := do"] ++ foldedSteps s.steps.dropLast ++
+    ["  let result ← " ++ s.steps.getLast?.getD "", "  expect result = " ++ s.response]
+
+run_meta do
+  Lean.addDocStringCore ``suggestedScenario ("Begin each suggestion with a blank line. Use the first target for the title and definition name. Capitalize the first character of each run of ASCII letters and digits, keeping the rest unchanged. Replay from the initial model to obtain the last response, even if the discovery is an announcement or observation. The assertion checks only that response. Each target has its own bullet line.\n\nLibrary hold: reach --models 8 --draws 9 finds ten new targets in two model visits. Five paths suffice. The third incorrect PIN locks the hold, alerts staff and changes the shelf. Print the first two attempts together and bind the third result. Insert the suggestions before declare_rulebook.\n\n```lean\n" ++
+    (include_str "../cleanroom/LibraryHold.lean").trimAscii.toString ++ "\n```")
+
 structure ProbeSearch where
   written : List String
   random : List String

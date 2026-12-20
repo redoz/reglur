@@ -667,9 +667,20 @@ random scripts from the first picker draw used in model search.
 [Turnstile](Fixtures/Turnstile.lean) uses a weighted picker and setup.
 The [probe driver](independent/probe_driver.py) records the actual actions
 and reports places reached by the system under test. Compare the scripts,
-places files and exit statuses in `.lake/independent/search/`. The search
-checks cover discovery and replay, not the formatting of suggested Lean
-source. See [Exploring behaviour](reglur.html#chapter-ReglurSpec.Exploration).
+places files and exit statuses in `.lake/independent/search/`.
+
+Run `python -B cleanroom/compare_hold.py` after `./run.ps1 -Independent`.
+The [first reading](cleanroom/hold_reading.py) of the 380-entry edition
+predicted the Library hold search from the book without either implementation.
+It found the same paths but predicted a separate scenario for every target.
+The [revised comparison](cleanroom/compare_hold.py) keeps the original
+search and checks the published grouping, formatting and final assertions.
+It compares complete model-search output for Library hold, Signal and
+Turnstile. It also pastes Library hold suggestions into the book, checks
+the recorded steps and changes the lockout response to exercise the assertion.
+The second Lean implementation has been revised using reference feedback;
+agreement after those revisions is regression evidence, not a blind reading.
+See [Exploring behaviour](reglur.html#chapter-ReglurSpec.Exploration).
 
 ### Can another compiler assemble separately imported chapters?
 
