@@ -33,7 +33,7 @@ structure ExampleStep where
 
 /-- Every example starts at the initial model. Show the written steps and mark setup. Preserve structured inputs omitted from the title, with their original JSON. Display observations before and after each ordinary action. Label the model's answer “Expected response” in examples and decision tables. The actual response comes from the driver.
 
-In HTML, let readers switch between a sequence diagram and the table for the same example. Read the diagram from top to bottom. Show setup separately. Draw each request towards the system and each expected response back towards the requester. Keep simultaneous actions together. Never infer an order or a reply. Include observed changes and let readers inspect the details. Only report an unchanged observation when both views are available and equal. A link to a specific step must reveal the corresponding table row. -/
+In HTML, show each written example as a table with expandable step details. Reserve sequence diagrams for business processes. Show setup separately. Keep simultaneous actions together. Never infer an order or a reply. Include observed changes and let readers inspect the details. Only report an unchanged observation when both views are available and equal. A link to a specific step must reveal the corresponding table row. -/
 @[rule "From the first concurrent group onwards, examples must omit expected responses and views. Setup must omit views. Quick steps must omit slow observers."]
 def exampleContents (step : RecordedStep) (shown : ExampleStep) : Prop :=
   shown.hasResponse = (!step.concurrent && !step.earlierGroup) ∧
@@ -60,13 +60,13 @@ structure InteractionSource where
   step : RecordedStep
   expected : Option Interaction
 
-/-- A participant has a business role and, when known, a name. Use one lane for each distinct role and name pair. Keep the system in a separate lane. Never infer participants from prose or from changes in a record.
+/-- A participant has a business role and, when known, a name. In process diagrams, use one lane for each distinct role and name pair. Keep the system in a separate lane. Never infer participants from prose or from changes in a record.
 
 The optional participants declaration names the system. Its requester function takes the action and returns an optional participant. Its notification function takes one announcement and returns its recipient and message. Authors can check these values in scenarios. The original announcements remain the evidence for comparison with the driver. An unknown actual announcement list does not establish delivery.
 
-For a request, draw an arrow to the system. Return the expected response to the requester. For an event without a requester, such as time passing, show the event without inventing a sender. Show each notification from the system to its recipient. Preserve repetitions and announcement order. The order of the response relative to the announcements is unspecified.
+In process diagrams, draw each request towards the system and its expected response back towards the requester. In example tables, show the requester with the action and expected notifications with the expected response. For an event without a requester, such as time passing, show the event without inventing a sender. Show each notification from the system to its recipient. Preserve repetitions and announcement order. The order of the response relative to the announcements is unspecified.
 
-In the shared publication data, include interaction with system, requester and notifications for each predictable business step with declared participants. Each notification contains recipient and message. Each participant contains role and an optional name. Omit interaction for setup and from the first simultaneous group onwards. Without a declaration retain the ordinary two-party view. -/
+In the shared publication data, include interaction with system, requester and notifications for each predictable business step with declared participants. Each notification contains recipient and message. Each participant contains role and an optional name. Omit interaction for setup and from the first simultaneous group onwards. Without a declaration omit participant details. -/
 @[rule "A predictable interaction must identify the requester, if any, and preserve the recipients and order of all expected notifications."]
 def interaction (source : InteractionSource) (shown : Option Interaction) : Prop :=
   shown = if source.step.setup || source.step.concurrent || source.step.earlierGroup then none else source.expected

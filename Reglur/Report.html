@@ -259,18 +259,11 @@ pre [data-tip]:is(:hover,:focus-visible){background:#d6e8df}
 #lean-tip div+div,#lean-tip code+div{margin-top:5px}
 #lean-tip .hint{opacity:.82;font-style:italic}
 .journal{overflow-x:auto;margin-left:40px}
-.example-mode{display:flex;gap:4px;justify-content:center;margin:5px 0 14px}
-.example-mode button{font-size:13px;color:var(--soft);padding:5px 14px;border:1px solid transparent;border-radius:4px}
-.example-mode button:hover{border-color:var(--line)}
-.example-mode [aria-pressed=true]{color:var(--teal);background:var(--pale);font-weight:600}
-@media screen{
- .journal[data-mode=sequence]>.step-table,.journal[data-mode=table]>.sequence{display:none}
-}
-.sequence{--rail:clamp(34px,7vw,72px);max-width:680px;margin:0 auto 18px}
+.sequence{--rail:calc(50% / var(--lanes));min-width:calc(var(--lanes) * 125px);margin:0 auto 18px;font-size:14px}
 .participants{display:flex;justify-content:space-between;color:var(--teal);font-weight:600}
 .participants span{width:calc(2 * var(--rail));text-align:center;padding:5px 0;border-block:1px solid var(--line)}
-.sequence ol{list-style:none;padding:0;margin:0 var(--rail);border-inline:1px dashed var(--line);counter-reset:request}
-.exchange{position:relative;text-align:center;padding:16px 0 9px;counter-increment:request}
+.sequence ol{list-style:none;padding:0;margin:0 var(--rail);counter-reset:request}
+.exchange{position:relative;text-align:center;padding:13px 0;counter-increment:request}
 .exchange:last-child{padding-bottom:18px}
 .message{position:relative;padding:0 12px 5px;border-bottom:1.5px solid var(--teal);font-size:.96rem}
 .message:before{content:counter(request);position:absolute;bottom:-12px;left:-12px;width:24px;border-radius:50%;background:var(--teal);color:var(--paper);font:600 12px/24px system-ui}
@@ -278,17 +271,11 @@ pre [data-tip]:is(:hover,:focus-visible){background:#d6e8df}
 .reply{position:relative;color:var(--soft);padding:9px 12px 6px;border-bottom:1px dashed var(--soft);font-size:12px}
 .reply:after{left:0;right:auto;transform:rotate(-135deg);border-color:var(--soft)}
 .reply .literal-value{color:var(--teal);font-size:13px;margin-left:4px}
-.flow-note{margin:8px 10px 0;text-align:left}
-.flow-note>summary{justify-content:center;color:var(--soft);gap:8px;font-size:13px;text-align:center}
+.flow-note{margin:5px 0 0;text-align:left}
+.flow-note>summary{justify-content:center;color:var(--soft);gap:8px;font-size:12px;text-align:center}
 .flow-note>summary:after{margin:0;font-size:16px}
 .flow-note>summary:hover,.flow-note[open]>summary{color:var(--teal)}
-.flow-note .change{padding:4px 10px}
 .flow-note .view{overflow-wrap:anywhere}
-.flow-unchanged{padding:10px 10px 4px;color:var(--soft)}
-.flow-setup{color:var(--soft);text-align:center;margin:0 0 13px}
-.flow-setup strong{font-weight:600;color:var(--ink)}
-.sequence li.flow-setup{padding:10px 8px;margin:0}
-.sequence.business{max-width:none;min-width:calc(var(--lanes) * 158px);--rail:calc(50% / var(--lanes))}
 .sequence.business.solo ol{margin:0}
 .sequence.business.solo ol:before{display:none}
 .business .participants span{align-self:stretch;overflow-wrap:anywhere}
@@ -297,7 +284,6 @@ pre [data-tip]:is(:hover,:focus-visible){background:#d6e8df}
 .business ol:before{content:'';position:absolute;inset:0;z-index:-1;
   background:linear-gradient(to right,var(--line) 1px,transparent 1px) left top/calc(100% / var(--gaps)) 100%;
   border-right:1px solid var(--line)}
-.business .exchange{padding:13px 0}
 .business .exchange+.exchange{border-top:1px dotted var(--line)}
 .business .message,.business .reply{margin-left:var(--from);padding-inline:15px}
 .business .message>span,.business .reply>span,.business .event,.business .flow-note{background-color:var(--paper)}
@@ -305,8 +291,6 @@ pre [data-tip]:is(:hover,:focus-visible){background:#d6e8df}
 .business .notice:after{border-color:var(--blue)}
 .business .event{padding:4px 0;font-weight:600}
 .business .event:before{content:counter(request) " · ";color:var(--teal)}
-.business .flow-note{margin-top:5px}
-.business .flow-note>summary{font-size:12px}
 .interaction-note,.journal .route{color:var(--soft);font-size:12px}
 .interaction-note{text-align:center;margin:0 0 12px}
 .journal .route{display:block;margin:4px 0}
@@ -326,9 +310,6 @@ pre [data-tip]:is(:hover,:focus-visible){background:#d6e8df}
 .fork .gap small{color:var(--blue);font-weight:600}
 .fork .children{border-left:1px solid var(--line);padding-left:6px;margin-left:9px}
 .process-diagram{min-width:0;overflow:auto}
-.process-diagram .business{min-width:calc(var(--lanes) * 125px);font-size:14px}
-.process-diagram .flow-note{margin-inline:0}
-.process-diagram .flow-note>summary{font-size:12px}
 .process-diagram .flow-note a{display:block;padding:3px 0}
 .process-diagram .view{font-size:13px;padding:8px}
 .process-diagram pre{white-space:pre-wrap}
@@ -421,7 +402,6 @@ article{container-type:inline-size}
  [data-theme=dark] pre [data-tip]:is(:hover,:focus-visible){background:#354a45}
 }
 @media print{
-  .sequence,.example-mode{display:none}
   .process-map{display:block}.process-diagram,.process-tools select{display:none}
   .fork{max-height:none;overflow:visible}.fork button{break-inside:avoid}
   .fork .on-path{background:none}.fork [aria-current]{box-shadow:none}
@@ -956,7 +936,7 @@ function recordName(entity,row) {
   const title = entity.fields.find(f=>f.type==='String' && ['owner','name'].includes(f.name) && f.name!==entity.key);
   return title ? escapeText(row[title.name]) : label(entity.name);
 }
-function viewChanges(view,stepLink,summary) {
+function viewChanges(view,stepLink) {
   const changes = [];
   function compare(a,b,path,fields=[],property) {
     if (JSON.stringify(a)===JSON.stringify(b)) return;
@@ -1003,16 +983,14 @@ function viewChanges(view,stepLink,summary) {
     }
     const format = v=>property?fieldValue(property,v):value(v);
     const old = format(a), current = format(b);
-    if (property) summary.push(`${path} ${old} → ${current}`);
     changes.push(`<span>${path}</span><strong><s>${old}</s> → ${current}</strong>`);
   }
   const unchanged = Object.hasOwn(view,'before') && Object.hasOwn(view,'after') &&
     JSON.stringify(view.before)===JSON.stringify(view.after);
   if (!unchanged) compare(view.before,view.after,'');
   const name = label(view.name);
-  const html = `<div class="view"><header>${name} · ${unchanged?'No change':'Before → After'}</header>
+  return `<div class="view"><header>${name} · ${unchanged?'No change':'Before → After'}</header>
     ${changes.map(c=>`<div class="change">${c}</div>`).join('')}</div>`;
-  return {name,unchanged,html};
 }
 // Follow the opening cast by identity. New records belong in the row details.
 function tracks(views) {
@@ -1119,25 +1097,21 @@ function inputDetails(name,input) {
 function participantName(person) {
   return person.name==null ? escapeText(person.role) : `${escapeText(person.name)} (${escapeText(person.role)})`;
 }
-function businessLanes(steps) {
+function sequenceDiagram(steps) {
   const people = new Map();
   const key = p=>JSON.stringify([p.role,p.name]);
   const add = p=>people.set(key(p),p);
-  let system;
+  const system = steps[0].interaction.system;
   for (const {interaction} of steps) {
-    if (!interaction) continue;
-    system = interaction.system;
     if (interaction.requester) add(interaction.requester);
     for (const n of interaction.notifications) add(n.recipient);
   }
-  if (system===undefined) return null;
   const keys = [...people.keys()];
   const from = p=>`style="--from:${100*keys.indexOf(key(p))/keys.length}%"`;
   const headings = [...people.values()].map(p=>p.name==null?escapeText(p.role):
     `${escapeText(p.name)}<small>${escapeText(p.role)}</small>`);
   headings.push(`${escapeText(system)}<small>System</small>`);
-  function messages({interaction,action,response}) {
-    if (!interaction) return `<div class="event">${action}</div>`;
+  const exchanges = steps.map(({interaction,action,response,summary,details})=>{
     const {requester,notifications} = interaction;
     const request = requester ?
       `<div class="message" ${from(requester)}><span>${action}</span></div>` :
@@ -1147,28 +1121,11 @@ function businessLanes(steps) {
       `<div class="interaction-note">${reply}</div>`;
     const notices = notifications.map(n=>`<div class="reply notice" ${from(n.recipient)}>
       <span>To ${escapeText(n.recipient.name??n.recipient.role)} · ${escapeText(n.message)}</span></div>`).join('');
-    return request+result+notices;
-  }
-  return {headings,messages};
-}
-function sequenceDiagram(steps) {
-  const lanes = businessLanes(steps);
-  const opening = steps[0]?.setup ? steps[0].setup : '';
-  const exchanges = steps.slice(opening?1:0).map(step=>{
-    const {setup,action,response,summary,details,unchanged} = step;
-    if (setup) return `<li class="flow-setup">${setup}</li>`;
-    const note = summary.length ? summary.slice(0,2).join('<br>')+
-      (summary.length>2?`<br>+ ${summary.length-2} more`:'') : 'View details';
-    const messages = lanes ? lanes.messages(step) : `<div class="message">${action}</div>
-      ${response?`<div class="reply">Expected response ${response}</div>`:''}`;
-    return `<li class="exchange">${messages}
-      ${unchanged?`<div class="flow-unchanged">${unchanged}</div>`:''}
-      ${details?`<details class="flow-note"><summary><span>${note}</span></summary>${details}</details>`:''}</li>`;
+    return `<li class="exchange">${request}${result}${notices}
+      <details class="flow-note"><summary><span>${summary}</span></summary>${details}</details></li>`;
   });
-  const headings = lanes?.headings ?? ['Requester','System'];
-  return `<div class="sequence${lanes?' business':''}${headings.length===1?' solo':''}" style="--lanes:${headings.length};--gaps:${headings.length-1}">
-    ${opening?`<div class="flow-setup">${opening}</div>`:''}
-    ${steps.some(s=>s.interaction?.notifications.length)?'<p class="interaction-note">Blue arrows show expected notifications in order. Their timing relative to the response is unspecified.</p>':''}
+  return `<div class="sequence business${headings.length===1?' solo':''}" style="--lanes:${headings.length};--gaps:${headings.length-1}">
+    ${steps.some(s=>s.interaction.notifications.length)?'<p class="interaction-note">Blue arrows show expected notifications in order. Their timing relative to the response is unspecified.</p>':''}
     <div class="participants">${headings.map(h=>`<span>${h}</span>`).join('')}</div>
     <ol aria-label="Requests and expected responses">${exchanges.join('')}</ol></div>`;
 }
@@ -1176,7 +1133,6 @@ function example(ex,i) {
   const columns = tracks(ex.steps.find(s=>!s.setup)?.views || []);
   const cells = render=>columns.map(c=>`<td class="track">${render(c)}</td>`).join('');
   const rows = [];
-  const sequence = [];
   for (let j=0;j<ex.steps.length;j++) {
     const step = ex.steps[j];
     const id = `step-${i+1}-${j+1}`;
@@ -1184,13 +1140,11 @@ function example(ex,i) {
     const link = `<a href="#${id}">${text}</a>`;
     const response = !step.setup && Object.hasOwn(step,'response') ? value(step.response,step.stringResponse) : '';
     let action = text, details = '', values;
-    const summary = [];
     if (step.setup) {
       const start = j;
       while (ex.steps[j+1]?.setup) j++;
       action = start===0 && columns.some(c=>c.balance) ? 'Opening balances' : 'Setup';
       const fixtures = ex.steps.slice(start,j+1).map(s=>escapeText(s.text.replace(/^setup: /i,'')));
-      sequence.push({setup:`<strong>Setup</strong> · ${fixtures.join(' · ')}`});
       details = fixtures.map(s=>`<div class="view"><div class="change">${s}</div></div>`).join('');
       values = cells(c=>start===0?c.opening:'');
     } else {
@@ -1199,17 +1153,7 @@ function example(ex,i) {
           action += `: ${input.length ? input.map(v=>value(v,step.stringLists?.includes(name))).join(', ') : 'None'}`;
         } else details += inputDetails(name,input);
       }
-      const views = (step.views||[]).map(view=>viewChanges(view,link,summary));
-      const unchanged = views.length && views.every(v=>v.unchanged) ?
-        `${views.map(v=>v.name).join(', ')} · No change` : '';
-      const inputs = details;
-      details += views.map(v=>v.html).join('');
-      const interaction = step.interaction;
-      const structured = interaction && step.response && typeof step.response==='object';
-      const result = structured ? (!Array.isArray(step.response) && Object.keys(step.response).length===1 ?
-        value(Object.keys(step.response)[0])+' …' : '· See details') : response;
-      const payload = structured ? `<div class="view"><header>Expected response</header><pre>${highlightJson(step.response)}</pre></div>` : '';
-      sequence.push({action,response:result,interaction,summary,details:payload+(unchanged?inputs:details),unchanged});
+      details += (step.views||[]).map(view=>viewChanges(view,link)).join('');
       values = cells(c=>c.changes(step));
     }
     const control = details ? `<button aria-controls="${id}-detail" aria-expanded="false">${action}</button>` : action;
@@ -1220,21 +1164,11 @@ function example(ex,i) {
       <td>${sender}${control}</td><td class="response">${response}${notices}</td>${values}</tr>`);
     if (details) rows.push(`<tr class="expanded" id="${id}-detail" hidden><td colspan="${columns.length+2}">${details}</td></tr>`);
   }
-  const flow = sequence.some(s=>!s.setup);
-  const mode = flow && ex.steps.length>1 ? 'sequence' : 'table';
-  const controls = flow ? `<div class="example-mode" role="group" aria-label="Example view">
-    ${['sequence','table'].map(m=>`<button data-mode="${m}" aria-pressed="${m===mode}">${label(m)}</button>`).join('')}
-    </div>${sequenceDiagram(sequence)}` : '';
   return `<details id="E${number(i+1)}" class="example" ${i===0?'open':''}><summary><span class="serial">E${number(i+1)}</span>
-    ${noteText(ex.title)}</summary><div class="inside journal" data-mode="${mode}">${controls}<table class="step-table">
+    ${noteText(ex.title)}</summary><div class="inside journal"><table class="step-table">
     <thead><tr><th class="label">Action</th><th class="label">Expected response</th>
     ${columns.map(c=>`<th class="track">${c.header}</th>`).join('')}</tr></thead>
     <tbody>${rows.join('')}</tbody></table>${scenarios[i]?backLinks('Illustrates',scenarios[i]):''}</div></details>`;
-}
-function exampleMode(journal,mode) {
-  journal.dataset.mode = mode;
-  for (const button of journal.querySelectorAll('.example-mode button'))
-    button.setAttribute('aria-pressed',String(button.dataset.mode===mode));
 }
 function expandRow(row,open) {
   const button = row.querySelector('button');
@@ -1243,8 +1177,6 @@ function expandRow(row,open) {
   document.getElementById(button.getAttribute('aria-controls')).hidden = !open;
 }
 article.addEventListener('click',event=>{
-  const mode = event.target.closest('.example-mode button');
-  if (mode) exampleMode(mode.closest('.journal'),mode.dataset.mode);
   const row = event.target.closest('.step[data-expand]');
   if (row) expandRow(row,row.nextElementSibling.hidden);
 });
@@ -1294,7 +1226,7 @@ function processMap(process,index) {
         <details class="formal"><summary>Request and expected response</summary>
         <pre>${highlightJson(b.action)}</pre><pre>${highlightJson(b.response)}</pre></details></div>`;
       return {interaction:b.interaction,action:escapeText(b.label),response:processResponse(b,process.responseCases),
-        summary:[`Details · ${b.checks.length} checks`],details};
+        summary:`Details · ${b.checks.length} checks`,details};
     });
     const example = select?.value && book.examples[+select.value-1];
     const end = example && example.steps.length>path.length ?
@@ -1340,7 +1272,7 @@ if (book.processes.length) {
   book.processes.forEach(processMap);
 }
 if (book.examples.length) section('examples','Examples',
-  'Each example starts fresh. Follow the arrows from top to bottom or switch to the table. Expand a step to inspect the details.',
+  'Each example starts fresh. Read down the table to follow the steps. Expand a step to inspect the details.',
   `<div class="box">${examples}</div>`);
 if (book.checks.length) section('checks','Checks',
   'This list shows the checks the rulebook selects for execution. It does not show run results.',
@@ -1507,7 +1439,6 @@ function revealTarget() {
   if (target.matches('details.claim,details.example')) target.open = true;
   if (target.matches('.step')) {
     const example = target.closest('.example');
-    exampleMode(target.closest('.journal'),'table');
     example.classList.add('revealing');
     example.open = true;
     expandRow(target,true);

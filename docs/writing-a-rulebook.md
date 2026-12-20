@@ -154,10 +154,9 @@ shows Lean directly.
 The separate checks list shows the checks
 actually selected for execution. Declaring a rule alone doesn't select it.
 
-Open **Examples** in the HTML book and choose **Sequence** to follow a
-request from left to right and its expected response back. Read down the
-page to see what changes. Select **+** for details or **Table** to compare
-steps side by side with their observations. In the banking example E02,
+Open **Examples** in the HTML book. Read down the table to compare each
+action with its expected response and observations. Select **+** for
+details. In the banking example E02,
 the repeated payment gets the same response, but only the first request
 changes the balances.
 
@@ -171,16 +170,16 @@ those in collapsed sections. Generating a report doesn't run the SUT.
 
 In [appointments](../examples/appointments/appointments.html#E25), Omar books
 first. Jane's appointment starts earlier, so her reminder goes out first.
-The blue arrows show the expected notifications in announcement order.
+The table lists expected notifications in announcement order.
 The example does not specify their timing relative to the response.
 
-To name the lanes, define `Reglur.Participants Action Notice` after
+To identify participants, define `Reglur.Participants Action Notice` after
 `declare_actions` and set `participants := participants` in `declare_rulebook`.
 See [the appointment roles](../examples/appointments/Appointments/Rules.lean).
 `system` names the recipient of requests. `requester` maps an action to
 a role and optional name, or `none` for an event such as time passing.
 `notification` maps each announcement to a recipient and message. A role
-and name together identify a lane. Use the same values for the same person
+and name together identify a lane in process diagrams. Use the same values for the same person
 in the same role.
 
 Check `participants.notifications (← announced)` in a scenario to verify
