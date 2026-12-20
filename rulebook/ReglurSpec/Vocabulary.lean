@@ -104,20 +104,24 @@ def named (items : List Json) : Bool :=
   (items.all fun item => (text item "name").any fun n => !n.isEmpty && !n.endsWith "?") &&
     decide (items.map (text · "name")).Nodup
 
-def fields (types owner : Json) (key : String) : Bool :=
+private def validFields (names : List Json → Bool) (types owner : Json) (key : String) : Bool :=
   (entries owner key).any fun items =>
-    named items && items.all fun item => shape types (item.getObjValD "type")
+    names items && items.all fun item => shape types (item.getObjValD "type")
+
+def fields := validFields named
+
+private def validDefinitions (names : List Json → Bool) (types : Json) : Bool :=
+  types.getObj?.toOption.any fun table => table.toList.all fun (_,entry) =>
+    match entry.getObj?.toOption.map (·.toList) with
+    | some [("record", _)] => validFields names types entry "record"
+    | some [("choice", _)] => (entries entry "choice").any fun cases =>
+        names cases && cases.all fun c => validFields names types c "fields"
+    | _ => false
 
 /-- Each type is {"record":[fields]} or {"choice":[cases]}. A case has name and fields. Each field has name and type. Preserve declaration order. Reject anonymous fields and names ending in ?. Recursive references name the type instead of expanding it again. -/
 @[invariant "Every named type is a record or choice. Resolve every field type, including nested references."]
 def definitions (file : Json) : Prop :=
-  let types := file.getObjValD "types"
-  (types.getObj?.toOption.any fun table => table.toList.all fun (_,entry) =>
-    match entry.getObj?.toOption.map (·.toList) with
-    | some [("record", _)] => fields types entry "record"
-    | some [("choice", _)] => (entries entry "choice").any fun cases =>
-        named cases && cases.all fun c => fields types c "fields"
-    | _ => false) = true
+  validDefinitions named (file.getObjValD "types") = true
 
 /-- An actions entry has name and inputs (a list of fields). Include fixture:true only for setup. returned is the common response type. announced is one notice type, or null for Silent. Each observers entry has name for code, shownAs for sightings, slow for scheduling and view for the record reference. An @[observer] must return a structure even for a single value: use a record with a total field rather than Nat. Reject a scalar view at rulebook assembly. -/
 @[invariant "Generate a method for every action and fixture, and a record-valued method for every observer"]
@@ -450,6 +454,60 @@ def exportedPaths (input : RustModule) : List String :=
 @[rule "Export the Rust types, Driver, FINGERPRINT, session and serve directly in the module that invokes rulebook!"]
 def moduleExports (input : RustModule) (paths : List String) : Prop :=
   paths.all (exportedPaths input).contains = true ∧ (exportedPaths input).all paths.contains = true
+
+inductive PathLiteral where
+  | other | raw | quoted (escapes : List Char)
+
+/-- Count tokens inside rulebook! after Rust tokenisation. Only an unsuffixed string literal qualifies. A raw string uses its contents unchanged, with any valid number of delimiter hashes. For a quoted string list the character following each escape introducer, consuming both characters together. Decode an escaped backslash or double quote to that character. Reject other escapes, including hexadecimal and Unicode escapes and line continuations. A byte string, parenthesised expression or nested macro is not a string literal. A trailing comma is another token. -/
+@[rule "Give rulebook! one path literal. Use a raw string or escape only backslashes and double quotes."]
+def macroArgument (tokens : List PathLiteral) (accepted : Bool) : Prop :=
+  accepted = match tokens with
+    | [.raw] => true
+    | [.quoted escapes] => escapes.all fun c => c == '\\' || c == '"'
+    | _ => false
+
+inductive MacroIssue where
+  | argument | manifest | read | json | version | types | rulebook | fingerprint
+  | actions | returned | announced | observers | definitions | finite | generation
+deriving DecidableEq
+
+/-- For a failed invocation issue one compile error at the macro call and emit no driver items. State the reason, without a panic or traceback. For argument errors explain the single quoted path relative to Cargo.toml. Require CARGO_MANIFEST_DIR next. Join the path to that directory using Rust Path::join (an absolute path replaces the base); no filename extension is required. Name the resolved file for every later error. Distinguish inability to read UTF-8 from inability to use its contents. Wording and operating-system details can vary.
+
+Parse the whole file under the JSON restrictions before inspecting the vocabulary. Require numeric reglur version 1, then a types object so that forward references are known. Check rulebook and fingerprint strings, actions, returned, announced (null allowed), observers, then the definitions under types. Identify the failing field or name. Visit array entries in order with zero-based indices. Check name before inputs, field name before type, and observer name, shownAs, slow and view in that order. Require named references to exist. Check finite values before Rust generation. At generation reject an empty actions array and identify conflicting converted names. Empty observers are valid.
+
+For example, rulebook!("absent",) fails on the comma before any file access. rulebook!(r#"rain"#) reads rain beside Cargo.toml. With {"reglur":1,"actions":[]} report missing types, not the empty action list. -/
+@[rule "Report the first Rust macro problem: invocation, file access, JSON, vocabulary, then generation."]
+def macroDiagnostic (problems : List MacroIssue) (first : Option MacroIssue) : Prop :=
+  first = [MacroIssue.argument, .manifest, .read, .json, .version, .types, .rulebook,
+    .fingerprint, .actions, .returned, .announced, .observers, .definitions, .finite,
+    .generation].find? problems.contains
+
+def rustFileIssue (file : Json) (nativeNamesValid : Bool) : Option MacroIssue := Id.run do
+  if file.getObjValD "reglur" != toJson (1 : Nat) then return some .version
+  let types := file.getObjValD "types"
+  unless types.getObj?.isOk do return some .types
+  if (text file "rulebook").isNone then return some .rulebook
+  if (text file "fingerprint").isNone then return some .fingerprint
+  let labelled := fun (xs : List Json) => xs.all fun x => (text x "name").isSome
+  let some actions := entries file "actions" | return some .actions
+  unless labelled actions && actions.all (fun a => validFields labelled types a "inputs") do
+    return some .actions
+  unless shape types (file.getObjValD "returned") do return some .returned
+  let .ok notices := file.getObjVal? "announced" | return some .announced
+  unless notices.isNull || shape types notices do return some .announced
+  let some observers := entries file "observers" | return some .observers
+  unless labelled observers && observers.all (fun o => (text o "shownAs").isSome &&
+      (o.getObjValD "slow").getBool?.isOk && shape types (o.getObjValD "view")) do
+    return some .observers
+  unless validDefinitions labelled types do return some .definitions
+  unless constructible types do return some .finite
+  if actions.isEmpty || !nativeNamesValid then return some .generation
+  return none
+
+/-- Given parsed vocabulary JSON and the result of the Rust naming rules, identify the first failing part. A producer checks the fingerprint and requires record-valued observers. The macro copies the supplied fingerprint string, reads any supported view type and ignores extra metadata such as fixture. -/
+@[rule "Read the entire vocabulary before rejecting an empty action list or an unusable Rust name."]
+def rustVocabulary (input : Json × Bool) (issue : Option MacroIssue) : Prop :=
+  issue = rustFileIssue input.1 input.2
 
 structure RustImport where
   generated : RustModule

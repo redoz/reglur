@@ -32,32 +32,37 @@ fn path_text(token: &str) -> Option<String> {
 
 #[proc_macro]
 pub fn rulebook(input: TokenStream) -> TokenStream {
-    let mut args = input.into_iter();
-    let Some(TokenTree::Literal(literal)) = args.next() else {
-        return "compile_error!(\"expected a vocabulary path\");"
-            .parse()
-            .unwrap();
-    };
-    let Some(relative) = path_text(&literal.to_string()) else {
-        return "compile_error!(\"expected a string literal\");"
-            .parse()
-            .unwrap();
-    };
-    if args.next().is_some() {
-        return "compile_error!(\"expected one path\");".parse().unwrap();
+    match expand(input) {
+        Ok(items) => items,
+        Err(reason) => {
+            let message = format!("rulebook!: {reason}");
+            format!("::core::compile_error!({message:?});")
+                .parse()
+                .unwrap()
+        }
     }
-    let path = PathBuf::from(std::env::var_os("CARGO_MANIFEST_DIR").unwrap()).join(relative);
+}
+
+fn expand(input: TokenStream) -> Result<TokenStream, String> {
+    let tokens = input.into_iter().collect::<Vec<_>>();
+    let relative = match tokens.as_slice() {
+        [TokenTree::Literal(token)] => path_text(&token.to_string()),
+        _ => None,
+    }
+    .ok_or("expected one quoted vocabulary path relative to Cargo.toml")?;
+    let folder = std::env::var("CARGO_MANIFEST_DIR")
+        .map_err(|_| "build with Cargo to set CARGO_MANIFEST_DIR")?;
+    let path = PathBuf::from(folder).join(relative);
     let result = Command::new(env!("READER_PYTHON"))
         .args(["-X", "utf8", "-B", env!("READER_SOURCE")])
         .arg(&path)
         .output()
-        .expect("run the vocabulary reader");
+        .map_err(|e| format!("cannot run vocabulary reader: {e}"))?;
     if !result.status.success() {
-        let error = String::from_utf8_lossy(&result.stderr);
-        return format!("compile_error!({error:?});").parse().unwrap();
+        return Err(String::from_utf8_lossy(&result.stderr).trim().to_owned());
     }
-    let source = String::from_utf8(result.stdout).unwrap();
-    format!("const _: &[u8] = include_bytes!({path:?});\n{source}")
+    let source = String::from_utf8(result.stdout).map_err(|e| e.to_string())?;
+    format!("const _: &[u8] = ::core::include_bytes!({path:?});\n{source}")
         .parse()
-        .expect("generated module")
+        .map_err(|_| format!("invalid generated Rust for {}", path.display()))
 }

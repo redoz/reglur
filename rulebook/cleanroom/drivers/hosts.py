@@ -4,16 +4,16 @@ import shutil
 
 import codecgen
 from integration import exports
-from methods import identifier, methods, native, spelling
+from methods import methods, native, spelling
 
 
-def generate(file):
+def generate(file, *, rust_only=False):
     cases = [{"name": a["name"], "fields": a["inputs"]} for a in file["actions"]]
     types = {**file["types"], "Call": {"choice": cases}}
     data = {**file, "types": types, "returned": {"ref": "Call"}}
-    fingerprint = json.dumps(file["fingerprint"])
+    fingerprint = json.dumps(file["fingerprint"], ensure_ascii=False)
     outputs = {"Result": file["returned"]}
-    cs = ["internal abstract partial class Driver {",
+    cs = [] if rust_only else ["internal abstract partial class Driver {",
           f"public const string Fingerprint = {fingerprint};", *methods(file, "csharp")]
     mode = "thorough" if any(o["slow"] for o in file["observers"]) else "_thorough"
     rs = [f"pub const FINGERPRINT: &str = {fingerprint};", "pub trait Driver {", *methods(file, "rust"),
@@ -23,11 +23,14 @@ def generate(file):
     cs.append("internal JsonNode? Invoke(Call call) => Codec.EncodeResult(call switch {")
     plain = all(not case["fields"] for case in cases)
     for case in cases:
-        tag = spelling(case["name"], "csharp")
+        tag = spelling(case["name"], "rust", variant=True)
         args = [f"arg{i}" for i in range(len(case["fields"]))]
         fields = [f'{spelling(f["name"], "rust")}: {arg}' for f, arg in zip(case["fields"], args)]
         pattern = " { " + ", ".join(fields) + " }" if fields else ""
-        rs.append(f'Call::{identifier(tag, "rust")}{pattern} => world.{spelling(case["name"], "rust")}({", ".join(args)}),')
+        rs.append(f'Call::{tag}{pattern} => world.{spelling(case["name"], "rust")}({", ".join(args)}),')
+        if rust_only:
+            continue
+        tag = spelling(case["name"], "csharp")
         props = ", ".join("item." + spelling(f["name"], "csharp") for f in case["fields"])
         cs.append(f'Call.{tag}{" item" if props else ""} => {tag}({props}),')
     if plain:
@@ -36,7 +39,8 @@ def generate(file):
     rs.append("};")
     if file["announced"] is not None:
         outputs["Notice"] = file["announced"]
-        cs.extend(["readonly System.Collections.Concurrent.ConcurrentQueue<JsonNode?> notices = new();",
+        if not rust_only:
+            cs.extend(["readonly System.Collections.Concurrent.ConcurrentQueue<JsonNode?> notices = new();",
                    f'protected void Announce({native(file["announced"], "csharp")} notice) => notices.Enqueue(Codec.EncodeNotice(notice));',
                    "internal JsonArray Drain() { var items = new JsonArray(); while (notices.TryDequeue(out var n)) items.Add(n); return items; }"])
         rs.append("let notices = world.announced().iter().map(reglur_driver::Codec::write).collect();")
@@ -49,7 +53,8 @@ def generate(file):
         outputs[f"View{i}"] = observer["view"]
         name = json.dumps(observer["shownAs"], ensure_ascii=False)
         guard = "if (thorough) " if observer["slow"] else ""
-        cs.append(guard + f'views.Add(new JsonObject {{ ["observer"] = {name}, ["view"] = Codec.EncodeView{i}({spelling(observer["name"], "csharp")}()) }});')
+        if not rust_only:
+            cs.append(guard + f'views.Add(new JsonObject {{ ["observer"] = {name}, ["view"] = Codec.EncodeView{i}({spelling(observer["name"], "csharp")}()) }});')
         guard = "if thorough " if observer["slow"] else ""
         rs.append(guard + f'{{ views.push(reglur_driver::Sighting {{observer: {name}.into(), view: world.{spelling(observer["name"], "rust")}().write()}}); }}')
     cs.append("return views; } }")
@@ -87,6 +92,16 @@ def build(directory, file, session):
 if __name__ == "__main__":
     import sys
     from pathlib import Path
-    file = json.loads(Path(sys.argv[1]).read_text(encoding="utf8"))
-    data, _, rs, _ = generate(file)
-    print(rust_module(file, data, rs))
+    from macro_input import vocabulary
+
+    path = Path(sys.argv[1])
+    try:
+        text = path.read_bytes().decode("utf8")
+    except (OSError, UnicodeError) as error:
+        sys.exit(f"cannot read {path}: {error}")
+    try:
+        file = vocabulary(text)
+        data, _, rs, _ = generate(file, rust_only=True)
+        print(rust_module(file, data, rs))
+    except ValueError as error:
+        sys.exit(f"cannot use {path}: {error}")
