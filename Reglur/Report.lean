@@ -106,6 +106,11 @@ private def inlineCodePattern : String := String.intercalate "|" [
 
 variable [ToJson Announced]
 
+private def responseCases (vocabulary : Json) : List Json :=
+  (do
+    let ref ← (vocabulary.getObjValD "returned").getObjValAs? String "ref"
+    (vocabulary.getObjValD "types" |>.getObjValD ref).getObjValAs? (List Json) "choice").toOption.getD []
+
 private def processData (book : Rulebook Model Action Returned Announced)
     (process : Process Model Action Returned) (index : Nat) : Except String Json := do
   let some people := book.participants | throw s!"{process.title}: a process needs participants"
@@ -114,9 +119,6 @@ private def processData (book : Rulebook Model Action Returned Announced)
   let vocabulary := book.vocabularyJson
   let returned := vocabulary.getObjValD "returned"
   let literal := if returned == .str "string" then [("stringResponse", toJson true)] else []
-  let cases := (do
-    let ref ← returned.getObjValAs? String "ref"
-    (vocabulary.getObjValD "types" |>.getObjValD ref).getObjValAs? (List Json) "choice").toOption.getD []
   let rec branches (model : Model) (position : Flow.Position Model Action Returned) (remaining : Nat)
       (matchesSoFar : List (Nat × List (Step Action))) (path : String) (steps : List String) :
       Except String (List Json) := do
@@ -156,7 +158,7 @@ private def processData (book : Rulebook Model Action Returned Announced)
   let choices ← branches book.start initial book.processDepth scripts s!"process{index + 1}" []
   if choices.isEmpty then throw s!"{process.title}: a process needs an initial choice"
   return Json.mkObj [("title", process.title), ("depth", toJson book.processDepth), ("canEnd", toJson initial.canEnd),
-    ("responseCases", toJson cases), ("choices", toJson choices)]
+    ("responseCases", toJson (responseCases vocabulary)), ("choices", toJson choices)]
 
 /-- Both editions publish the same declarations, evidence and model replay. -/
 def Rulebook.reportData (book : Rulebook Model Action Returned Announced) : Except String Json := do
@@ -167,7 +169,7 @@ def Rulebook.reportData (book : Rulebook Model Action Returned Announced) : Exce
     ("inlineCodePattern", inlineCodePattern),
     ("catalog", ← Json.parse book.catalog), ("checks", toJson (book.laws.map (·.title))),
     ("checkSources", toJson (book.laws.map fun law => law.source.map Name.toString)),
-    ("examples", toJson (← book.examples)),
+    ("examples", toJson (← book.examples)), ("responseCases", toJson (responseCases book.vocabularyJson)),
     ("processes", toJson (← book.processes.zipIdx.mapM fun (p, i) => processData book p i))]
 def Rulebook.report (book : Rulebook Model Action Returned Announced) : Except String String := do
   let data ← book.reportData

@@ -33,7 +33,9 @@ structure ExampleStep where
 
 /-- Every example starts at the initial model. Show the written steps and mark setup. Preserve structured inputs omitted from the title, with their original JSON. Display observations before and after each ordinary action. Label the model's answer “Expected response” in examples and decision tables. The actual response comes from the driver.
 
-In HTML, show each written example as a table with expandable step details. Reserve sequence diagrams for processes. Show setup separately. Keep simultaneous actions together. Never infer an order or a reply. Include observed changes and let readers inspect the details. Only report an unchanged observation when both views are available and equal. A link to a specific step must reveal the corresponding table row. -/
+In HTML, show each written example as a table with expandable step details. Reserve sequence diagrams for processes. Show setup separately. Keep simultaneous actions together. Never infer an order or a reply. Include observed changes and let readers inspect the details. Only report an unchanged observation when both views are available and equal. A link to a specific step must reveal the corresponding table row.
+
+Give each observed resource with a lifecycle or a handle as its identity a persistent column. Follow its declared key, not its position in a list. Order columns by first appearance, including resources created during the example. Show opening balances, changed values and removals. Leave cells blank when the observation is unavailable. Keep the full expected response available when the table summarises it. -/
 @[rule "From the first concurrent group onwards, examples must omit expected responses and views. Setup must omit views. Quick steps must omit slow observers."]
 def exampleContents (step : RecordedStep) (shown : ExampleStep) : Prop :=
   shown.hasResponse = (!step.concurrent && !step.earlierGroup) ∧

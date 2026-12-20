@@ -937,6 +937,8 @@ if (laws.length) section('laws','Laws',
   'An invariant must hold at each observation. A transition law compares the observations before and after a step.',grouped(laws,false));
 
 function value(v,isString=false) {
+  if (v?.$handle) return literal(escapeText(`${v.$handle.kind} ${v.$handle.index}`));
+  if (v?.$own) return value(v.$own.text,true);
   return literal(typeof v==='string' && !isString ? label(v) : escapeText(JSON.stringify(v)));
 }
 function fieldValue(field,v) {
@@ -1004,28 +1006,38 @@ function viewChanges(view,stepLink) {
   return `<div class="view"><header>${name} · ${unchanged?'No change':'Before → After'}</header>
     ${changes.map(c=>`<div class="change">${c}</div>`).join('')}</div>`;
 }
-// Follow the opening cast by identity. New records belong in the row details.
-function tracks(views) {
+// Discover columns in observation order, then follow each key across the table.
+function tracks(steps) {
   const columns = [];
-  for (const view of views) {
-    for (const [field,rows] of Object.entries(view.before ?? {})) {
+  const seen = new Set();
+  const business = steps.filter(s=>!s.setup);
+  const views = business.flatMap(s=>s.views || []);
+  for (const view of views) for (const snapshot of [view.before,view.after]) {
+    for (const [field,rows] of Object.entries(snapshot ?? {})) {
       if (!Array.isArray(rows) || !rows.length) continue;
       const matches = entities.filter(e=>rows.every(row=>row && e.fields.every(f=>Object.hasOwn(row,f.name))));
       if (matches.length!==1) continue;
       const entity = matches[0];
       const states = lives.filter(l=>l.entity===entity.id);
-      if (!states.length) continue;
       const keys = rows.map(row=>JSON.stringify(row[entity.key]));
       if (new Set(keys).size!==rows.length) continue;
       rows.forEach((row,i)=>{
-        const header = `${recordName(entity,row)} · ${value(row[entity.key])}`;
-        const find = snapshot=>snapshot?.[field]?.find?.(r=>JSON.stringify(r[entity.key])===keys[i]);
-        const opening = entity.fields.filter(f=>f.type==='EuroCents' || states.some(l=>l.field===f.name && row[f.name]!==l.initial))
-          .map(f=>fieldValue(f,row[f.name])).join('<br>');
+        const key = row[entity.key];
+        if (!states.length && !key?.$handle) return;
+        const id = JSON.stringify([view.name,field,entity.id,key]);
+        if (seen.has(id)) return;
+        seen.add(id);
+        const header = `${recordName(entity,row)} · ${value(key?.$handle?.index ?? key)}`;
+        const find = rows=>rows.find(r=>JSON.stringify(r[entity.key])===keys[i]);
+        const summary = r=>entity.fields.filter(f=>f.type==='EuroCents' || states.some(l=>l.field===f.name && r[f.name]!==l.initial))
+          .map(f=>fieldValue(f,r[f.name])).join('<br>');
+        const opening = business[0].views?.includes(view) && snapshot===view.before ? summary(row) : '';
         function changes(step) {
           const current = step.views?.find(v=>v.name===view.name);
-          const old = find(current?.before), next = find(current?.after);
-          if (!old || !next) return old?'Removed':next?'Added':'';
+          const before = current?.before?.[field], after = current?.after?.[field];
+          if (!Array.isArray(before) || !Array.isArray(after)) return '';
+          const old = find(before), next = find(after);
+          if (!old || !next) return old?'Removed':next?['Added',summary(next)].filter(Boolean).join('<br>'):'';
           return entity.fields.map(f=>{
             if (JSON.stringify(old[f.name])===JSON.stringify(next[f.name]))
               return f.type==='EuroCents' && f.name==='balance' ? fieldValue(f,next[f.name]) : '';
@@ -1156,7 +1168,7 @@ function sequenceDiagram(steps,choices) {
     ${options.length?`<fieldset class="next-actions"><legend>Step ${steps.length+1} · ${prompt}</legend>${options.join('')}</fieldset>`:''}</div>`;
 }
 function example(ex,i) {
-  const columns = tracks(ex.steps.find(s=>!s.setup)?.views || []);
+  const columns = tracks(ex.steps);
   const cells = render=>columns.map(c=>`<td class="track">${render(c)}</td>`).join('');
   const rows = [];
   for (let j=0;j<ex.steps.length;j++) {
@@ -1164,7 +1176,7 @@ function example(ex,i) {
     const id = `step-${i+1}-${j+1}`;
     const text = escapeText(step.text).replace(/^./,c=>c.toUpperCase());
     const link = `<a href="#${id}">${text}</a>`;
-    const response = !step.setup && Object.hasOwn(step,'response') ? value(step.response,step.stringResponse) : '';
+    const response = !step.setup && Object.hasOwn(step,'response') ? responseSummary(step,book.responseCases) : '';
     let action = text, details = '', values;
     if (step.setup) {
       const start = j;
@@ -1179,6 +1191,8 @@ function example(ex,i) {
           action += `: ${input.length ? input.map(v=>value(v,step.stringLists?.includes(name))).join(', ') : 'None'}`;
         } else details += inputDetails(name,input);
       }
+      if (response && response!==value(step.response,step.stringResponse))
+        details += `<div class="view"><details class="formal"><summary>View full expected response</summary><pre>${highlightJson(step.response)}</pre></details></div>`;
       details += (step.views||[]).map(view=>viewChanges(view,link)).join('');
       values = cells(c=>c.changes(step));
     }
@@ -1213,7 +1227,7 @@ function processMap(process,index) {
     return '<ol>'+choices.map(branch=>{
       const examples = branch.examples.map(n=>'E'+number(n)).join(', ');
       const notices = branch.interaction.notifications.map(n=>`${participantName(n.recipient)}: ${escapeText(n.message)}`);
-      return `<li><div>${escapeText(branch.label)} → ${processResponse(branch,process.responseCases)}
+      return `<li><div>${escapeText(branch.label)} → ${responseSummary(branch,process.responseCases)}
         <small>${examples || 'No example'}${branch.cutoff?' · Further actions not shown':''}</small>
         ${notices.map(n=>`<div>${n}</div>`).join('')}</div>${printTree(branch.choices)}</li>`;
     }).join('')+'</ol>';
@@ -1244,7 +1258,7 @@ function processMap(process,index) {
       const details = `<div class="view">${refs || 'No written example follows this path.'}${checks}
         <details class="formal"><summary>Request and expected response</summary>
         <pre>${highlightJson(b.action)}</pre><pre>${highlightJson(b.response)}</pre></details></div>`;
-      return {interaction:b.interaction,action:escapeText(b.label),response:processResponse(b,process.responseCases),
+      return {interaction:b.interaction,action:escapeText(b.label),response:responseSummary(b,process.responseCases),
         summary:`Details · ${b.checks.length} checks`,details};
     });
     const example = select?.value && book.examples[+select.value-1];
@@ -1296,7 +1310,7 @@ function processMap(process,index) {
   };
   show();
 }
-function processResponse(b,cases) {
+function responseSummary(b,cases) {
   const r = b.response;
   if (r && typeof r==='object' && !Array.isArray(r) && Object.keys(r).length===1) {
     const [tag,fields] = Object.entries(r)[0];

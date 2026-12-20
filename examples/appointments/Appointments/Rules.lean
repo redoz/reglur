@@ -107,6 +107,7 @@ in one run is not "Jane" in another, even on a system they share. The runner
 sees to that, so a scenario just writes `"Jane"`. -/
 abbrev Customer := Reglur.OwnName "customer"
 
+@[entity number]
 structure Booking where
   number   : BookingNumber
   customer : Customer
