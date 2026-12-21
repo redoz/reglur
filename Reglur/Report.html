@@ -327,6 +327,18 @@ pre [data-tip]:is(:hover,:focus-visible){background:#d6e8df}
 .draft button{margin-left:auto;font-size:13px}
 .draft pre{user-select:all}
 .process-diagram{min-width:0;overflow:auto}
+.overview .message:before,.overview .event:before{display:none}
+.overview .business.solo ol{margin-inline:48px}
+.overview .frame{margin:9px calc(-1 * var(--inset));border:1px solid var(--soft);padding:0 var(--inset) 7px;text-align:left}
+.overview .frame-title{margin-inline:calc(-1 * var(--inset));background:var(--paper);font-size:12px;color:var(--soft)}
+.frame-title b{display:inline-block;padding:3px 12px;border:solid var(--soft);border-width:0 1px 1px 0;margin-right:8px;color:var(--ink);font:600 13px monospace}
+.overview .arm+.arm{border-top:1px dashed var(--soft);margin-top:10px;padding-top:8px}
+.overview .arm{text-align:center}
+.overview .exchange{padding:10px 0}
+.overview .history{padding:4px 8px;text-align:left;background:var(--paper);font-size:13px}
+.overview .history+.history{border-top:1px solid var(--line)}
+.overview .flow-note{margin-top:10px}
+.overview .reply{padding-top:6px}
 .process-diagram .flow-note a{display:block;padding:3px 0}
 .process-diagram .view{font-size:13px;padding:8px}
 .process-diagram pre{white-space:pre-wrap}
@@ -1121,7 +1133,7 @@ function inputDetails(name,input) {
 function participantName(person) {
   return person.name==null ? escapeText(person.role) : `${escapeText(person.name)} (${escapeText(person.role)})`;
 }
-function sequenceDiagram(steps,choices) {
+function sequenceDiagram(steps,choices,overview) {
   const people = new Map();
   const key = p=>JSON.stringify([p.role,p.name]);
   const add = p=>people.set(key(p),p);
@@ -1136,20 +1148,24 @@ function sequenceDiagram(steps,choices) {
   const headings = [...people.values()].map(p=>p.name==null?escapeText(p.role):
     `${escapeText(p.name)}<small>${escapeText(p.role)}</small>`);
   headings.push(`${escapeText(system)}<small>System</small>`);
-  const exchanges = steps.map(({interaction,action,response,summary,details},i)=>{
-    const {requester,notifications} = interaction;
-    const request = requester ?
+  function requestLine({requester},action) {
+    return requester ?
       `<div class="message" ${from(requester)}><span>${action}</span></div>` :
       `<div class="event">${action}</div>`;
+  }
+  function responseLines({requester,notifications},response) {
     const reply = `<span>Expected response ${response}</span>`;
     const result = requester ? `<div class="reply" ${from(requester)}>${reply}</div>` :
       `<div class="interaction-note">${reply}</div>`;
     const notices = notifications.map(n=>`<div class="reply notice" ${from(n.recipient)}>
       <span>To ${escapeText(n.recipient.name??n.recipient.role)} · ${escapeText(n.message)}</span></div>`).join('');
-    return `<li class="exchange">${request}${result}${notices}
+    return result+notices;
+  }
+  const exchanges = overview ? overview(requestLine,responseLines) : steps.map(({interaction,action,response,summary,details},i)=>{
+    return `<li class="exchange">${requestLine(interaction,action)}${responseLines(interaction,response)}
       <details class="flow-note"><summary><span>${summary}</span></summary>${details}</details>
       <button class="rewind" data-keep="${i}">Change step ${i+1}</button></li>`;
-  });
+  }).join('');
   const options = choices.map((b,i)=>{
     const sender = b.interaction.requester;
     const option = sender ? `<span class="possible" ${from(sender)}>${escapeText(b.label)}</span>` :
@@ -1164,7 +1180,7 @@ function sequenceDiagram(steps,choices) {
   return `<div class="sequence business${headings.length===1?' solo':''}" style="--lanes:${headings.length};--gaps:${headings.length-1}">
     ${steps.some(s=>s.interaction.notifications.length)?'<p class="interaction-note">Blue arrows show expected notifications in order. Their timing relative to the response is unspecified.</p>':''}
     <div class="participants">${headings.map(h=>`<span>${h}</span>`).join('')}</div>
-    <ol aria-label="Requests and expected responses">${exchanges.join('')}</ol>
+    <ol aria-label="Requests and expected responses">${exchanges}</ol>
     ${options.length?`<fieldset class="next-actions"><legend>Step ${steps.length+1} · ${prompt}</legend>${options.join('')}</fieldset>`:''}</div>`;
 }
 function example(ex,i) {
@@ -1220,6 +1236,51 @@ article.addEventListener('click',event=>{
   const row = event.target.closest('.step[data-expand]');
   if (row) expandRow(row,row.nextElementSibling.hidden);
 });
+function processOverview(process) {
+  // Show initially available actions before those that require earlier steps.
+  const occurrences = process.choices.map(branch=>({branch,path:[]}));
+  for (const {branch,path} of occurrences) {
+    for (const next of branch.choices) occurrences.push({branch:next,path:[...path,branch]});
+  }
+  const answer = b=>responseSummary(b,process.responseCases);
+  const frame = (kind,title,body,inset)=>`<div class="frame" style="--inset:${inset}px">
+    <div class="frame-title"><b>${kind}</b>${title}</div>${body}</div>`;
+  const alt = (arms,title,inset)=>arms.length===1 ? arms[0] :
+    frame('alt',title,arms.map(a=>`<div class="arm">${a}</div>`).join(''),inset);
+  const diagram = sequenceDiagram(occurrences.map(o=>o.branch),[],(request,reply)=>{
+    const send = b=>request(b.interaction,escapeText(b.label));
+    const receive = b=>reply(b.interaction,answer(b));
+    function sequence(position,level) {
+      const inset = Math.max(6,40-level*8);
+      const arms = position.choices.map(b=>`<div class="exchange">${send(b)}${receive(b)}</div>${sequence(b,level+1)}`);
+      if (!arms.length && !position.cutoff) return '';
+      const body = position.cutoff ? '<div class="interaction-note">Step limit · further actions not shown</div>' :
+        alt(arms,'One of these alternatives',inset);
+      return position.canEnd ? frame('opt','Continue or stop',body,inset+6) : body;
+    }
+    if (!process.repeatsInputs) return `<li>${sequence(process,0)}</li>`;
+
+    // Keep the histories behind each outcome instead of unrolling the same loop at every depth.
+    const requests = Map.groupBy(occurrences,({branch:b})=>JSON.stringify([b.label,b.action,b.interaction.requester]));
+    const arms = Array.from(requests.values(),group=>{
+      const outcomes = Map.groupBy(group,({branch:b})=>JSON.stringify([b.response,b.interaction.notifications]));
+      const results = Array.from(outcomes.values(),matches=>{
+        const histories = matches.map(({path,branch})=>{
+          const prior = path.map(b=>`${escapeText(b.label)} → ${answer(b)}`).join('<br>');
+          return `<div class="history">${prior || 'At the start'}${branch.cutoff?' · Step limit reached':''}</div>`;
+        }).join('');
+        const b = matches[0].branch;
+        return `${receive(b)}<details class="flow-note"><summary>When does this happen? · ${matches.length} ${matches.length===1?'path':'paths'}</summary>
+          ${histories}<details class="formal"><summary>Request and expected response</summary>
+          <pre>${highlightJson(b.action)}</pre><pre>${highlightJson(b.response)}</pre></details></details>`;
+      });
+      return `<div class="exchange">${send(group[0].branch)}${alt(results,'Outcome depends on the state',12)}</div>`;
+    });
+    return `<li>${frame('loop','Zero or more times · check available actions again',alt(arms,'One available action',28),46)}</li>`;
+  });
+  return `<p class="interaction-note">Selected inputs · up to ${process.depth} steps per path.${
+    process.repeatsInputs?' Open an outcome to see the paths that led to it.':''}</p>${diagram}`;
+}
 function processMap(process,index) {
   const root = document.getElementById(`process-${index}`);
   function printTree(choices) {
@@ -1235,14 +1296,24 @@ function processMap(process,index) {
   const illustrated = book.examples.flatMap((ex,i)=>process.choices.some(b=>b.examples.includes(i+1))?
     [`<option value="${i+1}">E${number(i+1)} · ${escapeText(ex.title)}</option>`]:[]);
   root.innerHTML = `<h3>${escapeText(process.title)}</h3>
+    <div class="process-tools"><button data-mode>Build a scenario</button></div>
+    <div class="process-diagram overview">${processOverview(process)}</div>
+    <div class="builder" hidden>
     <div class="process-tools"><button data-restart>Start over</button>
     <label><input class="coverage" type="checkbox"> Show coverage</label>
     ${illustrated.length?`<select aria-label="Highlight an example"><option value="">Explore freely</option>${illustrated.join('')}</select>`:''}</div>
-    <div class="process-diagram" aria-live="polite"></div>
+    <div class="process-diagram" aria-live="polite"></div></div>
     <div class="process-print">${printTree(process.choices)}</div>`;
   const restart = root.querySelector('[data-restart]');
   const select = root.querySelector('select');
-  const diagram = root.querySelector('.process-diagram');
+  const diagram = root.querySelector('.builder .process-diagram');
+  const mode = root.querySelector('[data-mode]');
+  const builder = root.querySelector('.builder');
+  mode.onclick=()=>{
+    builder.hidden = !builder.hidden;
+    root.querySelector('.overview').hidden = !builder.hidden;
+    mode.textContent = builder.hidden?'Build a scenario':'Show process overview';
+  };
   const path = [];
   const current = ()=>path.at(-1) ?? process;
   function show(focus=false) {
@@ -1329,7 +1400,7 @@ function responseSummary(b,cases) {
 }
 if (book.processes.length) {
   section('processes','Processes',
-    'Choose an action to extend the sequence. Change any step to try another path. The diagrams cover selected inputs.',
+    'Read down each diagram. A dashed divider separates alternatives (alt). An optional part (opt) can be skipped. A loop can repeat.',
     book.processes.map((_,i)=>`<div class="process" id="process-${i}"></div>`).join(''));
   book.processes.forEach(processMap);
 }

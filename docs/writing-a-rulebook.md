@@ -189,11 +189,16 @@ when the driver reports them. An unknown announcement list cannot confirm delive
 ### What could happen?
 
 Open [Processes](../examples/appointments/appointments.html#processes).
-Choose **Jane requests 09:00 tomorrow**, **One hour passes**, then
+The overview shows alternatives (`alt`), optional continuations (`opt`) and
+repeated input selection (`loop`). For a loop, expand an outcome to see the
+paths that produced it. The diagram covers selected inputs up to the stated
+depth. It does not claim that all requests are available in every state.
+
+Choose **Build a scenario**, then **Jane requests 09:00 tomorrow**, **One hour passes**, then
 **Jane asks to cancel booking 1**. Jane receives a reminder and can still
 cancel. Repeat with today's appointment. This time the appointment has started.
 
-The diagram starts empty. Select a possible request or event to add one
+The scenario builder starts empty. Select a possible request or event to add one
 step. **Change step** takes you back to that choice and removes everything
 that followed it. **Start over** clears the path. **Show coverage** marks
 the alternatives that written examples illustrate.

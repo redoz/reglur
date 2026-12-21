@@ -157,7 +157,11 @@ private def processData (book : Rulebook Model Action Returned Announced)
   let initial ← book.processPosition process.title book.start process.flow
   let choices ← branches book.start initial book.processDepth scripts s!"process{index + 1}" []
   if choices.isEmpty then throw s!"{process.title}: a process needs an initial choice"
+  let repeatsInputs := match process.flow with
+    | .many (.inputs _) => true
+    | _ => false
   return Json.mkObj [("title", process.title), ("depth", toJson book.processDepth), ("canEnd", toJson initial.canEnd),
+    ("repeatsInputs", toJson repeatsInputs),
     ("responseCases", toJson (responseCases vocabulary)), ("choices", toJson choices)]
 
 /-- Both editions publish the same declarations, evidence and model replay. -/

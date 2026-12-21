@@ -90,7 +90,24 @@ structure Selection where
   keep : Nat
   action : String
 
-/-- In HTML start with an empty sequence. Offer the current alternatives together
+/-- In HTML show the process overview first. Show alternatives (`alt`) together.
+Use `opt` when the process may end instead of continuing. Preserve shared prefixes.
+Mark the depth limit separately from completion.
+
+For `many` of `inputs`, show one `loop` around the alternatives. Reconsider the
+inputs after each interaction. Group equal labelled requests and show their distinct
+expected responses and notifications. For each outcome, let readers inspect every
+preceding sequence that produced it. These sequences describe the explored states,
+not universal conditions. Do not infer repetition or concurrency from similar examples. -/
+@[rule "The overview must account for every explored interaction and preserve the preceding sequence for each outcome."]
+def overview (explored shown : List (List String × String × String)) : Prop :=
+  shown.isPerm explored = true
+
+#guard (rules_for% [overview]).permits [([], "book", "booked"), (["book"], "book", "refused")]
+  [(["book"], "book", "refused"), ([], "book", "booked")]
+#guard !(rules_for% [overview]).permits [([], "book", "booked")] [(["book"], "book", "booked")]
+
+/-- In the scenario builder start with an empty sequence. Offer the current alternatives together
 inside the sequence diagram. Do not select an action for the reader. Distinguish
 possible requests from the selected interactions. After each choice reveal the
 expected response, notifications and next choices. Let readers go back or restart.
