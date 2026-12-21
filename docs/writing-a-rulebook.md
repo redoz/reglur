@@ -165,6 +165,13 @@ English reading appears in Lean. The diagram summarises response kinds and
 fixed reasons. Open the statement for returned values, notifications and
 state changes. An unrecognised branch structure gets no diagram.
 
+Select an arrow in the [account lifecycle](../examples/banking/banking.html#transition-1-3)
+to see which requests change the status. For example, closing an active account
+requires a zero balance. Follow **Decision** to the expected response, **Effect**
+to the state update, or **Example** to the step that illustrates the change.
+Reglur matches the two rules by their checked declarations. An example alone
+cannot establish a condition for a transition.
+
 Open **Examples** in the HTML book. Read down the table to compare each
 action with its expected response and observations. Select **+** for
 details. In the banking example E02,

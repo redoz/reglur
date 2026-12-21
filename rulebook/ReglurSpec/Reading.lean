@@ -44,6 +44,27 @@ def questionDirection (source : Bool × String × String) (answers : String × S
 
 #guard (rules_for% [questionDirection]).permits (true, "refuse", "continue") ("continue", "refuse")
 
+structure TransitionEvidence where
+  declaredEdge : Bool
+  sameUpdate : Bool
+  outcomes : List (String × Bool)
+
+/-- In HTML, let readers select a lifecycle arrow to inspect the request, conditions and expected responses.
+Match the decision and the update by their checked response declaration, collection, identity input, state field and requested field.
+Use the update rule's acceptance test to distinguish a change from a refusal.
+Keep the alternatives in decision order. Link both rules and any observed example step.
+An example illustrates a change. It cannot supply a missing condition or establish a general rule.
+Keep the declared lifecycle visible even when the rules cannot explain an arrow. -/
+@[rule "A lifecycle must show only declared transitions. Each explanation must distinguish the outcomes that change the state from those that preserve it."]
+def transitionExplanation (source : TransitionEvidence) (shown : List (String × Bool)) : Prop :=
+  shown = if source.declaredEdge && source.sameUpdate && source.outcomes.any Prod.snd
+    then source.outcomes else []
+
+#guard (rules_for% [transitionExplanation]).permits ⟨true, true, [("closed", true), ("remaining", false)]⟩
+  [("closed", true), ("remaining", false)]
+#guard (rules_for% [transitionExplanation]).permits ⟨true, false, [("closed", true)]⟩ []
+#guard (rules_for% [transitionExplanation]).permits ⟨false, true, [("closed", true)]⟩ []
+
 structure RecordedStep where
   setup : Bool
   concurrent : Bool

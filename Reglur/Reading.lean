@@ -10,10 +10,30 @@ namespace Reglur.Reading
 
 open Lean Meta
 
+structure StateUpdate where
+  response : Name
+  collection : Name
+  identity : Name
+  field : Name
+  target : Name
+deriving BEq, ToJson, Inhabited
+
+structure StateCase where
+  update : StateUpdate
+  current : Name
+  requested : Name
+  answer : Name
+  condition : String
+deriving Inhabited
+
 structure Decision where
   condition : String
   response : String
-deriving ToJson, Inhabited
+  stateCase : Option StateCase := none
+deriving Inhabited
+
+instance : ToJson Decision where
+  toJson d := Json.mkObj [("condition", d.condition), ("response", d.response)]
 
 private def answerNode (response : String) := Json.mkObj [("response", response)]
 
@@ -34,6 +54,8 @@ structure Meaning where
   explanation : Option String := none
   responses : Option (List String) := none
   responseTable : List Decision := []
+  update : Option StateUpdate := none
+  accepted : List Name := []
 deriving ToJson, Inhabited
 
 structure Clause where
@@ -99,19 +121,19 @@ private def oneChange (env : Environment) (type : Name) (old new : Expr) :
   let #[(field, value)] := changes | none
   return (field, value)
 
-private partial def choices (env : Environment) (values : Expr) : Option (List String) := do
+private partial def choices (env : Environment) (values : Expr) : Option (List Name) := do
   if values.isAppOf ``List.nil then return []
   let_expr List.cons _ head tail := values | none
-  return (← enumValue env head) :: (← choices env tail)
+  return (← enumName env head) :: (← choices env tail)
 
 private partial def acceptedResponses (env : Environment) (response body : Expr) :
-    Option (List String) := do
+    Option (List Name) := do
   match_expr (meta := false) body with
   | Bool.or a b =>
     return (← acceptedResponses env response a) ++ (← acceptedResponses env response b)
   | BEq.beq _ inst lhs rhs =>
     guard (inst.isAppOf ``instBEqOfDecidableEq && lhs == response)
-    return [← enumValue env rhs]
+    return [← enumName env rhs]
   | List.contains _ inst values actual =>
     guard (inst.isAppOf ``instBEqOfDecidableEq && actual == response)
     let names ← choices env values
@@ -119,13 +141,15 @@ private partial def acceptedResponses (env : Environment) (response body : Expr)
     return names
   | _ => none
 
-private def meaningOf (env : Environment) (predicate : Name) : Option Meaning := do
+private def meaningOf (env : Environment) (predicate : Name) (change : StateUpdate) : Option Meaning := do
   guard (env.getProjectionFnInfo? predicate |>.isNone)
   let some (.defnInfo d) := env.find? predicate | none
   let .lam _ _ body _ := d.value | none
-  let response := mkApp (mkConst (predicate.getPrefix ++ `response)) (mkBVar 0)
+  let response := mkApp (mkConst change.response) (mkBVar 0)
+  let accepted := acceptedResponses env response body
   return { term := words predicate, declaration := predicate, preceding := "If the request is ",
-           responses := acceptedResponses env response body }
+           responses := accepted.map (·.map fun n => "“" ++ (words n).capitalize ++ "”")
+           update := some change, accepted := accepted.getD [] }
 
 private def eachEntity (entity : Name) : Meaning :=
   { term := words entity, declaration := entity, preceding := "For each " }
@@ -150,7 +174,8 @@ private def update (env : Environment) (request : Expr) (type : Name) (result : 
   guard (original == mkBVar 0)
   let_expr Eq _ key requested := test | none
   guard (fieldOf env original key == some col.key)
-  guard ((← fieldOf env request requested).getString! == col.key.getString!)
+  let identity ← fieldOf env request requested
+  guard (identity.getString! == col.key.getString!)
   let (property, newValue) ← oneChange env col.entity original replacement
   let input ← fieldOf env request newValue
   guard (input.getString! == "target" || input.getString! == property.getString!)
@@ -165,7 +190,8 @@ private def update (env : Environment) (request : Expr) (type : Name) (result : 
   for other in getStructureFields env type do
     if type ++ other != field then
       changes := changes ++ [s!"The list of {words other} must stay the same."]
-  return [{ when := "If the request is accepted", requirements := changes, meaning := meaningOf env predicate },
+  let change := StateUpdate.mk (predicate.getPrefix ++ `response) field identity property input
+  return [{ when := "If the request is accepted", requirements := changes, meaning := meaningOf env predicate change },
           { when := "Otherwise", requirements := [s!"The {words type} must stay the same."] }]
 
 private def memberOf (test item : Expr) : Option Expr := do
@@ -574,8 +600,8 @@ private def unchangedDecision (env : Environment) (request effect body : Expr) :
   let fields ← matchingInputs env request original test
   let record := s!"the {words source} {words response.getPrefix}"
   let verb := if fields.length == 1 then "matches" else "match"
-  let rows := [Decision.mk s!"The {enumerate fields} {verb} {record}" s!"The {words response} from {record}",
-               Decision.mk "Otherwise" (← enumValue env no)]
+  let rows := [Decision.mk s!"The {enumerate fields} {verb} {record}" s!"The {words response} from {record}" none,
+               Decision.mk "Otherwise" (← enumValue env no) none]
   return [⟨"", [s!"The {words (← type.constName?)} must stay the same in both cases."], rows, none⟩]
 
 -- Stateless decisions on a list of choices. Preserve both positive and
@@ -917,18 +943,20 @@ private def responseName (env : Environment) (fallback : Option Expr) (e : Expr)
     return ← enumValue env answer
   enumValue env e
 
-private partial def branches (term response : Expr → Option String) (e : Expr) : Option (List Decision) := do
+private partial def branches (term response : Expr → Option String) (e : Expr)
+    (stateCase : Expr → String → Option StateCase := fun _ _ => none) : Option (List Decision) := do
   if e.isAppOf ``ite then
     let_expr ite _ test _ yes no := e | none
-    return ⟨(← condition term test).capitalize, ← response yes⟩ :: (← branches term response no)
-  return [⟨"Otherwise", ← response e⟩]
+    let text := (← condition term test).capitalize
+    return ⟨text, ← response yes, stateCase yes text⟩ :: (← branches term response no stateCase)
+  return [⟨"Otherwise", ← response e, stateCase e "Otherwise"⟩]
 
 private def table (heading : String) (rows : List Decision) : Clauses :=
   [⟨heading, ["The first matching row gives the expected response."], rows, none⟩]
 
 -- A lookup by key, then a match on the current and requested values of an
 -- enumeration. The outer rule can restrict the requested value by = or ≠.
-private def statusTable (env : Environment) (request test : Expr) (outer : MatcherApp)
+private def statusTable (env : Environment) (helper : Name) (request test : Expr) (outer : MatcherApp)
     (col : Domain.Collection) (key : String) (item : Expr) : ReadM Clauses := do
   let missing ← specialise outer #[mkApp (mkConst ``Option.none [.zero]) (mkConst col.entity)]
   let found ← specialise outer #[← mkAppM ``Option.some #[item]]
@@ -938,7 +966,11 @@ private def statusTable (env : Environment) (request test : Expr) (outer : Match
   let some (.inductInfo enum) := env.find? (← requireSome (← inferType current).constName?) | failure
   guard (enum.numParams == 0 && enum.numIndices == 0 && enum.levelParams.isEmpty &&
     enum.ctors.length ≤ 8 && (← inferType wanted).isConstOf enum.name)
-  let property := words (← requireSome (fieldOf env item current))
+  let field ← requireSome (fieldOf env item current)
+  let property := words field
+  let update : Option StateUpdate := do
+    let identity ← fieldOf env request outer.discrs[0]!.appArg!
+    return StateUpdate.mk helper col.field identity field targetField
   guard (words targetField == "target" || words targetField == property)
   let label := enumValue env
   let (heading, targets) ← if test.isConstOf ``True then pure ("", enum.ctors) else do
@@ -949,7 +981,7 @@ private def statusTable (env : Environment) (request test : Expr) (outer : Match
     pure (s!"If the requested {property} {mode} {← requireSome (label excluded)}",
       enum.ctors.filter fun name => (mkConst name == excluded) == test.isAppOf ``Eq)
   let missingKey := if key == words col.key then fieldLabel env col.key else key
-  let mut rows := [Decision.mk s!"No {words col.entity} has the specified {missingKey}" (← requireSome (label missing))]
+  let mut rows := [Decision.mk s!"No {words col.entity} has the specified {missingKey}" (← requireSome (label missing)) none]
   for name in enum.ctors do
     let some (.ctorInfo ctor) := env.find? name | failure
     guard (ctor.numFields == 0)
@@ -961,10 +993,11 @@ private def statusTable (env : Environment) (request test : Expr) (outer : Match
       let text ← if targets.length == 1 then pure start else
         pure s!"{start} and the requested {property} is {← requireSome (label endValue)}"
       let result ← specialise inner #[value, endValue]
-      let cases ← requireSome (branches (compareTerm env request [(item, words col.entity)]) label result)
+      let cases ← requireSome (branches (compareTerm env request [(item, words col.entity)]) label result
+        fun answer guard => do return ⟨← update, name, next, ← enumName env answer, guard⟩)
       for c in cases do
         let suffix := if c.condition == "Otherwise" then "" else " and " ++ c.condition.decapitalize
-        rows := rows ++ [⟨text ++ suffix, c.response⟩]
+        rows := rows ++ [{ c with condition := text ++ suffix }]
   return table heading rows
 
 -- Two lookups followed by an ordered chain of refusal conditions.
@@ -981,7 +1014,7 @@ private def pairTable (env : Environment) (request fallback : Expr) (outer : Mat
   let term := compareTerm env request [(a, left ++ " " ++ item), (b, right ++ " " ++ item)]
   let rows ← requireSome (branches term response result)
   let reason := s!"The {left} {item} or the {right} {item} does not exist"
-  return table "" (⟨reason, ← requireSome (response missing)⟩ :: rows)
+  return table "" (⟨reason, ← requireSome (response missing), none⟩ :: rows)
 
 private def decisionTable (env : Environment) (request effect body : Expr) : ReadM Clauses := do
   let (test, claim) := (implication body).getD (mkConst ``True, body)
@@ -1002,7 +1035,7 @@ private def decisionTable (env : Environment) (request effect body : Expr) : Rea
   let type := mkConst col.entity
   match outer.discrs, fallback with
   | #[_], none => OptionT.mk <| withLocalDeclD `item type fun item =>
-    (statusTable env request test outer col key item).run
+    (statusTable env name request test outer col key item).run
   | #[_, other], some defaultResponse =>
     guard (test.isConstOf ``True)
     let (second, key') ← requireSome (lookupKey env request other)
@@ -1019,7 +1052,7 @@ private def responseTable (env : Environment) (request : Expr) (m : Meaning) : R
   let #[lookup] := outer.discrs | failure
   let (col, key) ← requireSome (lookupKey env request lookup)
   let [c] ← OptionT.mk <| withLocalDeclD `item (mkConst col.entity) fun item =>
-    (statusTable env request (mkConst ``True) outer col key item).run | failure
+    (statusTable env name request (mkConst ``True) outer col key item).run | failure
   return c.decisions
 
 private def translate (kind : String) (value : Expr) : MetaM (Option Clauses) := do
@@ -1044,5 +1077,25 @@ def describe (kind : String) (value : Expr) : MetaM (Option Clauses) := do
     for sentence in clause.requirements do
       if ((sentence.splitOn " ").filter (!·.isEmpty)).length > 25 then return none
   return some clauses
+
+/-- Only pair decisions with a checked update of the same requested property.
+    Keep the refusal branches in order, even though they are not edges. -/
+def edgeEvidence (rules : Array (Name × Clause)) (field current requested : Name) : Json := Id.run do
+  let mut explanations := #[]
+  for (effectRule, effect) in rules do
+    let some meaning := effect.meaning | continue
+    let some change := meaning.update | continue
+    unless change.field == field && !meaning.accepted.isEmpty do continue
+    for (responseRule, decision) in rules do
+      let cases := decision.decisions.filterMap fun row => do
+        let c ← row.stateCase
+        guard (c.update == change && c.current == current && c.requested == requested)
+        return (c.condition, row.response, meaning.accepted.contains c.answer)
+      unless cases.any (·.2.2) do continue
+      let outcomes := cases.map fun (condition, response, accepted) =>
+        Json.mkObj [("condition", condition), ("response", response), ("accepted", toJson accepted)]
+      explanations := explanations.push (Json.mkObj [("decision", responseRule.toString),
+        ("effect", effectRule.toString), ("outcomes", toJson outcomes)])
+  return .arr explanations
 
 end Reglur.Reading

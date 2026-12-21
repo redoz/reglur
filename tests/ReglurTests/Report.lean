@@ -350,6 +350,50 @@ run_meta do
 
 def Queue.ticket (q : Queue) (code : Nat) := q.tickets.find? (·.code == code)
 
+namespace Allocation
+
+structure Change where
+  before : Queue
+  code : Nat
+  target : Status
+
+inductive Answer where
+  | changed | refused
+deriving DecidableEq
+
+def Change.response (r : Change) : Answer :=
+  match r.before.ticket r.code with
+  | none => .refused
+  | some t => match t.status, r.target with
+    | .openTicket, .allocated => if t.priority = 0 then .refused else .changed
+    | _, _ => .refused
+
+def Change.accepted (r : Change) := r.response == .changed
+
+def Change.result (r : Change) : Queue :=
+  if r.accepted then
+    { tickets := r.before.tickets.map fun t =>
+      if t.code = r.code then { t with status := r.target } else t }
+  else r.before
+
+def decision (r : Change) (e : Reglur.Effect Queue Answer) := e.returned = r.response
+def update (r : Change) (e : Reglur.Effect Queue Answer) := e.after = r.result
+
+run_meta do
+  let mut rules := #[]
+  for name in [``decision, ``update] do
+    let some clauses ← Reglur.Reading.describe "rule" (← getConstInfo name).value?.get!
+      | throwError "expected a reading for {name}"
+    for c in clauses do rules := rules.push (name, c)
+  let edge := Reglur.Reading.edgeEvidence rules ``Ticket.status
+  let .arr #[explanation] := edge ``Status.openTicket ``Status.allocated | throwError "missing allocation"
+  let .arr #[first, last] := explanation.getObjValD "outcomes" | throwError "missing guard or fallback"
+  unless first.getObjValD "accepted" == .bool false && last.getObjValD "accepted" == .bool true &&
+      edge ``Status.allocated ``Status.openTicket == .arr #[] do
+    throwError "a refused change must not establish an edge"
+
+end Allocation
+
 structure Merge where
   before : Queue
   source : Nat

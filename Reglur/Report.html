@@ -140,6 +140,20 @@ section>p,.inputs>p{font-style:italic}
 .diagram .end{stroke:var(--teal)}
 .diagram text{fill:var(--ink);stroke:none;font:14px 'Segoe UI',system-ui,sans-serif;text-anchor:middle}
 .diagram .start+text,.diagram .end+text{font-weight:600}
+.diagram .edge-control{cursor:pointer;outline:none}
+.diagram .edge-control text{fill:var(--teal);font-size:13px;font-weight:600}
+.diagram .edge-control .guard{fill:var(--ink);font:11px 'Segoe UI',system-ui,sans-serif}
+.diagram .edge-control .hit{stroke:transparent;stroke-width:17;fill:none}
+.diagram .edge-control:is(:hover,:focus-visible,[aria-expanded=true]) .route-line{stroke-width:2.6}
+.diagram .edge-control:is(:hover,:focus-visible,[aria-expanded=true]) text{text-decoration:underline}
+.edge-info{border-top:1px solid var(--line)}
+.edge-info>summary{justify-content:flex-start;gap:12px}
+.edge-info>summary small{color:var(--soft);font-size:13px}
+.edge-info[open]>summary{color:var(--teal)}
+.edge-info .outcome{margin:8px 0;padding:10px 15px;border-left:2px solid var(--line)}
+.edge-info .outcome.accepted{border-color:var(--teal);background:var(--pale)}
+.edge-info .outcome>span{display:block;color:var(--soft);font-size:14px;margin-top:3px}
+.edge-info .evidence{margin:12px 0}
 .life .formal{font-size:.875rem}
 @supports selector(details::details-content){
   @container (max-width:440px){
@@ -637,7 +651,7 @@ const illustrations = new Map();
 const examples = book.examples.map(example).join('');
 // A chain fits on one line. For a branching tree, give each leaf a row
 // and centre its parent over its children. Keep the table for other graphs.
-function stateDiagram(life) {
+function stateDiagram(life,controls) {
   const states = [...new Set([life.initial,...life.edges.flat(),...life.terminal])];
   if (states.length<2 || states.length>8 || states.some(s=>label(s).length>12)) return '';
   const neighbours = new Map(states.map(s=>[s,new Set()]));
@@ -647,6 +661,8 @@ function stateDiagram(life) {
     neighbours.get(b).add(a);
   }
   const chain = states.every(s=>neighbours.get(s).size<=2);
+  const interactive = controls.some(Boolean);
+  const spacing = interactive && chain ? 264 : 192;
   // Keep terminal states on outward-facing leaves. If both ends are
   // terminal, branch from the initial state instead of flattening the chain.
   const root = chain && neighbours.get(life.initial).size===2 ?
@@ -660,17 +676,27 @@ function stateDiagram(life) {
     const children=[...neighbours.get(state)].filter(s=>s!==parent);
     for (const child of children) if (!place(child,state,column+1)) return false;
     const row=children.length ? (points.get(children[0]).row+points.get(children.at(-1)).row)/2 : rows++;
-    points.set(state,{row,x:60+column*192,y:22+row*44});
+    points.set(state,{row,x:60+column*spacing,y:22+row*44});
     return true;
   }
   if (!place(root,null,0) || points.size!==states.length || depth>2 || rows>4) return '';
-  const edges=life.edges.map(([a,b])=>{
+  const edges=life.edges.map(([a,b],i)=>{
     const p=points.get(a), q=points.get(b);
     const direction=Math.sign(q.x-p.x);
-    const offset=life.edges.some(([u,v])=>u===b && v===a) ? direction*5 : 0;
+    const offset=life.edges.some(([u,v])=>u===b && v===a) ? direction*(interactive?10:5) : 0;
     const x=p.x+direction*56, y=p.y+offset, end=q.x-direction*56, to=q.y+offset;
     const mid=(x+end)/2;
-    return `<path d="M${x} ${y}H${mid}V${to}H${end}m${-6*direction} -4l${6*direction} 4 ${-6*direction} 4"/>`;
+    const line=`M${x} ${y}H${mid}V${to}H${end}`;
+    const path=`<path class="route-line" d="${line}m${-6*direction} -4l${6*direction} 4 ${-6*direction} 4"/>`;
+    if (!controls[i]) return path;
+    const {id,caption,guard} = controls[i];
+    const text=chain && y===to && caption.length<=18 ?
+      `<text x="${mid}" y="${y+(offset>0?18:-8)}">${escapeText(caption)}</text>`:'';
+    const condition=guard && chain && y===to && !offset && guard.length<=24 ?
+      `<text class="guard" x="${mid}" y="${y+17}">[${escapeText(guard)}]</text>`:'';
+    const title=`${label(a)} → ${label(b)}`;
+    return `<g class="edge-control" role="button" tabindex="0" aria-controls="${id}" aria-expanded="false" aria-label="${title}">
+      <title>${title}</title>${path}<path class="hit" d="${line}"/>${text}${condition}</g>`;
   }).join('');
   const nodes=states.map(state=>{
     const {x,y}=points.get(state);
@@ -687,7 +713,7 @@ function stateDiagram(life) {
   // Join terminal leaves beyond the last column, even when some paths
   // finish earlier. The shared end is a drawing convention, not a state.
   const terminals=life.terminal.map(state=>points.get(state));
-  const graphWidth=120+depth*192;
+  const graphWidth=120+depth*spacing;
   const join=graphWidth+(terminals.length>1 ? 36 : -4);
   let end='';
   if (terminals.length) {
@@ -701,9 +727,33 @@ function stateDiagram(life) {
   }
   const description=[`Start: ${label(life.initial)}`,...life.edges.map(([a,b])=>`${label(a)} to ${label(b)}`),
     ...life.terminal.map(s=>`End: ${label(s)}`)].join('; ');
-  const left=above?0:42, top=above?36:0;
+  const left=above?0:42, top=above?36:interactive?14:0;
   const width=left+(terminals.length ? join+47 : graphWidth);
-  return `<svg class="diagram" style="max-width:${width}px" viewBox="${-left} ${-top} ${width} ${rows*44+top}" role="img"><title>${description}</title>${initial}${edges}${nodes}${end}</svg>`;
+  return `<svg class="diagram" style="max-width:${width}px" viewBox="${-left} ${-top} ${width} ${rows*44+top+(interactive?14:0)}" role="${interactive?'group':'img'}"><title>${description}</title>${initial}${edges}${nodes}${end}</svg>`;
+}
+function transitionDetails(life,edge,i) {
+  const reasons = life.explanations[i];
+  if (!reasons.length) return null;
+  const [from,to] = edge.map(label);
+  const id = `transition-${lives.indexOf(life)+1}-${i+1}`;
+  const captions = new Set(reasons.flatMap(r=>r.outcomes.filter(o=>o.accepted).map(o=>o.response)));
+  const caption = captions.size===1 ? [...captions][0].replace(/[“”]/g,'') : '';
+  const outcomes = reasons[0].outcomes;
+  const guard = reasons.length===1 && outcomes.length>1 && outcomes[0].accepted &&
+    outcomes.slice(1).every(o=>!o.accepted) ? outcomes[0].condition : '';
+  const body = reasons.map(r=>{
+    const outcomes = r.outcomes.map(o=>{
+      const guard = r.outcomes.length===1 ? '' : `<strong>${readingText(o.condition)}</strong><br>`;
+      const result = o.accepted ? `Changes to ${to}` : `Stays ${from}`;
+      return `<div class="outcome${o.accepted?' accepted':''}">${guard}${result}
+        <span>Expected response ${readingText(o.response)}</span></div>`;
+    }).join('');
+    return outcomes+links([['Decision',[requirements.get(r.decision)]],['Effect',[requirements.get(r.effect)]]]);
+  }).join('');
+  const example = illustrations.get(edge);
+  return {id,caption,guard,html:`<details id="${id}" class="edge-info">
+    <summary><span class="state-value">${from} → ${to}</span><small>${readingText(guard)}</small></summary>
+    ${body}${example?`<p>Example · ${example}</p>`:''}</details>`};
 }
 function lifecycle(life) {
   const state = name => `<span class="state-value">${label(name)}</span>`;
@@ -721,13 +771,29 @@ function lifecycle(life) {
   }
   const heading=`<h3>${label(endName(life.entity))} ${words(life.field)}</h3>`;
   if (!rows.length) return `<div${target} class="life">${heading}${marked(life.initial,'Start · Final')}</div>`;
-  const diagram=stateDiagram(life);
+  const controls=life.edges.map((edge,i)=>transitionDetails(life,edge,i));
+  const diagram=stateDiagram(life,controls);
+  if (diagram && controls.every(Boolean)) return `<div${target} class="life">${heading}${diagram}
+    ${controls.map(c=>c.html).join('')}</div>`;
   const table=`<table>
     <thead><tr><th class="label">From</th><th class="label">To</th>${illustrated?'<th class="label">Example</th>':''}</tr></thead>
     <tbody>${rows.join('')}</tbody></table>`;
-  return `<div${target} class="life">${heading}${diagram}
+  return `<div${target} class="life">${heading}${diagram}${controls.map(c=>c?.html||'').join('')}
     ${diagram?`<details class="formal"><summary>View transitions${illustrated?' and examples':''}</summary>${table}</details>`:table}</div>`;
 }
+function toggleTransition(event) {
+  const control = event.target.closest('.edge-control');
+  if (!control || event.type==='keydown' && !['Enter',' '].includes(event.key)) return;
+  event.preventDefault();
+  const panel = document.getElementById(control.getAttribute('aria-controls'));
+  panel.open = !panel.open;
+}
+article.addEventListener('keydown',toggleTransition);
+article.addEventListener('click',toggleTransition);
+article.addEventListener('toggle',event=>{
+  const panel = event.target;
+  if (panel.matches('.edge-info')) article.querySelector(`[aria-controls="${panel.id}"]`)?.setAttribute('aria-expanded',String(panel.open));
+},true);
 const single = entities.filter(e => !relations.some(r => r.source===e.id || r.target===e.id));
 if (entities.length || relations.length || lives.length) {
   section('domain','Domain model','',
@@ -1611,7 +1677,7 @@ function revealTarget() {
     return;
   }
   if (!target) return;
-  if (target.matches('details.claim,details.example')) target.open = true;
+  if (target.matches('details.claim,details.example,details.edge-info')) target.open = true;
   if (target.matches('.step')) {
     const example = target.closest('.example');
     example.classList.add('revealing');

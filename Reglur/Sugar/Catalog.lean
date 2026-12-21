@@ -76,7 +76,8 @@ initialize registerBuiltinAttribute {
 private def bounds (b : Domain.Bounds) : Json :=
   Json.mkObj [("min", toJson b.lower), ("max", toJson b.upper)]
 
-private def domainEntry (name : Name) (decl : Domain.Declaration) : MetaM Json := do
+private def domainEntry (name : Name) (decl : Domain.Declaration)
+    (rules : Array (Name × Reading.Clause)) : MetaM Json := do
   match decl with
   | .entity key =>
     let fields ← (getStructureFields (← getEnv) name).mapM fun field => do
@@ -99,6 +100,7 @@ private def domainEntry (name : Name) (decl : Domain.Declaration) : MetaM Json :
     return Json.mkObj [("kind", "lifecycle"), ("entity", field.getPrefix.toString),
       ("field", field.getString!), ("stateType", state.toString), ("initial", graph.initial.getString!),
       ("terminal", toJson (graph.terminal.map Name.getString!)),
+      ("explanations", toJson (graph.transitions.map fun (a,b) => Reading.edgeEvidence rules field a b)),
       ("edges", toJson (graph.transitions.map fun (a,b) => [a.getString!, b.getString!]))]
   | _ => return .null
 
@@ -162,7 +164,7 @@ private def statement (root : Name) (value : Expr) : MetaM (Json × Array Name) 
     ("refs", toJson (printed.refs.map fun (pos, decl) => (pos, decl.toString)))]
   return (data, printed.refs.map Prod.snd)
 
-private def claim (root name : Name) (kind title : String) : MetaM (Json × Array Name) := do
+private def claim (root name : Name) (kind title : String) : MetaM (Json × Array Name × Reading.Clauses) := do
   let value := (← getConstInfo name).value?.get!
   let (data, refs) ← statement root value
   let reading ← Reading.describe kind value
@@ -170,7 +172,7 @@ private def claim (root name : Name) (kind title : String) : MetaM (Json × Arra
     let rows := if c.decisions.isEmpty then (c.meaning.map (·.responseTable)).getD [] else c.decisions
     (toJson c).setObjVal! "activity" (Reading.activity rows)
   return ((((data.setObjVal! "kind" kind).setObjVal! "title" title).setObjVal!
-    "reading" (toJson illustrated)), refs)
+    "reading" (toJson illustrated)), refs, reading.getD [])
 
 /-- Use the same names and scope as chapter discovery. No source parsing or
 second list of requirements. The catalog describes declarations, not coverage. -/
@@ -183,10 +185,7 @@ def catalogFor (root : Name) (chapters : List Chapter) (steps : Array TaggedActi
     return (((data.setObjVal! "id" name.toString).setObjVal! "name" name.getString!).setObjVal!
       "chapter" (toJson owner)).setObjVal! "description" doc.trimAscii.toString
   let mut items := #[]
-  for (name, decl) in Domain.registry.getState env do
-    if root.isPrefixOf name then
-      let data ← domainEntry name decl
-      unless data.isNull do items := items.push (← entry name data)
+  let mut readings := #[]
   let mut pending := #[]
   for step in steps do
     unless step.isFixture do
@@ -205,14 +204,15 @@ def catalogFor (root : Name) (chapters : List Chapter) (steps : Array TaggedActi
   for step in steps do seen := seen.insert step.declaration
   for (name, title) in ruleExt.getState env do
     if root.isPrefixOf name then
-      let (data, refs) ← claim root name "rule" title
+      let (data, refs, clauses) ← claim root name "rule" title
+      for clause in clauses do readings := readings.push (name, clause)
       items := items.push (← entry name data)
       pending := pending ++ refs
       seen := seen.insert name
   for (name, law) in lawExt.getState env do
     if root.isPrefixOf name then
       let kind := if law.kind == .invariant then "invariant" else "transition"
-      let (data, refs) ← claim root name kind law.title
+      let (data, refs, _) ← claim root name kind law.title
       items := items.push (← entry name data)
       pending := pending ++ refs
       seen := seen.insert name
@@ -243,6 +243,11 @@ def catalogFor (root : Name) (chapters : List Chapter) (steps : Array TaggedActi
       unless root.isPrefixOf target do throwError "`{name}` illustrates `{target}` outside the book"
     items := items.push (← entry name (Json.mkObj [("kind", "scenario"), ("title", title),
       ("targets", toJson (targets.map Name.toString))]))
-  return .arr items
+  let mut domain := #[]
+  for (name, decl) in Domain.registry.getState env do
+    if root.isPrefixOf name then
+      let data ← domainEntry name decl readings
+      unless data.isNull do domain := domain.push (← entry name data)
+  return .arr (domain ++ items)
 
 end Reglur.Sugar
