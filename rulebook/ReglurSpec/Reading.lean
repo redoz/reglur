@@ -193,7 +193,10 @@ Each entry in hovers gives the start, exclusive end, declaration name and type. 
 def hover (innerFirst : List (Option String)) (shown : Option String) : Prop :=
   shown = innerFirst.findSome? id
 
-/-- Show one initial marker and a shared end marker for the terminal states. On narrow screens and for complex graphs use the table. Mark starting and final states there and link each illustrated change to the first example step showing it. -/
+/-- Lay out a lifecycle once in Lean. Include the same standalone SVG in the HTML and Typst data.
+Arrange states in layers from the initial state. Give opposing arrows separate paths and keep their original directions.
+Allow enough space for response labels and conditions. HTML adds interaction to the drawing. The printed diagram must not require a separate image file.
+Show one initial marker and a shared end marker for the terminal states. On narrow screens and for complex graphs use the table. Mark starting and final states there and link each illustrated change to the first example step showing it. -/
 @[rule "The diagram and table must preserve the declared transitions in order. A shared end marker must not add a transition."]
 def transitions (declared rows : List (String × String)) : Prop :=
   rows = declared

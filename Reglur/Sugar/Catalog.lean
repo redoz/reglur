@@ -2,6 +2,7 @@ import Reglur.Chapters
 import Reglur.Laws
 import Reglur.Rules
 import Reglur.Reading
+import Reglur.Diagram.Svg
 import Reglur.Sugar.Actions
 import Lean.Widget.TaggedText
 import Lean.Data.Lsp.Utf16
@@ -97,10 +98,12 @@ private def domainEntry (name : Name) (decl : Domain.Declaration)
   | .lifecycle field =>
     let state := (← getConstInfo name).type.appArg!.constName!
     let graph ← Domain.checkedGraph name state
+    let explanations := graph.transitions.map fun (a,b) => Reading.edgeEvidence rules field a b
+    let labels := explanations.map Reading.transitionLabel
     return Json.mkObj [("kind", "lifecycle"), ("entity", field.getPrefix.toString),
       ("field", field.getString!), ("stateType", state.toString), ("initial", graph.initial.getString!),
       ("terminal", toJson (graph.terminal.map Name.getString!)),
-      ("explanations", toJson (graph.transitions.map fun (a,b) => Reading.edgeEvidence rules field a b)),
+      ("explanations", toJson explanations), ("svg", toJson (Diagram.lifecycleSvg graph labels)),
       ("edges", toJson (graph.transitions.map fun (a,b) => [a.getString!, b.getString!]))]
   | _ => return .null
 

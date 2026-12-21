@@ -1,6 +1,7 @@
 import Reglur.Domain
 import Reglur.Rules
 import Reglur.Outcome
+import Reglur.Reading.Model
 
 /-!
 Controlled English for the reading edition. Recognise whole expressions, not
@@ -9,31 +10,6 @@ fragments of pretty-printed text. An unsupported obligation cancels the reading.
 namespace Reglur.Reading
 
 open Lean Meta
-
-structure StateUpdate where
-  response : Name
-  collection : Name
-  identity : Name
-  field : Name
-  target : Name
-deriving BEq, ToJson, Inhabited
-
-structure StateCase where
-  update : StateUpdate
-  current : Name
-  requested : Name
-  answer : Name
-  condition : String
-deriving Inhabited
-
-structure Decision where
-  condition : String
-  response : String
-  stateCase : Option StateCase := none
-deriving Inhabited
-
-instance : ToJson Decision where
-  toJson d := Json.mkObj [("condition", d.condition), ("response", d.response)]
 
 private def answerNode (response : String) := Json.mkObj [("response", response)]
 
@@ -46,32 +22,6 @@ def activity (rows : List Decision) : Json :=
     let answer := answerNode row.response
     if row.condition == "Otherwise" then answer
     else questionNode row.condition false answer next) Json.null
-
-structure Meaning where
-  term : String
-  declaration : Name
-  preceding : String
-  explanation : Option String := none
-  responses : Option (List String) := none
-  responseTable : List Decision := []
-  update : Option StateUpdate := none
-  accepted : List Name := []
-deriving ToJson, Inhabited
-
-structure Clause where
-  when : String
-  requirements : List String
-  decisions : List Decision := []
-  meaning : Option Meaning := none
-deriving ToJson, Inhabited
-
-abbrev Clauses := List Clause
-
-def words (name : Name) : String :=
-  name.getString!.toList.foldl (fun s c =>
-    if c == '_' then s ++ " "
-    else if c.isUpper && !s.isEmpty then (s ++ " ").push c.toLower
-    else s.push c.toLower) ""
 
 /-- Use the same key terminology in requirements, entity diagrams and action inputs. -/
 def fieldLabel (env : Environment) (field : Name) : String := Id.run do
@@ -1077,25 +1027,5 @@ def describe (kind : String) (value : Expr) : MetaM (Option Clauses) := do
     for sentence in clause.requirements do
       if ((sentence.splitOn " ").filter (!·.isEmpty)).length > 25 then return none
   return some clauses
-
-/-- Only pair decisions with a checked update of the same requested property.
-    Keep the refusal branches in order, even though they are not edges. -/
-def edgeEvidence (rules : Array (Name × Clause)) (field current requested : Name) : Json := Id.run do
-  let mut explanations := #[]
-  for (effectRule, effect) in rules do
-    let some meaning := effect.meaning | continue
-    let some change := meaning.update | continue
-    unless change.field == field && !meaning.accepted.isEmpty do continue
-    for (responseRule, decision) in rules do
-      let cases := decision.decisions.filterMap fun row => do
-        let c ← row.stateCase
-        guard (c.update == change && c.current == current && c.requested == requested)
-        return (c.condition, row.response, meaning.accepted.contains c.answer)
-      unless cases.any (·.2.2) do continue
-      let outcomes := cases.map fun (condition, response, accepted) =>
-        Json.mkObj [("condition", condition), ("response", response), ("accepted", toJson accepted)]
-      explanations := explanations.push (Json.mkObj [("decision", responseRule.toString),
-        ("effect", effectRule.toString), ("outcomes", toJson outcomes)])
-  return .arr explanations
 
 end Reglur.Reading

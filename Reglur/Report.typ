@@ -263,6 +263,9 @@
   for life in owned(items("lifecycle"), c) {
     section(short(life.entity) + " · " + life.field)
     note(life)
+    if life.svg != none {
+      block(breakable: false, image(bytes(life.svg), format: "svg", width: 100%))
+    }
     [Start: #literal(life.initial). Terminal states: #if life.terminal.len() == 0 { "none" } else { life.terminal.map(literal).join(", ") }.]
     if life.edges.len() > 0 {
       sheet(("From", "To"), (1fr, 1fr), life.edges.flatten().map(literal))

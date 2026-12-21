@@ -34,6 +34,22 @@ example : ¬fulfilment.ValidHistory [.draft, .cancelled, .draft] := by decide
 example : ¬fulfilment.ValidHistory [.submitted, .approved] := by decide
 example : ¬fulfilment.ValidHistory [] := by decide
 
+-- Layout may change the reading direction, never the meaning or order of edges.
+private def review : Reglur.Lifecycle Lean.Name where
+  initial := `pending
+  terminal := [`approved]
+  transitions := [(`deferred, `pending), (`pending, `approved), (`pending, `deferred)]
+
+#guard Id.run do
+  let some layout := Reglur.Diagram.layered review | return false
+  let [undo, approve, defer] := layout.routes | return false
+  return !undo.forward && approve.forward && defer.forward &&
+    undo.right.y != defer.right.y && layout.terminals.map (·.y) == [approve.right.y]
+
+-- Prefer the table to a drawing that drops an edge between siblings.
+#guard (Reglur.Diagram.layered { review with
+  transitions := review.transitions ++ [(`deferred, `approved)] }).isNone
+
 #fails_with "unreachable"
   @[lifecycle Order.status]
   def disconnected : Reglur.Lifecycle Status :=

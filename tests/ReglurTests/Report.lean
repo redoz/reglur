@@ -386,10 +386,10 @@ run_meta do
       | throwError "expected a reading for {name}"
     for c in clauses do rules := rules.push (name, c)
   let edge := Reglur.Reading.edgeEvidence rules ``Ticket.status
-  let .arr #[explanation] := edge ``Status.openTicket ``Status.allocated | throwError "missing allocation"
-  let .arr #[first, last] := explanation.getObjValD "outcomes" | throwError "missing guard or fallback"
-  unless first.getObjValD "accepted" == .bool false && last.getObjValD "accepted" == .bool true &&
-      edge ``Status.allocated ``Status.openTicket == .arr #[] do
+  let [explanation] := edge ``Status.openTicket ``Status.allocated | throwError "missing allocation"
+  let [first, last] := explanation.outcomes | throwError "missing guard or fallback"
+  unless !first.accepted && last.accepted && (edge ``Status.allocated ``Status.openTicket).isEmpty &&
+      (Reglur.Reading.transitionLabel [explanation]).condition.isEmpty do
     throwError "a refused change must not establish an edge"
 
 end Allocation
