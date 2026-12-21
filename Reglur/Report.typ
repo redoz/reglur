@@ -300,6 +300,7 @@ Follow a Lean statement or example link to the appendix and use the return link 
       let extra = a.inputs.filter(name => not phrase.contains("{" + name + "}"))
       entry(codes.at(a.id), phrase + if extra.len() > 0 { ": " + extra.join(", ") } else { "" })
       note(a)
+      if "activity" in a { block(page-link("lean-" + codes.at(a.id), "Lean statement")) }
     }
   }
   for (title, entries) in (("Rules", rules), ("Laws", laws)) {
@@ -400,17 +401,18 @@ Follow a Lean statement or example link to the appendix and use the return link 
     block(page-link("lean-" + serial("P", i), "Lean statement"))
   }
 }
-#let statements = rules + laws + proofs
+#let handlers = actions.filter(a => "activity" in a)
+#let statements = handlers + rules + laws + proofs
 #if statements.len() + samples.len() + definitions.len() > 0 {
   appendix("Lean reference")
 }
-#for (title, entries) in (("Rules", rules), ("Laws", laws), ("Proof statements", proofs)) {
+#for (title, entries) in (("Action handlers", handlers), ("Rules", rules), ("Laws", laws), ("Proof statements", proofs)) {
   if entries.len() == 0 { continue }
   heading(level: 2, title)
   for (i, x) in entries.enumerate() {
     let code = if x.kind == "proof" { serial("P", i) } else { codes.at(x.id) }
     [#block(sticky: true, above: 1.3em)[
-      #page-link(code, "Back to " + code) #h(0.7em) #literal(x.id)
+      #page-link(code, "Back to " + code) #h(0.7em) #literal(x.at("handler", default: x.id))
     ]#label("lean-" + code)]
     formal(x)
   }

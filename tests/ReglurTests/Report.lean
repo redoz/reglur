@@ -10,6 +10,30 @@ private def entries (text : String) : Array Json :=
 
 private def catalog := entries Fixtures.rulebook.catalog
 
+-- A separate request type still leads to the checked handler, not a sampled withdrawal.
+#guard catalog.any fun entry => Id.run do
+  unless entry.getObjValD "handler" == .str (``Fixtures.Model.pay).toString do return false
+  let graph := entry.getObjValD "activity"
+  return graph.getObjValD "guard" == .str "Is the request amount greater than the model balance?" &&
+    (graph.getObjValD "yes").getObjValD "response" == .str "“Insufficient funds”" &&
+    (graph.getObjValD "no").getObjValD "response" == .str "“Paid”"
+
+-- A positive question reverses the edges of a negative test, not the priority.
+private def payInTens (model : Fixtures.Model) (amount : Nat) : Fixtures.Outcome :=
+  if amount % 10 != 0 then ⟨.ready, [], model⟩
+  else if amount > model.balance then ⟨.insufficientFunds, [], model⟩
+  else ⟨.paid, [], model⟩
+
+run_meta do
+  let value := (← getConstInfo ``payInTens).value?.get!
+  let some graph ← Reglur.Reading.actionActivity value | throwError "missing activity"
+  let next := graph.getObjValD "yes"
+  unless graph.getObjValD "guard" == .str "Is the amount a multiple of 10?" &&
+      (graph.getObjValD "no").getObjValD "response" == .str "“Ready”" &&
+      (next.getObjValD "yes").getObjValD "response" == .str "“Insufficient funds”" &&
+      (next.getObjValD "no").getObjValD "response" == .str "“Paid”" do
+    throwError "incorrect activity edges: {graph}"
+
 /--
 info: Withdrawals cannot increase the balance
 

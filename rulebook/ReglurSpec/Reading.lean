@@ -20,6 +20,30 @@ def generatorMetadata (build : GeneratorBuild) (version : String) : Prop :=
     | none => ""
     | some (sha, dirty) => ".sha." ++ sha ++ if dirty then ".dirty" else ""
 
+structure Activity where
+  decisions : List (String × String)
+  complete : Bool
+
+/-- In HTML, place an activity diagram beside the action or decision table it explains.
+Use symbolic inputs. Derive the guards and expected responses from the checked expression.
+Follow the first matching branch. Keep each diagram within the scope of its enclosing conditions.
+Prefer short questions about the domain. For a negated test, ask the positive question and exchange the Yes and No branches.
+Show the response kind and any fixed refusal reason. Keep the checked expression available for details.
+If the whole decision cannot be recognised, omit the diagram. Never infer a guard or a general outcome from examples or explored paths. -/
+@[rule "An activity diagram must preserve every recognised decision and its priority. It must not present a partial decision as complete."]
+def activityDiagram (source : Activity) (shown : Option (List (String × String))) : Prop :=
+  shown = if source.complete then some source.decisions else none
+
+#guard !(rules_for% [activityDiagram]).permits ⟨[("invalid", "refused"), ("otherwise", "booked")], true⟩
+  (some [("otherwise", "booked"), ("invalid", "refused")])
+#guard (rules_for% [activityDiagram]).permits ⟨[("invalid", "refused")], false⟩ none
+
+@[rule "When a diagram asks the opposite question, it must exchange the two branches."]
+def questionDirection (source : Bool × String × String) (answers : String × String) : Prop :=
+  answers = if source.1 then source.2.swap else source.2
+
+#guard (rules_for% [questionDirection]).permits (true, "refuse", "continue") ("continue", "refuse")
+
 structure RecordedStep where
   setup : Bool
   concurrent : Bool

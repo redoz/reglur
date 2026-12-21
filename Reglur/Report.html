@@ -235,6 +235,23 @@ summary:hover{color:var(--teal)}
 .decisions th,.decisions td{padding:8px 0;vertical-align:top}
 .decisions td{border-top:1px solid var(--line)}
 .decisions :is(th,td):last-child{width:29%;padding-left:16px;color:var(--teal)}
+.actions .claim{width:100%;min-width:0}
+.activity{--test:calc((100% - 56px) * .56);margin:18px auto 24px;max-width:700px;line-height:1.5;font-size:1.067rem;color:var(--ink);font-style:normal;text-align:center;overflow-wrap:anywhere;text-wrap:pretty}
+.activity .fork{display:grid;grid-template-columns:var(--test) 56px minmax(0,1fr);align-items:center;position:relative}
+.activity .fork+.fork{padding-top:38px}
+.activity .question,.activity .answer{border:1px solid var(--teal);background:var(--paper);padding:13px;border-radius:12px}
+.activity .answer .literal-value{color:var(--ink);font-size:1rem;background:none;border:0;padding:0}
+.activity .question{border-color:var(--line);border-radius:3px}
+.activity .question:before{content:'';display:inline-block;width:10px;height:10px;transform:rotate(45deg);border:1px solid var(--teal);margin:0 10px 0 3px}
+.activity .answer{color:var(--teal);background:var(--pale)}
+.activity .arrow{position:relative;border-bottom:1px solid var(--soft);color:var(--soft);font-size:12px;line-height:20px;margin-top:-20px}
+.activity .arrow:after,.activity .down:after{content:'';position:absolute;right:1px;bottom:-4px;width:7px;height:7px;border:solid var(--soft);border-width:1px 1px 0 0;transform:rotate(45deg)}
+.activity .down{position:absolute;top:0;left:calc(var(--test) / 2);height:38px;border-left:1px solid var(--soft);padding-left:7px;font-size:12px;line-height:38px;color:var(--soft)}
+.activity .down:after{transform:rotate(135deg);left:-4.5px;bottom:2px}
+.activity .fork>*:not(.arrow,.down){align-self:stretch;align-content:center}
+.activity .answer small{display:block;color:var(--teal);font-size:13px;margin-bottom:3px}
+.activity .start{width:12px;height:12px;border-radius:50%;background:var(--ink);margin:0 0 0 calc(var(--test) / 2 - 6px)}
+.activity .start+.fork{padding-top:38px}
 .formal>summary{justify-content:flex-start;gap:8px;color:var(--teal);font-weight:500;font-size:inherit;padding:4px 0}
 .formal[open]>summary{margin-bottom:10px}
 pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#f1f6f4;border-left:2px solid #8cb4a6;font:.875rem/1.6 Consolas,monospace;padding:14px;margin:0;tab-size:2}
@@ -789,7 +806,7 @@ function highlightLean(source,refs,path,hovers=[]) {
   });
 }
 function leanBlock(entry,path) {
-  return `<div class="lean" data-path="${path.join(',')}"><code>${escapeText(entry.id)}</code>` +
+  return `<div class="lean" data-path="${path.join(',')}"><code>${escapeText(entry.handler ?? entry.id)}</code>` +
     `<pre>${highlightLean(entry.statement,entry.refs,path,entry.hovers)}</pre></div>`;
 }
 article.addEventListener('click',event=>{
@@ -832,27 +849,46 @@ function readingText(text) {
   return escapeText(text).replace(/“([^”]*)”|"(?:\\.|[^"\\])*"|(?<![\p{L}\p{N}_])(?:[-−]?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?|true|false|null)(?![\p{L}\p{N}_])/gu,
     (token,choice)=>literal(choice ?? token));
 }
-function decisionTable(rows) {
+function activity(node,technical=false) {
+  if (!node) return '';
+  const answer = leaf=>`<div class="answer"><small>Expected response</small>${readingText(leaf.response)}</div>`;
+  let html = '<div class="start"></div>', edge = '';
+  while (node) {
+    const down = `<span class="down">${edge}</span>`;
+    if (node.response!==undefined) {
+      html += `<div class="fork">${down}${answer(node)}</div>`;
+      break;
+    }
+    const guard = technical && node.guard.startsWith('`') ? `<code>${escapeText(node.guard.slice(1,-1))}</code>` : readingText(node.guard);
+    const next = node.exit==='yes'?'no':'yes';
+    html += `<div class="fork">${down}<div class="question">${guard}</div><span class="arrow">${label(node.exit)}</span>${answer(node[node.exit])}</div>`;
+    node = node[next];
+    edge = label(next);
+  }
+  return `<div class="activity" role="group" aria-label="Activity diagram">${html}</div>`;
+}
+function decisionTable(rows,graph) {
   return `<table class="decisions">
     <thead><tr><th class="label">Condition</th><th class="label">Expected response</th></tr></thead>
-    <tbody>${rows.map(d=>`<tr><td>${readingText(d.condition)}</td><td>${readingText(d.response)}</td></tr>`).join('')}</tbody></table>`;
+    <tbody>${rows.map(d=>`<tr><td>${readingText(d.condition)}</td><td>${readingText(d.response)}</td></tr>`).join('')}</tbody></table>
+    <details class="formal"><summary>View activity diagram</summary>${activity(graph)}</details>`;
 }
-function acceptance(m) {
+function acceptance(m,graph) {
   if (!m.responses) return '';
   const id = `expected-response-${++nextPanel}`;
   const term = m.responseTable.length
     ? `<button type="button" class="term" aria-expanded="false" aria-controls="${id}">expected response</button>`
     : 'expected response';
   const table = m.responseTable.length ? explanationPanel(id,
-    `The first matching row gives the expected response.${decisionTable(m.responseTable)}`) : '';
+    `The first matching row gives the expected response.${decisionTable(m.responseTable,graph)}`) : '';
   return `The ${term} must be one of the following:
     <ul>${m.responses.map(r=>`<li>${readingText(r)}</li>`).join('')}</ul>${table}`;
 }
-function explainTerm(text,m) {
+function explainTerm(text,m,graph) {
   if (!m || !text.startsWith(m.preceding+m.term)) return [readingText(text),''];
   const record = entities.find(e=>e.id===m.declaration);
   const index = definitionIndex.get(m.declaration);
-  const english = record ? entityFields(record,()=>'') : m.explanation ? readingText(m.explanation) : acceptance(m);
+  const english = record ? entityFields(record,()=>'') : m.explanation ? readingText(m.explanation) : acceptance(m,graph);
   const lean = index===undefined ? '' : leanBlock(definitions[index],[index]);
   if (!english && !lean) return [readingText(text),''];
   const definition = english && lean
@@ -863,11 +899,11 @@ function explainTerm(text,m) {
   return [readingText(m.preceding)+button+readingText(rest),explanationPanel(id,english+definition)];
 }
 function clause(c) {
-  const [heading,panel] = explainTerm(c.when,c.when && c.meaning);
-  const sentences = c.requirements.map((r,i)=>explainTerm(r,!c.when && i===0 && c.meaning).join(''));
+  const [heading,panel] = explainTerm(c.when,c.when && c.meaning,c.activity);
+  const sentences = c.requirements.map((r,i)=>explainTerm(r,!c.when && i===0 && c.meaning,c.activity).join(''));
   const lines = sentences.length===1 ? sentences[0] :
     `<ul>${sentences.map(r=>`<li>${r}</li>`).join('')}</ul>`;
-  const table = c.decisions.length ? decisionTable(c.decisions) : '';
+  const table = c.decisions.length ? decisionTable(c.decisions,c.activity) : '';
   const body = panel + lines + table;
   const content = heading ? `<h5>${heading}:</h5><div class="scope">${body}</div>` : body;
   return `<div class="clause">${content}</div>`;
@@ -927,7 +963,13 @@ function actionLine(step,index) {
     i%2 ? input(part) : escapeText(i===0 ? part.replace(/^./,c=>c.toUpperCase()) : part)
   ).join('') : label(step.title);
   const extra = step.inputs.filter(name => !step.template?.includes(`{${name}}`));
-  return `<li><span class="serial">A${number(index+1)}</span><span>${phrase}${extra.length ? ': '+extra.map(input).join(', ') : ''}</span></li>`;
+  const code = `A${number(index+1)}`;
+  const title = `<span class="serial">${code}</span><span>${phrase}${extra.length ? ': '+extra.map(input).join(', ') : ''}</span>`;
+  if (!step.activity) return `<li id="${code}">${title}</li>`;
+  return `<li><details id="${code}" class="claim"><summary>${title}</summary><div class="inside">
+    ${step.description?`<p>${noteText(step.description)}</p>`:''}${activity(step.activity,true)}
+    <details class="formal"><summary>View Lean statement</summary>${leanBlock(step,[definitionIndex.get(step.id)])}</details>
+    </div></details></li>`;
 }
 function grouped(list, includeActions) {
   let actionIndex = 0;

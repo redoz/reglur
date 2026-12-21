@@ -2,7 +2,7 @@ import Reglur.Chapters
 import Reglur.Laws
 import Reglur.Rules
 import Reglur.Reading
-import Reglur.Sugar.Registry
+import Reglur.Sugar.Actions
 import Lean.Widget.TaggedText
 import Lean.Data.Lsp.Utf16
 
@@ -166,8 +166,11 @@ private def claim (root name : Name) (kind title : String) : MetaM (Json × Arra
   let value := (← getConstInfo name).value?.get!
   let (data, refs) ← statement root value
   let reading ← Reading.describe kind value
+  let illustrated := reading.map fun clauses => clauses.map fun c =>
+    let rows := if c.decisions.isEmpty then (c.meaning.map (·.responseTable)).getD [] else c.decisions
+    (toJson c).setObjVal! "activity" (Reading.activity rows)
   return ((((data.setObjVal! "kind" kind).setObjVal! "title" title).setObjVal!
-    "reading" (toJson reading)), refs)
+    "reading" (toJson illustrated)), refs)
 
 /-- Use the same names and scope as chapter discovery. No source parsing or
 second list of requirements. The catalog describes declarations, not coverage. -/
@@ -184,12 +187,20 @@ def catalogFor (root : Name) (chapters : List Chapter) (steps : Array TaggedActi
     if root.isPrefixOf name then
       let data ← domainEntry name decl
       unless data.isNull do items := items.push (← entry name data)
+  let mut pending := #[]
   for step in steps do
     unless step.isFixture do
-      items := items.push (← entry step.declaration (Json.mkObj [
+      let mut data := Json.mkObj [
         ("kind", "action"), ("title", step.short.getString!), ("template", toJson step.title),
-        ("inputs", toJson (step.inputs.map Name.getString!))]))
-  let mut pending := #[]
+        ("inputs", toJson (step.inputs.map Name.getString!))]
+      let handler ← actionHandler step
+      if let some value := (← getConstInfo handler).value? then
+        if let some graph ← Reading.actionActivity value then
+          let (source, refs) ← statement root value
+          data := (data.mergeObj source).setObjVal! "activity" graph
+          data := data.setObjVal! "handler" handler.toString
+          pending := pending ++ refs
+      items := items.push (← entry step.declaration data)
   let mut seen : NameSet := {}
   for step in steps do seen := seen.insert step.declaration
   for (name, title) in ruleExt.getState env do

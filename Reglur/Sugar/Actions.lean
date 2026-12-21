@@ -65,14 +65,17 @@ means the same wherever it is used. -/
 def typeAsWritten (type : Expr) : MetaM Term :=
   withOptions (pp.fullNames.set · true) (PrettyPrinter.delab type)
 
-def signatureOf (step : TaggedAction) : MetaM ActionSignature := do
-  let rule ← if step.requestCtor.isSome then do
+def actionHandler (step : TaggedAction) : MetaM Name := do
+  if step.requestCtor.isSome then
     let handlers := (handlerExt.getState (← getEnv)).filter (·.1 == step.declaration)
     match handlers with
     | #[] => throwError "action `{step.declaration}` needs a model function tagged `@[handler]`"
     | #[(_, handler)] => pure handler
     | _ => throwError "action `{step.declaration}` has multiple handlers"
   else pure step.declaration
+
+def signatureOf (step : TaggedAction) : MetaM ActionSignature := do
+  let rule ← actionHandler step
   let info ← getConstInfo rule
   forallTelescope info.type fun inputs result => do
     let some model := inputs[0]?

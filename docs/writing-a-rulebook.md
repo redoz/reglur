@@ -154,6 +154,17 @@ shows Lean directly.
 The separate checks list shows the checks
 actually selected for execution. Declaring a rule alone doesn't select it.
 
+Expand [Book an appointment](../examples/appointments/appointments.html#A02)
+to follow the activity diagram. Follow the **Yes** or **No** arrow from each
+question. In a rule, select **View activity diagram** below
+a decision table. The enclosing conditions still apply.
+
+Lean builds the branches from checked decisions, including ordered `if`
+tests and supported `Option` matches in action handlers. A guard without an
+English reading appears in Lean. The diagram summarises response kinds and
+fixed reasons. Open the statement for returned values, notifications and
+state changes. An unrecognised branch structure gets no diagram.
+
 Open **Examples** in the HTML book. Read down the table to compare each
 action with its expected response and observations. Select **+** for
 details. In the banking example E02,

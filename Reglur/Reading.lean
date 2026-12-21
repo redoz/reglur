@@ -1,5 +1,6 @@
 import Reglur.Domain
 import Reglur.Rules
+import Reglur.Outcome
 
 /-!
 Controlled English for the reading edition. Recognise whole expressions, not
@@ -13,6 +14,18 @@ structure Decision where
   condition : String
   response : String
 deriving ToJson, Inhabited
+
+private def answerNode (response : String) := Json.mkObj [("response", response)]
+
+private def questionNode (question : String) (negative : Bool) (answer next : Json) :=
+  Json.mkObj [("guard", question), ("yes", if negative then next else answer),
+    ("no", if negative then answer else next), ("exit", if negative then "no" else "yes")]
+
+def activity (rows : List Decision) : Json :=
+  rows.foldr (fun row next =>
+    let answer := answerNode row.response
+    if row.condition == "Otherwise" then answer
+    else questionNode row.condition false answer next) Json.null
 
 structure Meaning where
   term : String
@@ -718,6 +731,149 @@ private def specialise (matcher : MatcherApp) (args : Array Expr) : ReadM Expr :
   guard (args.size == matcher.discrs.size)
   let .reduced value ← reduceMatcher? {matcher with discrs := args}.toExpr | failure
   return value
+
+/- An activity follows a chain of early returns. Specialise an Option match
+   at the actual results of its guard function, without running a sample model. -/
+private def actionResponse (e : Expr) : ReadM String := do
+  let env ← getEnv
+  let outcome ← whnf e
+  let_expr Reglur.Outcome.mk _ _ _ answer _ _ := outcome | failure
+  let some name := answer.getAppFn.constName? | failure
+  let some (.ctorInfo ctor) := env.find? name | failure
+  let mut parts := [s!"“{(words name).capitalize}”"]
+  for field in answer.getAppArgs.extract ctor.numParams do
+    if let some label := enumValue env field then parts := parts ++ [label]
+  return String.intercalate " · " parts
+
+private def timeTerm (e : Expr) : MetaM Bool := do
+  let some name := (← inferType e).constName? | return false
+  return ["Time", "Moment", "Timestamp"].contains name.getString!
+
+private partial def guardTerm (e : Expr) : ReadM String := do
+  let env ← getEnv
+  if let .fvar id := e then
+    let decl ← id.getDecl
+    if decl.userName == `as then
+      let some role := decl.type.constName? | failure
+      return "requesting " ++ words role
+    return words decl.userName
+  if let .const name _ := e then
+    if ← timeTerm e then
+      if words name == "opens" then return "opening time"
+      if words name == "closes" then return "closing time"
+    return words name
+  if let .app (.const name _) obj := e then
+    if (env.getProjectionFnInfo? name).isSome || (← inferType obj).isConstOf name.getPrefix then
+      if ← timeTerm e then
+        if words name == "clock" && (← guardTerm obj) == "model" then return "current time"
+        if ["begins", "start"].contains (words name) then return s!"{← guardTerm obj} start time"
+      return s!"{← guardTerm obj} {words name}"
+  match_expr (meta := false) e with
+  | OfNat.ofNat _ n inst =>
+    guard (inst.isAppOf ``instOfNatNat)
+    return toString (← requireSome n.rawNatLit?)
+  | _ => failure
+
+private def quantity (e : Expr) : ReadM String := do
+  let term ← guardTerm e
+  return if term.toNat?.isSome then term else "the " ++ term
+
+private partial def guardReading (e : Expr) : ReadM String := do
+  match_expr (meta := false) e with
+  | Bool.or a b => return s!"{← guardReading a} or {← guardReading b}"
+  | Decidable.decide p _ => guardReading p
+  | LT.lt _ inst a b =>
+    guard (inst.isConstOf ``instLTNat)
+    let relation := if ← timeTerm a then "before" else "less than"
+    return s!"{← quantity a} {relation} {← quantity b}"
+  | LE.le _ inst a b =>
+    guard (inst.isConstOf ``instLENat)
+    let relation := if ← timeTerm a then "at or before" else "at most"
+    return s!"{← quantity a} {relation} {← quantity b}"
+  | GT.gt _ inst a b =>
+    guard (inst.isConstOf ``instLTNat)
+    let relation := if ← timeTerm a then "after" else "greater than"
+    return s!"{← quantity a} {relation} {← quantity b}"
+  | _ => failure
+
+private def positiveQuestion (e : Expr) : ReadM String := do
+  match_expr (meta := false) e with
+  | Bool.not predicate =>
+    let some name := predicate.getAppFn.constName? | failure
+    let args ← predicate.getAppArgs.mapM guardTerm
+    let subject ← match args with
+      | #[arg] | #["model", arg] => pure arg
+      | _ => failure
+    let adjective := words name
+    if adjective.startsWith "valid " && (" " ++ subject).endsWith (adjective.drop 5).toString then
+      return s!"Is the {subject} valid?"
+    guard (!adjective.contains ' ')
+    return s!"Is the {subject} {adjective}?"
+  | bne _ inst a b =>
+    guard (inst.isAppOf ``instBEqOfDecidableEq)
+    if a.isAppOf ``HMod.hMod then
+      let_expr HMod.hMod _ _ _ modInst x divisor := a | failure
+      guard (modInst.isAppOf ``instHMod && modInst.appArg!.isConstOf ``Nat.instMod)
+      guard ((← whnfD b).rawNatLit? == some 0)
+      let amount ← requireSome (← whnfD divisor).rawNatLit?
+      guard (amount > 0)
+      return s!"Is the {← guardTerm x} a multiple of {amount}?"
+    return s!"Is {← quantity b} the same as {← quantity a}?"
+  | _ => failure
+
+private def guardText (test : Expr) : MetaM (String × Bool) := do
+  let cond ← match_expr (meta := false) test with
+    | Eq _ cond truth => pure (if truth.isConstOf ``Bool.true then cond else test)
+    | _ => pure test
+  if let some question ← (positiveQuestion cond).run then return (question, true)
+  if let some reading ← (guardReading cond).run then return (s!"Is {reading}?", false)
+  return (s!"`{(← ppExpr cond).pretty}`", false)
+
+private partial def actionBranches (e : Expr) : ReadM Json := do
+  let e := e.headBeta
+  if e.isAppOf ``ite then
+    let_expr ite _ test _ yes no := e | failure
+    let (question, negative) ← guardText test
+    return questionNode question negative (answerNode (← actionResponse yes)) (← actionBranches no)
+  let some matcher ← matchMatcherApp? e | return answerNode (← actionResponse e)
+  let #[subject] := matcher.discrs | failure
+  let_expr Option type := ← inferType subject | failure
+  let body ← unfoldDefinition? subject
+  let mut rest := body.headBeta
+  let mut rows := []
+  while true do
+    let_expr ite _ test _ yes no := rest | break
+    let_expr Option.some _ _ := yes | failure
+    let (question, negative) ← guardText test
+    let answer := answerNode (← actionResponse (← specialise matcher #[yes]))
+    rows := (question, negative, answer) :: rows
+    rest := no
+  if rest.isAppOf ``Option.none then
+    let last ← actionBranches (← specialise matcher #[rest])
+    return rows.foldl (fun next (q, neg, answer) => questionNode q neg answer next) last
+  guard rows.isEmpty
+  let some name := type.constName? | failure
+  let absent ← mkAppOptM ``Option.none #[some type]
+  let missing ← actionResponse (← specialise matcher #[absent])
+  let question := s!"`{(← ppExpr subject).pretty} = none`"
+  let lookup ← match_expr (meta := false) rest with
+    | List.find? _ pred _ => do
+      let .lam _ _ body _ := pred | pure none
+      let_expr BEq.beq _ inst key input := body | pure none
+      let some field := fieldOf (← getEnv) (mkBVar 0) key | pure none
+      if inst.isAppOf ``instBEqOfDecidableEq && input.isFVar then
+        pure (some s!"Is there a {words name} with this {words field}?")
+      else pure none
+    | _ => pure none
+  let binder := Name.mkSimple name.getString!.decapitalize
+  OptionT.mk <| withLocalDeclD binder type fun item => OptionT.run do
+    let found ← specialise matcher #[← mkAppM ``Option.some #[item]]
+    return questionNode (lookup.getD question) lookup.isSome (answerNode missing) (← actionBranches found)
+
+def actionActivity (value : Expr) : MetaM (Option Json) := do
+  lambdaTelescope value fun _ body => do
+    let some graph ← (actionBranches body).run | return none
+    return if (graph.getObjValD "guard").isNull then none else some graph
 
 private def lookupKey (env : Environment) (request e : Expr) : Option (Domain.Collection × String) := do
   let .app (.app (.const lookup []) before) input := e | none
