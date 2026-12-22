@@ -7,6 +7,12 @@ name = "reportTemplate"
 path = "Reglur/Report.html"
 text = true
 
+[[input_dir]]
+name = "readerAssets"
+path = "Reglur/Html"
+filter = { extension = ["css", "js"] }
+text = true
+
 [[input_file]]
 name = "printTemplate"
 path = "Reglur/Report.typ"
@@ -19,4 +25,4 @@ text = true
 
 [[lean_lib]]
 name = "Reglur"
-needs = ["reportTemplate", "printTemplate", "packageMetadata"]
+needs = ["reportTemplate", "readerAssets", "printTemplate", "packageMetadata"]

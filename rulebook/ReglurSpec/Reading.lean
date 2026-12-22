@@ -20,6 +20,30 @@ def generatorMetadata (build : GeneratorBuild) (version : String) : Prop :=
     | none => ""
     | some (sha, dirty) => ".sha." ++ sha ++ if dirty then ".dirty" else ""
 
+inductive Layer where
+  | visual | definitions | lean
+  deriving DecidableEq
+
+structure ReadingItem where
+  declaration : String
+  diagram : Bool
+  explanation : Bool
+  statement : Bool
+
+/-- Readers can inspect each available layer without running scripts or leaving the item.
+The visual layer shows derived diagrams or tables. Definitions explain the same declaration
+in domain terms. Lean shows its checked expression. Omit unavailable layers. -/
+@[rule "Each reading layer must describe the same item and remain available offline without scripts."]
+def readingLayers (item : ReadingItem) (shown : List (Layer × String)) : Prop :=
+  shown = (if item.diagram then [(.visual, item.declaration)] else []) ++
+    (if item.explanation then [(.definitions, item.declaration)] else []) ++
+    (if item.statement then [(.lean, item.declaration)] else [])
+
+#guard (rules_for% [readingLayers]).permits ⟨"book", true, true, true⟩
+  [(.visual, "book"), (.definitions, "book"), (.lean, "book")]
+#guard !(rules_for% [readingLayers]).permits ⟨"book", false, true, true⟩
+  [(.definitions, "book"), (.lean, "cancel")]
+
 structure Activity where
   decisions : List (String × String)
   complete : Bool
@@ -341,7 +365,7 @@ namespace English
 chapter "Reading checked statements" where
   description := "The title states the author's intent. The Lean statement determines the meaning. Reglur generates an English reading only if it can express the entire statement.\n\nThis book uses controlled English inspired by ASD-STE100. Name the subject. Use active verbs. Put each condition before its result. Give each sentence one purpose. Use the same term for the same concept. Use a table for alternatives.\n\nUse “must” for an obligation and “must not” for a prohibition. Define a term by its meaning. State what a proof establishes. Describe the circumstances and expected result of an example. These conventions do not imply full ASD-STE100 compliance."
 
-/-- In HTML, a collapsed rule or law shows its number, title and any law label. Expand it to read the notes, samples, generated requirements and evidence. Use “View Lean statement” inside the expanded item to reveal the checked statement, even when there is no generated reading.
+/-- In HTML, a collapsed rule or law shows its number, title and any law label. Expand it to read the notes, samples, generated requirements and evidence. Select “Lean” inside the expanded item to reveal the checked statement, even when there is no generated reading.
 
 Show parameter types in Lean functions, including functions inside an expanded definition. Use the types from the checked expression. Locate references in the text with the annotations in place.
 

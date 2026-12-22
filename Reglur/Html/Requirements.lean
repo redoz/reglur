@@ -1,0 +1,196 @@
+import Reglur.Html.Book
+
+namespace Reglur.Reader
+open Lean
+
+private def activity (root : Json) : Html := Id.run do
+  if root.isNull then return .empty
+  let answer := fun x => html%{<div class="answer"><small>Expected response</small>{prose (text x "response")}</div>}
+  let mut node := root
+  let mut edge := ""
+  let mut rows := #[]
+  while !node.isNull do
+    let down := html%{<span class="down">{edge}</span>}
+    if !(field node "response").isNull then
+      rows := rows.push html%{<div class="fork">{down}{answer node}</div>}
+      break
+    let exit := text node "exit"
+    if exit != "yes" && exit != "no" then return .empty
+    let condition := text node "guard"
+    let question := if condition.startsWith "`" then note condition else prose condition
+    rows := rows.push html%{<div class="fork">{down}<div class="question">{question}</div>
+      <span class="arrow">{exit.capitalize}</span>{answer (field node exit)}</div>}
+    let next := if exit == "yes" then "no" else "yes"
+    edge := next.capitalize
+    node := field node next
+  return html%{<div class="activity" role="group" aria-label="Activity diagram"><div class="start"></div>{rows}</div>}
+
+private def decisions (rows : Array Json) : Html :=
+  if rows.isEmpty then .empty else
+  let body := rows.map fun r => html%{<tr><td>{prose (text r "condition")}</td><td>{prose (text r "response")}</td></tr>}
+  html%{<table class="decisions"><thead><tr><th class="label">Condition</th>
+    <th class="label">Expected response</th></tr></thead><tbody>{body}</tbody></table>}
+
+def fields (x : Json) (anchors := false) : Html :=
+  .ofArray <| (entries x "fields").map fun f =>
+    let name := text f "name"
+    let key := name == text x "key"
+    let attrs := if anchors then #[("data-domain", text x "id" ++ "." ++ name)] else #[]
+    let type := match text f "type" with
+      | "String" => "Text" | "Nat" => "Whole number" | "Bool" => "Yes / no"
+      | "Int" => "Integer" | t => words t
+    let badge := if key then html%{<span class="key">ID</span>} else Html.empty
+    html%{<div class="row" {...attrs}><span>{label (if key then text x "keyLabel" else name)} {badge}</span>
+      <span class="type">{type}</span></div>}
+
+private def meaning (b : Book) (m : Json) : Html := Id.run do
+  if m.isNull then return .empty
+  let x := b.declarations.getD (text m "declaration") .null
+  let mut body := fields x
+  if !(text m "explanation").isEmpty then body := prose (text m "explanation")
+  if !(field m "responses").isNull then
+    let options := (entries m "responses").map fun r => html%{<li>{prose (str r)}</li>}
+    let table := decisions (entries m "responseTable")
+    let more := if table.isEmpty then Html.empty else
+      html%{<details><summary>Expected response</summary>The first matching row gives the expected response.{table}</details>}
+    body := html%{The expected response must be one of the following:<ul>{options}</ul>{more}}
+  let formal := statement x
+  if body.isEmpty && formal.isEmpty then return .empty
+  let more := if formal.isEmpty then Html.empty else
+    html%{<details class="formal"><summary>View Lean definition</summary>{formal}</details>}
+  return html%{<details class="meaning"><summary>{text m "term"}</summary>{body}{more}</details>}
+
+private def clause (b : Book) (c : Json) (visual : Bool) : Html :=
+  let condition := text c "when"
+  let heading := if condition.isEmpty then Html.empty else html%{<h5>{prose condition}:</h5>}
+  let lines := (entries c "requirements").map fun r => prose (str r)
+  let sentences := if lines.size == 1 then Html.ofArray lines else
+    html%{<ul>{lines.map fun r => html%{<li>{r}</li>}}</ul>}
+  let body := if visual then activity (field c "activity") else
+    sentences ++ decisions (entries c "decisions") ++ meaning b (field c "meaning")
+  if body.isEmpty then .empty else
+    html%{<div class="clause">{heading}<div class={if condition.isEmpty then "" else "scope"}>{body}</div></div>}
+
+private def description (s : String) : Html := Id.run do
+  let mut rest := s
+  let mut body := Html.empty
+  repeat
+    let parts := rest.splitOn "\n\n```"
+    let intro := (parts.headD "").trimAscii.toString
+    if !intro.isEmpty then body := body ++ html%{<p>{note intro}</p>}
+    if parts.length < 2 then break
+    let lines := (String.intercalate "\n\n```" parts.tail!).splitOn "\n"
+    let code := lines.drop 1 |>.takeWhile (· != "```")
+    body := body ++ html%{<pre data-language={lines.headD ""}>{String.intercalate "\n" code}</pre>}
+    rest := "\n\n" ++ String.intercalate "\n" (lines.drop (code.length + 2))
+  return body
+
+def checkLink (b : Book) (i : Nat) : Html :=
+  let id := str ((entries b.data "checkSources")[i]?.getD .null)
+  let code := b.codes.getD id ("C" ++ num (i+1))
+  let title := str ((entries b.data "checks")[i]?.getD .null)
+  html%{<a href={"#" ++ code}>{serial code}{note title}</a>}
+
+private def claim (b : Book) (x : Json) : Html :=
+  let id := text x "id"
+  let code := b.code x
+  let related := fun kind => (b.items kind).filterMap fun y =>
+    if (entries y "targets").contains (.str id) then some (b.link (text y "id")) else none
+  let checks := (entries b.data "checkSources").zipIdx.filterMap fun (source, i) =>
+    if str source != id then none else
+    let n := "C" ++ num (i+1)
+    some html%{<a href={"#" ++ n}>{serial n}{note (str (entries b.data "checks")[i]!)}</a>}
+  let refs := evidence "Illustrated by" (related "scenario") ++ evidence "Checked by" checks ++
+    evidence "Proved by" (related "proof")
+  let tag := match text x "kind" with
+    | "invariant" => html%{<span class="tag">At every observation</span>}
+    | "transition" => html%{<span class="tag">Before and after</span>}
+    | _ => Html.empty
+  let reading := fun visual =>
+    let body := Html.ofArray ((entries x "reading").map (clause b · visual))
+    if body.isEmpty then Html.empty else html%{<div class="reading">{body}</div>}
+  let definitions := description (text x "description") ++ reading false
+  let first := if (field x "reading").isNull then "Lean" else "Definitions"
+  html%{<details id={code} class="claim" data-source={id}><summary>{tag}{serial code}{note (text x "title")}</summary>
+    <div class="inside">{layers code (reading true) definitions (statement x) first}{refs}</div></details>}
+
+private def occurrences (b : Book) (x : Json) : Html := Id.run do
+  let occ := field (field b.data "occurrences") (text x "id")
+  let checked := evidence "Checked in examples" ((entries occ "requirements").map (b.link ∘ str))
+  let mut rows := #[]
+  for (ex,i) in (entries b.data "examples").zipIdx 1 do
+    let links := (entries occ "positions").filterMap fun pos => do
+      let #[a,j] := array pos | none
+      guard (a == toJson i)
+      return html%{<a href={s!"#step-{i}-{j.compress}"}>Step {j.compress}</a>}
+    if !links.isEmpty then
+      rows := rows.push html%{<li>{serial ("E" ++ num i)} {note (text ex "title")}<br/>{links}</li>}
+  if rows.isEmpty then return checked ++ html%{<p>No written example uses this step.</p>}
+  return checked ++ html%{<details class="occurrences"><summary>Written examples ({toString rows.size})</summary>
+    <ol>{rows}</ol></details>}
+
+private def stepTitle (b : Book) (x : Json) : String := Id.run do
+  let template := text x "template"
+  let mut title := if template.isEmpty then label (text x "title") else template
+  let extra := (entries x "inputs").filterMap fun k =>
+    let key := "{" ++ str k ++ "}"
+    if title.contains key then none else some key
+  -- Keep the noun once in phrases such as “account {accountNumber}”.
+  for e in b.items "entity" do
+    let noun := (text e "name").toLower
+    let key := text e "key"
+    let token := "{" ++ key ++ "}"
+    if (words key).startsWith (noun ++ " ") then
+      title := title.replace (noun ++ " " ++ token) token
+    else if text e "keyLabel" == noun ++ " " ++ key then
+      title := title.replace (noun ++ " " ++ token) ("{" ++ noun ++ "}")
+  if !extra.isEmpty then title := title ++ ": " ++ String.intercalate ", " extra.toList
+  for k in entries x "inputs" do
+    title := title.replace ("{" ++ str k ++ "}") ("{" ++ words (str k) ++ "}")
+  return title.capitalize
+
+private def step (b : Book) (x : Json) : Html :=
+  let code := b.code x
+  let name := stepTitle b x
+  let requester := if (field x "requesterRole").isNull then Html.empty else
+    html%{<p><b>Requested by:</b> {text x "requesterRole"}</p>}
+  let responses := if (field x "responses").isNull then
+    html%{Reglur could not derive the response from <code class="inline-code">{text x "handler"}</code>.}
+    else prose (String.intercalate "; " ((entries x "responses").toList.map str))
+  let r := field x "reaction"
+  let drawing := if r.isNull then Html.empty else
+    illustration r (s!"If the collection is empty, there are no announcements. Otherwise, expect {text r "announcement"} for each item in {text r "collection"}.") "Expected announcements"
+  let visual := drawing ++ activity (field x "activity")
+  let definitions := html%{{description (text x "description")}{requester}
+    <p><b>Expected response:</b> {responses}</p>{description (text r "description")}}
+  html%{<li><details id={code} class="claim" data-source={text x "id"}><summary>{serial code}<span data-step-title>{name}</span></summary>
+    <div class="inside">{layers code visual definitions (statement x) "Visual"}{occurrences b x}</div></details></li>}
+
+def grouped (b : Book) (laws : Bool) : Html :=
+  let list := if laws then b.items "invariant" ++ b.items "transition" else b.items "rule"
+  .ofArray <| b.chapters.zipIdx.map fun (c,i) =>
+    let owned := fun x => field x "chapter" == field c "id"
+    let steps := fun kind title =>
+      let localSteps := (b.items kind).filter owned
+      if laws || localSteps.isEmpty then Html.empty else
+        html%{<h4 class="label">{title}</h4><ol class="box numbered actions">{localSteps.map (step b)}</ol>}
+    let actions := steps "action" "Actions" ++ steps "event" "Events"
+    let claims := (list.filter owned).map (claim b)
+    let heading := if i == 0 && (b.chapters.size == 1 || laws) then Html.empty else
+      html%{<h3>{note (text c "title")}</h3>{description (text c "description")}}
+    let title := if claims.isEmpty || laws then Html.empty else html%{<h4 class="label">Rules</h4>}
+    if actions.isEmpty && claims.isEmpty then Html.empty else
+      html%{<div class="chapter" data-owner={toString i}>{heading}{actions}{title}<div class="box">{claims}</div></div>}
+
+def useCases (b : Book) : Html :=
+  let pictures := (entries b.data "useCases").map fun group =>
+    let links := (entries group "requests").map fun r =>
+      let code := b.codes.getD (text r "declaration") ""
+      html%{<a href={"#" ++ code}>{text r "action"}</a>}
+    let names := String.intercalate ", " ((entries group "requests").toList.map (text · "action"))
+    illustration group (s!"{text group "role"} → {text group "system"}: {names}")
+      (.ofList (links.toList.intersperse (.text " · ")))
+  if pictures.isEmpty then .empty else
+    html%{<h3>Use cases</h3><p>These requests can still be refused.</p>{pictures}}
+
+end Reglur.Reader

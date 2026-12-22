@@ -140,6 +140,15 @@ private def targets (kind : String) := (catalog.filter fun entry =>
 
 private def unsafeTitle := "</script><p>not markup</p>"
 private def report := { Fixtures.rulebook with name := unsafeTitle }.report
+
+-- Check the document itself, excluding both scripts and embedded report data.
+#guard report.toOption.any fun html => Id.run do
+  let [_, rest] := html.splitOn "<article>" | return false
+  let [body, _] := rest.splitOn "</article>" | return false
+  return body.contains "&lt;/script&gt;" && body.contains "class=\"step-table\"" &&
+    body.contains "data-layer=\"Visual\"" && body.contains "data-layer=\"Definitions\"" &&
+    body.contains "data-layer=\"Lean\"" && body.contains "data-decl=" &&
+    body.contains "id=\"E01\"" && !body.contains "<script"
 #guard report.toOption.any fun html => !html.contains unsafeTitle &&
   html.contains "\\u003c/script>" && html.contains "setup: an account with 100"
 #guard !{ Fixtures.rulebook with scenarios := [("mixed", Fixtures.concurrentSetup)] }.report.isOk

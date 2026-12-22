@@ -246,13 +246,28 @@ def catalogFor (root : Name) (chapters : List Chapter) (steps : Array TaggedActi
     let targets := ((illustrations.getState env).find? name).getD #[]
     for target in targets do
       unless root.isPrefixOf target do throwError "`{name}` illustrates `{target}` outside the book"
-    items := items.push (← entry name (Json.mkObj [("kind", "scenario"), ("title", title),
-      ("targets", toJson (targets.map Name.toString))]))
+    let source ← match (← getConstInfo name).value? with
+      | some value => Prod.fst <$> statement root value
+      | none => pure (Json.mkObj [])
+    items := items.push (← entry name (source.mergeObj (Json.mkObj [("kind", "scenario"), ("title", title),
+      ("targets", toJson (targets.map Name.toString))])))
   let mut domain := #[]
   for (name, decl) in Domain.registry.getState env do
     if root.isPrefixOf name then
       let data ← domainEntry name decl readings views
-      unless data.isNull do domain := domain.push (← entry name data)
+      unless data.isNull do
+        let info ← getConstInfo name
+        -- For a structure, the constructor type gives the checked field types
+        -- without reconstructing a declaration from printed field names.
+        let source ← match info with
+          | .inductInfo ind => do
+            let [ctor] := ind.ctors | pure (Json.mkObj [])
+            let (source, _) ← statement root (← getConstInfo ctor).type
+            pure (source.setObjVal! "constructorName" ctor.toString)
+          | _ => match info.value? with
+            | some value => Prod.fst <$> statement root value
+            | none => pure (Json.mkObj [])
+        domain := domain.push (← entry name (data.mergeObj source))
   return .arr (domain ++ items)
 
 end Reglur.Sugar

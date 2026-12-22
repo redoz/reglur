@@ -3,6 +3,7 @@ import Reglur.Reach
 import Reglur.Diagram.UseCases
 import Reglur.Diagram.Objects
 import Reglur.Reading.Occurrences
+import Reglur.Html
 
 namespace Reglur
 
@@ -231,8 +232,7 @@ def Rulebook.reportData (book : Rulebook Model Action Returned Announced) : Exce
     ("processes", toJson processes)]
 def Rulebook.report (book : Rulebook Model Action Returned Announced) : Except String String := do
   let data ← book.reportData
-  let template := include_str "Report.html"
-  return template.replace "<!--RULEBOOK-->" (data.compress.replace "<" "\\u003c")
+  return Reader.render data
 
 /-- Quote the JSON a second time for the Typst string literal. The inner JSON
 already escapes control characters; only quotes and backslashes need escaping. -/

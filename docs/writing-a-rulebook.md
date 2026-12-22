@@ -14,8 +14,9 @@ For using one claim in a proof and against a driver, see
 
 Run `lake exe vending report vending.html` in the vending example, or
 `lake exe banking report banking.html` in [banking](../examples/banking/README.md)
-to see a domain diagram and declarative rules. Open the file in a browser
-with JavaScript enabled. The file works offline. Print it to share on paper.
+to see a domain diagram and declarative rules. Open the file in a browser.
+The book works offline. Enable JavaScript for the scenario builder, chapter
+filters and compiler tooltips.
 
 For a paginated edition with a table of contents, run these commands in
 `examples/banking`:
@@ -146,7 +147,8 @@ chapter titles, action inputs, rules and laws. Expand a rule or law to
 read its requirements. For supported expressions, Reglur derives short
 English sentences or a decision table from the Lean definition. Read the
 table from the top. The first matching condition determines the response.
-Select **View Lean statement** to inspect the checked expression. Select a
+Switch between **Visual**, **Definitions** and **Lean** within an item.
+Only available layers appear. **Lean** shows the checked expression. Select a
 name with a dotted underline to expand its definition below the statement.
 You can follow further definitions there. A solid underline links to the
 domain model. If the renderer cannot translate the whole statement, it
@@ -168,8 +170,8 @@ the empty case and the expected announcement. This does not imply delivery.
 
 Expand [Book an appointment](../examples/appointments/appointments.html#A02)
 to follow the activity diagram. Follow the **Yes** or **No** arrow from each
-question. In a rule, select **View activity diagram** below
-a decision table. The enclosing conditions still apply.
+question. In a rule, switch from **Definitions** to **Visual** to see
+the decision as a diagram. The enclosing conditions still apply.
 
 Lean builds the branches from checked decisions, including ordered `if`
 tests and supported `Option` matches in action handlers. A guard without an
