@@ -48,9 +48,24 @@ private def readEdition (catalog : Array Json) (vocabulary : Json) (examples : L
   return ⟨← published "action" .action, ← published "event" .event, driver,
     ← examples.mapM (·.getObjValAs? String "title")⟩
 
+-- Both of our actions have a response condition for every named check. A
+-- missing branch would otherwise leave the full rule in the reference only.
+private def inspectActionMaps (data : Json) : Except String Unit := do
+  let index := Reglur.Reader.Book.index data
+  for action in index.items "action" do
+    let id ← action.getObjValAs? String "id"
+    let occurrence := (data.getObjValD "occurrences").getObjValD id
+    let checked ← occurrence.getObjValAs? (List String) "requirements"
+    let branches := (Reglur.Reader.actionMap index action).render.splitOn "data-rule=\""
+    let shown := (branches.drop 1).map fun branch => (branch.splitOn "\"").headD ""
+    let expected := checked.map fun name => (index.codes.getD name "", true)
+    unless !checked.isEmpty && (rules_for% [Publication.actionMap]).permits expected shown do
+      throw s!"incomplete action map for {id}"
+
 def inspectEdition (actual : Reglur.Rulebook Model Action Response Reglur.Silent) :
     Except String Unit := do
   let data ← actual.reportData
+  inspectActionMaps data
   let printRules := rules_for% [Publication.printEdition]
   unless printRules.permits (toJson data.compress).compress [← actual.typstReport] do
     throw "the print edition lost publication data"

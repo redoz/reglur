@@ -50,6 +50,10 @@ function installNavigation() {
     for (const [el,ids] of parts) {
       el.hidden = !!chapter && ![...ids].some(id=>includes(chapter,id));
       el.classList.toggle('current',!!chapter && ids.has(chapter.id));
+      if (el.matches('details.chapter.current')) {
+        el.open=true;
+        el.closest('.reference').open=true;
+      }
     }
     sections.forEach((section,i)=>{
       let destination = chapter;
@@ -151,7 +155,7 @@ function installNavigation() {
 }
 let folded = [];
 addEventListener('beforeprint',()=> {
-  folded = [...document.querySelectorAll('details:not([open],.branch,.formal:not(.fallback))')];
+  folded = [...document.querySelectorAll('details:not([open],.branch,.implication,.formal:not(.fallback))')];
   folded.forEach(d=>d.open=true);
 });
 addEventListener('afterprint',()=>folded.forEach(d=>d.open=false));

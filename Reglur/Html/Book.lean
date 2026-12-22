@@ -26,6 +26,7 @@ structure Book where
   chapters : Array Json
   codes : Std.HashMap String String
   declarations : Std.HashMap String Json
+  requirements : Array Json := #[]
 
 def Book.items (b : Book) (kind : String) :=
   (entries b.data "catalog").filter (text · "kind" == kind)
@@ -42,18 +43,20 @@ def Book.index (data : Json) : Book := Id.run do
   let chapters := #[Json.mkObj [("id", .null), ("title", "Across the book")]] ++ tree all.size .null
   let declarations := (entries data "catalog").foldl (fun m x => m.insertIfNew (text x "id") x)
     ({} : Std.HashMap String Json)
-  let b : Book := ⟨data, chapters, {}, declarations⟩
+  let b : Book := { data, chapters, codes := {}, declarations }
   let mut codes := b.codes
+  let mut requirements := #[]
   for (tag, list) in [("A", b.items "action"), ("V", b.items "event"), ("R", b.items "rule"),
       ("L", b.items "invariant" ++ b.items "transition"), ("E", b.items "scenario"), ("P", b.items "proof")] do
     let ordered := if tag == "E" || tag == "P" then list else
       chapters.flatMap fun c => list.filter (field · "chapter" == field c "id")
+    if tag == "R" || tag == "L" then requirements := requirements ++ ordered
     for (x, i) in ordered.zipIdx 1 do
       if tag == "E" then
         let some ex := (entries data "examples")[i-1]? | continue
         if field ex "title" != field x "title" then continue
       codes := codes.insert (text x "id") (tag ++ num i)
-  return { b with codes }
+  return { b with codes, requirements }
 
 def Book.link (b : Book) (id : String) : Html :=
   match b.codes[id]?, b.declarations[id]? with

@@ -18,6 +18,8 @@ structure Cardinality where
   maximum : Option Nat
 deriving Repr, DecidableEq, Inhabited, ToJson, FromJson, ToExpr
 
+/-- An entity represents something that can change while retaining its identity.
+For example, an account keeps its account number when its balance changes. -/
 @[entity name]
 structure EntityDefinition where
   name : String
@@ -25,6 +27,8 @@ structure EntityDefinition where
   identity : String
 deriving Repr, DecidableEq, Inhabited, ToJson, FromJson, ToExpr
 
+/-- A relationship connects instances of two entities. Each direction has its own bounds.
+For example, each account can have one owner while a customer can own several accounts. -/
 @[entity name]
 structure RelationshipDefinition where
   name : String

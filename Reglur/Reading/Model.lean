@@ -42,11 +42,19 @@ structure Meaning where
   accepted : List Name := []
 deriving ToJson, Inhabited
 
+/-- One independently sufficient condition, not a row in a priority table. -/
+structure ResponseCondition where
+  conditions : List String
+  anyFails : Bool
+  response : String
+deriving ToJson, Inhabited
+
 structure Clause where
   when : String
   requirements : List String
   decisions : List Decision := []
   meaning : Option Meaning := none
+  outcome : Option ResponseCondition := none
 deriving ToJson, Inhabited
 
 abbrev Clauses := List Clause

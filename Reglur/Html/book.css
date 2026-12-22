@@ -52,6 +52,7 @@ nav .chapters{margin-top:16px;border-top:1px solid #76a99866;padding-top:12px}
 nav .chapters a{font-size:1rem;padding:6px}
 nav .chapters .nested{padding-left:22px}
 nav .chapters .label{display:block;color:var(--soft);margin:6px}
+nav .reference-label{display:block;margin:18px 6px 6px;color:var(--soft)}
 nav:has(.chapters)>a{padding-block:7px}
 [hidden]:not(.expanded){display:none!important}
 #chapter-heading{margin-top:30px}
@@ -75,11 +76,19 @@ section>p,.inputs>p{font-style:italic}
 .num{color:var(--teal);font-size:13px;letter-spacing:.7px;border-bottom:2px solid #76bda7;padding-bottom:2px}
 .graph{margin:24px 0 0;padding:28px 5%;background:radial-gradient(#d2e0dc .8px,transparent 1px) 0 0/14px 14px,#f1f6f3}
 .graph>.node{max-width:22rem;margin-inline:auto}
-.graph a{color:inherit;text-decoration:underline dotted;text-underline-offset:4px}
+.graph :is(h4,b) a{color:inherit;text-decoration:underline dotted;text-underline-offset:4px}
 .graph a:hover{text-decoration-style:solid}
 .graph-definitions{margin-top:16px;background:var(--paper);padding:0 12px}
 .graph-definitions .inspection+.inspection{border-top:1px solid var(--line)}
 .graph-definitions .inspection>div{padding:4px 0 12px;font-size:.875rem}
+.uses{margin:14px 0}
+.uses h5{margin:0;color:var(--soft)}
+.use{padding:9px 0}
+.use+.use{border-top:1px solid var(--line)}
+.use>a{display:flex;gap:12px;color:var(--ink);text-decoration:none}
+.use>small,.use>details{display:block;margin-left:36px;color:var(--soft)}
+.use summary{justify-content:flex-start;font-size:.8125rem;padding:2px 0;color:var(--teal)}
+.use summary:after{font-size:15px;margin-left:0}
 .pair{display:grid;align-items:center;grid-template-columns:minmax(0,1fr) 25% minmax(0,1fr)}
 .edges{display:grid;gap:85px}
 .chain{padding-inline:2%}
@@ -166,7 +175,12 @@ section>p,.inputs>p{font-style:italic}
 .step:target{scroll-margin-top:12vh}
 .chapter{margin-top:24px}
 section>p+.chapter:has(>.box:first-child),.chapter>.box:first-child{margin-top:8px}
-#rules .chapter:not([hidden])~.chapter{border-top:1px solid var(--line);padding-top:24px}
+.reference>.chapter{margin-top:0;border-top:1px solid var(--line)}
+.reference>.chapter>summary{padding:12px 0;font:1.2rem var(--serif)}
+.reference>.chapter.current>p{display:none}
+.reference>.chapter[open]{padding-bottom:18px}
+.reference>.section-title>h2{font-size:1.6rem}
+.reference>.section-title:after{margin-left:auto}
 .chapter p{margin-top:7px}
 #chapter-heading p,.chapter>p,.claim p{white-space:pre-line}
 .chapter h4.label{margin:16px 0 8px;color:var(--teal);font-size:13px}
@@ -244,6 +258,27 @@ summary:hover{color:var(--teal)}
 .decisions td{border-top:1px solid var(--line)}
 .decisions :is(th,td):last-child{width:29%;padding-left:16px;color:var(--teal)}
 .actions .claim{width:100%;min-width:0}
+.action-map{margin:12px 0 18px;container-type:inline-size}
+.action-map figcaption{color:var(--soft);margin:0 0 12px}
+.implication{margin:9px 0}
+.implication>summary{display:grid;grid-template-columns:minmax(0,1fr) 92px minmax(0,29%);gap:0;padding:0;align-items:center;color:inherit;font-size:.9375rem}
+details.implication>summary:after{content:none}
+.premise,.conclusion{padding:12px 14px;border:1px solid var(--line);border-radius:4px;overflow-wrap:anywhere}
+.premise>[data-reading]{display:block}
+.premise>[data-reading]+[data-reading]{margin-top:7px}
+.implies{text-align:center;color:var(--soft);font-size:.8125rem;border-bottom:1px solid currentColor;position:relative;margin-top:-22px;line-height:22px}
+.implies:after{content:'';position:absolute;right:1px;bottom:-4px;width:7px;height:7px;border:solid currentColor;border-width:1px 1px 0 0;transform:rotate(45deg)}
+.conclusion{text-align:center;background:var(--pale);color:var(--teal);border-color:currentColor;border-radius:12px}
+.conclusion small{display:block;text-decoration:underline dotted;text-underline-offset:3px}
+.implication[open] .conclusion small,.implication>summary:hover small{text-decoration-style:solid}
+.support{padding:4px 12px 14px;border-left:2px solid var(--teal);margin:10px 0 18px}
+.support>.formal{margin-top:10px}
+@container (max-width:510px){
+  .implication>summary{grid-template-columns:minmax(0,1fr)}
+  .implies{border:0;border-left:1px solid;margin:0 0 0 30px;padding:4px 12px;text-align:left}
+  .implies:after{left:-4px;bottom:2px;transform:rotate(135deg)}
+  .support .evidence{display:block}
+}
 .activity{--test:calc((100% - 56px) * .56);margin:18px auto 24px;max-width:700px;line-height:1.5;font-size:1.067rem;color:var(--ink);font-style:normal;text-align:center;overflow-wrap:anywhere;text-wrap:pretty}
 .activity .fork{display:grid;grid-template-columns:var(--test) 56px minmax(0,1fr);align-items:center;position:relative;gap:0;padding:38px 0 0;font:inherit;color:inherit}
 .activity .fork:after{content:none}

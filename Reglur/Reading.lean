@@ -201,10 +201,10 @@ private def relatedRecords (env : Environment) (book : Expr) (outer : Domain.Col
   let names := enumerate (← sharedFields env fields)
   let item := words outer.entity
   let other := words inner.entity
-  return [⟨s!"For each {item}", [
+  return [{ when := s!"For each {item}", requirements := [
     s!"If the {condition} is {label}, at least one {other} must have the same {key} as the {item}.",
     s!"For any other {condition}, there must be no {other} with that {key}.",
-    s!"Every {other} with that {key} must match the {item}’s {names}."], [], some (eachEntity outer.entity)⟩]
+    s!"Every {other} with that {key} must match the {item}’s {names}."], meaning := some (eachEntity outer.entity) }]
 
 private def mappedField (env : Environment) (e : Expr) : Option (Name × Expr) := do
   let_expr List.map _ _ projection rows := e | none
@@ -260,14 +260,14 @@ private def conditional (env : Environment) (item test claim : Expr) (entity : O
     entity := entity.map words |>.getD "", property := words (← fieldOf env item property)
     value := ← enumValue env value, field := label
     expected, prohibited }
-  return [⟨r.condition, [r.obligation], [], entity.map eachEntity⟩]
+  return [{ when := r.condition, requirements := [r.obligation], meaning := entity.map eachEntity }]
 
 private def invariant (env : Environment) (book body : Expr) : Option Clauses := do
   if let some (test, claim) := implication body then
     return ← conditional env book test claim none
   if let some (field, rows) := uniqueField env body then
     guard (rows == book)
-    return [⟨"", [s!"Each entry must have a unique {words field}."], [], none⟩]
+    return [{ when := "", requirements := [s!"Each entry must have a unique {words field}."] }]
   let .forallE _ _ p _ := body | none
   let (mem, rest) ← implication p
   let a := mkBVar 0
@@ -330,17 +330,17 @@ def Change.sentence (change : Change) (name : Name) : String :=
 
 private def transition (env : Environment) (before after body : Expr) : Option Clauses := do
   if let some fields := preservedFields env before after body then
-    return [⟨"For each original entry",
-      [s!"The new list must contain an entry with the same {fields}."], [], none⟩]
+    return [{ when := "For each original entry",
+              requirements := [s!"The new list must contain an entry with the same {fields}."] }]
   if let .forallE _ _ rest _ := body then
     if let some (mem, check) := implication rest then
       if memberOf mem (mkBVar 0) == some before && memberOf check (mkBVar 0) == some after then
-        return [⟨"", ["Every entry in the original list must also occur in the new list."], [], none⟩]
+        return [{ when := "", requirements := ["Every entry in the original list must also occur in the new list."] }]
       if let some old := memberOf mem (mkBVar 0) then
         let field ← fieldOf env before old
         guard (memberOf check (mkBVar 0) == some (mkApp old.appFn! after))
         let label := words field
-        return [⟨"", [s!"Every entry in the original {label} list must also occur in the new {label} list."], [], none⟩]
+        return [{ when := "", requirements := [s!"Every entry in the original {label} list must also occur in the new {label} list."] }]
   let comparison (x y : Expr) (change : Change) : Option Clauses := do
     let .app (.const name _) base := x | none
     guard (base == after && y == mkApp x.appFn! before)
@@ -522,7 +522,7 @@ private def prependRecord (env : Environment) (request effect body : Expr) : Opt
   let lines := [s!"The list of {list} must start with exactly one new {item}.",
     s!"The {enumerate copied} must match the request."] ++ returned ++
     [s!"The rest of the list must match the previous list of {list}, in the same order."]
-  return [⟨"", lines, [], none⟩]
+  return [{ when := "", requirements := lines }]
 
 private partial def matchingInputs (env : Environment) (request original test : Expr) :
     Option (List String) := do
@@ -552,7 +552,7 @@ private def unchangedDecision (env : Environment) (request effect body : Expr) :
   let verb := if fields.length == 1 then "matches" else "match"
   let rows := [Decision.mk s!"The {enumerate fields} {verb} {record}" s!"The {words response} from {record}" none,
                Decision.mk "Otherwise" (← enumValue env no) none]
-  return [⟨"", [s!"The {words (← type.constName?)} must stay the same in both cases."], rows, none⟩]
+  return [{ when := "", requirements := [s!"The {words (← type.constName?)} must stay the same in both cases."], decisions := rows }]
 
 -- Stateless decisions on a list of choices. Preserve both positive and
 -- negative membership tests; a missing choice is not an empty list.
@@ -626,18 +626,22 @@ private def stateless (env : Environment) (request response body : Expr) : Optio
     guard (answer == response)
     let lines ← domainConditions env request claim
     let heading := if lines.length == 1 then "If this condition fails" else "If any of these conditions fails"
-    return [⟨s!"{heading}, the response must be {← enumValue env value}", lines, [], none⟩]
+    let label ← enumValue env value
+    return [{ when := s!"{heading}, the response must be {label}", requirements := lines,
+              outcome := some ⟨lines, true, label⟩ }]
   let_expr Eq _ answer value := claim | none
   guard (answer == response)
   let label ← enumValue env value
   if let some condition := choiceCondition env request test then
-    return [⟨s!"If {condition}", [s!"The response must be {label}."], [], none⟩]
+    return [{ when := s!"If {condition}", requirements := [s!"The response must be {label}."],
+              outcome := some ⟨[condition.capitalize], false, label⟩ }]
   let .app (.const predicate _) arg := test | none
   guard (arg == request)
   let some (.defnInfo info) := env.find? predicate | none
   let .lam _ _ conditions _ := info.value | none
   let lines ← domainConditions env request (conditions.instantiate1 request)
-  return [⟨s!"If all these conditions hold, the response must be {label}", lines, [], none⟩]
+  return [{ when := s!"If all these conditions hold, the response must be {label}", requirements := lines,
+            outcome := some ⟨lines, false, label⟩ }]
 
 -- Recognise the two directions of a list inclusion separately. A list
 -- computed from the request keeps its name, just like an ordinary field.
@@ -651,23 +655,23 @@ private def listInclusion (env : Environment) (request answer body : Expr) : Opt
     guard (result == answer)
     let some (.defnInfo info) := env.find? predicate | none
     let fields ← preservedFields env rows answer (mkApp2 info.value rows answer).headBeta
-    return [⟨s!"For each entry {← listName rows}",
-      [s!"The result must contain an entry with the same {fields}."], [], none⟩]
+    return [{ when := s!"For each entry {← listName rows}",
+              requirements := [s!"The result must contain an entry with the same {fields}."] }]
   let .forallE _ _ rest _ := body | none
   let (mem, check) ← implication rest
   guard ((← memberOf mem (mkBVar 0)) == answer)
   let_expr Membership.mem _ _ _ _ value := check | none
   let (field, rows) ← mappedField env (← memberOf check value)
   guard (fieldOf env (mkBVar 0) value == some field)
-  return [⟨"For each entry in the result",
-    [s!"There must be an entry {← listName rows} with the same {words field}."], [], none⟩]
+  return [{ when := "For each entry in the result",
+            requirements := [s!"There must be an entry {← listName rows} with the same {words field}."] }]
 
 private def rule (env : Environment) (request effect body : Expr) : Option Clauses := do
   if let some reading := stateless env request effect body then return reading
   if let some reading := listInclusion env request effect body then return reading
   if let some reading := prependRecord env request effect body then return reading
   if let some reading := unchangedDecision env request effect body then return reading
-  if let some lines := unchanged env request effect body then return [⟨"", lines, [], none⟩]
+  if let some lines := unchanged env request effect body then return [{ when := "", requirements := lines }]
   if body.isAppOf ``Eq then
     let_expr Eq _ lhs rhs := body | none
     let_expr Reglur.Effect.after type _ arg := lhs | none
@@ -683,18 +687,18 @@ private def rule (env : Environment) (request effect body : Expr) : Option Claus
     let_expr Reglur.Effect.returned _ _ arg := response | none
     guard (arg == effect)
     let lines ← paired env request effect claim <|> appendRecord env request effect claim
-    return [⟨s!"If the response is {← enumValue env value}", lines, [], none⟩]
+    return [{ when := s!"If the response is {← enumValue env value}", requirements := lines }]
   let_expr Ne _ response value := test | none
   let_expr Reglur.Effect.returned _ _ arg := response | none
   guard (arg == effect)
   let heading := s!"If the response is not {← enumValue env value}"
   if let some lines := unchanged env request effect claim then
-    return [⟨heading, lines, [], none⟩]
+    return [{ when := heading, requirements := lines }]
   let_expr Eq _ after before := claim | none
   let_expr Reglur.Effect.after _ _ result := after | none
   guard (result == effect)
   let type ← beforeOf env request before
-  return [⟨heading, [s!"The {words type} must stay the same."], [], none⟩]
+  return [{ when := heading, requirements := [s!"The {words type} must stay the same."] }]
 
 /- Decision tables. Specialise the actual match expression at each constructor.
    Never assume that the written order of the alternatives is constructor order. -/
@@ -904,7 +908,7 @@ private partial def branches (term response : Expr → Option String) (e : Expr)
   return [⟨"Otherwise", ← response e, stateCase e "Otherwise"⟩]
 
 private def table (heading : String) (rows : List Decision) : Clauses :=
-  [⟨heading, ["The first matching row gives the expected response."], rows, none⟩]
+  [{ when := heading, requirements := ["The first matching row gives the expected response."], decisions := rows }]
 
 -- A lookup by key, then a match on the current and requested values of an
 -- enumeration. The outer rule can restrict the requested value by = or ≠.

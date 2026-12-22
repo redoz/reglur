@@ -99,17 +99,22 @@ def checkLink (b : Book) (i : Nat) : Html :=
   let title := str ((entries b.data "checks")[i]?.getD .null)
   html%{<a href={"#" ++ code}>{serial code}{note title}</a>}
 
-private def claim (b : Book) (x : Json) : Html :=
-  let id := text x "id"
-  let code := b.code x
+def evidenceFor (b : Book) (id : String) : Html :=
   let related := fun kind => (b.items kind).filterMap fun y =>
     if (entries y "targets").contains (.str id) then some (b.link (text y "id")) else none
   let checks := (entries b.data "checkSources").zipIdx.filterMap fun (source, i) =>
     if str source != id then none else
     let n := "C" ++ num (i+1)
-    some html%{<a href={"#" ++ n}>{serial n}{note (str (entries b.data "checks")[i]!)}</a>}
-  let refs := evidence "Illustrated by" (related "scenario") ++ evidence "Checked by" checks ++
+    let title := str (entries b.data "checks")[i]!
+    let caption := if title == text (b.declarations.getD id .null) "title" then "Driver check" else title
+    some html%{<a href={"#" ++ n} title={title}>{serial n}{note caption}</a>}
+  evidence "Illustrated by" (related "scenario") ++ evidence "Checked by" checks ++
     evidence "Proved by" (related "proof")
+
+private def claim (b : Book) (x : Json) : Html :=
+  let id := text x "id"
+  let code := b.code x
+  let refs := evidenceFor b id
   let tag := match text x "kind" with
     | "invariant" => html%{<span class="tag">At every observation</span>}
     | "transition" => html%{<span class="tag">Before and after</span>}
@@ -156,6 +161,28 @@ private def stepTitle (b : Book) (x : Json) : String := Id.run do
     title := title.replace ("{" ++ str k ++ "}") ("{" ++ words (str k) ++ "}")
   return title.capitalize
 
+/-- These implications are independent. In particular, several failed validation
+conditions may require the same refusal. No first-match order is implied. -/
+def actionMap (b : Book) (x : Json) : Html :=
+  let occ := field (field b.data "occurrences") (text x "id")
+  let branches := (entries occ "requirements").filterMap fun ref => do
+    let rule ← b.declarations[str ref]?
+    let #[c] := entries rule "reading" | none
+    let outcome := field c "outcome"
+    guard (!outcome.isNull)
+    let conditions := (entries outcome "conditions").map fun line => prose (str line)
+    let fails := field outcome "anyFails" == .bool true
+    let trigger := if fails then (if conditions.size == 1 then "If violated" else "If any fail")
+      else if conditions.size == 1 then "If true" else "If all hold"
+    return html%{<details class="implication" data-rule={b.code rule}><summary>
+      <span class="premise">{conditions}</span><span class="implies">{trigger}</span>
+      <span class="conclusion">{prose (text outcome "response")}<small>Why?</small></span></summary>
+      <div class="support">{evidence "Rule" #[b.link (str ref)]}{evidenceFor b (str ref)}
+        {inspectLean (statement rule)}</div></details>}
+  if branches.isEmpty then .empty else
+    html%{<figure class="action-map"><figcaption>Response conditions checked in written examples.
+      Read each row independently.</figcaption>{branches}</figure>}
+
 private def step (b : Book) (x : Json) : Html :=
   let code := b.code x
   let name := stepTitle b x
@@ -167,30 +194,37 @@ private def step (b : Book) (x : Json) : Html :=
   let r := field x "reaction"
   let drawing := if r.isNull then Html.empty else
     illustration r (s!"If the collection is empty, there are no announcements. Otherwise, expect {text r "announcement"} for each item in {text r "collection"}.") "Expected announcements"
-  let visual := drawing ++ activity (field x "activity")
+  let map := actionMap b x
+  let visual := drawing ++ activity (field x "activity") ++ map
+  let attrs := if map.isEmpty then #[] else #[("open", "")]
   let source := statement (b.declarations.getD (text r "source") .null)
   let cause := if source.isEmpty then Html.empty else
     html%{<details class="formal"><summary>View Lean definition of {text r "collection"}</summary>{source}</details>}
   let definitions := html%{{description (text x "description")}{requester}
-    <p><b>Expected response:</b> {responses}</p>{description (text r "description")}{cause}}
-  html%{<li><details id={code} class="claim" data-source={text x "id"}><summary>{serial code}<span data-step-title>{name}</span></summary>
-    <div class="inside">{layers visual definitions (statement x)}{occurrences b x}</div></details></li>}
+    <p><b>Expected response:</b> {responses}</p>{description (text r "description")}{cause}{occurrences b x}}
+  html%{<li><details id={code} class="claim" data-source={text x "id"} {...attrs}><summary>{serial code}<span data-step-title>{name}</span></summary>
+    <div class="inside">{layers visual definitions (statement x)}</div></details></li>}
 
-def grouped (b : Book) (laws : Bool) : Html :=
-  let list := if laws then b.items "invariant" ++ b.items "transition" else b.items "rule"
+def grouped (b : Book) (kind : String) : Html :=
+  let list := if kind == "laws" then b.items "invariant" ++ b.items "transition" else b.items "rule"
   .ofArray <| b.chapters.zipIdx.map fun (c,i) =>
     let owned := fun x => field x "chapter" == field c "id"
     let steps := fun kind title =>
       let localSteps := (b.items kind).filter owned
-      if laws || localSteps.isEmpty then Html.empty else
-        html%{<h4 class="label">{title}</h4><ol class="box numbered actions">{localSteps.map (step b)}</ol>}
-    let actions := steps "action" "Actions" ++ steps "event" "Events"
-    let claims := (list.filter owned).map (claim b)
-    let heading := if i == 0 && (b.chapters.size == 1 || laws) then Html.empty else
-      html%{<h3>{note (text c "title")}</h3>{description (text c "description")}}
-    let title := if claims.isEmpty || laws then Html.empty else html%{<h4 class="label">Rules</h4>}
-    if actions.isEmpty && claims.isEmpty then Html.empty else
-      html%{<div class="chapter" data-owner={toString i}>{heading}{actions}{title}<div class="box">{claims}</div></div>}
+      let heading := if (b.items "event").isEmpty then Html.empty else html%{<h4 class="label">{title}</h4>}
+      if localSteps.isEmpty then Html.empty else
+        html%{{heading}<ol class="box numbered actions">{localSteps.map (step b)}</ol>}
+    if kind == "actions" then
+      let actions := steps "action" "Actions" ++ steps "event" "Events"
+      let heading := if i == 0 then Html.empty else html%{<h3>{note (text c "title")}</h3>}
+      if actions.isEmpty then Html.empty else
+        html%{<div class="chapter" data-owner={toString i}>{heading}{actions}</div>}
+    else
+      let claims := (list.filter owned).map (claim b)
+      let heading := note (text c "title")
+      let body := html%{{description (text c "description")}<div class="box">{claims}</div>}
+      if claims.isEmpty then Html.empty else if b.chapters.size == 1 then body else
+        html%{<details class="chapter" data-owner={toString i}><summary>{heading}</summary>{body}</details>}
 
 def useCases (b : Book) : Html :=
   let pictures := (entries b.data "useCases").map fun group =>

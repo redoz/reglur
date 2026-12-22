@@ -22,6 +22,8 @@ def stepPurpose (tags : List Purpose) (purpose : Purpose) : Prop :=
 #guard !(rules_for% [stepPurpose]).permits [.action, .event] .event
 #guard !(rules_for% [stepPurpose]).permits [.fixture, .event] .fixture
 
+/-- A step tells a scenario what it can do. A fixture sets up the starting conditions,
+an action makes a request and an event records an occurrence without a requester. -/
 @[entity name]
 structure StepDefinition where
   name : String
@@ -33,6 +35,9 @@ inductive Kind where
   | rule | invariant | transition
 deriving DecidableEq, Lean.ToExpr
 
+/-- A requirement states what the system must do. A rule relates an input to an answer.
+An invariant constrains each observation. A transition law compares two successive observations.
+Examples illustrate requirements; proofs establish them under stated assumptions. -/
 @[entity name]
 structure Requirement where
   name : String
@@ -41,6 +46,8 @@ structure Requirement where
   owner : Option Lean.Name
 deriving DecidableEq
 
+/-- A scenario describes one example, starting from a fresh model. The author can name
+the requirements it illustrates. Other requirements can still apply to its steps. -/
 @[entity name]
 structure ScenarioDefinition where
   name : String
@@ -105,6 +112,8 @@ structure Step where
   thorough : Bool
 deriving DecidableEq
 
+/-- A script fixes the requests and their order after the model has run a scenario.
+The driver replays those requests even if the system under test gives a different answer. -/
 @[entity scenario]
 structure Script where
   scenario : String

@@ -19,27 +19,53 @@ private def bounds (x : Json) : String :=
   let hi := (field x "max").compress
   if lo == hi then "Exactly " ++ lo else if hi == "null" then lo ++ " or more" else lo ++ " to " ++ hi
 
-private def definition (b : Book) (x : Json) (target : String) : Html :=
-  let noun := fun k => label (text (b.declarations.getD (text x k) .null) "name")
-  let body := if text x "kind" == "entity" then
-    html%{<p>Identified by {text x "keyLabel"}.</p>{fields x}}
-    else html%{<p>{noun "source"} → {noun "target"}: {bounds (field x "perSource")}<br/>
-      {noun "target"} → {noun "source"}: {bounds (field x "perTarget")}</p>}
+/-- Only checked references count. Follow helpers once, including recursive definitions. -/
+private def references (b : Book) (root : Json) : Std.HashSet String := Id.run do
+  let mut seen := {}
+  let mut pending := #[root]
+  while let some x := pending.back? do
+    pending := pending.pop
+    for ref in entries x "refs" do
+      let #[_, .str id] := array ref | continue
+      if seen.contains id then continue
+      seen := seen.insert id
+      if let some d := b.declarations[id]? then
+        if text d "kind" == "definition" then pending := pending.push d
+  return seen
+
+private abbrev Uses := Array (Json × Std.HashSet String)
+
+private def definition (b : Book) (uses : Uses) (x : Json) (target : String) : Html :=
+  let id := text x "id"
+  let links := uses.filterMap fun (requirement, refs) =>
+    let names := (entries x "fields").filterMap fun f =>
+      let name := text f "name"
+      if refs.contains (id ++ "." ++ name) then some (words name) else none
+    if names.isEmpty && !refs.contains id then none else
+      let fields := if names.isEmpty then Html.empty else
+        html%{<small>Uses: {String.intercalate " · " names.toList}</small>}
+      let source := text requirement "id"
+      let more := evidenceFor b source
+      let evidenceLinks := if more.isEmpty then Html.empty else
+        html%{<details><summary>Evidence</summary>{more}</details>}
+      some html%{<div class="use">{b.link source}{fields}{evidenceLinks}</div>}
+  let body := if links.isEmpty then Html.empty else
+    html%{<div class="uses"><h5 class="label">Referenced by</h5>{links}</div>}
   html%{<details class="inspection" data-layer="Definitions">
     <summary>{label (text x "name")}</summary><div id={target}>
       {note (text x "description")}{body}{inspectLean (statement x)}</div></details>}
 
-private def graph (b : Book) (left right : String) (rels : Array Json) (id : String) : Html :=
+private def graph (b : Book) (uses : Uses) (left right : String) (rels : Array Json) (id : String) : Html :=
   let edges := rels.zipIdx.map fun (r,i) =>
     html%{<div data-domain={text r "id"} data-owner={owner b r} class="edge">
       <b><a href={s!"#{id}-{i}"}>{label (text r "name")}</a></b><div></div><small><span>{bounds (field r "perSource")}</span>
       <span>{bounds (field r "perTarget")}</span></small></div>}
   let a := id ++ "-left"
   let z := id ++ "-right"
-  let links := rels.zipIdx.map fun (r,i) => definition b r s!"{id}-{i}"
+  let links := rels.zipIdx.map fun (r,i) => definition b uses r s!"{id}-{i}"
   html%{<div class="graph"><div class="pair">{entity b left a}<div class="edges">{edges}</div>
     {entity b right z true}</div><div class="graph-definitions">
-      {definition b (b.declarations.getD left .null) a}{links}{definition b (b.declarations.getD right .null) z}
+      {definition b uses (b.declarations.getD left .null) a}{links}{definition b uses (b.declarations.getD right .null) z}
     </div></div>}
 
 private def lifecycle (b : Book) (x : Json) (i : Nat) : Html :=
@@ -70,6 +96,7 @@ private def lifecycle (b : Book) (x : Json) (i : Nat) : Html :=
 
 def domain (b : Book) : Html := Id.run do
   let relations := b.items "relationship"
+  let uses := b.requirements.map fun x => (x, references b x)
   let mut remaining := relations
   let mut graphs := #[]
   while let some r := remaining[0]? do
@@ -77,13 +104,13 @@ def domain (b : Book) : Html := Id.run do
     let (group, rest) := remaining.partition same
     remaining := rest
     let order := fun x => (field x "sourceOrder").getNat?.toOption.getD 0
-    graphs := graphs.push (graph b (text r "target") (text r "source") (group.qsort (order · < order ·))
+    graphs := graphs.push (graph b uses (text r "target") (text r "source") (group.qsort (order · < order ·))
       s!"definition-graph-{graphs.size}")
   for x in b.items "entity" do
     unless relations.any (fun r => field x "id" == field r "source" || field x "id" == field r "target") do
       let target := s!"definition-graph-{graphs.size}"
       graphs := graphs.push html%{<div class="graph">{entity b (text x "id") target}
-        <div class="graph-definitions">{definition b x target}</div></div>}
+        <div class="graph-definitions">{definition b uses x target}</div></div>}
   return .ofArray graphs ++ .ofArray (((b.items "lifecycle").zipIdx 1).map fun (x,i) => lifecycle b x i)
 
 end Reglur.Reader

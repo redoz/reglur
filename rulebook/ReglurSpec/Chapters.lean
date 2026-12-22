@@ -6,6 +6,9 @@ namespace ReglurSpec.Composition
 chapter "Rulebook composition" where
   description := "Inside a namespace, write chapter \"Title\". You can add where description := \"...\" after the title. Declare the chapter only once. To add material in other files, reopen its namespace. Lean imports determine which declarations are available. The qualified namespace identifies the chapter. Neither the title nor the source file determines its identity."
 
+/-- A chapter groups declarations about one subject. The qualified namespace identifies it,
+so two chapters can have the same title. The nearest enclosing chapter is its parent.
+Reopening the namespace adds material to the same chapter. -/
 @[entity name]
 structure ChapterDefinition where
   name : Lean.Name

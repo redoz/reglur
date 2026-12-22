@@ -49,6 +49,27 @@ def readingLayers (item : ReadingItem) (shown : List (Layer × String)) : Prop :
 #guard (rules_for% [readingLayers]).permits ⟨"book", false, true, true, .visual⟩ [(.definitions, "book")]
 #guard !(rules_for% [readingLayers]).permits ⟨"book", true, true, true, .lean⟩ [(.lean, "book")]
 
+/-- The diagram already gives the fields and their types. Explain the entity's purpose
+and link to the requirements that use it. A reference can name the type or one of its
+projections, directly or through a published definition. Do not match words in titles.
+Keep the complete reference available by chapter and preserve direct links to every item. -/
+@[rule "An entity explanation must link each requirement that references the entity or its fields once, in reading order."]
+def entityReferences (uses : List (String × Bool)) (links : List String) : Prop :=
+  links = ((uses.filter Prod.snd).map Prod.fst).eraseDups
+
+#guard (rules_for% [entityReferences]).permits
+  [("ownership", true), ("other", false), ("ownership", true), ("titles", true)] ["ownership", "titles"]
+
+/-- Show the conditions and consequences of named requirements checked in written
+examples of an action. Show each requirement independently. Their order does not
+give them priority. Link each branch to its requirement and the available evidence.
+Keep a requirement without a complete reading in the reference. -/
+@[rule "An action map must show only checked requirements with a complete reading. It must not imply that these are all possible requirements."]
+def actionMap (checked : List (String × Bool)) (branches : List String) : Prop :=
+  branches = ((checked.filter Prod.snd).map Prod.fst).eraseDups
+
+#guard (rules_for% [actionMap]).permits [("accept", true), ("other", false)] ["accept"]
+
 structure Activity where
   decisions : List (String × String)
   complete : Bool

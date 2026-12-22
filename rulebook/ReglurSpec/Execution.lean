@@ -9,6 +9,8 @@ inductive Status where
   | waiting | running | passed | failed | cutShort | notRun
 deriving DecidableEq, Inhabited
 
+/-- A run is one attempt to replay a script against the system under test. A disagreement
+fails the run. An interruption can leave it incomplete without establishing a disagreement. -/
 @[entity number]
 structure Run where
   number : Nat
