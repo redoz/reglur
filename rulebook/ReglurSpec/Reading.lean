@@ -29,20 +29,25 @@ structure ReadingItem where
   diagram : Bool
   explanation : Bool
   statement : Bool
+  opened : Layer
 
-/-- Readers can inspect each available layer without running scripts or leaving the item.
-The visual layer shows derived diagrams or tables. Definitions explain the same declaration
-in domain terms. Lean shows its checked expression. Omit unavailable layers. -/
-@[rule "Each reading layer must describe the same item and remain available offline without scripts."]
+/-- Show the diagram or table first. Let readers open the definition beneath it, then
+inspect the checked Lean without replacing the definition. When no diagram applies,
+start with the explanation. Keep Lean behind a separate disclosure even for a statement
+without a generated reading. Each disclosure must work offline without scripts. -/
+@[rule "Show the visual first. Keep it visible when readers inspect the definition and the checked Lean."]
 def readingLayers (item : ReadingItem) (shown : List (Layer × String)) : Prop :=
   shown = (if item.diagram then [(.visual, item.declaration)] else []) ++
-    (if item.explanation then [(.definitions, item.declaration)] else []) ++
-    (if item.statement then [(.lean, item.declaration)] else [])
+    (if item.explanation && (!item.diagram || item.opened != .visual) then [(.definitions, item.declaration)] else []) ++
+    (if item.statement && item.opened == .lean then [(.lean, item.declaration)] else [])
 
-#guard (rules_for% [readingLayers]).permits ⟨"book", true, true, true⟩
+#guard (rules_for% [readingLayers]).permits ⟨"book", true, true, true, .visual⟩ [(.visual, "book")]
+#guard (rules_for% [readingLayers]).permits ⟨"book", true, true, true, .definitions⟩
+  [(.visual, "book"), (.definitions, "book")]
+#guard (rules_for% [readingLayers]).permits ⟨"book", true, true, true, .lean⟩
   [(.visual, "book"), (.definitions, "book"), (.lean, "book")]
-#guard !(rules_for% [readingLayers]).permits ⟨"book", false, true, true⟩
-  [(.definitions, "book"), (.lean, "cancel")]
+#guard (rules_for% [readingLayers]).permits ⟨"book", false, true, true, .visual⟩ [(.definitions, "book")]
+#guard !(rules_for% [readingLayers]).permits ⟨"book", true, true, true, .lean⟩ [(.lean, "book")]
 
 structure Activity where
   decisions : List (String × String)
@@ -61,6 +66,14 @@ def activityDiagram (source : Activity) (shown : Option (List (String × String)
 #guard !(rules_for% [activityDiagram]).permits ⟨[("invalid", "refused"), ("otherwise", "booked")], true⟩
   (some [("otherwise", "booked"), ("invalid", "refused")])
 #guard (rules_for% [activityDiagram]).permits ⟨[("invalid", "refused")], false⟩ none
+
+/-- Two branches can give the same response. Explain the selected branch, including
+the answers that allowed the decision to continue past earlier alternatives. -/
+@[rule "Explain an expected response with the ordered questions and answers on its path."]
+def responsePath (path shown : List (String × Bool)) : Prop := shown = path
+
+#guard !(rules_for% [responsePath]).permits [("Account exists", true), ("Account closed", true)]
+  [("Account closed", true)]
 
 structure WrittenStep where
   exampleNumber : Nat

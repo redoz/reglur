@@ -66,7 +66,7 @@ def examples (b : Book) : Html :=
     let definitions := html%{<p>{note (text x "description")}</p><ol>{more}</ol>}
     let attrs := if i == 0 then #[("open", "")] else #[]
     html%{<details id={code} class="example" {...attrs}><summary>{serial code}{note (text ex "title")}</summary>
-      <div class="inside">{layers code table definitions (statement x) "Visual"}{refs}</div></details>}
+      <div class="inside">{layers table definitions (statement x) "View scenario definition"}{refs}</div></details>}
   if written.isEmpty then builder else builder ++ html%{<div class="box">{written}</div>}
 
 end Reglur.Reader

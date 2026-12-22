@@ -147,12 +147,13 @@ chapter titles, action inputs, rules and laws. Expand a rule or law to
 read its requirements. For supported expressions, Reglur derives short
 English sentences or a decision table from the Lean definition. Read the
 table from the top. The first matching condition determines the response.
-Switch between **Visual**, **Definitions** and **Lean** within an item.
-Only available layers appear. **Lean** shows the checked expression. Select a
+When a diagram is available, it appears first. Open **View definition**
+below it to read the requirements without losing the diagram. Otherwise,
+the explanation appears directly. **View Lean statement** reveals the checked expression. Select a
 name with a dotted underline to expand its definition below the statement.
 You can follow further definitions there. A solid underline links to the
-domain model. If the renderer cannot translate the whole statement, it
-shows Lean directly.
+domain model. If Reglur cannot translate the whole statement, the checked
+Lean remains available without a partial translation.
 The separate checks list shows the checks
 actually selected for execution. Declaring a rule alone doesn't select it.
 
@@ -170,8 +171,9 @@ the empty case and the expected announcement. This does not imply delivery.
 
 Expand [Book an appointment](../examples/appointments/appointments.html#A02)
 to follow the activity diagram. Follow the **Yes** or **No** arrow from each
-question. In a rule, switch from **Definitions** to **Visual** to see
-the decision as a diagram. The enclosing conditions still apply.
+question. Select **Why?** on a response to see which answers lead to it.
+Open the definition beneath the diagram to compare the decision
+with its table. The enclosing conditions still apply.
 
 Lean builds the branches from checked decisions, including ordered `if`
 tests and supported `Option` matches in action handlers. A guard without an

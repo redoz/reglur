@@ -146,8 +146,8 @@ private def report := { Fixtures.rulebook with name := unsafeTitle }.report
   let [_, rest] := html.splitOn "<article>" | return false
   let [body, _] := rest.splitOn "</article>" | return false
   return body.contains "&lt;/script&gt;" && body.contains "class=\"step-table\"" &&
-    body.contains "data-layer=\"Visual\"" && body.contains "data-layer=\"Definitions\"" &&
-    body.contains "data-layer=\"Lean\"" && body.contains "data-decl=" &&
+    body.contains "data-layer=\"Visual\"" && body.contains "<details class=\"inspection\"" &&
+    body.contains "<details class=\"formal\" data-layer=\"Lean\"" && body.contains "data-decl=" &&
     body.contains "id=\"E01\"" && !body.contains "<script"
 #guard report.toOption.any fun html => !html.contains unsafeTitle &&
   html.contains "\\u003c/script>" && html.contains "setup: an account with 100"

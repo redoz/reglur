@@ -97,8 +97,7 @@ function installNavigation() {
       return;
     }
     if (!target) return;
-    showLayer(target);
-    if (target.matches('details.claim,details.example,details.edge-info,#builder')) target.open = true;
+    revealDetails(target);
     if (target.matches('.step')) {
       const example = target.closest('.example');
       example.classList.add('revealing');
@@ -152,7 +151,7 @@ function installNavigation() {
 }
 let folded = [];
 addEventListener('beforeprint',()=> {
-  folded = [...document.querySelectorAll('details:not([open]):not(.formal:not(.fallback))')];
+  folded = [...document.querySelectorAll('details:not([open],.branch,.formal:not(.fallback))')];
   folded.forEach(d=>d.open=true);
 });
 addEventListener('afterprint',()=>folded.forEach(d=>d.open=false));

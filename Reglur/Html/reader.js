@@ -121,9 +121,8 @@ for (const figure of article.querySelectorAll('#rules .illustration')) {
     link.append(g);
   });
 }
-function showLayer(target) {
-  const panel = target.closest('[data-layer]');
-  if (panel) panel.parentElement.querySelector(`.layer-picker [value="${panel.dataset.layer}"]`).checked=true;
+function revealDetails(target) {
+  for (let el=target.closest('details'); el; el=el.parentElement.closest('details')) el.open=true;
 }
 const grip = document.getElementById('resize');
 const reading = document.getElementById('reading');

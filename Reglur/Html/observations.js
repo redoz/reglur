@@ -165,8 +165,7 @@ article.querySelectorAll('.life').forEach((el,i)=>{
     control.setAttribute('aria-controls',panel.id);
     control.setAttribute('aria-label',edge.map(label).join(' → '));
     function inspect() {
-      showLayer(panel);
-      panel.open=true;
+      revealDetails(panel);
       panel.querySelector('summary').focus();
     }
     control.onclick=inspect;

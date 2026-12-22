@@ -3,24 +3,32 @@ import Reglur.Html.Book
 namespace Reglur.Reader
 open Lean
 
+private def branch (down question : Html) (x : Json) (path : Array Html) : Html :=
+  let outcome := html%{<small>Expected response</small>{prose (text x "response")}}
+  if path.isEmpty then html%{<div class="fork">{down}<span class="answer">{outcome}</span></div>} else
+    html%{<details class="branch"><summary class="fork">{down}{question}
+      <span class="answer">{outcome}<small class="why">Why?</small></span></summary><ol>{path}</ol></details>}
+
 private def activity (root : Json) : Html := Id.run do
   if root.isNull then return .empty
-  let answer := fun x => html%{<div class="answer"><small>Expected response</small>{prose (text x "response")}</div>}
   let mut node := root
   let mut edge := ""
   let mut rows := #[]
+  let mut path := #[]
   while !node.isNull do
     let down := html%{<span class="down">{edge}</span>}
     if !(field node "response").isNull then
-      rows := rows.push html%{<div class="fork">{down}{answer node}</div>}
+      rows := rows.push (branch down .empty node path)
       break
     let exit := text node "exit"
     if exit != "yes" && exit != "no" then return .empty
     let condition := text node "guard"
     let question := if condition.startsWith "`" then note condition else prose condition
-    rows := rows.push html%{<div class="fork">{down}<div class="question">{question}</div>
-      <span class="arrow">{exit.capitalize}</span>{answer (field node exit)}</div>}
+    let reason := fun (direction : String) => html%{<li>{question} <b>{direction.capitalize}</b></li>}
+    let prompt := html%{<span class="question">{question}</span><span class="arrow">{exit.capitalize}</span>}
+    rows := rows.push (branch down prompt (field node exit) (path.push (reason exit)))
     let next := if exit == "yes" then "no" else "yes"
+    path := path.push (reason next)
     edge := next.capitalize
     node := field node next
   return html%{<div class="activity" role="group" aria-label="Activity diagram"><div class="start"></div>{rows}</div>}
@@ -110,9 +118,8 @@ private def claim (b : Book) (x : Json) : Html :=
     let body := Html.ofArray ((entries x "reading").map (clause b · visual))
     if body.isEmpty then Html.empty else html%{<div class="reading">{body}</div>}
   let definitions := description (text x "description") ++ reading false
-  let first := if (field x "reading").isNull then "Lean" else "Definitions"
   html%{<details id={code} class="claim" data-source={id}><summary>{tag}{serial code}{note (text x "title")}</summary>
-    <div class="inside">{layers code (reading true) definitions (statement x) first}{refs}</div></details>}
+    <div class="inside">{layers (reading true) definitions (statement x)}{refs}</div></details>}
 
 private def occurrences (b : Book) (x : Json) : Html := Id.run do
   let occ := field (field b.data "occurrences") (text x "id")
@@ -161,10 +168,13 @@ private def step (b : Book) (x : Json) : Html :=
   let drawing := if r.isNull then Html.empty else
     illustration r (s!"If the collection is empty, there are no announcements. Otherwise, expect {text r "announcement"} for each item in {text r "collection"}.") "Expected announcements"
   let visual := drawing ++ activity (field x "activity")
+  let source := statement (b.declarations.getD (text r "source") .null)
+  let cause := if source.isEmpty then Html.empty else
+    html%{<details class="formal"><summary>View Lean definition of {text r "collection"}</summary>{source}</details>}
   let definitions := html%{{description (text x "description")}{requester}
-    <p><b>Expected response:</b> {responses}</p>{description (text r "description")}}
+    <p><b>Expected response:</b> {responses}</p>{description (text r "description")}{cause}}
   html%{<li><details id={code} class="claim" data-source={text x "id"}><summary>{serial code}<span data-step-title>{name}</span></summary>
-    <div class="inside">{layers code visual definitions (statement x) "Visual"}{occurrences b x}</div></details></li>}
+    <div class="inside">{layers visual definitions (statement x)}{occurrences b x}</div></details></li>}
 
 def grouped (b : Book) (laws : Bool) : Html :=
   let list := if laws then b.items "invariant" ++ b.items "transition" else b.items "rule"

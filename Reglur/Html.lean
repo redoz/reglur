@@ -20,7 +20,7 @@ private def proofs (b : Book) : Html :=
     let refs := evidence "Proves" ((entries x "targets").map (b.link ∘ str))
     let explanation := if (text x "description").isEmpty then Html.empty else note (text x "description")
     html%{<details class="claim" id={code}><summary>{serial code}{note (text x "title")}</summary>
-      <div class="inside">{layers code .empty explanation (statement x)}{refs}</div></details>}
+      <div class="inside">{explanation}{refs}{inspectLean (statement x)}</div></details>}
   if rows.isEmpty then .empty else html%{<div class="box">{rows}</div>}
 
 private def contents (b : Book) : Html × Html := Id.run do
