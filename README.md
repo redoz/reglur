@@ -9,6 +9,10 @@ written in [Lean](https://lean-lang.org). *Reglur* is Icelandic for "rules".
 declarations, assembles its chapters and asks what happens when rules
 disagree. [Run the checks](rulebook/README.md) against Reglur itself.
 
+[Diagrams as a check on the specification](docs/diagrams.md) describes
+how readers should be able to follow a question from a domain field,
+request or event to the requirements and evidence that answer it.
+
 ## How it works
 
 A rulebook compiles to a command-line program, the **runner**. The runner

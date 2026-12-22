@@ -5,6 +5,10 @@ Design notes, updated 19 December 2026. For what you can write today, see
 
 **The rulebook is the product. The test suite is a consequence.**
 
+The same principle applies to [diagrams](diagrams.md). When a reader's
+question cannot be answered, investigate what the book leaves unspecified
+and what Reglur cannot yet derive from Lean.
+
 Someone deciding how a queue should work ought to be able to open the
 rulebook and find this promise:
 
