@@ -46,6 +46,10 @@ private def review : Reglur.Lifecycle Lean.Name where
   return !undo.forward && approve.forward && defer.forward &&
     undo.right.y != defer.right.y && layout.terminals.map (·.y) == [approve.right.y]
 
+-- The standalone print image must have a single root.
+#guard (Reglur.Diagram.lifecycleSvg review [{}, {}, {}]).any fun svg =>
+  (svg.splitOn "</svg>").length == 2 && svg.endsWith "</svg>"
+
 -- Prefer the table to a drawing that drops an edge between siblings.
 #guard (Reglur.Diagram.layered { review with
   transitions := review.transitions ++ [(`deferred, `approved)] }).isNone

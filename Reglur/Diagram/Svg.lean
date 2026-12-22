@@ -54,6 +54,6 @@ def lifecycleSvg (life : Lifecycle Name) (labels : List Reading.TransitionLabel)
   let nodes ← layout.states.mapM fun (name, p) => stateNode (name == life.initial) name p
   let edges := (layout.routes.zip labels).zipIdx.map fun ((r, label), i) => arrow i r label
   return canvas layout.width layout.height <|
-    startMarker (layout.height/2) ++ String.join edges ++ String.join nodes ++ endMarker layout ++ "</svg>"
+    startMarker (layout.height/2) ++ String.join edges ++ String.join nodes ++ endMarker layout
 
 end Reglur.Diagram
