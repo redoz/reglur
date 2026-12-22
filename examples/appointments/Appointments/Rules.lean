@@ -244,7 +244,7 @@ def Model.cancel (model : Model) (as : Customer) (number : BookingNumber) : Outc
 
 /-- Let time pass. Nobody does anything meanwhile, but the system sends every
 reminder that falls due. -/
-@[action "wait {minutes} minutes"]
+@[event "time passes: {minutes} min"]
 def Model.wait (model : Model) (minutes : Nat) : Outcome :=
   { returned := .waited,
     announced := (model.remindersDue minutes).map fun booking =>

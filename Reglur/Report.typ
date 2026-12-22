@@ -26,6 +26,7 @@
 #let owned(xs, c) = xs.filter(x => x.chapter == c.id)
 #let ordered(xs) = chapters.map(c => owned(xs, c)).flatten()
 #let actions = ordered(items("action"))
+#let events = ordered(items("event"))
 #let rules = ordered(items("rule"))
 #let laws = ordered(items("invariant") + items("transition"))
 #let scenarios = items("scenario")
@@ -34,7 +35,7 @@
 #let entities = ordered(items("entity"))
 #let serial(prefix, i) = prefix + (if i < 9 { "0" } else { "" }) + str(i + 1)
 #let codes = (:)
-#for (prefix, entries) in (("R", rules), ("L", laws), ("A", actions), ("D", definitions), ("T", entities)) {
+#for (prefix, entries) in (("R", rules), ("L", laws), ("A", actions), ("V", events), ("D", definitions), ("T", entities)) {
   for (i, entry) in entries.enumerate() { codes.insert(entry.id, serial(prefix, i)) }
 }
 #let reference(code) = link(label(code), caption(code))
@@ -282,7 +283,8 @@
 #v(6mm)
 #caption[Reading the references]
 
-Actions (A), rules (R) and laws (L) are numbered across chapters.
+Actions (A), events (V), rules (R) and laws (L) are numbered across chapters.
+#if events.len() > 0 { [Actions are requests. Events happen without a requester.] }
 Follow the evidence to examples (E), checks (C) and proofs (P).
 Domain types (T) and definitions (D) explain names in the checked statements.
 Follow a Lean statement or example link to the appendix and use the return link to continue reading.
@@ -305,9 +307,9 @@ Follow a Lean statement or example link to the appendix and use the return link 
   heading(level: c.depth, prose(c.title))
   note(c)
   domain(c)
-  let steps = owned(actions, c)
-  if steps.len() > 0 {
-    section("Actions")
+  for (title, entries) in (("Actions", actions), ("Events", events)) {
+    let steps = owned(entries, c)
+    if steps.len() > 0 { section(title) }
     for a in steps {
       let phrase = if a.template == none { a.title } else { a.template }
       let extra = a.inputs.filter(name => not phrase.contains("{" + name + "}"))
@@ -337,7 +339,9 @@ Follow a Lean statement or example link to the appendix and use the return link 
     else if type(step.response) == str and "stringResponse" not in step { literal(words(step.response)) }
     else { literal(json.encode(step.response)) }
   let route = step.at("interaction", default: none)
-  let action = if route != none and route.requester != none {
+  let action = if step.kind == "event" {
+    [#caption("Event") #linebreak() #step.text]
+  } else if route != none and route.requester != none {
     [#caption(participant(route.requester) + " → " + route.system) #linebreak() #step.text]
   } else { step.text }
   let cells = (action, response)
@@ -363,11 +367,11 @@ Follow a Lean statement or example link to the appendix and use the return link 
   for (i, branch) in choices.enumerate() {
     let here = path + (str(i + 1),)
     let examples = branch.examples.map(n => serial("E", n - 1)).map(code => page-link(code, code))
-    let step = branch + (text: branch.label, setup: false)
+    let step = branch + (text: branch.label, setup: false, kind: branch.interaction.kind)
     cells.push(table.cell(colspan: 2)[
       #caption(here.join(".")) · #if examples.len() > 0 { examples.join([ · ]) } else { [No example] }
-      #if branch.cutoff { [ · Further actions not shown] }
-      #if not branch.canEnd { [ · Another action required] }
+      #if branch.cutoff { [ · Further steps not shown] }
+      #if not branch.canEnd { [ · Another step required] }
     ])
     cells += step-cells(step)
     cells += process-rows(branch.choices, path: here)
@@ -393,7 +397,7 @@ Follow a Lean statement or example link to the appendix and use the return link 
       refs("Illustrates", scenarios.at(i).targets, sticky: true)
     }
     if ex.steps.len() > 0 {
-      sheet(("Action", "Expected response"), (3fr, 2fr), ex.steps.map(step-cells).flatten())
+      sheet(("Step", "Expected response"), (3fr, 2fr), ex.steps.map(step-cells).flatten())
       for obj in book.objects.filter(o => o.example == i + 1) {
         block(breakable: false, width: 100%)[
           #caption("Expected " + obj.relationship + " after step " + str(obj.step) + " · " + obj.observer)
@@ -420,12 +424,12 @@ Follow a Lean statement or example link to the appendix and use the return link 
     block(page-link("lean-" + serial("P", i), "Lean statement"))
   }
 }
-#let handlers = actions.filter(a => "activity" in a)
+#let handlers = (actions + events).filter(a => "activity" in a)
 #let statements = handlers + rules + laws + proofs
 #if statements.len() + samples.len() + definitions.len() > 0 {
   appendix("Lean reference")
 }
-#for (title, entries) in (("Action handlers", handlers), ("Rules", rules), ("Laws", laws), ("Proof statements", proofs)) {
+#for (title, entries) in (("Step handlers", handlers), ("Rules", rules), ("Laws", laws), ("Proof statements", proofs)) {
   if entries.len() == 0 { continue }
   heading(level: 2, title)
   for (i, x) in entries.enumerate() {

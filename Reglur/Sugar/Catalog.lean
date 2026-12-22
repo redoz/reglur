@@ -195,7 +195,7 @@ def catalogFor (root : Name) (chapters : List Chapter) (steps : Array TaggedActi
   for step in steps do
     unless step.isFixture do
       let mut data := Json.mkObj [
-        ("kind", "action"), ("title", step.short.getString!), ("template", toJson step.title),
+        ("kind", step.kind.label), ("title", step.short.getString!), ("template", toJson step.title),
         ("inputs", toJson (step.inputs.map Name.getString!))]
       let handler ← actionHandler step
       if let some value := (← getConstInfo handler).value? then

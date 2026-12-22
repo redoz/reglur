@@ -2,8 +2,8 @@ import ReglurSpec.Rulebooks
 
 namespace ReglurSpec.Behaviour
 
-chapter "Actions, rules and laws" where
-  description := "An action defines what someone can request. A rule limits the possible responses. The model specifies the expected response, announcements and changes. A law states what must hold whenever it applies."
+chapter "Actions, events, rules and laws" where
+  description := "An action defines what someone can request. An event describes what can happen without a request. A rule limits the possible responses. The model specifies the expected response, announcements and changes. A law states what must hold whenever it applies."
 
 structure Decision where
   alternatives : List String
@@ -45,9 +45,12 @@ structure Step where
   after : String
   applicableLaws : List String
 
-@[rule "After an action, Reglur must check every applicable law. After setup, Reglur must skip those checks."]
+@[rule "After an action or event, Reglur must check every applicable law. After setup, Reglur must skip those checks."]
 def checks (step : Step) (checked : List String) : Prop :=
   checked = if step.purpose = .fixture then [] else step.applicableLaws
+
+#guard (rules_for% [checks]).permits ⟨.event, "before", "after", ["Send reminders"]⟩ ["Send reminders"]
+#guard (rules_for% [checks]).permits ⟨.fixture, "before", "after", ["Send reminders"]⟩ []
 
 @[transition "Each step must start in the state that the preceding step left, even after setup."]
 def continuity (previous next : Step) : Prop :=

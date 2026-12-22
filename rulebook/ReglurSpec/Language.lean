@@ -22,7 +22,9 @@ structure Signature where
 
 /-- Write @[action "deposit {cents}"] on a parameterless structure Deposit. Its fields become inputs to deposit. Bind Deposit to exactly one @[handler] function that takes the model and request.
 
-Alternatively, tag a function Model.deposit that takes the model followed by its inputs. @[fixture] requires a function. Do not tag a handler as a step.
+Alternatively, tag a function Model.deposit that takes the model followed by its inputs.
+Use @[event] for an occurrence without a requester. Both the structure and function forms accept events.
+@[fixture] requires a function. Do not tag a handler as a step.
 
 Reglur must reject nested, unmatched or empty braces. -/
 @[invariant "Each step must have exactly one implementation. Each title placeholder must name an input."]
@@ -41,7 +43,7 @@ inductive AssemblyProblem where
 deriving DecidableEq, Repr
 
 def firstFieldProblem (fields : List String) : Option AssemblyProblem := Id.run do
-  let mut assigned := ["name", "chapters", "catalog", "start", "perform", "isFixture",
+  let mut assigned := ["name", "chapters", "catalog", "start", "perform", "isFixture", "stepKind",
                        "observers", "scenarios", "vocabulary", "title"]
   for field in fields do
     if assigned.contains field then return some (.repeated field)
@@ -82,7 +84,7 @@ structure AttributeIssues where
   handler : Bool
   problems : List AttributeIssue
 
-/-- On each declaration, read action, fixture and handler attributes from left to right. Report the first problem at the offending attribute. An empty placeholder makes a title malformed. Only after the whole title parses, look up placeholders in order of appearance. -/
+/-- On each declaration, read action, event, fixture and handler attributes from left to right. Report the first problem at the offending attribute. An empty placeholder makes a title malformed. Only after the whole title parses, look up placeholders in order of appearance. -/
 @[rule "Reglur must check step roles before titles. It must check the request before handler conflicts."]
 def firstAttributeIssue (input : AttributeIssues) (issue : Option AttributeIssue) : Prop :=
   let order : List AttributeIssue := if input.handler then
@@ -176,7 +178,7 @@ def stepBinders (inputs : List InputBinder) (accepted : Bool) : Prop :=
 def mayOmit (input : StepInput) (allowed : Bool) : Prop :=
   allowed = (!input.requestField && input.hasDefault)
 
-/-- After action or fixture, you may supply a literal title. Preserve an explicit empty title. Braces delimit an exact decoded input name. Do not trim the name. Do not treat doubled braces as an escape. At the attribute, reject malformed or unknown placeholders. Neither the model nor the handler's request parameter qualifies as an input. Titles may repeat or omit inputs.
+/-- After action, event or fixture, you may supply a literal title. Preserve an explicit empty title. Braces delimit an exact decoded input name. Do not trim the name. Do not treat doubled braces as an escape. At the attribute, reject malformed or unknown placeholders. Neither the model nor the handler's request parameter qualifies as an input. Titles may repeat or omit inputs.
 
 At each occurrence, insert the original input value once. Show strings without quotes. Show other ordinary values as compact JSON. Do not interpret braces in a value.
 

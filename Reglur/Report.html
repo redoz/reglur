@@ -568,7 +568,7 @@ for (const reading of book.fieldReadings) {
   const field=entities.find(e=>e.id===reading.entity)?.fields.find(f=>f.name===reading.field);
   if (field) field.formatted=reading.values;
 }
-const rules = items('rule'), actions = items('action'), laws = [...items('invariant'), ...items('transition')];
+const rules = items('rule'), actions = items('action'), events = items('event'), laws = [...items('invariant'), ...items('transition')];
 const escapeText = text => String(text).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
 const words = text => escapeText(String(text).replace(/([a-z])([A-Z])/g,(_,a,b)=>a+' '+b.toLowerCase()).replaceAll('_',' '));
 const label = text => words(text).replace(/^./, c => c.toUpperCase());
@@ -985,7 +985,11 @@ function claim(x) {
       <details class="formal${reading ? '' : ' fallback'}"><summary>View Lean statement</summary>${lean}</details>
       ${evidenceFor(x.id)}</div></details>`;
 }
-function actionLine(step,index) {
+const stepCodes = new Map();
+for (const [prefix,list] of [['A',actions],['V',events]]) {
+  chapters.flatMap(c=>list.filter(s=>s.chapter===c.id)).forEach((s,i)=>stepCodes.set(s.id,prefix+number(i+1)));
+}
+function stepLine(step) {
   const input = name => `<em>{${words(name)}}</em>`;
   const parts = (step.template || '').split(/\{([^{}]+)\}/);
   // Read “account {number}” as “{account}” when number is its identity.
@@ -1009,7 +1013,7 @@ function actionLine(step,index) {
     i%2 ? input(part) : escapeText(i===0 ? part.replace(/^./,c=>c.toUpperCase()) : part)
   ).join('') : label(step.title);
   const extra = step.inputs.filter(name => !step.template?.includes(`{${name}}`));
-  const code = `A${number(index+1)}`;
+  const code = stepCodes.get(step.id);
   const title = `<span class="serial">${code}</span><span>${phrase}${extra.length ? ': '+extra.map(input).join(', ') : ''}</span>`;
   if (!step.activity) return `<li id="${code}">${title}</li>`;
   return `<li><details id="${code}" class="claim"><summary>${title}</summary><div class="inside">
@@ -1017,28 +1021,28 @@ function actionLine(step,index) {
     <details class="formal"><summary>View Lean statement</summary>${leanBlock(step,[definitionIndex.get(step.id)])}</details>
     </div></details></li>`;
 }
-function grouped(list, includeActions) {
-  let actionIndex = 0;
+function grouped(list, includeSteps) {
   return chapters.map(chapter => {
     const claims = list.filter(x => x.chapter===chapter.id);
-    const steps = includeActions ? actions.filter(x => x.chapter===chapter.id) : [];
-    if (!claims.length && !steps.length) return '';
-    const heading = chapter.id || chapters.length>1 && includeActions ?
+    const steps = includeSteps ? [['Actions',actions],['Events',events]].map(([title,entries])=>{
+      const local = entries.filter(x=>x.chapter===chapter.id);
+      return local.length ? `<h4 class="label">${title}</h4><ol class="box numbered actions">${local.map(stepLine).join('')}</ol>` : '';
+    }).join('') : '';
+    if (!claims.length && !steps) return '';
+    const heading = chapter.id || chapters.length>1 && includeSteps ?
       `<h3>${noteText(chapter.title)}</h3>${chapter.description?`<p>${noteText(chapter.description)}</p>`:''}` : '';
     return `<div class="chapter" data-owner="${chapters.indexOf(chapter)}">${heading}` +
-      (steps.length ? `<h4 class="label">Actions</h4><ol class="box numbered actions">${steps.map(s=>actionLine(s,actionIndex++)).join('')}</ol>` : '') +
-      (includeActions && claims.length ? '<h4 class="label">Rules</h4>' : '') +
+      steps + (includeSteps && claims.length ? '<h4 class="label">Rules</h4>' : '') +
       (claims.length ? `<div class="box">${claims.map(claim).join('')}</div>` : '') + `</div>`;
   }).join('');
 }
-const actionCodes=new Map(chapters.flatMap(c=>actions.filter(a=>a.chapter===c.id)).map((a,i)=>[a.id,'A'+number(i+1)]));
 const useCases=book.useCases.map(group=>{
   const description=`${group.role} → ${group.system}: ${group.requests.map(r=>r.action).join(', ')}`;
-  const links=group.requests.map(r=>`<a href="#${actionCodes.get(r.declaration)}">${escapeText(r.action)}</a>`);
+  const links=group.requests.map(r=>`<a href="#${stepCodes.get(r.declaration)}">${escapeText(r.action)}</a>`);
   return illustration(group.svg,description,links.join(' · ')+' ');
 }).join('');
-if (actions.length || rules.length) section('rules','Actions &amp; rules',
-  'Expand a rule to read its requirements and the checked Lean statement.',
+if (actions.length || events.length || rules.length) section('rules',events.length?'Actions, events &amp; rules':'Actions &amp; rules',
+  (events.length?'Actions are requests. Events happen without a requester. ':'')+'Expand a rule to read its requirements and the checked Lean statement.',
   (useCases?`<h3>Use cases</h3><p>These requests can still be refused.</p>${useCases}`:'')+grouped(rules,true));
 if (laws.length) section('laws','Laws',
   'An invariant must hold at each observation. A transition law compares the observations before and after a step.',grouped(laws,false));
@@ -1242,10 +1246,10 @@ function sequenceDiagram(steps,choices,overview) {
   const headings = [...people.values()].map(p=>p.name==null?escapeText(p.role):
     `${escapeText(p.name)}<small>${escapeText(p.role)}</small>`);
   headings.push(`${escapeText(system)}<small>System</small>`);
-  function requestLine({requester},action) {
+  function requestLine({requester,kind},action) {
     return requester ?
       `<div class="message" ${from(requester)}><span>${action}</span></div>` :
-      `<div class="event">${action}</div>`;
+      `<div class="event">${label(kind)} · ${action}</div>`;
   }
   function responseLines({requester,notifications},response) {
     const reply = `<span>Expected response ${response}</span>`;
@@ -1263,14 +1267,14 @@ function sequenceDiagram(steps,choices,overview) {
   const options = choices.map((b,i)=>{
     const sender = b.interaction.requester;
     const option = sender ? `<span class="possible" ${from(sender)}>${escapeText(b.label)}</span>` :
-      `<span class="route">Event</span>${escapeText(b.label)}`;
-    const route = sender ? `${participantName(sender)} to ${escapeText(system)}: ` : '';
+      `<span class="route">${label(b.interaction.kind)}</span>${escapeText(b.label)}`;
+    const route = sender ? `${participantName(sender)} to ${escapeText(system)}: ` : `${label(b.interaction.kind)}: `;
     const aria = (route+escapeText(b.label)).replaceAll('"','&quot;');
     const examples = b.examples.map(n=>'E'+number(n)).join(', ');
     return `<button data-choice="${i}" aria-label="${aria}">${option}
       <small class="coverage-note">${examples || 'No example'}</small></button>`;
   });
-  const prompt = choices.length===1?'One action available':`Choose one of ${choices.length} actions`;
+  const prompt = choices.length===1?'One choice available':`Choose one of ${choices.length} alternatives`;
   return `<div class="sequence business${headings.length===1?' solo':''}" style="--lanes:${headings.length};--gaps:${headings.length-1}">
     ${steps.some(s=>s.interaction.notifications.length)?'<p class="interaction-note">Blue arrows show expected notifications in order. Their timing relative to the response is unspecified.</p>':''}
     <div class="participants">${headings.map(h=>`<span>${h}</span>`).join('')}</div>
@@ -1291,7 +1295,7 @@ function example(ex,i) {
     if (step.setup) {
       const start = j;
       while (ex.steps[j+1]?.setup) j++;
-      action = start===0 && columns.some(c=>c.opening) ? 'Opening values' : 'Setup';
+      action = start===0 && columns.some(c=>c.opening) ? 'Setup · Opening values' : 'Setup';
       const fixtures = ex.steps.slice(start,j+1).map(s=>escapeText(s.text.replace(/^setup: /i,'')));
       details = fixtures.map(s=>`<div class="view"><div class="change">${s}</div></div>`).join('');
       values = cells(c=>start===0?c.opening:'');
@@ -1309,7 +1313,8 @@ function example(ex,i) {
     }
     const control = details ? `<button aria-controls="${id}-detail" aria-expanded="false">${action}</button>` : action;
     const route = step.interaction;
-    const sender = route?.requester?`<span class="route">${participantName(route.requester)} → ${escapeText(route.system)}</span>`:'';
+    const sender = step.kind==='event' ? '<span class="route">Event</span>' :
+      route?.requester?`<span class="route">${participantName(route.requester)} → ${escapeText(route.system)}</span>`:'';
     const notices = route?.notifications.map(n=>`<span class="route delivery">${escapeText(route.system)} → ${participantName(n.recipient)}: ${escapeText(n.message)}</span>`).join('') || '';
     rows.push(`<tr id="${id}" class="step${step.setup?' setup':''}"${details?' data-expand':''}>
       <td>${sender}${control}</td><td class="response">${response}${notices}</td>${values}</tr>`);
@@ -1317,7 +1322,7 @@ function example(ex,i) {
   }
   return `<details id="E${number(i+1)}" class="example" ${i===0?'open':''}><summary><span class="serial">E${number(i+1)}</span>
     ${noteText(ex.title)}</summary><div class="inside journal"><table class="step-table">
-    <thead><tr><th class="label">Action</th><th class="label">Expected response</th>
+    <thead><tr><th class="label">Step</th><th class="label">Expected response</th>
     ${columns.map(c=>`<th class="track">${c.header}</th>`).join('')}</tr></thead>
     <tbody>${rows.join('')}</tbody></table>${scenarios[i]?backLinks('Illustrates',scenarios[i]):''}</div></details>`;
 }
@@ -1349,7 +1354,7 @@ function processOverview(process) {
       const inset = Math.max(6,40-level*8);
       const arms = position.choices.map(b=>`<div class="exchange">${send(b)}${receive(b)}</div>${sequence(b,level+1)}`);
       if (!arms.length && !position.cutoff) return '';
-      const body = position.cutoff ? '<div class="interaction-note">Step limit · further actions not shown</div>' :
+      const body = position.cutoff ? '<div class="interaction-note">Step limit · further steps not shown</div>' :
         alt(arms,'One of these alternatives',inset);
       return position.canEnd ? frame('opt','Continue or stop',body,inset+6) : body;
     }
@@ -1366,12 +1371,12 @@ function processOverview(process) {
         }).join('');
         const b = matches[0].branch;
         return `${receive(b)}<details class="flow-note"><summary>When does this happen? · ${matches.length} ${matches.length===1?'path':'paths'}</summary>
-          ${histories}<details class="formal"><summary>Request and expected response</summary>
+          ${histories}<details class="formal"><summary>${label(b.interaction.kind)} and expected response</summary>
           <pre>${highlightJson(b.action)}</pre><pre>${highlightJson(b.response)}</pre></details></details>`;
       });
       return `<div class="exchange">${send(group[0].branch)}${alt(results,'Outcome depends on the state',12)}</div>`;
     });
-    return `<li>${frame('loop','Zero or more times · check available actions again',alt(arms,'One available action',28),46)}</li>`;
+    return `<li>${frame('loop','Zero or more times · check available steps again',alt(arms,'One available step',28),46)}</li>`;
   });
   return `<p class="interaction-note">Selected inputs · up to ${process.depth} steps per path.${
     process.repeatsInputs?' Open an outcome to see the paths that led to it.':''}</p>${diagram}`;
@@ -1383,8 +1388,8 @@ function processMap(process,index) {
     return '<ol>'+choices.map(branch=>{
       const examples = branch.examples.map(n=>'E'+number(n)).join(', ');
       const notices = branch.interaction.notifications.map(n=>`${participantName(n.recipient)}: ${escapeText(n.message)}`);
-      return `<li><div>${escapeText(branch.label)} → ${responseSummary(branch,process.responseCases)}
-        <small>${examples || 'No example'}${branch.cutoff?' · Further actions not shown':''}</small>
+      return `<li><div>${branch.interaction.kind==='event'?'Event · ':''}${escapeText(branch.label)} → ${responseSummary(branch,process.responseCases)}
+        <small>${examples || 'No example'}${branch.cutoff?' · Further steps not shown':''}</small>
         ${notices.map(n=>`<div>${n}</div>`).join('')}</div>${printTree(branch.choices)}</li>`;
     }).join('')+'</ol>';
   }
@@ -1422,7 +1427,7 @@ function processMap(process,index) {
       }).join('');
       const refs = b.examples.map(n=>`<a href="#E${number(n)}">E${number(n)} · ${escapeText(book.examples[n-1].title)}</a>`).join('');
       const details = `<div class="view">${refs || 'No written example follows this path.'}${checks}
-        <details class="formal"><summary>Request and expected response</summary>
+        <details class="formal"><summary>${label(b.interaction.kind)} and expected response</summary>
         <pre>${highlightJson(b.action)}</pre><pre>${highlightJson(b.response)}</pre></details></div>`;
       return {interaction:b.interaction,action:escapeText(b.label),response:responseSummary(b,process.responseCases),
         summary:`Details · ${b.checks.length} checks`,details};
@@ -1432,7 +1437,7 @@ function processMap(process,index) {
       `Matched ${path.length} of ${example.steps.length} steps. <a href="#E${number(+select.value)}">Read the full example</a><br>` : '';
     const end = !path.length ? '' : branch.cutoff ?
       `The diagram shows up to ${process.depth} steps. ${branch.canEnd?'This path may end here or continue.':'This path must continue.'}` :
-      branch.choices.length ? (branch.canEnd?'This path may end here.':'Another action is required.') :
+      branch.choices.length ? (branch.canEnd?'This path may end here.':'Another step is required.') :
       'This path is complete.';
     const draft = branch.draft ? `<details class="draft"><summary>Generate Lean scenario</summary>
       <button data-copy>Copy scenario</button><pre>${highlightLean(branch.draft,[],[])}</pre></details>` : '';

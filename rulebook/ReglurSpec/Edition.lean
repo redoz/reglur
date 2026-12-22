@@ -37,14 +37,16 @@ private def readBook (chapters : List Reglur.Chapter) (catalog : Array Json) :
 
 private def readEdition (catalog : Array Json) (vocabulary : Json) (examples : List Json) :
     Except String Publication.Edition := do
-  let actions ← (catalog.toList.filter (·.getObjValD "kind" == .str "action")).mapM fun item => do
-    return StepDefinition.mk (← item.getObjValAs? String "title")
-      (← item.getObjValAs? (List String) "inputs") .action
+  let published (kind : String) (purpose : Purpose) : Except String (List StepDefinition) :=
+    (catalog.toList.filter (·.getObjValD "kind" == .str kind)).mapM fun item => do
+      return StepDefinition.mk (← item.getObjValAs? String "title")
+        (← item.getObjValAs? (List String) "inputs") purpose
   let driver ← (← vocabulary.getObjValAs? (List Json) "actions").mapM fun item => do
     let inputs ← (← item.getObjValAs? (List Json) "inputs").mapM (·.getObjValAs? String "name")
     return StepDefinition.mk (← item.getObjValAs? String "name") inputs
       (if item.getObjValD "fixture" == .bool true then .fixture else .action)
-  return ⟨actions, driver, ← examples.mapM (·.getObjValAs? String "title")⟩
+  return ⟨← published "action" .action, ← published "event" .event, driver,
+    ← examples.mapM (·.getObjValAs? String "title")⟩
 
 def inspectEdition (actual : Reglur.Rulebook Model Action Response Reglur.Silent) :
     Except String Unit := do

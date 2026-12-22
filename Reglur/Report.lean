@@ -37,9 +37,10 @@ private def generatorVersion : String := by
 variable {Model Action Returned Announced : Type}
 variable [BEq Action] [ToJson Action] [ToJson Returned]
 
-private def interactionData (people : Participants Action Announced) (action : Action)
+private def interactionData (people : Participants Action Announced) (kind : StepKind) (action : Action)
     (notices : List Announced) : Json :=
-  Json.mkObj [("system", people.system), ("requester", toJson (people.requester action)),
+  let requester := if kind == .action then people.requester action else none
+  Json.mkObj [("system", people.system), ("kind", kind.label), ("requester", toJson requester),
     ("notifications", toJson (people.notifications notices))]
 
 /-- Only written examples belong in the reading edition. Once a concurrent
@@ -53,8 +54,11 @@ def Rulebook.examples (book : Rulebook Model Action Returned Announced) :
     let mut model := some book.start
     let mut steps := #[]
     for step in script.steps do
+      let kind := match step.actions with
+        | [action] => (book.stepKind action).label
+        | _ => "together"
       let mut data := Json.mkObj [("text", book.describeStep step),
-        ("setup", toJson (step.actions.any book.isFixture))]
+        ("kind", kind), ("setup", toJson (step.actions.any book.isFixture))]
       match model, step.actions with
       | some before, [action] =>
         let out := book.perform before action
@@ -64,7 +68,7 @@ def Rulebook.examples (book : Rulebook Model Action Returned Announced) :
           data := data.setObjVal! "stringResponse" true
         if !book.isFixture action then
           if let some people := book.participants then
-            data := data.setObjVal! "interaction" (interactionData people action out.announced)
+            data := data.setObjVal! "interaction" (interactionData people (book.stepKind action) action out.announced)
           -- Keep structured inputs available even when the action's title
           -- omits them. Scalar inputs normally appear in the sentence itself.
           if let .obj cases := toJson action then
@@ -163,7 +167,7 @@ private def processData (book : Rulebook Model Action Returned Announced)
           else []
         let next ← branches out.model following n matched id requests
         results := Json.mkObj (draft ++ literal ++ [("label", toJson label), ("text", toJson text), ("action", toJson action),
-          ("response", seen.returned), ("interaction", interactionData people action out.announced),
+          ("response", seen.returned), ("interaction", interactionData people (book.stepKind action) action out.announced),
           ("checks", toJson checks), ("examples", toJson (matched.map Prod.fst)),
           ("canEnd", toJson following.canEnd), ("cutoff", toJson (n == 0 && !following.choices.isEmpty)),
           ("choices", toJson next)]) :: results

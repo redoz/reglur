@@ -4,6 +4,7 @@ import Reglur.Scenario
 import Reglur.Seen
 import Reglur.Chapters
 import Reglur.Process
+import Reglur.StepKind
 
 /-!
 # A rulebook
@@ -53,8 +54,8 @@ structure Rulebook (Model Action Returned Announced : Type) where
   start : Model
   /-- What each action does. -/
   perform : Model → Action → Outcome Model Returned Announced
-  /-- Setup is replayed, but does not exercise business behaviour. -/
-  isFixture : Action → Bool := fun _ => false
+  /-- A single classification for replay, laws, exploration and publication. -/
+  stepKind : Action → StepKind := fun _ => .action
   /-- Who can see what, from outside. -/
   observers : List (AnyObserver Model) := []
   /-- The scenarios, each with its name. -/
@@ -90,6 +91,9 @@ structure Rulebook (Model Action Returned Announced : Type) where
   fieldFormats : List (Lean.Name × (Nat → String)) := []
 
 variable {Model Action Returned Announced : Type}
+
+def Rulebook.isFixture (book : Rulebook Model Action Returned Announced) (step : Action) : Bool :=
+  book.stepKind step == .fixture
 
 def Rulebook.validatePosition [BEq Action] (book : Rulebook Model Action Returned Announced)
     (context : String) (position : Flow.Position Model Action Returned) :

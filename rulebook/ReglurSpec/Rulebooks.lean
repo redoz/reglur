@@ -7,8 +7,20 @@ chapter "Writing a rulebook" where
   description := "A rulebook describes a domain and the expected behaviour of the system under test. Authors name the actions people can take, the rules that govern them and the laws that must hold. Scenarios show how these requirements apply in specific circumstances.\n\nThis book specifies Reglur itself. The chapter “A complete example” follows two requests from the written scenario to the driver’s responses.\n\nThe checked Lean statements give the exact requirements. A proof establishes its conclusion under its assumptions. A driver run supplies evidence for the scripts it executes."
 
 inductive Purpose where
-  | action | fixture
+  | action | event | fixture
 deriving DecidableEq, Lean.ToExpr
+
+/-- Choose the purpose by meaning. A fixture establishes circumstances. An action is a request.
+An event occurs without a requester. The passage of time can trigger reminders, for example.
+Use `@[fixture]`, `@[action]` or `@[event]` exactly once per step declaration.
+An expectation checks a result. It does not introduce another step. -/
+@[rule "Each step declaration must have one purpose. A missing requester must not turn an action into an event."]
+def stepPurpose (tags : List Purpose) (purpose : Purpose) : Prop :=
+  tags = [purpose]
+
+#guard (rules_for% [stepPurpose]).permits [.event] .event
+#guard !(rules_for% [stepPurpose]).permits [.action, .event] .event
+#guard !(rules_for% [stepPurpose]).permits [.fixture, .event] .fixture
 
 @[entity name]
 structure StepDefinition where
@@ -63,7 +75,7 @@ def knownChapters (book : Rulebook) : Prop :=
   ∀ requirement ∈ book.requirements, ∀ name ∈ requirement.owner.toList,
     name ∈ book.chapters.map (·.name)
 
-/-- Use the request field names or the names of the parameters that follow the model. A trailing question mark changes Lean's JSON encoding. When assembling the vocabulary, reject action or fixture input names that end in a question mark. -/
+/-- Use the request field names or the names of the parameters that follow the model. A trailing question mark changes Lean's JSON encoding. When assembling the vocabulary, reject step input names that end in a question mark. -/
 @[invariant "Within a step, each input must have a distinct, nonempty name without a trailing question mark."]
 def namedInputs (book : Rulebook) : Prop :=
   ∀ step ∈ book.steps, step.inputs.Nodup ∧ ∀ name ∈ step.inputs, name ≠ "" ∧ name.endsWith "?" = false
@@ -131,11 +143,11 @@ def completeRequests (book : Rulebook) (script : Script) : Prop :=
       (request.arguments.map Prod.fst).mergeSort = declaration.inputs.mergeSort
 
 /-- A fixture establishes circumstances. It is not evidence that a business action works. -/
-@[rule "Each step must contain at least one request. If a step contains several requests, each must be an action."]
+@[rule "Each step must contain at least one request. Only actions and events may occur together."]
 def separateSetup (book : Rulebook) (script : Script) : Prop :=
   ∀ step ∈ script.steps, step.requests ≠ [] ∧
     (step.requests.length > 1 → ∀ request ∈ step.requests,
-      ∃ declaration ∈ book.steps, declaration.name = request.step ∧ declaration.purpose = .action)
+      ∃ declaration ∈ book.steps, declaration.name = request.step ∧ declaration.purpose ≠ .fixture)
 
 def scriptRules := rules_for% [completeRequests, separateSetup]
 
@@ -170,16 +182,23 @@ chapter "The reading edition and the driver" where
 
 structure Edition where
   actions : List StepDefinition
+  events : List StepDefinition
   vocabulary : List StepDefinition
   examples : List String
 
-@[rule "The reading edition must list all actions and no fixtures as capabilities."]
+/-- In both editions, number actions (A) and events (V) separately. Show fixtures as setup in examples.
+Identify events in examples and processes, even when the book does not name any participants. -/
+@[rule "The reading edition must list actions as capabilities and events separately. It must exclude fixtures from both lists."]
 def capabilities (book : Rulebook) (edition : Edition) : Prop :=
-  edition.actions = book.steps.filter (·.purpose == .action)
+  edition.actions = book.steps.filter (·.purpose == .action) ∧
+    edition.events = book.steps.filter (·.purpose == .event)
 
-@[rule "The driver vocabulary must list every action and fixture in declaration order with its declared input names and purpose."]
+/-- Events use the same action cases, inputs and responses as requests. Changing an action into an event
+does not change the driver contract or fingerprint. Only a fixture carries the setup flag. -/
+@[rule "The driver vocabulary must list each step in declaration order. It must encode events as ordinary actions."]
 def vocabulary (book : Rulebook) (edition : Edition) : Prop :=
-  edition.vocabulary = book.steps
+  edition.vocabulary = book.steps.map fun step =>
+    if step.purpose == .event then { step with purpose := .action } else step
 
 @[rule "The reading edition must list only the written examples under their own titles in declaration order."]
 def examples (book : Rulebook) (edition : Edition) : Prop :=

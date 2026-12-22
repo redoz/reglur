@@ -31,7 +31,10 @@ elab "declared_steps% " type:ident : term => do
   let some declared := (Reglur.Sugar.declaredExt.getState (← getEnv)).find? (·.model == model)
     | throwError "no actions declared for {model}"
   let steps : List Authoring.StepDefinition := declared.steps.toList.map fun step =>
-    ⟨step.short.toString, step.inputs.map Name.toString, if step.isFixture then .fixture else .action⟩
+    ⟨step.short.toString, step.inputs.map Name.toString, match step.kind with
+      | .fixture => .fixture
+      | .event => .event
+      | .action => .action⟩
   return toExpr steps
 
 end ReglurSpec

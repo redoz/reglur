@@ -326,7 +326,10 @@ def Rulebook.describeStep (book : Rulebook Model Action Returned Announced) (ste
     String :=
   let each := step.actions.map fun action =>
     let text := (book.title action).getD (shown action)
-    if book.isFixture action then "setup: " ++ text else text
+    match book.stepKind action with
+    | .fixture => "setup: " ++ text
+    | .event => if step.actions.length > 1 then "event: " ++ text else text
+    | .action => text
   match each with
   | [one] => one
   | several => "together: " ++ " | ".intercalate several

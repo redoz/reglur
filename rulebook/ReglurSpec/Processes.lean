@@ -3,7 +3,7 @@ import ReglurSpec.Reading
 namespace ReglurSpec.Processes
 
 chapter "Processes" where
-  description := "A process describes permitted sequences of actions. A written example can illustrate one path. Exploration shows part of the process."
+  description := "A process describes permitted sequences of actions and events. A written example can illustrate one path. Exploration shows part of the process."
 
 structure StateInputs where
   selected : List String
@@ -11,7 +11,8 @@ structure StateInputs where
 
 /-- Start with `Process.explore` when the state and the action rules determine what happens next.
 Give it a title and a selection of labelled inputs for the current model.
-This is `many` applied to `inputs`. Each occurrence takes one selected action.
+This is `many` applied to `inputs`. Each occurrence takes one selected action or event.
+The Lean type `Action` carries both kinds of steps. A fixture cannot be a process choice.
 Re-evaluate the selection in the resulting state, even after a refusal.
 Do not inspect past requests to determine the choices.
 

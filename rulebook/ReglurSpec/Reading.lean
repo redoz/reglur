@@ -68,19 +68,19 @@ def transitionExplanation (source : TransitionEvidence) (shown : List (String ×
 structure Capability where
   action : String
   role : Option String
-  fixture : Bool
+  purpose : Authoring.Purpose
 
 /-- In the use case diagram, connect each business role to the requests it can make.
 Apply the requester declaration to each action constructor with symbolic inputs.
-Use a role only when it reduces to a fixed name. Omit setup, events without a requester
+Use a role only when it reduces to a fixed name. Omit setup, all events
 and cases where the role depends on a particular input. Group requests by role.
 Use the system name as the boundary. A request can still be refused. -/
 @[rule "A use case diagram must derive the requester role from the declaration. It must not infer the role from examples."]
 def useCases (actions : List Capability) (links : List (String × String)) : Prop :=
-  links = actions.filterMap fun a => if a.fixture then none else a.role.map (·, a.action)
+  links = actions.filterMap fun a => if a.purpose == .action then a.role.map (·, a.action) else none
 
 #guard (rules_for% [useCases]).permits
-  [⟨"book", some "Customer", false⟩, ⟨"wait", none, false⟩, ⟨"prepare", some "Customer", true⟩]
+  [⟨"book", some "Customer", .action⟩, ⟨"wait", some "Customer", .event⟩, ⟨"prepare", some "Customer", .fixture⟩]
   [("Customer", "book")]
 
 structure ObjectView where
@@ -113,7 +113,7 @@ def objectLinks (view : ObjectView) (shown : List (String × String)) : Prop :=
   let .str action := request.getObjValD "action" | return false
   let .arr #[figure] := data.getObjValD "objects" | return false
   let .ok links := figure.getObjValAs? (List (String × String)) "links" | return false
-  return (rules_for% [useCases]).permits [⟨"Lend", some "Librarian", false⟩] [(role, action)] &&
+  return (rules_for% [useCases]).permits [⟨"Lend", some "Librarian", .action⟩] [(role, action)] &&
     (rules_for% [objectLinks]).permits ⟨true, true, [("Copy 1", "Branch 1")]⟩ links &&
     figure.getObjValD "relationship" == .str "housedAt" &&
     (figure.getObjValAs? String "svg").toOption.any (·.contains "Stage: lent")
@@ -140,7 +140,7 @@ structure ExampleStep where
   hasResponse : Bool
   views : List String
 
-/-- Every example starts at the initial model. Show the written steps and mark setup. Preserve structured inputs omitted from the title, with their original JSON. Display observations before and after each ordinary action. Label the model's answer “Expected response” in examples and decision tables. The actual response comes from the driver.
+/-- Every example starts at the initial model. Show the written steps and mark setup. Preserve structured inputs omitted from the title, with their original JSON. Display observations before and after each individual action or event. Label the model's answer “Expected response” in examples and decision tables. The actual response comes from the driver.
 
 In HTML, show each written example as a table with expandable step details. Reserve sequence diagrams for processes. Show setup separately. Keep simultaneous actions together. Never infer an order or a reply. Include observed changes and let readers inspect the details. Only report an unchanged observation when both views are available and equal. A link to a specific step must reveal the corresponding table row.
 
@@ -173,7 +173,9 @@ structure InteractionSource where
 
 /-- A participant has a business role and, when known, a name. In process diagrams, use one lane for each distinct role and name pair. Keep the system in a separate lane. Never infer participants from prose or from changes in a record.
 
-The optional participants declaration names the system. Its requester function takes the action and returns an optional participant. Its notification function takes one announcement and returns its recipient and message. Authors can check these values in scenarios. The original announcements remain the evidence for comparison with the driver. An unknown actual announcement list does not establish delivery.
+The optional participants declaration names the system. Consult its requester function only for actions.
+Never attribute an event to a requester, even if a general requester function supplies one.
+Its notification function takes one announcement and returns its recipient and message. Authors can check these values in scenarios. The original announcements remain the evidence for comparison with the driver. An unknown actual announcement list does not establish delivery.
 
 In process diagrams, draw each request towards the system and its expected response back towards the requester. In example tables, show the requester with the action and expected notifications with the expected response. For an event without a requester, such as time passing, show the event without inventing a sender. Show each notification from the system to its recipient. Preserve repetitions and announcement order. The order of the response relative to the announcements is unspecified.
 

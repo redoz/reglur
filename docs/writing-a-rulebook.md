@@ -203,7 +203,9 @@ in the same role.
 **Use cases** groups requests by role. Lean checks the requester with symbolic
 inputs. For example, a customer name can vary while the role stays `Customer`.
 If the role itself depends on the input, the diagram omits that request.
-Setup and events without requesters also stay out of this view.
+Only `@[action]` declarations can appear here. `@[event]` and `@[fixture]`
+never acquire a requester, even if a catch-all mapping returns one.
+An action with no known requester remains an action.
 
 Expand a [bank transfer](../examples/banking/banking.html#E01) to see an
 **object diagram** of the expected accounts and owners after that step.
@@ -340,7 +342,19 @@ deriving Repr, DecidableEq
 abbrev Outcome := Reglur.Outcome Model Returned Notice
 ```
 
-### 3. The actions
+### 3. Fixtures, actions and events
+
+Choose by what the step means in the specification:
+
+| Declaration | Meaning | Example |
+|---|---|---|
+| `@[fixture]` | Establish a starting condition | An account with €100 already exists. |
+| `@[action]` | Someone makes a request | A customer requests a withdrawal. |
+| `@[event]` | Something happens without a requester | An hour passes. |
+
+An expectation checks a result. It never advances the model or calls the driver.
+
+#### Actions
 
 An action says what we can ask the system to do. Declare its inputs as a
 Lean structure. In the [withdrawal example](../tests/ReglurTests/Fixtures.lean),
@@ -407,7 +421,28 @@ For a request structure, supply every field in the scenario call, even a
 field with a structure default. A title can repeat or omit input names.
 Use the exact name inside braces, without extra spaces.
 
-After the last action comes one line:
+#### Events
+
+The [appointment book](../examples/appointments/appointments.html#V01)
+models time passing as an event. The model determines which reminders
+fall due. The driver determines how to advance time in the SUT.
+
+```lean
+@[event "time passes: {minutes} min"]
+def Model.wait (model : Model) (minutes : Nat) : Outcome :=
+  { returned := .waited,
+    announced := (model.remindersDue minutes).map fun booking =>
+      .reminderSent booking.number booking.customer,
+    model := { model with clock := model.clock + minutes } }
+```
+
+Like an action, an event can instead use a structure and a separate `@[handler]`.
+Events participate in processes, concurrent groups, replay and applicable law
+checks. They can produce notifications. The reading edition lists events (V)
+separately from actions (A). Changing only the tag from action to event preserves
+the driver vocabulary and fingerprint.
+
+After the last step declaration comes one line:
 
 ```lean
 /-- Everything that can be done to the machine. -/
@@ -415,8 +450,8 @@ declare_actions
 ```
 
 It makes the type `Action` with one case for each step, the function `perform`
-that carries one out, the type `Scenario`, and one step for each action, for
-scenarios to use.
+that carries one out, the type `Scenario`, and a scenario call for each step.
+`rulebook.stepKind` classifies each case as `.fixture`, `.action` or `.event`.
 
 #### Setting up a scenario
 
@@ -440,7 +475,7 @@ expect result = .insufficientFunds
 ```
 
 The runner checks setup against the model even in `laws DRIVER`. The
-fixture's observations become the starting point for the next action.
+fixture's observations become the starting point for the next action or event.
 The fixture itself earns no behaviour coverage and is skipped by outside
 laws: setting the balance to 100 is not evidence that a withdrawal can
 increase the balance.
