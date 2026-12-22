@@ -1,0 +1,53 @@
+name: Publish rulebook
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: leanprover/lean-action@v1
+        with:
+          lake-package-directory: rulebook
+          auto-config: false
+          build: true
+          build-args: spec subject compatibility tally
+          use-github-cache: false
+      - name: Check compatibility
+        working-directory: rulebook
+        run: |
+          lake exe compatibility --tally .lake/build/bin/tally
+          lake exe compatibility .lake/build/bin/spec .lake/build/bin/subject
+      - name: Generate the HTML rulebook
+        run: |
+          mkdir site
+          rulebook/.lake/build/bin/spec report site/index.html
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5
