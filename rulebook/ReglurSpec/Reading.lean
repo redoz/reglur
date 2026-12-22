@@ -230,13 +230,13 @@ structure InteractionSource where
   step : RecordedStep
   expected : Option Interaction
 
-/-- A participant has a business role and, when known, a name. In process diagrams, use one lane for each distinct role and name pair. Keep the system in a separate lane. Never infer participants from prose or from changes in a record.
+/-- A participant has a business role and, when known, a name. In sequence diagrams, use one lane for each distinct role and name pair. Keep the system in a separate lane. Never infer participants from prose or from changes in a record.
 
 The optional participants declaration names the system. Consult its requester function only for actions.
 Never attribute an event to a requester, even if a general requester function supplies one.
 Its notification function takes one announcement and returns its recipient and message. Authors can check these values in scenarios. The original announcements remain the evidence for comparison with the driver. An unknown actual announcement list does not establish delivery.
 
-In process diagrams, draw each request towards the system and its expected response back towards the requester. In example tables, show the requester with the action and expected notifications with the expected response. For an event without a requester, such as time passing, show the event without inventing a sender. Show each notification from the system to its recipient. Preserve repetitions and announcement order. The order of the response relative to the announcements is unspecified.
+In sequence diagrams, draw each request towards the system and its expected response back towards the requester. In example tables, show the requester with the action and expected notifications with the expected response. For an event without a requester, such as time passing, show the event without inventing a sender. Show each notification from the system to its recipient. Preserve repetitions and announcement order. The order of the response relative to the announcements is unspecified.
 
 In the shared publication data, include interaction with system, requester and notifications for each predictable business step with declared participants. Each notification contains recipient and message. Each participant contains role and an optional name. Omit interaction for setup and from the first simultaneous group onwards. Without a declaration omit participant details. -/
 @[rule "A predictable interaction must identify the requester, if any, and preserve the recipients and order of all expected notifications."]

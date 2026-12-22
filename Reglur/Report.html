@@ -348,11 +348,12 @@ pre [data-tip]:is(:hover,:focus-visible){background:#d6e8df}
 .interaction-note{text-align:center;margin:0 0 12px}
 .journal .route{display:block;margin:4px 0}
 .journal .delivery{color:var(--blue);font-weight:400}
-.process{container-type:inline-size}
-.process h3{margin-top:1.2em}
+#builder{container-type:inline-size;border-block:1px solid var(--line);margin:18px 0;scroll-margin-top:12vh}
+#builder>summary{color:var(--teal);font-weight:600;padding:12px 2px}
+.builder>p{color:var(--soft);font-size:.875rem}
+.builder{padding-bottom:12px}
 .process-tools{display:flex;align-items:center;gap:12px;flex-wrap:wrap;font-size:13px;margin:12px 0;color:var(--soft)}
 .process-tools select{max-width:100%;font:inherit;background:var(--paper);color:var(--ink);border:1px solid var(--line);border-radius:4px;padding:6px;min-width:0;flex:1}
-.process+.process{border-top:1px solid var(--line);margin-top:30px}
 .process-tools button,.process-diagram button{color:var(--teal)}
 .process-tools button:disabled{opacity:.45;cursor:default}
 .process-tools button:enabled:hover,.process-diagram button:hover{text-decoration:underline}
@@ -374,11 +375,11 @@ pre [data-tip]:is(:hover,:focus-visible){background:#d6e8df}
 .next-actions .route{display:block;font-size:12px;color:var(--teal);margin-bottom:2px}
 .solo .next-actions button{padding-inline:10px}
 .next-actions small{display:block;color:var(--soft);margin-top:4px}
-.process:not(:has(.coverage:checked)) .coverage-note{display:none}
+.builder:not(:has(.coverage:checked)) .coverage-note{display:none}
 .draft{border-top:1px solid var(--line);margin-top:12px}
 .draft summary{color:var(--teal);font-size:14px}
-.draft button{margin-left:auto;font-size:13px}
-.draft pre{user-select:all}
+.draft button{float:right;font-size:14px;padding:5px 10px;background:var(--pale);border-radius:4px}
+.draft pre{clear:both;user-select:all}
 .process-diagram{min-width:0;overflow:auto}
 .overview .message:before,.overview .event:before{display:none}
 .overview .business.solo ol{margin-inline:48px}
@@ -483,7 +484,7 @@ article{container-type:inline-size}
  [data-theme=dark] pre [data-tip]:is(:hover,:focus-visible){background:#354a45}
 }
 @media print{
-  .process-diagram,.process-tools{display:none}
+  #builder{display:none}
   .process-print{display:block}.process-print div{break-inside:avoid}
  .journal{overflow:visible}.journal table,.step button{font-size:9pt}.journal .track,.step td:first-child,.response{min-width:0}
   .journal .expanded[hidden]{display:table-row}.step button:before{display:none}
@@ -1438,8 +1439,7 @@ function processOverview(process) {
   return `<p class="interaction-note">Selected inputs · up to ${process.depth} steps per path.${
     process.repeatsInputs?' Open an outcome to see the paths that led to it.':''}</p>${diagram}`;
 }
-function processMap(process,index) {
-  const root = document.getElementById(`process-${index}`);
+function printedPaths(process) {
   function printTree(choices) {
     if (!choices.length) return '';
     return '<ol>'+choices.map(branch=>{
@@ -1450,27 +1450,26 @@ function processMap(process,index) {
         ${notices.map(n=>`<div>${n}</div>`).join('')}</div>${printTree(branch.choices)}</li>`;
     }).join('')+'</ol>';
   }
+  return `<h4>${escapeText(process.title)}</h4>${printTree(process.choices)}`;
+}
+function scenarioBuilder(process,root) {
   const illustrated = book.examples.flatMap((ex,i)=>process.choices.some(b=>b.examples.includes(i+1))?
     [`<option value="${i+1}">E${number(i+1)} · ${escapeText(ex.title)}</option>`]:[]);
-  root.innerHTML = `<h3>${escapeText(process.title)}</h3>
-    <div class="process-tools"><button data-mode>Build a scenario</button></div>
-    <div class="process-diagram overview">${processOverview(process)}</div>
-    <div class="builder" hidden>
+  root.innerHTML = `<p>Choose a request or event to see the expected response. Explore up to ${process.depth} steps using selected inputs.</p>
     <div class="process-tools"><button data-restart>Start over</button>
     <label><input class="coverage" type="checkbox"> Show coverage</label>
-    ${illustrated.length?`<select aria-label="Highlight an example"><option value="">Explore freely</option>${illustrated.join('')}</select>`:''}</div>
-    <div class="process-diagram" aria-live="polite"></div></div>
-    <div class="process-print">${printTree(process.choices)}</div>`;
+    ${illustrated.length?`<select aria-label="Follow a written example"><option value="">Explore freely</option>${illustrated.join('')}</select>`:''}</div>
+    <div class="process-diagram" aria-live="polite"></div>
+    <details class="formal"><summary>View possible paths</summary>
+      <p>Alternatives (alt) are separated by a dashed line. An optional part (opt) can be skipped. A loop can repeat.</p>
+      <div class="process-diagram overview"></div></details>`;
   const restart = root.querySelector('[data-restart]');
   const select = root.querySelector('select');
-  const diagram = root.querySelector('.builder .process-diagram');
-  const mode = root.querySelector('[data-mode]');
-  const builder = root.querySelector('.builder');
-  mode.onclick=()=>{
-    builder.hidden = !builder.hidden;
-    root.querySelector('.overview').hidden = !builder.hidden;
-    mode.textContent = builder.hidden?'Build a scenario':'Show process overview';
-  };
+  const diagram = root.querySelector('.process-diagram');
+  const overview = root.querySelector('.overview');
+  overview.parentElement.addEventListener('toggle',()=>{
+    if (overview.parentElement.open && !overview.childElementCount) overview.innerHTML=processOverview(process);
+  });
   const path = [];
   const current = ()=>path.at(-1) ?? process;
   function show(focus=false) {
@@ -1493,11 +1492,12 @@ function processMap(process,index) {
     const match = example && example.steps.length>path.length ?
       `Matched ${path.length} of ${example.steps.length} steps. <a href="#E${number(+select.value)}">Read the full example</a><br>` : '';
     const end = !path.length ? '' : branch.cutoff ?
-      `The diagram shows up to ${process.depth} steps. ${branch.canEnd?'This path may end here or continue.':'This path must continue.'}` :
-      branch.choices.length ? (branch.canEnd?'This path may end here.':'Another step is required.') :
-      'This path is complete.';
-    const draft = branch.draft ? `<details class="draft"><summary>Generate Lean scenario</summary>
-      <button data-copy>Copy scenario</button><pre>${highlightLean(branch.draft,[],[])}</pre></details>` : '';
+      `Step limit reached. ${branch.canEnd?'This scenario can end here.':'This scenario still needs another step.'}` :
+      branch.choices.length ? (branch.canEnd?'You can finish here or choose another step.':'Another step is required.') :
+      'This scenario is complete.';
+    const draft = branch.draft ? `<div class="draft"><button data-copy>Copy Lean scenario</button>
+      <details><summary>Preview Lean</summary><pre>${highlightLean(branch.draft,[],[])}</pre></details>
+      <p class="interaction-note">This draft checks the final expected response. It is not saved in the book.</p></div>` : '';
     diagram.innerHTML = sequenceDiagram(steps,branch.choices)+
       `<div class="process-status" tabindex="-1">${match}${end}</div>${draft}`;
     if (focus) {
@@ -1515,7 +1515,9 @@ function processMap(process,index) {
         b.textContent='Copied';
       } catch {
         if (!b.isConnected) return;
-        getSelection().selectAllChildren(diagram.querySelector('.draft pre'));
+        const preview = diagram.querySelector('.draft details');
+        preview.open=true;
+        getSelection().selectAllChildren(preview.querySelector('pre'));
         b.textContent='Selected · Copy with your keyboard';
       }
       return;
@@ -1555,15 +1557,35 @@ function responseSummary(b,cases) {
   }
   return value(r,b.stringResponse);
 }
-if (book.processes.length) {
-  section('processes','Processes',
-    'Read down each diagram. A dashed divider separates alternatives (alt). An optional part (opt) can be skipped. A loop can repeat.',
-    book.processes.map((_,i)=>`<div class="process" id="process-${i}"></div>`).join(''));
-  book.processes.forEach(processMap);
+function addBuilder() {
+  const root = document.getElementById('builder');
+  const options = book.processes.map((p,i)=>`<option value="${i}">${escapeText(p.title)}</option>`);
+  const selector = options.length>1 ? `<label for="starting-point">Starting point</label>
+    <select id="starting-point">${options.join('')}</select>` : escapeText(book.processes[0].title);
+  add(root,`<div class="process-tools">${selector}</div>`);
+  const select = root.querySelector('select');
+  const panels = book.processes.map(()=>{
+    const panel = document.createElement('div');
+    panel.className='builder';
+    root.append(panel);
+    return panel;
+  });
+  function choose() {
+    const index = select?.selectedIndex ?? 0;
+    panels.forEach((panel,i)=>panel.hidden=i!==index);
+    if (!panels[index].childElementCount) scenarioBuilder(book.processes[index],panels[index]);
+  }
+  if (select) select.onchange=choose;
+  choose();
 }
-if (book.examples.length) section('examples','Examples',
-  'Each example starts fresh. Read down the table to follow the steps. Expand a step to inspect the details.',
-  `<div class="box">${examples}</div>`);
+if (book.examples.length || book.processes.length) {
+  const builder = book.processes.length ? `<details id="builder"><summary>Build a scenario</summary></details>` : '';
+  const paths = book.processes.length ? `<div class="process-print"><h3>Selected paths</h3>${book.processes.map(printedPaths).join('')}</div>` : '';
+  section('examples','Examples',book.examples.length ?
+    'Each example starts fresh. Read down the table to follow the steps. Expand a step to inspect the details.' : '',
+    builder + (examples?`<div class="box">${examples}</div>`:'') + paths);
+  if (builder) addBuilder();
+}
 if (book.checks.length) section('checks','Checks',
   'This list shows the checks the rulebook selects for execution. It does not show run results.',
   `<ol class="box numbered checks">${book.checks.map((x,i) => {
@@ -1719,14 +1741,14 @@ function revealTarget() {
   showChapter(chapter);
   highlight();
   const target = chapter && !fragment ? heading : page==='whole' ? article.querySelector('h1') :
-    document.getElementById(fragment || page);
+    document.getElementById((fragment || page)==='processes'?'builder':fragment || page);
   if (Number.isFinite(history.state?.readingPosition)) {
     scrollTo(0,history.state.readingPosition);
     highlight();
     return;
   }
   if (!target) return;
-  if (target.matches('details.claim,details.example,details.edge-info')) target.open = true;
+  if (target.matches('details.claim,details.example,details.edge-info,#builder')) target.open = true;
   if (target.matches('.step')) {
     const example = target.closest('.example');
     example.classList.add('revealing');

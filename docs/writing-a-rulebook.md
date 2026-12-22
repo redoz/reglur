@@ -209,7 +209,7 @@ See [the appointment roles](../examples/appointments/Appointments/Rules.lean).
 `system` names the recipient of requests. `requester` maps an action to
 a role and optional name, or `none` for an event such as time passing.
 `notification` maps each announcement to a recipient and message. A role
-and name together identify a lane in process diagrams. Use the same values for the same person
+and name together identify a lane in the scenario builder. Use the same values for the same person
 in the same role.
 
 **Use cases** groups requests by role. Lean checks the requester with symbolic
@@ -235,15 +235,11 @@ Check `participants.notifications (← announced)` in a scenario to verify
 the recipients and messages. The runner compares the original announcements
 when the driver reports them. An unknown announcement list cannot confirm delivery.
 
-### What could happen?
+### Build a scenario
 
-Open [Processes](../examples/appointments/appointments.html#processes).
-The overview shows alternatives (`alt`), optional continuations (`opt`) and
-repeated input selection (`loop`). For a loop, expand an outcome to see the
-paths that produced it. The diagram covers selected inputs up to the stated
-depth. It does not claim that all requests are available in every state.
-
-Choose **Build a scenario**, then **Jane requests 09:00 tomorrow**, **One hour passes**, then
+Open [Examples → Build a scenario](../examples/appointments/appointments.html#builder).
+Choose **What can happen at 09:00?** as the starting point.
+Select **Jane requests 09:00 tomorrow**, **One hour passes**, then
 **Jane asks to cancel booking 1**. Jane receives a reminder and can still
 cancel. Repeat with today's appointment. This time the appointment has started.
 
@@ -252,11 +248,19 @@ step. **Change step** takes you back to that choice and removes everything
 that followed it. **Start over** clears the path. **Show coverage** marks
 the alternatives that written examples illustrate.
 
-When the path can end, open **Generate Lean scenario** to review and copy
-a draft. Place it in the scenario namespace with `open Reglur.Scenario`.
+When the path can end, choose **Copy Lean scenario**. **Preview Lean**
+shows the same draft. Place it in the scenario namespace with `open Reglur.Scenario`.
 It uses the same notation as `reach` and checks the final expected response.
 Review the model's answer before retaining it as a requirement. Generating
 a draft does not add a scenario to the book or run the SUT.
+
+Each starting point keeps its own choices while the page is open.
+**View possible paths** shows alternatives (`alt`), optional continuations
+(`opt`) and repeated input selection (`loop`). The builder covers selected
+inputs up to the stated depth. A missing choice does not mean a request is
+forbidden.
+
+### Supply starting points
 
 Start with inputs, not a script. `Process.explore` takes a title and a
 function that selects requests from the current state. For example:

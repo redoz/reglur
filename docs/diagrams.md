@@ -21,9 +21,9 @@ drawing an arrow by hand.
 - **Capabilities and events:** Start with a request or an occurrence. See
   its inputs, decisions, possible responses, effects and notifications.
   Follow each outcome to its governing requirements, examples and proofs.
-- **Processes:** Start with a goal. Explore what can happen next, why a
-  choice is available and when the process can finish. Open any step to
-  inspect its behaviour, then return to the same path.
+- **Examples:** Follow a written example or build a scenario from selected
+  inputs. Open any step to inspect its behaviour, then return to the same
+  path. A scenario builder is not a description of a whole business process.
 
 Keep the explanation in domain language. Make the exact checked Lean
 available on demand. A link should work in both directions: from a decision
@@ -38,8 +38,8 @@ to the rule that governs it, and from that rule to the decisions it governs.
 | Which states are possible? What causes a transition? | State machine | Existing lifecycles, decisions and example links |
 | Who can request what? | Use case diagram | Extend existing role and action links into explorable capabilities |
 | Why did the system choose this outcome? | Activity diagram | Extend existing decisions with the effects of each branch |
-| Who interacts with whom, and in what order? | Sequence diagram | Existing process interactions and expected notifications |
-| What can happen next? Can we stop here? | Process flowchart | Add a progression view of the same process as the sequence diagram |
+| Who interacts with whom, and in what order? | Sequence diagram | Scenario builder interactions and expected notifications |
+| What can happen next? Can we stop here? | Process flowchart | Future view of checked ordering and completion requirements, distinct from selected scenario inputs |
 | What triggers a reaction without a request? | Event and reaction diagram | Connect events to guards, effects, notifications and recipients |
 | What can affect this field? What can this step change? | Impact diagram | Derive dependencies and effects in both directions |
 | Which requirements apply, and what supports them? | Traceability view | Connect behaviour to rules, laws, checks, examples and proofs |
@@ -114,9 +114,9 @@ implement and verify it. Include a case where the evidence is insufficient.
 3. **Decisions, effects and event reactions.** Can a reader follow an
    accepted and a refused transfer to their respective effects? Can they
    explain why an hour passing sometimes produces no reminder?
-4. **Process flowcharts.** Can a reader switch between progression and
-   interaction views of the same path without losing alternatives,
-   completion conditions or exploration limits?
+4. **Process flowcharts.** Which ordering and completion conditions does
+   the specification establish independently of the builder's selected
+   inputs? Can we show these without generalising from explored paths?
 5. **Whole-book traceability.** Can a developer start at a field, response
    or rule, find every established connection in either direction, and
    see which questions remain unresolved?

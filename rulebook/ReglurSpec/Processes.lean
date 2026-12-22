@@ -2,8 +2,22 @@ import ReglurSpec.Reading
 
 namespace ReglurSpec.Processes
 
-chapter "Processes" where
-  description := "A process describes permitted sequences of actions and events. A written example can illustrate one path. Exploration shows part of the process."
+chapter "Building scenarios" where
+  description := "Readers can build a scenario from selected actions and events. Each choice shows what the model expects. The available paths do not describe the whole system."
+
+/-- In HTML, put Build a scenario in Examples, before the written examples.
+Offer it even if the book has no written examples. Open it on request.
+Let the reader choose a starting point by title. Each starting point keeps
+its own sequence. A draft never changes the written examples or their numbers.
+In print, put the selected paths after the written examples. Keep both in Examples.
+Do not present the explored paths as a separate Processes section. -/
+@[rule "Examples must offer the scenario builder exactly when the book provides starting points."]
+def examplesSection (counts : Nat × Nat) (visible : Bool × Bool) : Prop :=
+  visible = (decide (counts.1 + counts.2 > 0), decide (counts.2 > 0))
+
+#guard (rules_for% [examplesSection]).permits (0, 1) (true, true)
+#guard (rules_for% [examplesSection]).permits (1, 0) (true, false)
+#guard (rules_for% [examplesSection]).permits (0, 0) (false, false)
 
 structure StateInputs where
   selected : List String
@@ -103,7 +117,8 @@ structure Selection where
   keep : Nat
   action : String
 
-/-- In HTML show the process overview first. Show alternatives (`alt`) together.
+/-- Offer the overview of selected paths on request inside the scenario builder.
+Opening it must preserve the reader's choices. Show alternatives (`alt`) together.
 Use `opt` when the process may end instead of continuing. Preserve shared prefixes.
 Mark the depth limit separately from completion.
 
@@ -132,8 +147,10 @@ def selection (choice : Selection) (shown : List String) : Prop :=
 /-- For a book with a vocabulary, let readers generate a Lean scenario draft from
 a nonempty path that may end. Use the same action and expected response notation
 as `reach`. Preserve the exact requests, including their inputs, and check the last
-expected response. A draft is not a written example or evidence of execution. -/
-@[rule "The diagram must offer a scenario draft only for a nonempty, complete path with a vocabulary."]
+expected response. Offer Copy Lean scenario without requiring a preview.
+Copy the exact draft shown in the preview. If copying fails, open the preview and
+select the text for manual copying. A draft is not a written example or evidence of execution. -/
+@[rule "The builder must offer a scenario draft only for a nonempty, complete path with a vocabulary."]
 def draft (path : List String × Bool × Bool) (available : Bool) : Prop :=
   available = (!path.1.isEmpty && path.2.1 && path.2.2)
 

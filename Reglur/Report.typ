@@ -415,17 +415,8 @@ Follow a Lean statement or example link to the appendix and use the return link 
   }
   cells
 }
-#if book.processes.len() > 0 {
-  appendix("Processes")
-  [Each number extends its parent path. For example, 1.2 is the second choice after 1.
-  The choices cover selected inputs. The model supplies the expected responses and notifications.]
-  for process in book.processes {
-    section(process.title)
-    sheet(("Choice", "Expected response"), (3fr, 2fr), process-rows(process.choices))
-  }
-}
+#if book.examples.len() + book.processes.len() > 0 { appendix("Examples") }
 #if book.examples.len() > 0 {
-  appendix("Written examples")
   [Each example starts fresh. A dash marks setup or a step without a single predicted response.]
   for (i, ex) in book.examples.enumerate() {
     entry(serial("E", i), ex.title)
@@ -443,6 +434,15 @@ Follow a Lean statement or example link to the appendix and use the return link 
         ]
       }
     }
+  }
+}
+#if book.processes.len() > 0 {
+  heading(level: 2, "Selected paths")
+  [These are possible scenarios for selected inputs. Each number extends its parent path.
+  For example, 1.2 is the second choice after 1. The model supplies the expected responses and notifications.]
+  for process in book.processes {
+    section(process.title)
+    sheet(("Choice", "Expected response"), (3fr, 2fr), process-rows(process.choices))
   }
 }
 #if book.checks.len() > 0 {
