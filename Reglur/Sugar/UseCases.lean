@@ -1,4 +1,5 @@
 import Reglur.Definition
+import Reglur.Sugar.Registry
 import Lean
 
 /-! Read the requester with arbitrary constructor arguments, never a sample
@@ -19,11 +20,13 @@ def attachRequesterRoles (catalog : Json) (participants : Expr) : MetaM Json := 
   let_expr Option.some _ people := ← whnf participants | return catalog
   let_expr Participants action _ := ← whnf (← inferType people) | return catalog
   let some actionType := action.constName? | return catalog
+  let some declared := (declaredExt.getState (← getEnv)).find? (·.action == actionType) | return catalog
   let .arr entries := catalog | return catalog
   let entries ← entries.mapM fun entry => do
     unless entry.getObjValD "kind" == .str "action" do return entry
-    let .str title := entry.getObjValD "title" | return entry
-    let some role ← fixedRole people (actionType ++ Name.mkSimple title) | return entry
+    let .str id := entry.getObjValD "id" | return entry
+    let some step := declared.steps.find? (·.declaration.toString == id) | return entry
+    let some role ← fixedRole people (actionType ++ step.short) | return entry
     return entry.setObjVal! "requesterRole" role
   return .arr entries
 

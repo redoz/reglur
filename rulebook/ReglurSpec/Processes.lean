@@ -85,6 +85,18 @@ Mark a cutoff only when the depth hides further actions. -/
 def alternatives (fork : Fork) (shown : List String) : Prop :=
   shown = if fork.remaining = 0 then [] else fork.choices
 
+/-- Count each displayed choice once per history, including refusals. Share `processBudget`
+across the whole report. Its default is 10000. Reserve all siblings before following any choice.
+When they do not fit, reject publication, identify the process and suggest reducing `processDepth`.
+Never publish a partial set of choices. The budget does not affect path acceptance. -/
+@[rule "The report must reject a fork if its choices exceed the remaining publication budget."]
+def publicationBudget (remainingAndChoices : Nat × Nat) (left : Option Nat) : Prop :=
+  left = if remainingAndChoices.2 ≤ remainingAndChoices.1 then
+    some (remainingAndChoices.1 - remainingAndChoices.2) else none
+
+#guard (rules_for% [publicationBudget]).permits (30, 30) (some 0)
+#guard (rules_for% [publicationBudget]).permits (29, 30) none
+
 structure Selection where
   previous : List String
   keep : Nat

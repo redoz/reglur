@@ -512,7 +512,22 @@ article{container-type:inline-size}
 <script type="application/json" id="book"><!--RULEBOOK--></script>
 <script>
 'use strict';
-const book = JSON.parse(document.getElementById('book').textContent);
+// Recover the original integer token before the rounded Number becomes a
+// key. Emit it unquoted again for comparisons, grouping and JSON displays.
+function readBook(source) {
+  if (!/\d{16}/.test(source)) return JSON.parse(source);
+  return JSON.parse(source,(_,v,context)=>{
+    if (typeof v!=='number' || Math.abs(v)<=Number.MAX_SAFE_INTEGER) return v;
+    if (!context?.source || !JSON.rawJSON) {
+      document.querySelector('article').textContent='This book contains large numbers. Open it in a browser with lossless JSON support.';
+      throw new Error('Cannot read exact numbers in this browser');
+    }
+    return /^-?\d+$/.test(context.source) ? BigInt(context.source) : v;
+  });
+}
+const exactJson = (value,indent)=>JSON.stringify(value,(_,v)=>
+  typeof v==='bigint'?JSON.rawJSON(String(v)):v,indent);
+const book = readBook(document.getElementById('book').textContent);
 const inlineCode = new RegExp(book.inlineCodePattern,'gu');
 document.title = book.name==='Reglur' ? 'Reglur' : `${book.name} · Reglur`;
 const article = document.querySelector('article'), nav = document.querySelector('nav');
@@ -549,6 +564,10 @@ grip.onkeydown = event=>{
 };
 const items = kind => book.catalog.filter(x => x.kind === kind);
 const entities = items('entity'), relations = items('relationship'), lives = items('lifecycle');
+for (const reading of book.fieldReadings) {
+  const field=entities.find(e=>e.id===reading.entity)?.fields.find(f=>f.name===reading.field);
+  if (field) field.formatted=reading.values;
+}
 const rules = items('rule'), actions = items('action'), laws = [...items('invariant'), ...items('transition')];
 const escapeText = text => String(text).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
 const words = text => escapeText(String(text).replace(/([a-z])([A-Z])/g,(_,a,b)=>a+' '+b.toLowerCase()).replaceAll('_',' '));
@@ -1027,37 +1046,36 @@ if (laws.length) section('laws','Laws',
 function value(v,isString=false) {
   if (v?.$handle) return literal(escapeText(`${v.$handle.kind} ${v.$handle.index}`));
   if (v?.$own) return value(v.$own.text,true);
-  return literal(typeof v==='string' && !isString ? label(v) : escapeText(JSON.stringify(v)));
+  return literal(typeof v==='string' && !isString ? label(v) : escapeText(exactJson(v)));
 }
 function fieldValue(field,v) {
-  if (field.type==='EuroCents' && Number.isSafeInteger(v) && v>=0)
-    return literal(`€${Math.floor(v/100)}.${number(v%100)}`);
-  return value(v,field.type==='String')+(field.type==='Cents'?' cents':'');
+  const shown=field.formatted?.[exactJson(v)];
+  return shown===undefined ? value(v,field.type==='String') : literal(escapeText(shown));
 }
 function recordName(entity,row) {
-  const title = entity.fields.find(f=>f.type==='String' && ['owner','name'].includes(f.name) && f.name!==entity.key);
-  return title ? escapeText(row[title.name]) : label(entity.name);
+  const names = entity.fields.filter(f=>f.type==='String' && f.name!==entity.key);
+  return names.length===1 ? escapeText(row[names[0].name]) : label(entity.name);
 }
 function viewChanges(view,stepLink) {
   const changes = [];
   function compare(a,b,path,fields=[],property) {
-    if (JSON.stringify(a)===JSON.stringify(b)) return;
+    if (exactJson(a)===exactJson(b)) return;
     if (a && b && typeof a==='object' && typeof b==='object' && Array.isArray(a)===Array.isArray(b)) {
       if (Array.isArray(a)) {
         const matches = entities.filter(e => [...a,...b].every(x => x && typeof x==='object' &&
           e.fields.every(f => Object.hasOwn(x,f.name))));
         const entity = matches[0];
         if (entity) {
-          const byId = rows => new Map(rows.map(x => [JSON.stringify(x[entity.key]), x]));
+          const byId = rows => new Map(rows.map(x => [exactJson(x[entity.key]), x]));
           const left = byId(a), right = byId(b);
           const added = b.length-a.length;
-          const unchangedAt = offset => a.every((row,i)=>JSON.stringify(row)===JSON.stringify(b[i+offset]));
+          const unchangedAt = offset => a.every((row,i)=>exactJson(row)===exactJson(b[i+offset]));
           if (matches.length===1 && right.size===b.length && added>0 &&
               (unchangedAt(0) || unchangedAt(added))) {
-            for (const row of b.filter(x=>!left.has(JSON.stringify(x[entity.key])))) {
+            for (const row of b.filter(x=>!left.has(exactJson(x[entity.key])))) {
               const details = entity.fields.filter(f=>f.name!==entity.key).map(f=>
                 `${label(f.name)}: ${fieldValue(f,row[f.name])}`);
-              changes.push(`<span>${label(entity.name)} ${value(row[entity.key])} added</span><strong>${details.join(' · ')}</strong>`);
+              changes.push(`<span>${label(entity.name)} ${value(row[entity.key],true)} added</span><strong>${details.join(' · ')}</strong>`);
             }
             return;
           }
@@ -1071,9 +1089,9 @@ function viewChanges(view,stepLink) {
                   if (edge && !illustrations.has(edge)) illustrations.set(edge,stepLink);
                 }
               }
-              compare(v,next,`${recordName(entity,v)} · ${value(v[entity.key])}`,entity.fields);
+              compare(v,next,`${recordName(entity,v)} · ${value(v[entity.key],true)}`,entity.fields);
             }
-            if ([...left.keys()].some((k,i)=>k!==JSON.stringify(b[i][entity.key]))) changes.push(`${path}: order changed`);
+            if ([...left.keys()].some((k,i)=>k!==exactJson(b[i][entity.key]))) changes.push(`${path}: order changed`);
             return;
           }
         }
@@ -1088,7 +1106,7 @@ function viewChanges(view,stepLink) {
     changes.push(`<span>${path}</span><strong><s>${old}</s> → ${current}</strong>`);
   }
   const unchanged = Object.hasOwn(view,'before') && Object.hasOwn(view,'after') &&
-    JSON.stringify(view.before)===JSON.stringify(view.after);
+    exactJson(view.before)===exactJson(view.after);
   if (!unchanged) compare(view.before,view.after,'');
   const name = label(view.name);
   return `<div class="view"><header>${name} · ${unchanged?'No change':'Before → After'}</header>
@@ -1107,17 +1125,17 @@ function tracks(steps) {
       if (matches.length!==1) continue;
       const entity = matches[0];
       const states = lives.filter(l=>l.entity===entity.id);
-      const keys = rows.map(row=>JSON.stringify(row[entity.key]));
+      const keys = rows.map(row=>exactJson(row[entity.key]));
       if (new Set(keys).size!==rows.length) continue;
       rows.forEach((row,i)=>{
         const key = row[entity.key];
         if (!states.length && !key?.$handle) return;
-        const id = JSON.stringify([view.name,field,entity.id,key]);
+        const id = exactJson([view.name,field,entity.id,key]);
         if (seen.has(id)) return;
         seen.add(id);
-        const header = `${recordName(entity,row)} · ${value(key?.$handle?.index ?? key)}`;
-        const find = rows=>rows.find(r=>JSON.stringify(r[entity.key])===keys[i]);
-        const summary = r=>entity.fields.filter(f=>f.type==='EuroCents' || states.some(l=>l.field===f.name && r[f.name]!==l.initial))
+        const header = `${recordName(entity,row)} · ${value(key?.$handle?.index ?? key,true)}`;
+        const find = rows=>rows.find(r=>exactJson(r[entity.key])===keys[i]);
+        const summary = r=>entity.fields.filter(f=>f.formatted || states.some(l=>l.field===f.name && r[f.name]!==l.initial))
           .map(f=>fieldValue(f,r[f.name])).join('<br>');
         const opening = business[0].views?.includes(view) && snapshot===view.before ? summary(row) : '';
         function changes(step) {
@@ -1127,22 +1145,22 @@ function tracks(steps) {
           const old = find(before), next = find(after);
           if (!old || !next) return old?'Removed':next?['Added',summary(next)].filter(Boolean).join('<br>'):'';
           return entity.fields.map(f=>{
-            if (JSON.stringify(old[f.name])===JSON.stringify(next[f.name]))
-              return f.type==='EuroCents' && f.name==='balance' ? fieldValue(f,next[f.name]) : '';
+            if (exactJson(old[f.name])===exactJson(next[f.name]))
+              return f.formatted ? fieldValue(f,next[f.name]) : '';
             const prior = fieldValue(f,old[f.name]), now = fieldValue(f,next[f.name]);
             if (states.some(l=>l.field===f.name)) return `<em><s>${prior}</s> ${now}</em>`;
-            const caption = f.type==='EuroCents'?'':`<small>${label(f.name)}</small>`;
+            const caption = f.formatted?'':`<small>${label(f.name)}</small>`;
             return `${caption}<s>${prior}</s> <b>${now}</b>`;
           }).filter(Boolean).join('<br>');
         }
-        columns.push({header,opening,changes,balance:entity.fields.some(f=>f.type==='EuroCents' && f.name==='balance')});
+        columns.push({header,opening,changes});
       });
     }
   }
   return columns;
 }
 function highlightJson(input) {
-  return highlightJsonText(JSON.stringify(input,null,2));
+  return highlightJsonText(exactJson(input,2));
 }
 function highlightJsonText(source) {
   const json = escapeText(source);
@@ -1180,7 +1198,7 @@ function inputDetails(name,input) {
     const positions = new Map();
     if (entity) {
       rows.forEach((row,i)=>{
-        const key = JSON.stringify(row[entity.key]);
+        const key = exactJson(row[entity.key]);
         if (!positions.has(key)) positions.set(key,[]);
         positions.get(key).push(i+1);
       });
@@ -1192,7 +1210,7 @@ function inputDetails(name,input) {
       }
     }
     const cells = (row,i)=>`<tr><td>${i+1}</td>${fields.map(k=>{
-      const repeated = entity?.key===k && positions.get(JSON.stringify(row[k])).length>1;
+      const repeated = entity?.key===k && positions.get(exactJson(row[k])).length>1;
       return `<td${repeated?' class="repeat"':''}>${Object.hasOwn(row,k)?display(row[k]):'—'}</td>`;
     }).join('')}</tr>`;
     return `<table><caption>${label(title)}</caption><thead><tr><th>#</th>${fields.map(k=>`<th>${label(k)}</th>`).join('')}</tr></thead>
@@ -1273,7 +1291,7 @@ function example(ex,i) {
     if (step.setup) {
       const start = j;
       while (ex.steps[j+1]?.setup) j++;
-      action = start===0 && columns.some(c=>c.balance) ? 'Opening balances' : 'Setup';
+      action = start===0 && columns.some(c=>c.opening) ? 'Opening values' : 'Setup';
       const fixtures = ex.steps.slice(start,j+1).map(s=>escapeText(s.text.replace(/^setup: /i,'')));
       details = fixtures.map(s=>`<div class="view"><div class="change">${s}</div></div>`).join('');
       values = cells(c=>start===0?c.opening:'');
@@ -1338,9 +1356,9 @@ function processOverview(process) {
     if (!process.repeatsInputs) return `<li>${sequence(process,0)}</li>`;
 
     // Keep the histories behind each outcome instead of unrolling the same loop at every depth.
-    const requests = Map.groupBy(occurrences,({branch:b})=>JSON.stringify([b.label,b.action,b.interaction.requester]));
+    const requests = Map.groupBy(occurrences,({branch:b})=>exactJson([b.label,b.action,b.interaction.requester]));
     const arms = Array.from(requests.values(),group=>{
-      const outcomes = Map.groupBy(group,({branch:b})=>JSON.stringify([b.response,b.interaction.notifications]));
+      const outcomes = Map.groupBy(group,({branch:b})=>exactJson([b.response,b.interaction.notifications]));
       const results = Array.from(outcomes.values(),matches=>{
         const histories = matches.map(({path,branch})=>{
           const prior = path.map(b=>`${escapeText(b.label)} → ${answer(b)}`).join('<br>');

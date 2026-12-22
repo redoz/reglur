@@ -84,13 +84,16 @@ structure Rulebook (Model Action Returned Announced : Type) where
   processes : List (Process Model Action Returned) := []
   /-- Bounds the printed and interactive explorations, not the flows. -/
   processDepth : Nat := 4
+  /-- Total number of choices across the published process trees. -/
+  processBudget : Nat := 10000
+  /-- Presentation only. Keys are qualified entity projections. -/
+  fieldFormats : List (Lean.Name × (Nat → String)) := []
 
 variable {Model Action Returned Announced : Type}
 
-def Rulebook.processPosition [BEq Action] (book : Rulebook Model Action Returned Announced)
-    (context : String) (model : Model) (flow : Flow Model Action Returned) :
+def Rulebook.validatePosition [BEq Action] (book : Rulebook Model Action Returned Announced)
+    (context : String) (position : Flow.Position Model Action Returned) :
     Except String (Flow.Position Model Action Returned) := do
-  let position := flow.position model
   if !position.canEnd && position.choices.isEmpty then throw s!"{context}: no action can complete this flow"
   let mut actions := []
   for choice in position.choices do
@@ -98,6 +101,10 @@ def Rulebook.processPosition [BEq Action] (book : Rulebook Model Action Returned
     if actions.contains choice.action then throw s!"{context}: {choice.label}: repeated action at the same fork"
     actions := choice.action :: actions
   return position
+
+def Rulebook.processPosition [BEq Action] (book : Rulebook Model Action Returned Announced)
+    (context : String) (model : Model) (flow : Flow Model Action Returned) :=
+  book.validatePosition context (flow.position model)
 
 /-- Does this sequence form a complete path? A matching prefix need not be complete. -/
 def Rulebook.accepts [BEq Action] (book : Rulebook Model Action Returned Announced)

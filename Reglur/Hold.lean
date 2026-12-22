@@ -208,10 +208,7 @@ def Rulebook.holdToLaws (book : Rulebook Model Action Returned Announced)
       driver.dismiss
       current := none
       if cutShort.size ≥ 3 then break
-  if let some driver := current then
-    driver.finished.set true
-    try driver.tell (toJson (Request.stop : Request Action)) catch _ => pure ()
-    let _ ← driver.wait
+  if let some driver := current then driver.shutdown
   for one in broken.toList.take 5 do
     IO.println one.describe
     IO.println ""

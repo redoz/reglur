@@ -41,23 +41,22 @@ then ends, and the runner knows why. -/
 structure Driver where
   toDriver   : IO.FS.Handle
   fromDriver : IO.FS.Handle
-  wait       : IO UInt32
+  tryWait    : IO (Option UInt32)
   stop       : IO Unit
   /-- The answer being waited for now, if any, and when it is overdue. -/
   awaiting   : IO.Ref (Option Deadline)
-  /-- Why the watcher stopped the driver, if it did. -/
-  gaveUp     : IO.Ref (Option String)
   /-- Set when the driver is no longer needed, so the watcher can go. -/
   finished   : IO.Ref Bool
 
 /-- Stop the driver once the answer the runner is waiting for is overdue. -/
 partial def Driver.watch (driver : Driver) : IO Unit := do
   if ← driver.finished.get then return
-  if let some deadline ← driver.awaiting.get then
-    if (← IO.monoMsNow) > deadline.due then
-      driver.gaveUp.set (some deadline.why)
-      try driver.stop catch _ => pure ()
-      return
+  let now ← IO.monoMsNow
+  let expired ← driver.awaiting.modifyGet fun pending =>
+    if pending.any (·.due < now) then (pending, none) else (none, pending)
+  if expired.isSome then
+    try driver.stop catch _ => pure ()
+    return
   IO.sleep 20
   driver.watch
 
@@ -65,8 +64,8 @@ def Driver.launch (command : String) (arguments : Array String) : IO Driver := d
   let child ← IO.Process.spawn
     { cmd := command, args := arguments, stdin := .piped, stdout := .piped, stderr := .inherit }
   let driver : Driver :=
-    { toDriver := child.stdin, fromDriver := child.stdout, wait := child.wait, stop := child.kill,
-      awaiting := ← IO.mkRef none, gaveUp := ← IO.mkRef none, finished := ← IO.mkRef false }
+    { toDriver := child.stdin, fromDriver := child.stdout, tryWait := child.tryWait, stop := child.kill,
+      awaiting := ← IO.mkRef none, finished := ← IO.mkRef false }
   let _ ← IO.asTask (prio := .dedicated) driver.watch
   return driver
 
@@ -74,12 +73,42 @@ def Driver.tell (driver : Driver) (request : Json) : IO Unit := do
   driver.toDriver.putStrLn request.compress
   driver.toDriver.flush
 
-/-- Let go of a driver: its watcher stops, and so does its program if it is
-still running. -/
+private def shutdownMs : Nat := 1500
+
+private def Driver.exitBy (driver : Driver) (due : Nat) : IO (Option UInt32) := do
+  repeat
+    let status ← driver.tryWait
+    let now ← IO.monoMsNow
+    if now > due then return none
+    if status.isSome then return status
+    IO.sleep 10
+  return none
+
+/-- Failed conversations cannot accept another request, including stop. -/
 def Driver.dismiss (driver : Driver) : IO Unit := do
+  driver.awaiting.set none
   driver.finished.set true
   try driver.stop catch _ => pure ()
-  try discard driver.wait catch _ => pure ()
+  try discard <| driver.exitBy ((← IO.monoMsNow) + shutdownMs) catch _ => pure ()
+
+/-- Keep the watcher active during the write as well as the wait. An exit
+    after the deadline is a failure even if the driver returned zero. -/
+def Driver.shutdown (driver : Driver) : IO Unit := do
+  let due := (← IO.monoMsNow) + shutdownMs
+  let why := s!"the driver did not exit within {shutdownMs} ms of stop"
+  driver.awaiting.set (some ⟨due, why⟩)
+  try
+    try driver.tell (.str "stop")
+    catch problem =>
+      if (← IO.monoMsNow) > due then throw (IO.userError why)
+      throw (IO.userError s!"could not send stop to the driver: {problem}")
+    let some status ← driver.exitBy due | throw (IO.userError why)
+    driver.awaiting.set none
+    driver.finished.set true
+    if status != 0 then throw (IO.userError s!"the driver exited with status {status} after stop")
+  catch problem =>
+    unless ← driver.finished.get do driver.dismiss
+    throw problem
 
 /-- Ask the driver something and wait for its answer, but not past the
 deadline. Gives the answer, or why there is none: then the driver has stopped
@@ -91,11 +120,10 @@ def Driver.ask (driver : Driver) (request : Json) (deadline : Deadline) :
       driver.tell request
       driver.fromDriver.getLine
     catch _ => pure ""
-  driver.awaiting.set none
-  if line.isEmpty then
-    match ← driver.gaveUp.get with
-    | some why => return .error why
-    | none => return .error "the driver stopped without answering"
+  let received ← IO.monoMsNow
+  let pending ← driver.awaiting.swap none
+  if pending.isNone || received > deadline.due then return .error deadline.why
+  if line.isEmpty then return .error "the driver stopped without answering"
   match Json.parse line with
   | .ok reply => return .ok reply
   | .error problem =>
@@ -602,9 +630,6 @@ def Rulebook.runAll (book : Rulebook Model Action Returned Announced)
       cutInARow := cutInARow + 1
       driver.dismiss
       current := none
-  if let some driver := current then
-    driver.finished.set true
-    try driver.tell (toJson (Request.stop : Request Action)) catch _ => pure ()
-    let _ ← driver.wait
+  if let some driver := current then driver.shutdown
   return results
 end Reglur

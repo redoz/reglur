@@ -20,6 +20,28 @@ try {
     & "$bin/spec$ext" report reglur.html
     if ($LASTEXITCODE) { throw 'Could not publish the HTML rulebook.' }
     Check-Book "$bin/spec$ext" "$bin/subject$ext"
+    # Keep an independent deadline so a regression cannot hang this check.
+    foreach ($case in @(
+        @('run', '--stall-on-stop', 'did not exit within 1500 ms'),
+        @('laws', '--fail-on-stop', 'driver exited with status')
+    )) {
+        $start = [Diagnostics.ProcessStartInfo]::new("$bin/spec$ext")
+        $start.UseShellExecute = $false
+        $start.RedirectStandardError = $true
+        foreach ($arg in @($case[0], "$bin/subject$ext", $case[1])) { $start.ArgumentList.Add($arg) }
+        $child = [Diagnostics.Process]::Start($start)
+        try {
+            $errors = $child.StandardError.ReadToEndAsync()
+            if (!$child.WaitForExit(10000)) {
+                $child.Kill($true)
+                throw "Runner hung during $($case[1])"
+            }
+            if ($child.ExitCode -ne 2 -or !$errors.Result.Contains($case[2])) {
+                throw "Unexpected shutdown result for $($case[1]): $($errors.Result)"
+            }
+        } finally { $child.Dispose() }
+    }
+    Write-Host 'Shutdown checks passed: bounded wait and nonzero driver exit.'
     $files = Get-ChildItem ../examples/*/*.rulebook.json -File
     & "$bin/compatibility$ext" "$bin/spec$ext" "$bin/subject$ext" @($files.FullName)
     if ($LASTEXITCODE) { throw 'Compatibility checks failed.' }

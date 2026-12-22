@@ -84,7 +84,8 @@ elab_rules : command
       let `(reglurField| $name:ident := $_) := field | throwUnsupportedSyntax
       if assigned.contains name.getId then
         throwErrorAt name "field `{name}` has already been specified"
-      unless [`laws, `pickAction, `randomScenarios, `shortest, `longest, `participants, `processes, `processDepth].contains name.getId do
+      unless [`laws, `pickAction, `randomScenarios, `shortest, `longest, `participants,
+          `processes, `processDepth, `processBudget, `fieldFormats].contains name.getId do
         throwErrorAt name "unknown rulebook field `{name}`"
       assigned := name.getId :: assigned
 

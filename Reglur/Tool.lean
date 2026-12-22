@@ -108,12 +108,13 @@ def Rulebook.run (book : Rulebook Model Action Returned Announced) (options : Ru
   let running ← hands.mapM fun hand =>
     IO.asTask (prio := .dedicated) (runAll book command arguments hand limits)
   let mut results : Results := {}
+  let mut interrupted := false
   for task in running do
     match ← IO.wait task with
     | .ok finished => results := results.merge finished
     | .error problem =>
       IO.eprintln s!"the run was cut short: {problem}"
-      return 2
+      interrupted := true
   let seconds := ((← IO.monoMsNow) - began) / 1000
   for failure in results.failures do
     IO.println failure.describe
@@ -121,6 +122,7 @@ def Rulebook.run (book : Rulebook Model Action Returned Announced) (options : Ru
   for cut in results.cutShort do
     IO.println cut.describe
     IO.println ""
+  if interrupted then return 2
   -- Scenarios that could not be finished are only mentioned when there are some.
   let unfinished :=
     (if results.cutShort.isEmpty then "" else s!"{results.cutShort.size} cut short, ") ++

@@ -10,6 +10,7 @@ structure ObjectProjection where
   observer : String
   relationship : String
   source : String
+  sourceId : String
   sources : String
   sourceKey : String
   foreignKey : String
@@ -17,7 +18,6 @@ structure ObjectProjection where
   targets : String
   targetKey : String
   states : List String
-  amounts : List String
 deriving ToJson, FromJson
 
 private def keyReference (env : Environment) (rel : Name) (source target : Domain.Collection) :
@@ -44,10 +44,6 @@ def objectProjections (rel source target : Name) (views : Array (String × Name)
     if let .lifecycle field := decl then
       if field.getPrefix == source then states := field.getString! :: states
   if states.isEmpty || source == target then return []
-  let mut amounts := []
-  for field in getStructureFields env source do
-    let .forallE _ _ (.const type _) _ := (← getConstInfo (source ++ field)).type | continue
-    if type.getString! == "EuroCents" then amounts := field.getString! :: amounts
   let mut results := []
   for (observer, view) in views do
     let some (.domain collections) := Domain.lookup env view | continue
@@ -56,10 +52,10 @@ def objectProjections (rel source target : Name) (views : Array (String × Name)
     let some field := keyReference env rel a b | continue
     unless (← scalarKey a.key) && (← scalarKey b.key) do continue
     let projection : ObjectProjection := {
-      observer, relationship := rel.getString!, source := source.getString!,
+      observer, relationship := rel.getString!, source := source.getString!, sourceId := source.toString,
       sources := a.field.getString!, sourceKey := a.key.getString!, foreignKey := field.getString!,
       target := target.getString!, targets := b.field.getString!, targetKey := b.key.getString!,
-      states := states.reverse.eraseDups, amounts := amounts.reverse }
+      states := states.reverse.eraseDups }
     results := projection :: results
   return results.reverse
 

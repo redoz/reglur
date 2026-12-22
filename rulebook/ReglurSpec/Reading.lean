@@ -118,6 +118,17 @@ def objectLinks (view : ObjectView) (shown : List (String × String)) : Prop :=
     figure.getObjValD "relationship" == .str "housedAt" &&
     (figure.getObjValAs? String "svg").toOption.any (·.contains "Stage: lent")
 
+/-- In HTML, preserve integer digits in keys, field values, responses, inputs and displayed JSON.
+Do not treat an integer as a quoted string. Compare exact values when identifying resources,
+grouping process outcomes and detecting changes. A field formatter changes only the reading.
+Use its text for that declared field in the resource column and object diagram. -/
+@[rule "The reader must distinguish unequal integers even when both round to the same floating-point value."]
+def integerReading (values : Nat × Nat) (shown : String × String) : Prop :=
+  shown = (toString values.1, toString values.2)
+
+#guard (rules_for% [integerReading]).permits (9007199254740992, 9007199254740993)
+  ("9007199254740992", "9007199254740993")
+
 structure RecordedStep where
   setup : Bool
   concurrent : Bool

@@ -212,6 +212,11 @@ Reglur recognises direct equality with the target key, groups up to four
 lifecycle resources by owner, and skips ambiguous or incomplete snapshots.
 The same Lean-generated diagrams appear in the standalone Typst edition.
 
+Use `fieldFormats` to show a natural number in domain units. For example,
+the banking book pairs the qualified projection `Account.balance` with
+`euros : Nat → String`. The resource table and object diagram share the
+result. Identity and change detection still use the original integers.
+
 Check `participants.notifications (← announced)` in a scenario to verify
 the recipients and messages. The runner compares the original announcements
 when the driver reports them. An unknown announcement list cannot confirm delivery.
@@ -281,8 +286,11 @@ inputs twice at one fork.
 `rulebook.accepts process actions` checks whether a list of typed actions
 forms a complete path. The `processDepth` field in `declare_rulebook`
 limits only the published exploration (default: four steps). A path can
-continue beyond that depth. Keep the menu small because every choice can
-lead to more choices.
+continue beyond that depth. `processBudget` limits the total number of
+choices across all published processes (default: 10,000). Two choices at
+each of three levels cost 2 + 4 + 8 = 14. If a fork does not fit, publication
+fails instead of hiding choices. Reduce the depth or the input set, or
+increase the budget for a larger report. Neither limit affects acceptance.
 
 **No example** means no written scenario starts with those exact actions and
 inputs in that order. Select an example to highlight its longest matching

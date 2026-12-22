@@ -40,7 +40,7 @@ example : resolveChapter [.omitChapter] = .omitChapter := by decide
 example : resolveChapter [.includeChapter, .omitChapter] = .conflict := by decide
 example : resolveChapter [.omitChapter, .includeChapter] = .conflict := by decide
 
-def main (args : List String) : IO Unit :=
+def main (args : List String) : IO Unit := do
   DriverProtocol.serveAction fun action => do
     if let .ok request := action.getObjVal? "validate" then
       let valid := validateDefinition (← request.getObjValAs? DomainDefinition "book")
@@ -48,3 +48,6 @@ def main (args : List String) : IO Unit :=
     let request ← action.getObjVal? "resolve"
     let requirements ← request.getObjValAs? (List Decisions.Requirement) "requirements"
     return resolveChapter (if args.contains "--first-only" then requirements.take 1 else requirements)
+  -- Exercise the runner's supervision after the last successful reply.
+  if args.contains "--stall-on-stop" then IO.sleep 30000
+  if args.contains "--fail-on-stop" then throw (IO.userError "failed during disposal")

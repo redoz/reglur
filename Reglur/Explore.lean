@@ -99,7 +99,11 @@ def Rulebook.explore (book : Rulebook Model Action Returned Announced)
         pure (scriptOf s!"search {seed + 1}" (base ++ more))
     let actions := script.steps.flatMap (·.actions)
     let reached ← IO.mkRef (#[] : Array (Nat × String))
-    let (steps, ending) ← book.runScript driver script s!"{word}-x{round + 1}" limits (some reached)
+    let (steps, ending) ← try
+        book.runScript driver script s!"{word}-x{round + 1}" limits (some reached)
+      catch problem =>
+        driver.dismiss
+        throw problem
     state := { state with steps := state.steps + steps }
     -- The places that are new, and the last step that reached one.
     let mut fresh : List String := []
@@ -130,9 +134,7 @@ def Rulebook.explore (book : Rulebook Model Action Returned Announced)
     if round == written.length + random.length then afterRandom := state.places.size
     if round == scripted.length then afterSuggested := state.places.size
     if state.failures.size >= 3 || state.cutShort >= 3 then break
-  driver.finished.set true
-  try driver.tell (toJson (Request.stop : Request Action)) catch _ => pure ()
-  let _ ← driver.wait
+  driver.shutdown
 
   if state.places.isEmpty then
     IO.eprintln ("the driver named no places in the SUT's code: it has to be built with probes. " ++

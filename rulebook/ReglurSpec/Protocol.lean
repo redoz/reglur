@@ -86,6 +86,20 @@ instance (expected : Expected) (reply : Json) : Decidable (readable expected rep
 def stop (request : Json) (reply : Option Json) : Prop :=
   request = .str "stop" ∧ reply = none
 
+/-- In run, laws and reach with a driver, allow 1500 milliseconds from sending stop.
+Keep supervising the driver while sending the request and waiting for exit.
+Terminate a driver that exceeds this allowance. Bound cleanup after termination as well.
+Report a failed send, an overdue exit or a nonzero exit as a driver error, with command status 2.
+Let all workers finish before returning. Release a failed driver on exceptional exits. -/
+@[rule "Shutdown must finish within the allowance. The runner must report an unsuccessful shutdown."]
+def shutdown (sent : Bool × Option (Nat × Nat)) (success : Bool) : Prop :=
+  success = (sent.1 && sent.2.any fun (elapsed, code) => elapsed ≤ 1500 && code == 0)
+
+#guard (rules_for% [shutdown]).permits (true, some (1500, 0)) true
+#guard (rules_for% [shutdown]).permits (true, some (1501, 0)) false
+#guard (rules_for% [shutdown]).permits (true, some (1, 3)) false
+#guard (rules_for% [shutdown]).permits (true, none) false
+
 inductive SessionState where
   | idle | running | ended
 deriving DecidableEq

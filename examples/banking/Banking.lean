@@ -26,7 +26,11 @@ def statusChecks := Accounts.rules.onAction ledger fun (action : Action) before 
   | .closeAccount accountNumber => some ⟨accountNumber, .closed, before⟩
   | _ => none
 
+private def euros (cents : EuroCents) : String :=
+  s!"€{cents / 100}.{cents / 10 % 10}{cents % 10}"
+
 declare_rulebook "Bank transfers" where
+  fieldFormats := [(``Account.balance, euros), (``Transaction.amount, euros), (``Receipt.amount, euros)]
   laws := domain_laws% ledger [ownership, debit, credit, source, destination, payment, accountLife] ++
     laws_for% ledger [conservesMoney, closedAccountsAreEmpty, receiptMatchesPayment] ++
     transferChecks ++ retryChecks ++ statusChecks

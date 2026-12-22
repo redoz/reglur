@@ -19,7 +19,8 @@ private def requesters (fixed : Bool) : Option (Reglur.Participants Fixtures.Act
 run_meta do
   for fixed in [true, false] do
     let participants := mkApp (mkConst ``requesters) (toExpr fixed)
-    let .arr result ← Reglur.Sugar.attachRequesterRoles (.arr catalog) participants | failure
+    let renamed := catalog.map fun entry => entry.setObjVal! "title" "Display title"
+    let .arr result ← Reglur.Sugar.attachRequesterRoles (.arr renamed) participants | failure
     let roles := result.filterMap (·.getObjValAs? String "requesterRole" |>.toOption)
     unless roles == (if fixed then #["Customer"] else #[]) do
       throwError "expected only a fixed role, got {roles}"
@@ -28,6 +29,7 @@ private def projection : Reglur.Reading.ObjectProjection where
   observer := "desk"
   relationship := "assignment"
   source := "Ticket"
+  sourceId := "Desk.Ticket"
   sources := "tickets"
   sourceKey := "id"
   foreignKey := "agent"
@@ -35,7 +37,6 @@ private def projection : Reglur.Reading.ObjectProjection where
   targets := "agents"
   targetKey := "name"
   states := ["status"]
-  amounts := []
 
 private def assignment (observer : String) (agents : List String) :=
   let ticket := Json.mkObj [("id", toJson 1), ("agent", "A&B"), ("status", "open")]
@@ -48,6 +49,23 @@ private def assignment (observer : String) (agents : List String) :=
 #guard (assignment "desk" ["A&B", "A&B"]).isNone
 #guard (assignment "desk" ["Other"]).isNone
 #guard (assignment "other desk" ["A&B"]).isNone
+
+-- A display format belongs to one projection. Integer keys stay exact
+-- even when adjacent readings would round to the same floating-point value.
+#guard Id.run do
+  let low := 9007199254740992
+  let row := fun n => Json.mkObj [("units", toJson (n : Nat))]
+  let snapshot := fun n => Json.mkObj [("bins", toJson [row n])]
+  let view := Json.mkObj [("before", snapshot low), ("after", snapshot (low+1))]
+  let step := Json.mkObj [("views", toJson [view])]
+  let exampleData := Json.mkObj [("steps", toJson [step])]
+  let entity := fun (id : String) => Json.mkObj [("kind", "entity"), ("id", id),
+    ("fields", toJson [Json.mkObj [("name", "units")]])]
+  let [reading] := Reglur.Reading.fieldReadings [(`Store.Bin.units, fun n => s!"{n} kg")]
+    #[entity "Store.Bin", entity "Other.Bin"] [exampleData] | return false
+  return reading.entity == "Store.Bin" &&
+    reading.values.getObjValD "9007199254740992" == .str "9007199254740992 kg" &&
+    reading.values.getObjValD "9007199254740993" == .str "9007199254740993 kg"
 
 -- A separate request type still leads to the checked handler, not a sampled withdrawal.
 #guard catalog.any fun entry => Id.run do
@@ -179,6 +197,20 @@ private def tryAgain : Reglur.Process Fixtures.Model Fixtures.Action Fixtures.Re
   return (small.getObjVal? "draft").toOption.isNone && (large.getObjVal? "draft").isOk
 
 #guard !{ wallet with participants := none }.reportData.isOk
+-- Two requests followed by two alternatives each cost six, including refusals.
+#guard { wallet with processBudget := 6 }.reportData.isOk
+#guard !{ wallet with processBudget := 5 }.reportData.isOk
+#guard !{ wallet with processes := [spending, spending], processBudget := 11 }.reportData.isOk
+#guard ({ wallet with processBudget := 0 }.accepts spending [.withdraw 60]).toOption == some true
+
+-- This would expand to 837,930 choices without a shared allowance.
+private def broad : Reglur.Process Fixtures.Model Fixtures.Action Fixtures.Returned :=
+  .explore "Many amounts" fun _ => (List.range 30).map fun n => (s!"Withdraw {n}", .withdraw n)
+
+#guard Id.run do
+  let .error why := { wallet with processes := [broad], processDepth := 4, processBudget := 60 }.reportData
+    | return false
+  return why.contains "Many amounts" && why.contains "processBudget" && why.contains "processDepth"
 #guard !{ wallet with processes := [{ spending with flow := .step "Setup" (.givenAccount 10) }] }.reportData.isOk
 private def duplicate : Reglur.Process Fixtures.Model Fixtures.Action Fixtures.Returned :=
   ⟨"Ambiguous", .either (.step "Once" (.withdraw 10)) (.step "Again" (.withdraw 10))⟩

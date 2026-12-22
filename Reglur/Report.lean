@@ -113,17 +113,32 @@ private def responseCases (vocabulary : Json) : List Json :=
     let ref ← (vocabulary.getObjValD "returned").getObjValAs? String "ref"
     (vocabulary.getObjValD "types" |>.getObjValD ref).getObjValAs? (List Json) "choice").toOption.getD []
 
+private abbrev Publish := StateT Nat (Except String)
+
+-- Reserve siblings together. No branch or later process gets a fresh allowance.
+private def reserveChoices (title : String) (budget count : Nat) : Publish Unit := do
+  let left ← get
+  if count > left then
+    throw s!"{title}: report exceeds processBudget ({budget} choices); reduce processDepth or the number of inputs"
+  set (left - count)
+
 private def processData (book : Rulebook Model Action Returned Announced)
-    (process : Process Model Action Returned) (index : Nat) : Except String Json := do
+    (process : Process Model Action Returned) (index : Nat) : Publish Json := do
   let some people := book.participants | throw s!"{process.title}: a process needs participants"
   if book.processDepth == 0 then throw s!"{process.title}: a process needs a positive exploration depth"
+  -- Reject an oversized menu before comparing its inputs for duplicates.
+  let positionAt (context : String) (model : Model) (flow : Flow Model Action Returned)
+      (visible : Bool) : Publish (Flow.Position Model Action Returned) := do
+    let position := flow.position model
+    if visible then reserveChoices process.title book.processBudget position.choices.length
+    return ← book.validatePosition context position
   let observe := fun m => book.observers.map fun o => (o.name, o.sees m)
   let vocabulary := book.vocabularyJson
   let returned := vocabulary.getObjValD "returned"
   let literal := if returned == .str "string" then [("stringResponse", toJson true)] else []
   let rec branches (model : Model) (position : Flow.Position Model Action Returned) (remaining : Nat)
       (matchesSoFar : List (Nat × List (Step Action))) (path : String) (steps : List String) :
-      Except String (List Json) := do
+       Publish (List Json) := do
     match remaining with
     | 0 => return []
     | n + 1 =>
@@ -139,7 +154,7 @@ private def processData (book : Rulebook Model Action Returned Announced)
           let step :: rest := steps | none
           guard (step.actions == [action])
           return (i, rest)
-        let following ← book.processPosition context out.model (resume out.returned)
+        let following ← positionAt context out.model (resume out.returned) (n > 0)
         let id := s!"{path}_{i}"
         let requests := Reach.step vocabulary (toJson action) :: steps
         let draft := if following.canEnd && !vocabulary.isNull then
@@ -156,7 +171,7 @@ private def processData (book : Rulebook Model Action Returned Announced)
   let scripts ← book.recorded.zipIdx.mapM fun ((name, result), i) => do
     let .ok script := result | throw s!"cannot publish a failing scenario: {name}"
     return (i + 1, script.steps)
-  let initial ← book.processPosition process.title book.start process.flow
+  let initial ← positionAt process.title book.start process.flow true
   let choices ← branches book.start initial book.processDepth scripts s!"process{index + 1}" []
   if choices.isEmpty then throw s!"{process.title}: a process needs an initial choice"
   let repeatsInputs := match process.flow with
@@ -171,6 +186,8 @@ def Rulebook.reportData (book : Rulebook Model Action Returned Announced) : Exce
   let catalog ← Json.parse book.catalog
   let entries ← catalog.getArr?
   let examples ← book.examples
+  let formats := Reading.fieldReadings book.fieldFormats entries examples
+  let processes ← (book.processes.zipIdx.mapM fun (p, i) => processData book p i).run' book.processBudget
   let useCases := match book.participants with
     | none => []
     | some people => Diagram.useCases people.system entries
@@ -181,9 +198,10 @@ def Rulebook.reportData (book : Rulebook Model Action Returned Announced) : Exce
     ("inlineCodePattern", inlineCodePattern),
     ("catalog", catalog), ("useCases", toJson useCases), ("checks", toJson (book.laws.map (·.title))),
     ("checkSources", toJson (book.laws.map fun law => law.source.map Name.toString)),
-    ("examples", toJson examples), ("objects", toJson (Diagram.objectDiagrams entries examples)),
+    ("examples", toJson examples), ("fieldReadings", toJson formats),
+    ("objects", toJson (Diagram.objectDiagrams entries examples formats)),
     ("responseCases", toJson (responseCases book.vocabularyJson)),
-    ("processes", toJson (← book.processes.zipIdx.mapM fun (p, i) => processData book p i))]
+    ("processes", toJson processes)]
 def Rulebook.report (book : Rulebook Model Action Returned Announced) : Except String String := do
   let data ← book.reportData
   let template := include_str "Report.html"
