@@ -10,6 +10,45 @@ private def entries (text : String) : Array Json :=
 
 private def catalog := entries Fixtures.rulebook.catalog
 
+private def requesters (fixed : Bool) : Option (Reglur.Participants Fixtures.Action Reglur.Silent) :=
+  some { system := "Bank", notification := fun notice => nomatch notice
+         requester := fun
+           | .withdraw n => some { role := if fixed then "Customer" else toString n, name := some (toString n) }
+           | _ => none }
+
+run_meta do
+  for fixed in [true, false] do
+    let participants := mkApp (mkConst ``requesters) (toExpr fixed)
+    let .arr result ← Reglur.Sugar.attachRequesterRoles (.arr catalog) participants | failure
+    let roles := result.filterMap (·.getObjValAs? String "requesterRole" |>.toOption)
+    unless roles == (if fixed then #["Customer"] else #[]) do
+      throwError "expected only a fixed role, got {roles}"
+
+private def projection : Reglur.Reading.ObjectProjection where
+  observer := "desk"
+  relationship := "assignment"
+  source := "Ticket"
+  sources := "tickets"
+  sourceKey := "id"
+  foreignKey := "agent"
+  target := "Agent"
+  targets := "agents"
+  targetKey := "name"
+  states := ["status"]
+  amounts := []
+
+private def assignment (observer : String) (agents : List String) :=
+  let ticket := Json.mkObj [("id", toJson 1), ("agent", "A&B"), ("status", "open")]
+  let records := agents.map fun name => Json.mkObj [("name", toJson name)]
+  let snapshot := Json.mkObj [("tickets", toJson [ticket]), ("agents", toJson records)]
+  Reglur.Diagram.objectDiagram projection (Json.mkObj [("name", observer), ("after", snapshot)])
+
+#guard (assignment "desk" ["A&B"]).any fun figure =>
+  (figure.getObjValAs? String "svg").toOption.any (·.contains "A&amp;B")
+#guard (assignment "desk" ["A&B", "A&B"]).isNone
+#guard (assignment "desk" ["Other"]).isNone
+#guard (assignment "other desk" ["A&B"]).isNone
+
 -- A separate request type still leads to the checked handler, not a sampled withdrawal.
 #guard catalog.any fun entry => Id.run do
   unless entry.getObjValD "handler" == .str (``Fixtures.Model.pay).toString do return false

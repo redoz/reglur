@@ -1,3 +1,4 @@
+import Reglur.Diagram.Canvas
 import Reglur.Diagram.Layered
 import Reglur.Reading.Transitions
 
@@ -6,12 +7,6 @@ import Reglur.Reading.Transitions
 namespace Reglur.Diagram
 
 open Lean
-
-private def escape (s : String) : String :=
-  ((s.replace "&" "&amp;").replace "<" "&lt;").replace ">" "&gt;"
-
-private def text (x y : Nat) (s : String) (kind : String) (size : Nat) :=
-  s!"<text class=\"{kind}\" x=\"{x}\" y=\"{y}\" font-size=\"{size}\" fill=\"#203c3b\" stroke=\"none\">{escape s}</text>"
 
 private def stateNode (initial : Bool) (name : Name) (p : Point) : Option String := do
   let label := (Reading.words name).capitalize
@@ -58,9 +53,7 @@ def lifecycleSvg (life : Lifecycle Name) (labels : List Reading.TransitionLabel)
   guard (layout.routes.length == labels.length)
   let nodes ← layout.states.mapM fun (name, p) => stateNode (name == life.initial) name p
   let edges := (layout.routes.zip labels).zipIdx.map fun ((r, label), i) => arrow i r label
-  return s!"<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 {layout.width} {layout.height}\" " ++
-    "font-family=\"Libertinus Serif\" text-anchor=\"middle\" stroke=\"#216960\" stroke-width=\"1.6\" " ++
-    "stroke-linecap=\"round\" stroke-linejoin=\"round\" fill=\"none\">" ++
+  return canvas layout.width layout.height <|
     startMarker (layout.height/2) ++ String.join edges ++ String.join nodes ++ endMarker layout ++ "</svg>"
 
 end Reglur.Diagram

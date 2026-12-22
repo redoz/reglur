@@ -131,6 +131,18 @@ section>p,.inputs>p{font-style:italic}
 .edge small{position:absolute;top:9px;left:8px;right:8px;display:flex;justify-content:space-between;font-size:12px}
 .caption{font-size:.9375rem;margin-top:22px;text-align:center;color:#355c59}
 .box{margin-top:16px}
+.illustration{margin:18px auto;max-width:672px;container-type:inline-size}
+.illustration svg{display:block;width:100%;stroke:var(--teal);font-family:'Segoe UI',system-ui,sans-serif}
+.illustration text{fill:var(--ink)}
+.illustration .identity,.illustration .system{font-weight:600}
+.illustration [fill="#ffffff"]{fill:var(--paper)}
+.illustration [fill="#e3eee8"]{fill:var(--pale)}
+.illustration figcaption{font-size:.875rem;color:var(--soft);text-align:center}
+.illustration .alternative{display:none}
+@container (max-width:460px){
+  .illustration svg{display:none}
+  .illustration .alternative{display:block}
+}
 .life{margin-top:28px;font-size:.9375rem;container-type:inline-size}
 .life table{width:100%;border-collapse:collapse;text-align:left}
 .life h3{font:1.4375rem var(--serif);margin-bottom:10px}
@@ -652,6 +664,17 @@ function relationships() {
 }
 // Index the first worked example of each transition while comparing the model views.
 const illustrations = new Map();
+function illustration(svg,description,caption) {
+  const alt=escapeText(description);
+  return `<figure class="illustration">${svg?`<div role="img" aria-label="${alt.replaceAll('"','&quot;')}">${svg}</div>`:''}
+    <figcaption>${caption}<span class="${svg?'alternative':''}">${alt}</span></figcaption></figure>`;
+}
+const objectsByStep=new Map();
+for (const item of book.objects) {
+  const id=`step-${item.example}-${item.step}`;
+  const caption=`Expected ${escapeText(item.relationship)} · ${escapeText(item.observer)}`;
+  objectsByStep.set(id,(objectsByStep.get(id)||'')+illustration(item.svg,item.description,caption));
+}
 const examples = book.examples.map(example).join('');
 // The print edition uses the same SVG. Only interaction belongs here.
 function stateDiagram(life,controls) {
@@ -989,8 +1012,15 @@ function grouped(list, includeActions) {
       (claims.length ? `<div class="box">${claims.map(claim).join('')}</div>` : '') + `</div>`;
   }).join('');
 }
+const actionCodes=new Map(chapters.flatMap(c=>actions.filter(a=>a.chapter===c.id)).map((a,i)=>[a.id,'A'+number(i+1)]));
+const useCases=book.useCases.map(group=>{
+  const description=`${group.role} → ${group.system}: ${group.requests.map(r=>r.action).join(', ')}`;
+  const links=group.requests.map(r=>`<a href="#${actionCodes.get(r.declaration)}">${escapeText(r.action)}</a>`);
+  return illustration(group.svg,description,links.join(' · ')+' ');
+}).join('');
 if (actions.length || rules.length) section('rules','Actions &amp; rules',
-  'Expand a rule to read its requirements and the checked Lean statement.',grouped(rules,true));
+  'Expand a rule to read its requirements and the checked Lean statement.',
+  (useCases?`<h3>Use cases</h3><p>These requests can still be refused.</p>${useCases}`:'')+grouped(rules,true));
 if (laws.length) section('laws','Laws',
   'An invariant must hold at each observation. A transition law compares the observations before and after a step.',grouped(laws,false));
 
@@ -1256,6 +1286,7 @@ function example(ex,i) {
       if (response && response!==value(step.response,step.stringResponse))
         details += `<div class="view"><details class="formal"><summary>View full expected response</summary><pre>${highlightJson(step.response)}</pre></details></div>`;
       details += (step.views||[]).map(view=>viewChanges(view,link)).join('');
+      details += objectsByStep.get(id)||'';
       values = cells(c=>c.changes(step));
     }
     const control = details ? `<button aria-controls="${id}-detail" aria-expanded="false">${action}</button>` : action;

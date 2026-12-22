@@ -288,6 +288,16 @@ Domain types (T) and definitions (D) explain names in the checked statements.
 Follow a Lean statement or example link to the appendix and use the return link to continue reading.
 #pagebreak(weak: true)
 
+#if book.useCases.len() > 0 {
+  section("Use cases")
+  [These requests can still be refused.]
+  for group in book.useCases {
+    let description = group.role + " → " + group.system + ": " + group.requests.map(r => r.action).join(", ")
+    if group.svg == none { par(description) } else {
+      image(bytes(group.svg), format: "svg", width: 100%, alt: description)
+    }
+  }
+}
 #for c in chapters {
   if c.id == none and not book.catalog.any(x => x.at("chapter", default: "") == none and x.kind not in ("proof", "scenario")) {
     continue
@@ -384,6 +394,12 @@ Follow a Lean statement or example link to the appendix and use the return link 
     }
     if ex.steps.len() > 0 {
       sheet(("Action", "Expected response"), (3fr, 2fr), ex.steps.map(step-cells).flatten())
+      for obj in book.objects.filter(o => o.example == i + 1) {
+        block(breakable: false, width: 100%)[
+          #caption("Expected " + obj.relationship + " after step " + str(obj.step) + " · " + obj.observer)
+          #image(bytes(obj.svg), format: "svg", width: 100%, alt: obj.description)
+        ]
+      }
     }
   }
 }

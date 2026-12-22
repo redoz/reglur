@@ -160,5 +160,9 @@ def catalogue : Reglur.Observer Model Catalogue where
 def loan : Scenario Unit := do lend
 
 declare_rulebook "Library" where
+  participants := some {
+    system := "Library"
+    requester := fun _ => some { role := "Librarian" }
+    notification := fun message => ⟨{ role := "Reader" }, message⟩ }
   laws := domain_laws% catalogue [housedAt,Lending.circulation,displayed,replacement]
 end Library

@@ -65,6 +65,59 @@ def transitionExplanation (source : TransitionEvidence) (shown : List (String ×
 #guard (rules_for% [transitionExplanation]).permits ⟨true, false, [("closed", true)]⟩ []
 #guard (rules_for% [transitionExplanation]).permits ⟨false, true, [("closed", true)]⟩ []
 
+structure Capability where
+  action : String
+  role : Option String
+  fixture : Bool
+
+/-- In the use case diagram, connect each business role to the requests it can make.
+Apply the requester declaration to each action constructor with symbolic inputs.
+Use a role only when it reduces to a fixed name. Omit setup, events without a requester
+and cases where the role depends on a particular input. Group requests by role.
+Use the system name as the boundary. A request can still be refused. -/
+@[rule "A use case diagram must derive the requester role from the declaration. It must not infer the role from examples."]
+def useCases (actions : List Capability) (links : List (String × String)) : Prop :=
+  links = actions.filterMap fun a => if a.fixture then none else a.role.map (·, a.action)
+
+#guard (rules_for% [useCases]).permits
+  [⟨"book", some "Customer", false⟩, ⟨"wait", none, false⟩, ⟨"prepare", some "Customer", true⟩]
+  [("Customer", "book")]
+
+structure ObjectView where
+  observed : Bool
+  uniqueKeys : Bool
+  links : List (String × String)
+
+/-- An object diagram illustrates one relationship in one observer's view after a step.
+Use the declared keys for identity. Show the observed values of the resources.
+Only draw links supported by the checked relationship and the same snapshot.
+For compact diagrams, focus on resources with a lifecycle and a direct link to another entity by key.
+Omit a diagram when the keys are ambiguous, the view is missing or the layout would hide a resource.
+An example describes the model's expected state. It is not evidence of an actual response.
+Use the same standalone drawings for the HTML and Typst editions. -/
+@[rule "Every object link must relate identified records from the same observation. Missing observations must not supply objects."]
+def objectLinks (view : ObjectView) (shown : List (String × String)) : Prop :=
+  shown = if view.observed && view.uniqueKeys then view.links else []
+
+#guard (rules_for% [objectLinks]).permits ⟨true, true, [("101", "Jane"), ("303", "Jane")]⟩
+  [("101", "Jane"), ("303", "Jane")]
+#guard (rules_for% [objectLinks]).permits ⟨true, false, [("101", "Jane")]⟩ []
+#guard (rules_for% [objectLinks]).permits ⟨false, true, [("101", "Jane")]⟩ []
+
+-- Check the published Library example, including the link selected by housedAt.
+#guard Id.run do
+  let .ok data := Library.rulebook.reportData | return false
+  let .arr #[group] := data.getObjValD "useCases" | return false
+  let .arr #[request] := group.getObjValD "requests" | return false
+  let .str role := group.getObjValD "role" | return false
+  let .str action := request.getObjValD "action" | return false
+  let .arr #[figure] := data.getObjValD "objects" | return false
+  let .ok links := figure.getObjValAs? (List (String × String)) "links" | return false
+  return (rules_for% [useCases]).permits [⟨"Lend", some "Librarian", false⟩] [(role, action)] &&
+    (rules_for% [objectLinks]).permits ⟨true, true, [("Copy 1", "Branch 1")]⟩ links &&
+    figure.getObjValD "relationship" == .str "housedAt" &&
+    (figure.getObjValAs? String "svg").toOption.any (·.contains "Stage: lent")
+
 structure RecordedStep where
   setup : Bool
   concurrent : Bool

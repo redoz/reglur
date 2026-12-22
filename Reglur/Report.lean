@@ -1,5 +1,7 @@
 import Reglur.Hold
 import Reglur.Reach
+import Reglur.Diagram.UseCases
+import Reglur.Diagram.Objects
 
 namespace Reglur
 
@@ -166,14 +168,21 @@ private def processData (book : Rulebook Model Action Returned Announced)
 
 /-- Both editions publish the same declarations, evidence and model replay. -/
 def Rulebook.reportData (book : Rulebook Model Action Returned Announced) : Except String Json := do
+  let catalog ← Json.parse book.catalog
+  let entries ← catalog.getArr?
+  let examples ← book.examples
+  let useCases := match book.participants with
+    | none => []
+    | some people => Diagram.useCases people.system entries
   let chapters := book.chapters.map fun c =>
     Json.mkObj [("id", c.name.toString), ("title", c.title), ("description", c.description),
       ("parent", toJson (c.parent.map Name.toString))]
   return Json.mkObj [("name", book.name), ("generatorVersion", generatorVersion), ("chapters", toJson chapters),
     ("inlineCodePattern", inlineCodePattern),
-    ("catalog", ← Json.parse book.catalog), ("checks", toJson (book.laws.map (·.title))),
+    ("catalog", catalog), ("useCases", toJson useCases), ("checks", toJson (book.laws.map (·.title))),
     ("checkSources", toJson (book.laws.map fun law => law.source.map Name.toString)),
-    ("examples", toJson (← book.examples)), ("responseCases", toJson (responseCases book.vocabularyJson)),
+    ("examples", toJson examples), ("objects", toJson (Diagram.objectDiagrams entries examples)),
+    ("responseCases", toJson (responseCases book.vocabularyJson)),
     ("processes", toJson (← book.processes.zipIdx.mapM fun (p, i) => processData book p i))]
 def Rulebook.report (book : Rulebook Model Action Returned Announced) : Except String String := do
   let data ← book.reportData

@@ -200,6 +200,18 @@ a role and optional name, or `none` for an event such as time passing.
 and name together identify a lane in process diagrams. Use the same values for the same person
 in the same role.
 
+**Use cases** groups requests by role. Lean checks the requester with symbolic
+inputs. For example, a customer name can vary while the role stays `Customer`.
+If the role itself depends on the input, the diagram omits that request.
+Setup and events without requesters also stay out of this view.
+
+Expand a [bank transfer](../examples/banking/banking.html#E01) to see an
+**object diagram** of the expected accounts and owners after that step.
+One observer must return a domain snapshot containing both collections.
+Reglur recognises direct equality with the target key, groups up to four
+lifecycle resources by owner, and skips ambiguous or incomplete snapshots.
+The same Lean-generated diagrams appear in the standalone Typst edition.
+
 Check `participants.notifications (← announced)` in a scenario to verify
 the recipients and messages. The runner compares the original announcements
 when the driver reports them. An unknown announcement list cannot confirm delivery.

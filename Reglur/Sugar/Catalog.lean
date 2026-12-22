@@ -2,6 +2,7 @@ import Reglur.Chapters
 import Reglur.Laws
 import Reglur.Rules
 import Reglur.Reading
+import Reglur.Reading.Objects
 import Reglur.Diagram.Svg
 import Reglur.Sugar.Actions
 import Lean.Widget.TaggedText
@@ -78,7 +79,7 @@ private def bounds (b : Domain.Bounds) : Json :=
   Json.mkObj [("min", toJson b.lower), ("max", toJson b.upper)]
 
 private def domainEntry (name : Name) (decl : Domain.Declaration)
-    (rules : Array (Name × Reading.Clause)) : MetaM Json := do
+    (rules : Array (Name × Reading.Clause)) (views : Array (String × Name)) : MetaM Json := do
   match decl with
   | .entity key =>
     let fields ← (getStructureFields (← getEnv) name).mapM fun field => do
@@ -93,6 +94,7 @@ private def domainEntry (name : Name) (decl : Domain.Declaration)
     let fields := getStructureFields (← getEnv) source
     let position := fields.findIdx fun field => used.contains (source ++ field)
     return Json.mkObj [("kind", "relationship"), ("source", source.toString),
+      ("objectViews", toJson (← Reading.objectProjections name source target views)),
       ("sourceOrder", toJson position),
       ("target", target.toString), ("perSource", bounds left), ("perTarget", bounds right)]
   | .lifecycle field =>
@@ -180,7 +182,7 @@ private def claim (root name : Name) (kind title : String) : MetaM (Json × Arra
 /-- Use the same names and scope as chapter discovery. No source parsing or
 second list of requirements. The catalog describes declarations, not coverage. -/
 def catalogFor (root : Name) (chapters : List Chapter) (steps : Array TaggedAction)
-    (scenarios : Array (Name × String)) : MetaM Json := do
+    (scenarios : Array (Name × String)) (views : Array (String × Name) := #[]) : MetaM Json := do
   let env ← getEnv
   let entry := fun (name : Name) (data : Json) => do
     let owner := (Chapter.ownerOf chapters name).map Name.toString
@@ -249,7 +251,7 @@ def catalogFor (root : Name) (chapters : List Chapter) (steps : Array TaggedActi
   let mut domain := #[]
   for (name, decl) in Domain.registry.getState env do
     if root.isPrefixOf name then
-      let data ← domainEntry name decl readings
+      let data ← domainEntry name decl readings views
       unless data.isNull do domain := domain.push (← entry name data)
   return .arr (domain ++ items)
 

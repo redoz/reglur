@@ -9,6 +9,7 @@ import Reglur.Domain
 import Reglur.Rules
 import Reglur.Laws
 import Reglur.Sugar.Catalog
+import Reglur.Sugar.UseCases
 
 /-!
 # `declare_rulebook`
@@ -40,17 +41,23 @@ syntax reglurField := ident " := " term
 
 -- Lean elaborates a structure literal in constructor order. Check the author's
 -- values once in source order, then embed the checked terms in the literal.
-open Lean.Parser.Term in
-elab "reglur_fields% " "{" generated:structInstField,* "}" "[" options:reglurField,* "]" : term <= expected => do
+open Lean.Parser.Term (structInstField) in
+elab "reglur_fields% " catalog:str "{" generated:structInstField,* "}" "[" options:reglurField,* "]" : term <= expected => do
   let mut fields := generated.getElems
+  let mut metadata := catalog.getString
   for option in options.getElems do
     let `(reglurField| $key:ident := $value) := option | throwUnsupportedSyntax
     let ty ← withLocalDeclD `book expected fun book => do
       inferType (← mkAppM (``Reglur.Rulebook ++ key.getId) #[book])
     let expr ← Term.elabTermEnsuringType value ty
     Term.synthesizeSyntheticMVarsNoPostponing
-    let checked ← Term.exprToSyntax (← instantiateMVars expr)
-    fields := fields.push (← `(structInstField| $key:ident := $checked))
+    let expr ← instantiateMVars expr
+    if key.getId == `participants then
+      let data ← ofExcept (Json.parse metadata)
+      metadata := (← attachRequesterRoles data expr).compress
+    let checked ← Term.exprToSyntax expr
+    fields := fields.push (← `(Lean.Parser.Term.structInstField| $key:ident := $checked))
+  fields := fields.push (← `(Lean.Parser.Term.structInstField| catalog := $(quote metadata)))
   Term.elabTerm (← `({ $fields:structInstField,* })) expected
 
 syntax (name := declareRulebook)
@@ -143,12 +150,17 @@ elab_rules : command
     for (name, _) in lawExt.getState environment do
       if namespaceName.isPrefixOf name then members := members.push name
     let chapters ← chaptersFor environment namespaceName members
-    let catalog ← liftTermElabM <| catalogFor namespaceName chapters tagged scenarios
+    let catalog ← liftTermElabM do
+      let mut snapshots := #[]
+      for observer in observers, view in views do
+        let some type := view.constName? | continue
+        let .lit (.strVal display) ← whnf (← mkAppM ``Reglur.Observer.name #[mkConst observer]) | continue
+        snapshots := snapshots.push (display, type)
+      catalogFor namespaceName chapters tagged scenarios snapshots
     let chapterTerm ← liftTermElabM <| typeAsWritten (toExpr chapters)
     let generated : Array (TSyntax ``Lean.Parser.Term.structInstField) := #[
       ← `(Lean.Parser.Term.structInstField| name := $title),
       ← `(Lean.Parser.Term.structInstField| chapters := $chapterTerm),
-      ← `(Lean.Parser.Term.structInstField| catalog := $(quote catalog.compress)),
       ← `(Lean.Parser.Term.structInstField| start := $(mkCIdent declared.start)),
       ← `(Lean.Parser.Term.structInstField| perform := $(mkCIdent declared.perform)),
       ← `(Lean.Parser.Term.structInstField| isFixture := $isFixture),
@@ -160,6 +172,6 @@ elab_rules : command
       $[$doc:docComment]?
       def $(mkIdent `rulebook) :
           Reglur.Rulebook $model $(mkCIdent declared.action) $returnedType $announcedType :=
-        reglur_fields% { $generated:structInstField,* } [ $options:reglurField,* ]))
+        reglur_fields% $(quote catalog.compress) { $generated:structInstField,* } [ $options:reglurField,* ]))
 
 end Reglur.Sugar
