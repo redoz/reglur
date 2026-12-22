@@ -129,6 +129,16 @@ def responseSummary (derived : Option (List String)) (summary : List String × B
 
 #guard !(rules_for% [responseSummary]).permits none (["accepted"], false)
 
+/-- A response selected inside an outcome can depend on a condition or on a choice
+between constructors. Read the alternatives from the handler, not the written examples.
+If any branch is unknown, do not claim a complete list. -/
+@[rule "For a conditional response, Reglur must read both alternatives before listing the possible responses."]
+def responseAlternatives (branches : List (Option String)) (summary : Option (List String)) : Prop :=
+  summary = (branches.mapM id).map List.eraseDups
+
+#guard (rules_for% [responseAlternatives]).permits [some "Passed", none] none
+#guard (rules_for% [responseAlternatives]).permits [some "Passed", some "Failed"] (some ["Passed", "Failed"])
+
 /-- For each predicted action or event, use the model's response, announcements and observations
 before and after the step. Link to the declarations behind the selected checks that apply.
 Distinguish a broken check from a check that cannot read the step. Neither is evidence about the SUT.
@@ -332,6 +342,13 @@ private def interactions := rules_for% [interaction]
 structure Contents where
   ancestors : List String
   available : List String
+
+@[rule "When the rulebook includes a domain model, it must appear first in the contents and in the book."]
+def domainFirst (hasDomain : Bool) (first : String × String) : Prop :=
+  hasDomain = true → first = ("Domain model", "Domain model")
+
+#guard (rules_for% [domainFirst]).permits true ("Domain model", "Domain model")
+#guard !(rules_for% [domainFirst]).permits true ("Domain model", "Actions")
 
 /-- Keep all sections in the contents. Within each section, show parent chapters before their children. Use A for actions, R for rules, L for laws, E for examples, C for checks and P for proofs. Start each sequence at 01. Keep the same numbers in every chapter view. Link requirements and evidence in both directions, including across chapters. -/
 @[rule "For an unavailable section, Reglur must open the nearest enclosing chapter that contains it. If none does, Reglur must open the whole book."]

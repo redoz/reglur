@@ -1,4 +1,4 @@
-import Fixtures.Tally
+import Fixtures.TallyObservations
 import ReglurSpec.Protocol
 import ReglurSpec.Language
 
@@ -51,33 +51,8 @@ run_meta do
 def verdicts (lastTotal : Nat) (passes : Bool × Bool) : Prop :=
   passes.1 = decide (lastTotal = 5) ∧ passes.2 = decide (2 ≤ lastTotal)
 
-private def reply (total : Nat) : Json :=
-  Json.mkObj [("performed", Json.mkObj [("returned",toJson total), ("announced",toJson ["added"]),
-    ("sightings", .arr #[Json.mkObj [("observer","display"), ("view", Json.mkObj [("total",total)])]])])]
-
 private def check (lastTotal : Nat) : Bool := Id.run do
-  let book := Tally.rulebook
-  let [s] := book.scripts | return false
-  let mut model := book.start
-  let mut matchesModel := true
-  let mut keepsLaw := true
-  for step in s.steps, total in [2,lastTotal] do
-    let (_,expected,notices,next) := book.foresee {model, names := []} step [0]
-    let views := book.observers.map fun o => (o.name, o.sees next)
-    let actual := reply total
-    let .ok (_,mismatch) := Reglur.checkAnswer [] expected notices views actual | return false
-    matchesModel := matchesModel && mismatch.isNone
-    let .ok report := Reglur.readReport ["display"] actual "performed" | return false
-    let [law] := book.laws | return false
-    let seen : Reglur.Seen := {
-      action := none
-      returned := report.returned
-      announced := report.announced
-      before := [("display",Json.mkObj [("total",toJson model.total)])]
-      after := report.sightings }
-    let .ok (some ok) := law.check seen | return false
-    keepsLaw := keepsLaw && ok
-    model := next
+  let .ok (matchesModel, keepsLaw) := Tally.observeTotals lastTotal | return false
   letI : Decidable (verdicts lastTotal (matchesModel,keepsLaw)) := by unfold verdicts; infer_instance
   return decide (verdicts lastTotal (matchesModel,keepsLaw))
 
@@ -116,7 +91,7 @@ run_meta do
     let (request,response,_,next) := book.foresee {model, names := []} step [0]
     let .ok total := response.getNat? | throwError "expected a numeric Tally response"
     totals := totals ++ [total]
-    lines := lines ++ [Reglur.withBudget request 60000, reply total]
+    lines := lines ++ [Reglur.withBudget request 60000, Tally.reply total]
     model := next
   let amounts := (requests s.steps).map Prod.fst
   letI : Decidable (exchange amounts totals) := by unfold exchange; infer_instance

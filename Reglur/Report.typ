@@ -290,6 +290,12 @@ Domain types (T) and definitions (D) explain names in the checked statements.
 Follow a Lean statement or example link to the appendix and use the return link to continue reading.
 #pagebreak(weak: true)
 
+#if entities.len() > 0 or items("relationship").len() > 0 or items("lifecycle").len() > 0 {
+  heading(level: 1, [Domain model])
+  for c in chapters {
+    domain(c)
+  }
+}
 #if book.useCases.len() > 0 {
   section("Use cases")
   [These requests can still be refused.]
@@ -307,7 +313,6 @@ Follow a Lean statement or example link to the appendix and use the return link 
   }
   heading(level: c.depth, prose(c.title))
   note(c)
-  domain(c)
   for (title, entries) in (("Actions", actions), ("Events", events)) {
     let steps = owned(entries, c)
     if steps.len() > 0 { section(title) }

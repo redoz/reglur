@@ -1,5 +1,6 @@
 import ReglurSpec.Inspect
 import ReglurSpec.Decisions
+import ReglurSpec.Operations
 
 namespace ReglurSpec
 
@@ -112,9 +113,45 @@ def Model.checkDomain (model : Model) (request : Validation.Validate) : Reglur.O
 def Model.decideChapter (model : Model) (request : Decisions.Resolve) : Reglur.Outcome Model Response Reglur.Silent :=
   { model, returned := request.answer, announced := [] }
 
+@[handler]
+def Model.publishReport (model : Model) (request : Commands.Publish) : Reglur.Outcome Model Response Reglur.Silent :=
+  ⟨request.answer, [], model⟩
+
+@[handler]
+def Model.runExample (model : Model) (request : Commands.RunScenario) : Reglur.Outcome Model Response Reglur.Silent :=
+  ⟨request.answer, [], model⟩
+
+@[handler]
+def Model.checkExample (model : Model) (request : Commands.CheckLaw) : Reglur.Outcome Model Response Reglur.Silent :=
+  ⟨request.answer, [], model⟩
+
 declare_actions
 
 open Reglur.Scenario
+
+namespace Commands
+
+@[scenario "Publish Tally for reading and for typesetting.", illustrates [htmlEdition, typstEdition]]
+def editions : Scenario Unit := do
+  expect (← publish .html) = .htmlReport
+  expect (← publish .typst) = .typstSource
+
+@[scenario "Adding 3 to 2 gives the expected total and keeps the law.", illustrates [matchesTotal, nondecreasing]]
+def expectedTotal : Scenario Unit := do
+  expect (← runScenario 5) = .scenarioPassed
+  expect (← checkLaw 5) = .lawKept
+
+@[scenario "An unchanged total fails the scenario but keeps the law.", illustrates [differsFromTotal, nondecreasing]]
+def unchangedTotal : Scenario Unit := do
+  expect (← runScenario 2) = .scenarioFailed
+  expect (← checkLaw 2) = .lawKept
+
+@[scenario "A decrease fails the scenario and breaks the law.", illustrates [differsFromTotal, decreased]]
+def fallingTotal : Scenario Unit := do
+  expect (← runScenario 1) = .scenarioFailed
+  expect (← checkLaw 1) = .lawBroken
+
+end Commands
 
 namespace Decisions
 

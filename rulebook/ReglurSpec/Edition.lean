@@ -48,7 +48,7 @@ private def readEdition (catalog : Array Json) (vocabulary : Json) (examples : L
   return ⟨← published "action" .action, ← published "event" .event, driver,
     ← examples.mapM (·.getObjValAs? String "title")⟩
 
--- Both of our actions have a response condition for every named check. A
+-- Each of our actions has a response condition for every named check. A
 -- missing branch would otherwise leave the full rule in the reference only.
 private def inspectActionMaps (data : Json) : Except String Unit := do
   let index := Reglur.Reader.Book.index data

@@ -33,6 +33,8 @@ def stepReading (value : Expr) : MetaM Json := do
   if let some graph ← actionOutcomes value then
     data := data.setObjVal! "responses" (toJson (responses graph).eraseDups)
     unless (graph.getObjValD "guard").isNull do data := data.setObjVal! "activity" graph
+  else if let some choices ← responseChoices value then
+    data := data.setObjVal! "responses" (toJson choices.eraseDups)
   if let some reaction ← mappedAnnouncement value then
     data := data.setObjVal! "reaction" reaction
   return data

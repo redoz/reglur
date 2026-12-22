@@ -1,5 +1,6 @@
 import ReglurSpec.Domain
 import DriverProtocol
+import Fixtures.TallyObservations
 
 /-!
 Use the registered relationships to check the definition's own references
@@ -42,6 +43,26 @@ example : resolveChapter [.omitChapter, .includeChapter] = .conflict := by decid
 
 def main (args : List String) : IO Unit := do
   DriverProtocol.serveAction fun action => do
+    if let .ok request := action.getObjVal? "publish" then
+      let format ← request.getObjValAs? Commands.Format "format"
+      let data ← Tally.rulebook.reportData
+      match format with
+      | .html =>
+        let edition ← Tally.rulebook.report
+        unless edition.startsWith "<!doctype html>" && edition.contains "Add twice" do
+          throw "missing Tally HTML edition"
+        return Response.htmlReport
+      | .typst =>
+        let edition ← Tally.rulebook.typstReport
+        unless edition.startsWith ("#let book = json(bytes(" ++ (Lean.toJson data.compress).compress ++ "))") do
+          throw "missing Tally Typst edition"
+        return Response.typstSource
+    if let .ok request := action.getObjVal? "runScenario" then
+      let (passed, _) ← Tally.observeTotals (← request.getObjValAs? Nat "finalTotal")
+      return if passed then Response.scenarioPassed else .scenarioFailed
+    if let .ok request := action.getObjVal? "checkLaw" then
+      let (_, kept) ← Tally.observeTotals (← request.getObjValAs? Nat "finalTotal")
+      return if kept then Response.lawKept else .lawBroken
     if let .ok request := action.getObjVal? "validate" then
       let valid := validateDefinition (← request.getObjValAs? DomainDefinition "book")
       return if valid then Response.accepted else .rejected

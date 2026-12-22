@@ -40,6 +40,20 @@ private def commands (program driver : String) : IO Unit := do
   letI : Decidable (Commands.contents names shown) := by unfold Commands.contents; infer_instance
   unless decide (Commands.contents names shown) do
     throw (IO.userError "chapters omitted or duplicated a declaration")
+  IO.FS.withTempDir fun dir => do
+    let html := dir / "book.html"
+    let typst := dir / "book.typ"
+    discard <| invoke program #["report", html.toString] 0
+    discard <| invoke program #["report", "--typst", typst.toString] 0
+    let edition ← IO.FS.readFile html
+    let source ← IO.FS.readFile typst
+    unless edition.startsWith "<!doctype html>" && source.startsWith "#let book = json(bytes(" do
+      throw (IO.userError "report format disagrees with the requested edition")
+    let firstTitle := fun (marker : String) (endTag : String) =>
+      (((edition.splitOn marker)[1]?.getD "").splitOn endTag).headD ""
+    let first := (firstTitle "<span class=\"title\">" "</span>", firstTitle "<h2>" "</h2>")
+    unless (rules_for% [Publication.domainFirst]).permits true first do
+      throw (IO.userError "the domain model must come first in the contents and the book")
   let vocabulary ← IO.ofExcept (Json.parse (← invoke program #["vocabulary"] 0))
   IO.ofExcept (Protocol.Vocabulary.validate vocabulary)
   let some reference := rulebook.vocabulary | throw (IO.userError "missing reference vocabulary")

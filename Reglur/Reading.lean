@@ -260,7 +260,10 @@ private def conditional (env : Environment) (item test claim : Expr) (entity : O
     entity := entity.map words |>.getD "", property := words (← fieldOf env item property)
     value := ← enumValue env value, field := label
     expected, prohibited }
-  return [{ when := r.condition, requirements := [r.obligation], meaning := entity.map eachEntity }]
+  let outcome := if response.isSome && !prohibited then
+      some (ResponseCondition.mk [s!"The {r.property} is {r.value}"] false expected)
+    else none
+  return [{ when := r.condition, requirements := [r.obligation], meaning := entity.map eachEntity, outcome }]
 
 private def invariant (env : Environment) (book body : Expr) : Option Clauses := do
   if let some (test, claim) := implication body then
@@ -617,13 +620,27 @@ private partial def domainConditions (env : Environment) (book body : Expr) : Op
   let lines ← rowConditions env book conditions
   return lines.map fun line => s!"For each {words col.entity}, {line}"
 
+private def numericCondition (env : Environment) (request test : Expr) : Option String := do
+  let (field, relation, value) ← match_expr (meta := false) test with
+    | Eq _ a b => some (a, "is", b)
+    | Ne _ a b => some (a, "differs from", b)
+    | LT.lt _ inst a b => do
+      guard (inst.isConstOf ``instLTNat)
+      pure (a, "is less than", b)
+    | LE.le _ inst a b => do
+      guard (inst.isConstOf ``instLENat)
+      pure (b, "is at least", a)
+    | _ => none
+  let_expr OfNat.ofNat _ n inst := value | none
+  guard (inst.isAppOf ``instOfNatNat)
+  return s!"the {words (← fieldOf env request field)} {relation} {← n.rawNatLit?}"
+
 private def stateless (env : Environment) (request response body : Expr) : Option Clauses := do
   let (test, claim) ← implication body
   if let some clauses := conditional env request test claim none (some response) then
     return clauses
-  if test.isAppOf ``Ne then
-    let_expr Ne _ answer value := test | none
-    guard (answer == response)
+  if test.isAppOf ``Ne && test.getAppArgs[1]? == some response then
+    let_expr Ne _ _ value := test | none
     let lines ← domainConditions env request claim
     let heading := if lines.length == 1 then "If this condition fails" else "If any of these conditions fails"
     let label ← enumValue env value
@@ -632,7 +649,7 @@ private def stateless (env : Environment) (request response body : Expr) : Optio
   let_expr Eq _ answer value := claim | none
   guard (answer == response)
   let label ← enumValue env value
-  if let some condition := choiceCondition env request test then
+  if let some condition := choiceCondition env request test <|> numericCondition env request test then
     return [{ when := s!"If {condition}", requirements := [s!"The response must be {label}."],
               outcome := some ⟨[condition.capitalize], false, label⟩ }]
   let .app (.const predicate _) arg := test | none
@@ -714,16 +731,38 @@ private def specialise (matcher : MatcherApp) (args : Array Expr) : ReadM Expr :
 
 /- An activity follows a chain of early returns. Specialise an Option match
    at the actual results of its guard function, without running a sample model. -/
-private def actionResponse (e : Expr) : ReadM String := do
+private def responseLabel (answer : Expr) : ReadM String := do
   let env ← getEnv
-  let outcome ← whnf e
-  let_expr Reglur.Outcome.mk _ _ _ answer _ _ := outcome | failure
   let some name := answer.getAppFn.constName? | failure
   let some (.ctorInfo ctor) := env.find? name | failure
   let mut parts := [s!"“{(words name).capitalize}”"]
   for field in answer.getAppArgs.extract ctor.numParams do
     if let some label := enumValue env field then parts := parts ++ [label]
   return String.intercalate " · " parts
+
+private def actionResponse (e : Expr) : ReadM String := do
+  let_expr Reglur.Outcome.mk _ _ _ answer _ _ := ← whnf e | failure
+  responseLabel answer
+
+/-- Read a choice inside the returned value. Only unfold the immediate helper;
+do not recurse through arbitrary model computations or sample its inputs. -/
+def responseChoices (value : Expr) : MetaM (Option (List String)) :=
+  lambdaTelescope value fun _ body => OptionT.run do
+    let_expr Reglur.Outcome.mk _ _ _ answer _ _ := ← whnf body | failure
+    let choice ← if answer.isAppOf ``ite || (← matchMatcherApp? answer).isSome then pure answer
+      else OptionT.mk (unfoldDefinition? answer)
+    if choice.isAppOf ``ite then
+      let_expr ite _ _ _ yes no := choice | failure
+      return [← responseLabel yes, ← responseLabel no]
+    let some matcher ← matchMatcherApp? choice | failure
+    let #[subject] := matcher.discrs | failure
+    let env ← getEnv
+    let some (.inductInfo enum) := env.find? (← requireSome (← inferType subject).constName?) | failure
+    guard (enum.numParams == 0 && enum.numIndices == 0 && enum.levelParams.isEmpty && !enum.ctors.isEmpty)
+    enum.ctors.mapM fun name => do
+      let some (.ctorInfo ctor) := env.find? name | failure
+      guard (ctor.numFields == 0)
+      responseLabel (← specialise matcher #[mkConst name])
 
 private def timeTerm (e : Expr) : MetaM Bool := do
   let some name := (← inferType e).constName? | return false

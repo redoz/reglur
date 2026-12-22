@@ -30,6 +30,21 @@ def decisionChecks := Decisions.rules.laws fun seen => do
   let Action.resolve requirements ← fromJson? json | return none
   return some (⟨requirements⟩, ← fromJson? seen.returned)
 
+def publicationChecks := Commands.publicationRules.laws fun seen => do
+  let some json := seen.action | return none
+  let Action.publish format ← fromJson? json | return none
+  return some (⟨format⟩, ← fromJson? seen.returned)
+
+def scenarioChecks := Commands.scenarioRules.laws fun seen => do
+  let some json := seen.action | return none
+  let Action.runScenario total ← fromJson? json | return none
+  return some (⟨total⟩, ← fromJson? seen.returned)
+
+def lawChecks := Commands.lawRules.laws fun seen => do
+  let some json := seen.action | return none
+  let Action.checkLaw total ← fromJson? json | return none
+  return some (⟨total⟩, ← fromJson? seen.returned)
+
 namespace Validation.Relationships.Endpoints
 
 open Reglur.Scenario
@@ -47,7 +62,7 @@ def assembly : Composition.Assembly :=
   ⟨`ReglurSpec, Composition.describe declared_chapters%⟩
 
 declare_rulebook "Reglur" where
-  laws := validationChecks ++ decisionChecks
+  laws := validationChecks ++ decisionChecks ++ publicationChecks ++ scenarioChecks ++ lawChecks
 
 #eval rulebook.check
 run_meta Publication.English.checkPreview rulebook.catalog
@@ -66,8 +81,7 @@ private def hasReading (catalog : Array Json) (name : Name) : Bool :=
     entry.getObjValD "kind" == .str "rule" &&
     (entry.getObjValD "reading").getArr?.toOption.any (!·.isEmpty)
 
-private def checkedRules := Validation.rules.requirements.map (·.name) ++
-  Decisions.rules.requirements.map (·.name)
+private def checkedRules := rulebook.laws.filterMap (·.source)
 
 #guard ((Json.parse rulebook.catalog).bind Json.getArr?).toOption.any fun catalog =>
   checkedRules.all (hasReading catalog)

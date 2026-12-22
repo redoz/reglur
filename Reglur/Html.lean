@@ -26,10 +26,10 @@ private def proofs (b : Book) : Html :=
 private def contents (b : Book) : Html × Html := Id.run do
   let hasEvents := !(b.items "event").isEmpty
   let headings := [
+    ("domain", "Domain model", "", domain b),
     ("actions", if hasEvents then "Actions & events" else "Actions",
       if hasEvents then "Actions are requests. Events happen without a requester." else "",
       useCases b ++ grouped b "actions"),
-    ("domain", "Domain model", "", domain b),
     ("examples", "Examples", if (entries b.data "examples").isEmpty then "" else
       "Each example starts fresh. Read down the table to follow the steps.", examples b),
     ("rules", "Rules", "", grouped b "rules"),

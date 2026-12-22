@@ -64,6 +64,7 @@ deriving Repr, DecidableEq, Inhabited, ToJson, FromJson, ToExpr
 inductive Response where
   | accepted | rejected
   | includeChapter | omitChapter | conflict | ambiguous
+  | htmlReport | typstSource | scenarioPassed | scenarioFailed | lawKept | lawBroken
 deriving Repr, DecidableEq, ToJson, FromJson
 
 namespace Validation
@@ -92,5 +93,28 @@ deriving Repr, DecidableEq, Inhabited, ToJson, FromJson
 structure Resolve where
   requirements : List Requirement
 end Decisions
+
+namespace Commands
+
+inductive Format where
+  | html | typst
+deriving Repr, DecidableEq, ToJson, FromJson
+
+/-- Generate a standalone edition of the Tally rulebook. The Typst edition is source ready for typesetting. -/
+@[action "generate a report in {format}"]
+structure Publish where
+  format : Format
+
+/-- Run Tally's “Add twice” scenario. The first addition gives 2. Compare the final total with the expected total after adding 3. -/
+@[action "run Add twice with final total {finalTotal}"]
+structure RunScenario where
+  finalTotal : Nat
+
+/-- Check the same observations against Tally's law that the total never decreases. The first total is 2. -/
+@[action "check the Tally law with final total {finalTotal}"]
+structure CheckLaw where
+  finalTotal : Nat
+
+end Commands
 
 end ReglurSpec
