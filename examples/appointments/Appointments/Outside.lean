@@ -96,7 +96,7 @@ def alwaysLaws : List Reglur.Law := [
 
   stateLaw "always: every booking fits the day" fun seen =>
     seen.bookings.all fun booking =>
-      validLength booking.slot.length && booking.slot.start % quarter == 0
+      validDuration booking.slot.duration && booking.slot.start % quarter == 0
         && opens ≤ booking.slot.start && booking.slot.finish ≤ closes,
 
   stateLaw "always: no two bookings share a number" fun seen =>
@@ -107,7 +107,7 @@ def alwaysLaws : List Reglur.Law := [
 
   stateLaw "always: the front desk counts every booking and its minutes" fun seen =>
     seen.frontDesk.bookings == seen.bookings.length
-      && seen.frontDesk.bookedMinutes == (seen.bookings.map (·.slot.length)).sum,
+      && seen.frontDesk.bookedMinutes == (seen.bookings.map (·.slot.duration)).sum,
 
   stepLaw "always: a refusal changes nothing and announces nothing" fun step =>
     match step.returned with
@@ -138,11 +138,11 @@ def alwaysLaws : List Reglur.Law := [
 
   stepLaw "always: what is offered is free, as long as asked, in order, and at most three" fun step =>
     match step.action, step.returned with
-    | .search day length notBefore, .offered slots =>
+    | .search day duration notBefore, .offered slots =>
       slots.length ≤ offers
         && allPairs (fun one other => one.start < other.start) slots
         && slots.all fun slot =>
-            slot.day == day && slot.length == length && notBefore ≤ slot.start
+            slot.day == day && slot.duration == duration && notBefore ≤ slot.start
               && slot.start % quarter == 0 && opens ≤ slot.start && slot.finish ≤ closes
               && step.before.now ≤ slot.begins && step.before.free slot
     | _, _ => none,
@@ -160,24 +160,24 @@ def alwaysLaws : List Reglur.Law := [
 
 /-- Why a slot cannot be booked, if it cannot: the first reason that applies. -/
 def Seen.problemWith (seen : Seen) (slot : Slot) : Option Refusal :=
-  if !validLength slot.length then some .invalidLength
+  if !validDuration slot.duration then some .invalidDuration
   else if slot.start % quarter != 0 then some .offTheGrid
   else if slot.start < opens || slot.finish > closes then some .outsideHours
   else if slot.begins < seen.now then some .inThePast
   else if !seen.free slot then some .taken
   else none
 
-/-- Every slot of a length that could be booked on a day, earliest first. -/
-def Seen.openings (seen : Seen) (day length : Nat) (notBefore : Time) : List Slot :=
-  (startTimes.map fun start => ({ day := day, start := start, length := length } : Slot)).filter
+/-- Every slot of a duration that could be booked on a day, earliest first. -/
+def Seen.openings (seen : Seen) (day duration : Nat) (notBefore : Time) : List Slot :=
+  (startTimes.map fun start => ({ day, start, duration } : Slot)).filter
     fun slot => slot.start ≥ notBefore && (seen.problemWith slot).isNone
 
 def exactlyLaws : List Reglur.Law := [
   stepLaw "exactly: a search offers the three earliest openings" fun step =>
     match step.action with
-    | .search day length notBefore =>
-      if !validLength length then step.returned == .refused .invalidLength
-      else step.returned == .offered ((step.before.openings day length notBefore).take offers)
+    | .search day duration notBefore =>
+      if !validDuration duration then step.returned == .refused .invalidDuration
+      else step.returned == .offered ((step.before.openings day duration notBefore).take offers)
     | _ => none,
 
   stepLaw "exactly: a slot is booked when nothing is wrong with it, and refused for the first thing that is" fun step =>

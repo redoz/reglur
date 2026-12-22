@@ -3,7 +3,7 @@
   {"record":
    [{"type": "nat", "name": "day"},
     {"type": "nat", "name": "start"},
-    {"type": "nat", "name": "length"}]},
+    {"type": "nat", "name": "duration"}]},
   "Returned":
   {"choice":
    [{"name": "offered",
@@ -16,7 +16,7 @@
      "fields": [{"type": {"ref": "Refusal"}, "name": "reason"}]}]},
   "Refusal":
   {"choice":
-   [{"name": "invalidLength", "fields": []},
+   [{"name": "invalidDuration", "fields": []},
     {"name": "offTheGrid", "fields": []},
     {"name": "outsideHours", "fields": []},
     {"name": "inThePast", "fields": []},
@@ -64,13 +64,13 @@
    "slow": false,
    "shownAs": "the front desk",
    "name": "frontDesk"}],
- "fingerprint": "8817414678233669432",
+ "fingerprint": "9676709284671439139",
  "announced": {"ref": "Notice"},
  "actions":
  [{"name": "search",
    "inputs":
    [{"type": "nat", "name": "day"},
-    {"type": "nat", "name": "length"},
+    {"type": "nat", "name": "duration"},
     {"type": "nat", "name": "notBefore"}]},
   {"name": "book",
    "inputs":

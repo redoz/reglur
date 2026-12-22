@@ -27,20 +27,20 @@ public sealed class Calendar
 
     public string Id { get; }
 
-    /// <summary>The earliest openings (at most three) of the given length on the given day.</summary>
+    /// <summary>The earliest openings (at most three) of the given duration on the given day.</summary>
     /// <returns>A refusal reason, or null when <paramref name="openings"/> holds the answer.</returns>
-    public string? Search(long day, long length, long notBefore, out IReadOnlyList<Slot> openings)
+    public string? Search(long day, long duration, long notBefore, out IReadOnlyList<Slot> openings)
     {
         openings = Array.Empty<Slot>();
-        if (!Rules.IsValidLength(length)) return Refusal.InvalidLength;
+        if (!Rules.IsValidDuration(duration)) return Refusal.InvalidDuration;
 
         var found = new List<Slot>(Rules.MaxOffers);
         lock (_gate)
         {
             var first = Math.Max(Rules.Opens, RoundUpToQuarter(Math.Min(notBefore, Rules.Closes)));
-            for (var start = first; start + length <= Rules.Closes && found.Count < Rules.MaxOffers; start += Rules.Quarter)
+            for (var start = first; start + duration <= Rules.Closes && found.Count < Rules.MaxOffers; start += Rules.Quarter)
             {
-                var slot = new Slot(day, start, length);
+                var slot = new Slot(day, start, duration);
                 if (StartsAt(slot) >= _now && IsFree(slot)) found.Add(slot);
             }
         }
@@ -53,9 +53,9 @@ public sealed class Calendar
     public string? Book(string customer, Slot slot, out string bookingId)
     {
         bookingId = "";
-        if (!Rules.IsValidLength(slot.Length)) return Refusal.InvalidLength;
+        if (!Rules.IsValidDuration(slot.Duration)) return Refusal.InvalidDuration;
         if (slot.Start % Rules.Quarter != 0) return Refusal.OffTheGrid;
-        if (slot.Start < Rules.Opens || slot.Start + slot.Length > Rules.Closes) return Refusal.OutsideHours;
+        if (slot.Start < Rules.Opens || slot.Start + slot.Duration > Rules.Closes) return Refusal.OutsideHours;
 
         var startsAt = StartsAt(slot);
         lock (_gate)
@@ -67,7 +67,7 @@ public sealed class Calendar
             _byId.Add(entry.Id, entry);
             if (!_byDay.TryGetValue(slot.Day, out var sameDay)) _byDay[slot.Day] = sameDay = new List<Entry>();
             sameDay.Add(entry);
-            _bookedMinutes += slot.Length;
+            _bookedMinutes += slot.Duration;
             _outbox.Add(new Notice(NoticeKind.Confirmation, entry.Id, customer));
             bookingId = entry.Id;
             return null;
@@ -87,7 +87,7 @@ public sealed class Calendar
             var sameDay = _byDay[entry.Slot.Day];
             sameDay.Remove(entry);
             if (sameDay.Count == 0) _byDay.Remove(entry.Slot.Day);
-            _bookedMinutes -= entry.Slot.Length;
+            _bookedMinutes -= entry.Slot.Duration;
             _outbox.Add(new Notice(NoticeKind.Cancellation, entry.Id, entry.Customer));
             return null;
         }
@@ -170,7 +170,7 @@ public sealed class Calendar
         if (!_byDay.TryGetValue(slot.Day, out var sameDay)) return true;
         foreach (var other in sameDay)
         {
-            if (slot.Start < other.Slot.Start + other.Slot.Length && other.Slot.Start < slot.Start + slot.Length)
+            if (slot.Start < other.Slot.Start + other.Slot.Duration && other.Slot.Start < slot.Start + slot.Duration)
                 return false;
         }
         return true;

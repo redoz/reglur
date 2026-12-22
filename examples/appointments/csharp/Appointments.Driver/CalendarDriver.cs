@@ -39,9 +39,9 @@ internal sealed class CalendarDriver : Rulebook.Driver
             : throw new InvalidOperationException($"Could not make a calendar: {(int)status} {created?.ToJsonString()}");
     }
 
-    protected override Rulebook.Returned Search(int day, int length, int notBefore)
+    protected override Rulebook.Returned Search(int day, int duration, int notBefore)
     {
-        var (status, body) = Call(HttpMethod.Get, $"{Calendar_}/openings?day={day}&length={length}&notBefore={notBefore}");
+        var (status, body) = Call(HttpMethod.Get, $"{Calendar_}/openings?day={day}&duration={duration}&notBefore={notBefore}");
         return Report(status == HttpStatusCode.OK
             ? new Rulebook.Returned.Offered([.. List(body).Select(SlotOf)])
             : Refused(status, body));
@@ -49,7 +49,7 @@ internal sealed class CalendarDriver : Rulebook.Driver
 
     protected override Rulebook.Returned Book(string @as, Rulebook.Slot slot)
     {
-        var request = new JsonObject { ["day"] = slot.Day, ["start"] = slot.Start, ["length"] = slot.Length };
+        var request = new JsonObject { ["day"] = slot.Day, ["start"] = slot.Start, ["duration"] = slot.Duration };
         var (status, body) = Call(HttpMethod.Post, $"{Calendar_}/bookings", request, customer: @as);
         return Report(status == HttpStatusCode.Created
             ? new Rulebook.Returned.Booked(Text(body, "id"))
@@ -118,7 +118,7 @@ internal sealed class CalendarDriver : Rulebook.Driver
             ? throw new InvalidOperationException($"The API answered {(int)status} without a reason: {body?.ToJsonString()}")
             : new Rulebook.Returned.Refused(Text(body, "reason") switch
             {
-                "invalidLength" => Rulebook.Refusal.InvalidLength,
+                "invalidDuration" => Rulebook.Refusal.InvalidDuration,
                 "offTheGrid" => Rulebook.Refusal.OffTheGrid,
                 "outsideHours" => Rulebook.Refusal.OutsideHours,
                 "inThePast" => Rulebook.Refusal.InThePast,
@@ -130,7 +130,7 @@ internal sealed class CalendarDriver : Rulebook.Driver
             });
 
     private static Rulebook.Slot SlotOf(JsonNode? slot) =>
-        new(Number(slot, "day"), Number(slot, "start"), Number(slot, "length"));
+        new(Number(slot, "day"), Number(slot, "start"), Number(slot, "duration"));
 
     private JsonNode? Expect(HttpStatusCode expected, HttpMethod method, string path)
     {

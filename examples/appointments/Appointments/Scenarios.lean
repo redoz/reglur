@@ -42,10 +42,10 @@ open Refusal Returned Notice
 def today : Nat := 0
 
 /-- Half an hour today, starting at the given time. -/
-def halfHourAt (hour minute : Nat) : Slot := { day := today, start := time hour minute, length := 30 }
+def halfHourAt (hour minute : Nat) : Slot := { day := today, start := time hour minute, duration := 30 }
 
 /-- An hour today, starting at the given time. -/
-def hourAt (hour minute : Nat) : Slot := { day := today, start := time hour minute, length := 60 }
+def hourAt (hour minute : Nat) : Slot := { day := today, start := time hour minute, duration := 60 }
 
 /-- The same slot a day later. -/
 def tomorrow (slot : Slot) : Slot := { slot with day := slot.day + 1 }
@@ -54,57 +54,57 @@ def tomorrow (slot : Slot) : Slot := { slot with day := slot.day + 1 }
 
 @[scenario "an empty day offers its three earliest openings"]
 def emptyDay : Scenario Unit := do
-  let result ← search (day := today) (length := 30) (notBefore := opens)
+  let result ← search (day := today) (duration := 30) (notBefore := opens)
   expect result = offered [halfHourAt 9 0, halfHourAt 9 15, halfHourAt 9 30]
   expect (← announced) = []
   expect (← see frontDesk).nextOpening = some (time 9 0)
 
 @[scenario "a search can start later in the day"]
 def searchLater : Scenario Unit := do
-  let result ← search (day := today) (length := 30) (notBefore := time 13 10)
+  let result ← search (day := today) (duration := 30) (notBefore := time 13 10)
   expect result = offered [halfHourAt 13 15, halfHourAt 13 30, halfHourAt 13 45]
 
 @[scenario "a search can look at another day"]
 def searchAnotherDay : Scenario Unit := do
   book (as := "Omar") (slot := halfHourAt 9 0)
-  let result ← search (day := today + 1) (length := 30) (notBefore := opens)
+  let result ← search (day := today + 1) (duration := 30) (notBefore := opens)
   expect result = offered
     [tomorrow (halfHourAt 9 0), tomorrow (halfHourAt 9 15), tomorrow (halfHourAt 9 30)]
 
 /-- An hour needs the whole hour free, so the half hour at 9:30 rules out
 starting at 9:00, 9:15, 9:30 and 9:45. -/
-@[scenario "a search finds room for the whole length"]
-def roomForTheWholeLength : Scenario Unit := do
+@[scenario "a search finds room for the full requested duration"]
+def roomForTheFullDuration : Scenario Unit := do
   book (as := "Omar") (slot := halfHourAt 9 30)
-  let result ← search (day := today) (length := 60) (notBefore := opens)
+  let result ← search (day := today) (duration := 60) (notBefore := opens)
   expect result = offered [hourAt 10 0, hourAt 10 15, hourAt 10 30]
 
 @[scenario "towards closing there is less to offer"]
 def towardsClosing : Scenario Unit := do
-  let result ← search (day := today) (length := 60) (notBefore := time 15 45)
+  let result ← search (day := today) (duration := 60) (notBefore := time 15 45)
   expect result = offered [hourAt 15 45, hourAt 16 0]
-  let result ← search (day := today) (length := 120) (notBefore := time 15 15)
+  let result ← search (day := today) (duration := 120) (notBefore := time 15 15)
   expect result = offered []
 
-@[scenario "a length must be a whole number of quarter hours, and not too long"]
-def lengths : Scenario Unit := do
-  let result ← search (day := today) (length := 20) (notBefore := opens)
-  expect result = refused invalidLength
-  let result ← search (day := today) (length := 0) (notBefore := opens)
-  expect result = refused invalidLength
-  let result ← search (day := today) (length := 135) (notBefore := opens)
-  expect result = refused invalidLength
-  let result ← search (day := today) (length := 120) (notBefore := opens)
+@[scenario "the duration must be a multiple of 15 minutes, from 15 to 120 minutes"]
+def durations : Scenario Unit := do
+  let result ← search (day := today) (duration := 20) (notBefore := opens)
+  expect result = refused invalidDuration
+  let result ← search (day := today) (duration := 0) (notBefore := opens)
+  expect result = refused invalidDuration
+  let result ← search (day := today) (duration := 135) (notBefore := opens)
+  expect result = refused invalidDuration
+  let result ← search (day := today) (duration := 120) (notBefore := opens)
   expect result = offered
-    [{ day := today, start := time 9 0, length := 120 },
-     { day := today, start := time 9 15, length := 120 },
-     { day := today, start := time 9 30, length := 120 }]
+    [{ day := today, start := time 9 0, duration := 120 },
+     { day := today, start := time 9 15, duration := 120 },
+     { day := today, start := time 9 30, duration := 120 }]
 
 /-! ## 2. Booking -/
 
 @[scenario "a customer books an opening they were offered"]
 def bookAnOffer : Scenario Unit := do
-  let .offered (first :: _) ← search (day := today) (length := 30) (notBefore := opens)
+  let .offered (first :: _) ← search (day := today) (duration := 30) (notBefore := opens)
     | fail "expected at least one opening"
   let result ← book (as := "Jane") (slot := first)
   expect result = booked 1
@@ -118,14 +118,14 @@ def bookAnOffer : Scenario Unit := do
 does, so her booking is refused and she has to look again. -/
 @[scenario "someone else gets there first"]
 def someoneElseGetsThereFirst : Scenario Unit := do
-  let .offered (wanted :: _) ← search (day := today) (length := 30) (notBefore := opens)
+  let .offered (wanted :: _) ← search (day := today) (duration := 30) (notBefore := opens)
     | fail "expected at least one opening"
   book (as := "Omar") (slot := wanted)
   let result ← book (as := "Jane") (slot := wanted)
   expect result = refused taken
   expect (← announced) = []
   expect (← see calendar).bookings = [{ number := 1, customer := "Omar", slot := halfHourAt 9 0 }]
-  let result ← search (day := today) (length := 30) (notBefore := opens)
+  let result ← search (day := today) (duration := 30) (notBefore := opens)
   expect result = offered [halfHourAt 9 30, halfHourAt 9 45, halfHourAt 10 0]
 
 @[scenario "appointments may touch but not overlap"]
@@ -135,9 +135,9 @@ def touchingAndOverlapping : Scenario Unit := do
   expect result = booked 2
   let result ← book (as := "Ana") (slot := halfHourAt 9 15)
   expect result = refused taken
-  let result ← book (as := "Ana") (slot := { day := today, start := time 9 45, length := 15 })
+  let result ← book (as := "Ana") (slot := { day := today, start := time 9 45, duration := 15 })
   expect result = refused taken
-  let result ← book (as := "Ana") (slot := { day := today, start := time 10 0, length := 15 })
+  let result ← book (as := "Ana") (slot := { day := today, start := time 10 0, duration := 15 })
   expect result = booked 3
   expect (← see frontDesk).bookedMinutes = 75
 
@@ -152,33 +152,33 @@ def anotherDay : Scenario Unit := do
 
 @[scenario "a booking has to fit inside opening hours"]
 def openingHours : Scenario Unit := do
-  let result ← book (as := "Jane") (slot := { day := today, start := time 8 45, length := 15 })
+  let result ← book (as := "Jane") (slot := { day := today, start := time 8 45, duration := 15 })
   expect result = refused outsideHours
-  let result ← book (as := "Jane") (slot := { day := today, start := time 16 45, length := 30 })
+  let result ← book (as := "Jane") (slot := { day := today, start := time 16 45, duration := 30 })
   expect result = refused outsideHours
-  let result ← book (as := "Jane") (slot := { day := today, start := time 16 45, length := 15 })
+  let result ← book (as := "Jane") (slot := { day := today, start := time 16 45, duration := 15 })
   expect result = booked 1
 
-/-- The reasons are tried in order: the length first, then the quarter hour. -/
+/-- Check the duration before checking whether the start time falls on a quarter hour. -/
 @[scenario "a booking has to start on a quarter hour and last whole quarter hours"]
 def quarterHours : Scenario Unit := do
-  let result ← book (as := "Jane") (slot := { day := today, start := time 9 10, length := 30 })
+  let result ← book (as := "Jane") (slot := { day := today, start := time 9 10, duration := 30 })
   expect result = refused offTheGrid
-  let result ← book (as := "Jane") (slot := { day := today, start := time 9 0, length := 25 })
-  expect result = refused invalidLength
-  let result ← book (as := "Jane") (slot := { day := today, start := time 9 10, length := 25 })
-  expect result = refused invalidLength
+  let result ← book (as := "Jane") (slot := { day := today, start := time 9 0, duration := 25 })
+  expect result = refused invalidDuration
+  let result ← book (as := "Jane") (slot := { day := today, start := time 9 10, duration := 25 })
+  expect result = refused invalidDuration
   expect (← see calendar).bookings = []
 
 @[scenario "a full day has nothing to offer"]
 def fullDay : Scenario Unit := do
   for hour in [9, 11, 13, 15] do
-    book (as := "Jane") (slot := { day := today, start := time hour 0, length := 120 })
+    book (as := "Jane") (slot := { day := today, start := time hour 0, duration := 120 })
   expect (← see frontDesk).bookedMinutes = 480
   expect (← see frontDesk).nextOpening = none
-  let result ← search (day := today) (length := 15) (notBefore := opens)
+  let result ← search (day := today) (duration := 15) (notBefore := opens)
   expect result = offered []
-  let result ← book (as := "Omar") (slot := { day := today, start := time 12 0, length := 15 })
+  let result ← book (as := "Omar") (slot := { day := today, start := time 12 0, duration := 15 })
   expect result = refused taken
 
 /-! ## 3. Cancelling -/
@@ -240,7 +240,7 @@ def alreadyGone : Scenario Unit := do
   wait (minutes := 70)
   let result ← book (as := "Jane") (slot := halfHourAt 9 0)
   expect result = refused inThePast
-  let result ← search (day := today) (length := 30) (notBefore := opens)
+  let result ← search (day := today) (duration := 30) (notBefore := opens)
   expect result = offered [halfHourAt 9 15, halfHourAt 9 30, halfHourAt 9 45]
   expect (← see frontDesk).nextOpening = some (time 9 15)
   let result ← book (as := "Jane") (slot := halfHourAt 9 15)
@@ -255,7 +255,7 @@ def onTheDot : Scenario Unit := do
 @[scenario "yesterday has nothing to offer"]
 def yesterday : Scenario Unit := do
   wait (minutes := days 1)
-  let result ← search (day := today) (length := 30) (notBefore := opens)
+  let result ← search (day := today) (duration := 30) (notBefore := opens)
   expect result = offered []
   let result ← book (as := "Jane") (slot := halfHourAt 16 0)
   expect result = refused inThePast
@@ -381,8 +381,8 @@ open Reglur (Gen)
 
 def pickCustomer : Gen Customer := Gen.oneOf ["Jane", "Omar", "Ana"]
 
-/-- Mostly a length that is allowed, sometimes one that is not. -/
-def pickLength : Gen Nat :=
+/-- Mostly a duration that is allowed, sometimes one that is not. -/
+def pickDuration : Gen Nat :=
   Gen.weighted [(9, Gen.oneOf [15, 30, 30, 45, 60, 120]), (1, Gen.oneOf [0, 20, 135])]
 
 /-- Mostly a quarter hour inside the day, sometimes off the quarter hour or
@@ -413,11 +413,11 @@ def pickWait : Gen Nat := Gen.oneOf [5, 20, 60, hours 3, hours 8, hours 24]
 
 def pickNextAction (model : Model) : Gen Action :=
   Gen.weighted
-    [ (20, do return .search (day := ← pickDay model) (length := ← pickLength)
+    [ (20, do return .search (day := ← pickDay model) (duration := ← pickDuration)
                              (notBefore := ← pickStart)),
       (45, do return .book (as := ← pickCustomer)
                            (slot := { day := ← pickDay model, start := ← pickStart,
-                                      length := ← pickLength })),
+                                      duration := ← pickDuration })),
       (20, pickCancel model),
       (15, do return .wait (minutes := ← pickWait)) ]
 

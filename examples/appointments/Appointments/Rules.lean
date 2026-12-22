@@ -4,7 +4,7 @@ import Reglur
 # Booking appointments
 
 One practitioner, day after day. A customer searches a day for openings of a
-given length, picks one of those offered, and books it. Between the search and
+given duration, picks one of those offered, and books it. Between the search and
 the booking someone else may have taken it. Time passes: what has started can
 no longer be booked or cancelled, and a reminder goes out a day ahead.
 
@@ -48,13 +48,13 @@ hours. -/
 def quarter : Nat := 15
 
 /-- The longest appointment, in minutes. -/
-def longest : Nat := 120
+def maxDuration : Nat := 120
 
 /-- How many openings a search offers at most. -/
 def offers : Nat := 3
 
-def validLength (length : Nat) : Bool :=
-  length > 0 && length % quarter == 0 && length ≤ longest
+def validDuration (duration : Nat) : Bool :=
+  duration > 0 && duration % quarter == 0 && duration ≤ maxDuration
 
 /-- A point in time: minutes since midnight on the day the system started. -/
 abbrev Moment := Nat
@@ -71,14 +71,14 @@ def reminderNotice : Nat := hours 24
 /-- A stretch of one day: which day, when it starts and how many minutes it
 lasts. Day 0 is the day the system started, day 1 the day after. -/
 structure Slot where
-  day    : Nat
-  start  : Time
-  length : Nat
+  day      : Nat
+  start    : Time
+  duration : Nat
 deriving Repr, DecidableEq, Inhabited
 
 namespace Slot
 
-def finish (slot : Slot) : Time := slot.start + slot.length
+def finish (slot : Slot) : Time := slot.start + slot.duration
 
 /-- The moment the slot starts. -/
 def begins (slot : Slot) : Moment := days slot.day + slot.start
@@ -127,7 +127,7 @@ deriving Repr, DecidableEq
 /-! ## 3. What an action hands back and announces -/
 
 inductive Refusal where
-  | invalidLength    -- not a whole number of quarter hours, or too long
+  | invalidDuration  -- not a whole number of quarter hours, or too long
   | offTheGrid       -- does not start on a quarter hour
   | outsideHours     -- starts before opening or ends after closing
   | inThePast        -- has already started
@@ -177,17 +177,17 @@ def find (model : Model) (number : BookingNumber) : Option Booking :=
 /-- Why a slot cannot be booked, if it cannot. The reasons are tried in this
 order, and the first that applies is the one given. -/
 def problemWith (model : Model) (slot : Slot) : Option Refusal :=
-  if !validLength slot.length then some .invalidLength
+  if !validDuration slot.duration then some .invalidDuration
   else if slot.start % quarter != 0 then some .offTheGrid
   else if slot.start < opens || slot.finish > closes then some .outsideHours
   else if slot.begins < model.clock then some .inThePast
   else if !model.free slot then some .taken
   else none
 
-/-- Every slot of the given length on the given day that could be booked right
+/-- Every slot of the given duration on the given day that could be booked right
 now and does not start before `notBefore`, earliest first. -/
-def openings (model : Model) (day : Nat) (length : Nat) (notBefore : Time) : List Slot :=
-  (startTimes.map fun start => ({ day := day, start := start, length := length } : Slot)).filter
+def openings (model : Model) (day : Nat) (duration : Nat) (notBefore : Time) : List Slot :=
+  (startTimes.map fun start => ({ day, start, duration } : Slot)).filter
     fun slot => slot.start ≥ notBefore && (model.problemWith slot).isNone
 
 /-- A reminder is due 24 hours before the appointment starts. A booking made at
@@ -205,11 +205,11 @@ end Model
 
 /-- Look for openings on one day. The earliest few are offered. Looking changes
 nothing, so an offer is not a promise: someone else may book the slot first. -/
-@[action "search day {day} for {length} minutes, not before {notBefore}"]
-def Model.search (model : Model) (day : Nat) (length : Nat) (notBefore : Time) : Outcome :=
-  if !validLength length then refuse model .invalidLength
+@[action "search day {day} for {duration} minutes, not before {notBefore}"]
+def Model.search (model : Model) (day : Nat) (duration : Nat) (notBefore : Time) : Outcome :=
+  if !validDuration duration then refuse model .invalidDuration
   else
-    { returned := .offered ((model.openings day length notBefore).take offers),
+    { returned := .offered ((model.openings day duration notBefore).take offers),
       announced := [], model := model }
 
 /-- Book a slot as the given customer. It need not be one that was offered:
@@ -297,7 +297,7 @@ deriving Repr, DecidableEq
     { day := model.today,
       time := model.timeOfDay,
       bookings := model.bookings.length,
-      bookedMinutes := (model.bookings.map fun booking => booking.slot.length).sum,
+      bookedMinutes := (model.bookings.map fun booking => booking.slot.duration).sum,
       nextOpening := (model.openings model.today quarter opens).head?.map fun slot => slot.start }
 
 end Appointments

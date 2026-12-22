@@ -24,7 +24,7 @@ structure Model.Sound (model : Model) : Prop where
   /-- Every booking lasts whole quarter hours, starts on one, and is inside
   opening hours. -/
   fits : ∀ booking ∈ model.bookings,
-    validLength booking.slot.length = true ∧ booking.slot.start % quarter = 0
+    validDuration booking.slot.duration = true ∧ booking.slot.start % quarter = 0
       ∧ opens ≤ booking.slot.start ∧ booking.slot.finish ≤ closes
   /-- No two bookings share a number. -/
   distinct : model.bookings.Pairwise fun one other => one.number ≠ other.number
@@ -36,7 +36,7 @@ structure Model.Sound (model : Model) : Prop where
 /-- A slot with no problem is one that fits the day and overlaps nothing. -/
 theorem Model.problemWith_none {model : Model} {slot : Slot}
     (h : model.problemWith slot = none) :
-    validLength slot.length = true ∧ slot.start % quarter = 0
+    validDuration slot.duration = true ∧ slot.start % quarter = 0
       ∧ opens ≤ slot.start ∧ slot.finish ≤ closes
       ∧ model.clock ≤ slot.begins
       ∧ ∀ booking ∈ model.bookings, booking.slot.overlaps slot = false := by
@@ -50,7 +50,7 @@ theorem book_sound (model : Model) (customer : Customer) (slot : Slot) (h : mode
   split
   · exact h
   · next hfine =>
-    obtain ⟨hlength, hquarter, hopens, hcloses, _, hfree⟩ := Model.problemWith_none hfine
+    obtain ⟨hduration, hquarter, hopens, hcloses, _, hfree⟩ := Model.problemWith_none hfine
     refine ⟨?_, ?_, ?_, ?_⟩
     · simp only [List.pairwise_append, List.pairwise_cons, List.mem_singleton]
       exact ⟨h.apart, by simp, fun one hone other hother => hother ▸ hfree one hone⟩
@@ -58,7 +58,7 @@ theorem book_sound (model : Model) (customer : Customer) (slot : Slot) (h : mode
       simp only [List.mem_append, List.mem_singleton] at hbooking
       rcases hbooking with hold | rfl
       · exact h.fits booking hold
-      · exact ⟨hlength, hquarter, hopens, hcloses⟩
+      · exact ⟨hduration, hquarter, hopens, hcloses⟩
     · simp only [List.pairwise_append, List.pairwise_cons, List.mem_singleton]
       refine ⟨h.distinct, by simp, fun one hone other hother => ?_⟩
       have hearlier := h.numbered one hone
@@ -114,8 +114,8 @@ theorem fresh_sound : Model.fresh.Sound :=
   ⟨by simp [Model.fresh], by simp [Model.fresh], by simp [Model.fresh], by simp [Model.fresh]⟩
 
 /-- Looking for openings changes nothing. -/
-theorem search_changes_nothing (model : Model) (day length : Nat) (notBefore : Time) :
-    (model.search day length notBefore).model = model := by
+theorem search_changes_nothing (model : Model) (day duration : Nat) (notBefore : Time) :
+    (model.search day duration notBefore).model = model := by
   unfold Model.search
   split <;> rfl
 
@@ -124,8 +124,8 @@ overlap, and every booking fits inside opening hours. -/
 theorem stays_sound (model : Model) (action : Action) (h : model.Sound) :
     (perform model action).model.Sound := by
   cases action with
-  | search day length notBefore =>
-    show (model.search day length notBefore).model.Sound
+  | search day duration notBefore =>
+    show (model.search day duration notBefore).model.Sound
     rw [search_changes_nothing]
     exact h
   | book customer slot => exact book_sound model customer slot h
@@ -158,9 +158,9 @@ theorem refused_announces_nothing (model : Model) (action : Action) (reason : Re
 
 /-- Whatever a search offers can be booked, as long as nothing else happens in
 between. -/
-theorem offered_can_be_booked (model : Model) (day length : Nat) (notBefore : Time)
+theorem offered_can_be_booked (model : Model) (day duration : Nat) (notBefore : Time)
     (slots : List Slot) (slot : Slot) (customer : Customer)
-    (hoffered : (model.search day length notBefore).returned = .offered slots)
+    (hoffered : (model.search day duration notBefore).returned = .offered slots)
     (hslot : slot ∈ slots) :
     (model.book customer slot).returned = .booked ⟨model.nextNumber⟩ := by
   unfold Model.search at hoffered
@@ -173,13 +173,13 @@ theorem offered_can_be_booked (model : Model) (day length : Nat) (notBefore : Ti
       at hopening
     simp [Model.book, hopening.2.2]
 
-/-- Whatever a search offers is on the day and has the length that was asked
+/-- Whatever a search offers is on the day and has the duration that was asked
 for, and starts no earlier than was asked. -/
-theorem offered_is_what_was_asked (model : Model) (day length : Nat) (notBefore : Time)
+theorem offered_is_what_was_asked (model : Model) (day duration : Nat) (notBefore : Time)
     (slots : List Slot) (slot : Slot)
-    (hoffered : (model.search day length notBefore).returned = .offered slots)
+    (hoffered : (model.search day duration notBefore).returned = .offered slots)
     (hslot : slot ∈ slots) :
-    slot.day = day ∧ slot.length = length ∧ notBefore ≤ slot.start := by
+    slot.day = day ∧ slot.duration = duration ∧ notBefore ≤ slot.start := by
   unfold Model.search at hoffered
   split at hoffered
   · simp [refuse] at hoffered
@@ -216,9 +216,9 @@ theorem only_the_owner_cancels (model : Model) (action : Action) (booking : Book
     (hgone : booking ∉ (perform model action).model.bookings) :
     action = .cancel booking.customer booking.number := by
   cases action with
-  | search day length notBefore =>
-    have : (perform model (.search day length notBefore)).model = model :=
-      search_changes_nothing model day length notBefore
+  | search day duration notBefore =>
+    have : (perform model (.search day duration notBefore)).model = model :=
+      search_changes_nothing model day duration notBefore
     rw [this] at hgone
     exact absurd hthere hgone
   | book customer slot =>

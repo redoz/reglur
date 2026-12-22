@@ -18,11 +18,11 @@ app.MapGet("/calendars/{calendarId}/openings", (string calendarId, HttpRequest r
     if (!practice.TryGetCalendar(calendarId, out var calendar)) return Http.UnknownCalendar();
 
     if (!Http.TryQueryInteger(request, "day", required: true, out var day) ||
-        !Http.TryQueryInteger(request, "length", required: true, out var length) ||
+        !Http.TryQueryInteger(request, "duration", required: true, out var duration) ||
         !Http.TryQueryInteger(request, "notBefore", required: false, out var notBefore))
         return Http.Malformed();
 
-    var refusal = calendar.Search(day, length, notBefore, out var openings);
+    var refusal = calendar.Search(day, duration, notBefore, out var openings);
     return refusal is null ? Results.Json(openings) : Http.Refused(refusal);
 });
 
@@ -35,10 +35,10 @@ app.MapPost("/calendars/{calendarId}/bookings", async (string calendarId, HttpRe
     if (body is null ||
         !Http.TryInteger(body, "day", out var day) ||
         !Http.TryInteger(body, "start", out var start) ||
-        !Http.TryInteger(body, "length", out var length))
+        !Http.TryInteger(body, "duration", out var duration))
         return Http.Malformed();
 
-    var refusal = calendar.Book(customer, new Slot(day, start, length), out var bookingId);
+    var refusal = calendar.Book(customer, new Slot(day, start, duration), out var bookingId);
     return refusal is null
         ? Results.Json(new IdResponse(bookingId), statusCode: StatusCodes.Status201Created)
         : Http.Refused(refusal);
