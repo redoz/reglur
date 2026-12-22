@@ -2,6 +2,7 @@ import Reglur.Hold
 import Reglur.Reach
 import Reglur.Diagram.UseCases
 import Reglur.Diagram.Objects
+import Reglur.Reading.Occurrences
 
 namespace Reglur
 
@@ -35,7 +36,16 @@ private def generatorVersion : String := by
     Elab.Tactic.closeMainGoal `generatorVersion (toExpr s!"{version}+{metadata}")
 
 variable {Model Action Returned Announced : Type}
-variable [BEq Action] [ToJson Action] [ToJson Returned]
+variable [BEq Action] [ToJson Action] [ToJson Returned] [ToJson Announced]
+
+private def exampleChecks (laws : List Law) (seen : Seen) : List Json :=
+  laws.zipIdx.filterMap fun (law, i) => do
+    let status ← match law.check seen with
+      | .ok none => none
+      | .ok (some true) => some "kept"
+      | .ok (some false) => some "broken"
+      | .error _ => some "unreadable"
+    return Json.mkObj [("index", toJson i), ("status", status)]
 
 private def interactionData (people : Participants Action Announced) (kind : StepKind) (action : Action)
     (notices : List Announced) : Json :=
@@ -57,7 +67,9 @@ def Rulebook.examples (book : Rulebook Model Action Returned Announced) :
       let kind := match step.actions with
         | [action] => (book.stepKind action).label
         | _ => "together"
-      let mut data := Json.mkObj [("text", book.describeStep step),
+      let sources := step.actions.filterMap fun a =>
+        if book.isFixture a then none else (book.stepSource a).map Name.toString
+      let mut data := Json.mkObj [("text", book.describeStep step), ("sources", toJson sources.eraseDups),
         ("kind", kind), ("setup", toJson (step.actions.any book.isFixture))]
       match model, step.actions with
       | some before, [action] =>
@@ -85,10 +97,21 @@ def Rulebook.examples (book : Rulebook Model Action Returned Announced) :
                     (input.getObjValAs? String "name").toOption
                   unless strings.isEmpty do
                     data := data.setObjVal! "stringLists" (toJson strings)
-          let views := book.observers.filterMap fun observer =>
-            if observer.slow && !step.thorough then none else
-              some (Json.mkObj [("name", observer.name), ("before", observer.sees before),
-                ("after", observer.sees out.model)])
+          let mut views := #[]
+          let mut prior := #[]
+          let mut following := #[]
+          for observer in book.observers do
+            let visible := !observer.slow || step.thorough
+            if !visible && book.laws.isEmpty then continue
+            let old := observer.sees before
+            let new := observer.sees out.model
+            prior := prior.push (observer.name, old)
+            following := following.push (observer.name, new)
+            if visible then
+              views := views.push (Json.mkObj [("name", observer.name), ("before", old), ("after", new)])
+          let seen := Seen.mk (some (toJson action)) (toJson out.returned) (toJson out.announced)
+            prior.toList following.toList
+          data := data.setObjVal! "modelChecks" (toJson (exampleChecks book.laws seen))
           data := data.setObjVal! "views" (toJson views)
       | _, _ => model := none
       steps := steps.push data
@@ -109,8 +132,6 @@ private def inlineCodePattern : String := String.intercalate "|" [
   r#"\b(?:[a-z][a-z0-9]*|[A-Z][a-z0-9]+)[A-Z]\w*[?!%]?"#,
   r#"\b(?:Nat|Int|UInt(?:8|16|32|64)|Float|Bool|String|Char|Unit|Prop|BEq|Repr|Decidable|true|false|null)\b"#,
   r#"[-−]?\b\d+(?:\.\d+)?(?:[eE][+-]?\d+)?\b"#]
-
-variable [ToJson Announced]
 
 private def responseCases (vocabulary : Json) : List Json :=
   (do
@@ -167,6 +188,7 @@ private def processData (book : Rulebook Model Action Returned Announced)
           else []
         let next ← branches out.model following n matched id requests
         results := Json.mkObj (draft ++ literal ++ [("label", toJson label), ("text", toJson text), ("action", toJson action),
+          ("source", toJson ((book.stepSource action).map Name.toString)),
           ("response", seen.returned), ("interaction", interactionData people (book.stepKind action) action out.announced),
           ("checks", toJson checks), ("examples", toJson (matched.map Prod.fst)),
           ("canEnd", toJson following.canEnd), ("cutoff", toJson (n == 0 && !following.choices.isEmpty)),
@@ -202,7 +224,8 @@ def Rulebook.reportData (book : Rulebook Model Action Returned Announced) : Exce
     ("inlineCodePattern", inlineCodePattern),
     ("catalog", catalog), ("useCases", toJson useCases), ("checks", toJson (book.laws.map (·.title))),
     ("checkSources", toJson (book.laws.map fun law => law.source.map Name.toString)),
-    ("examples", toJson examples), ("fieldReadings", toJson formats),
+    ("examples", toJson examples), ("occurrences", Reading.stepOccurrences examples book.laws),
+    ("fieldReadings", toJson formats),
     ("objects", toJson (Diagram.objectDiagrams entries examples formats)),
     ("responseCases", toJson (responseCases book.vocabularyJson)),
     ("processes", toJson processes)]

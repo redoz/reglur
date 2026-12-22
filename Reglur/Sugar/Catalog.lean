@@ -3,6 +3,7 @@ import Reglur.Laws
 import Reglur.Rules
 import Reglur.Reading
 import Reglur.Reading.Objects
+import Reglur.Reading.Steps
 import Reglur.Diagram.Svg
 import Reglur.Sugar.Actions
 import Lean.Widget.TaggedText
@@ -198,12 +199,11 @@ def catalogFor (root : Name) (chapters : List Chapter) (steps : Array TaggedActi
         ("kind", step.kind.label), ("title", step.short.getString!), ("template", toJson step.title),
         ("inputs", toJson (step.inputs.map Name.getString!))]
       let handler ← actionHandler step
+      data := data.setObjVal! "handler" handler.toString
       if let some value := (← getConstInfo handler).value? then
-        if let some graph ← Reading.actionActivity value then
-          let (source, refs) ← statement root value
-          data := (data.mergeObj source).setObjVal! "activity" graph
-          data := data.setObjVal! "handler" handler.toString
-          pending := pending ++ refs
+        let (source, refs) ← statement root value
+        data := (data.mergeObj source).mergeObj (← Reading.stepReading value)
+        pending := pending ++ refs
       items := items.push (← entry step.declaration data)
   let mut seen : NameSet := {}
   for step in steps do seen := seen.insert step.declaration

@@ -85,6 +85,18 @@ private def broken := { rulebook with
   let .arr #[choice] := process.getObjValD "choices" | return false
   let interaction := occurrence.getObjValD "interaction"
   let .arr #[notice] := interaction.getObjValD "notifications" | return false
+  let .arr #[check] := occurrence.getObjValD "modelChecks" | return false
+  let source := (``Elapsed).toString
+  let refs := (data.getObjValD "occurrences").getObjValD source
+  let .arr entries := data.getObjValD "catalog" | return false
+  let some entry := entries.find? (·.getObjValD "id" == .str source) | return false
+  -- The example returns zero. This does not make zero the event's general response.
+  unless entry.getObjValD "responses" == .null && !(entry.getObjValD "statement").isNull &&
+      entry.getObjValD "handler" == .str (``Model.advance).toString do return false
+  unless setup.getObjValD "modelChecks" == .null && check.getObjValD "status" == .str "kept" &&
+      choice.getObjValD "source" == .str source &&
+      refs.getObjValD "requirements" == Lean.toJson [(``countsDown).toString] &&
+      refs.getObjValD "positions" == Lean.toJson [(1, 2)] do return false
   return request.getObjValD "declaration" == .str (``Model.readTimer).toString &&
     setup.getObjValD "kind" == .str "fixture" && setup.getObjValD "interaction" == .null &&
     reading.getObjValD "kind" == .str "action" && interaction.getObjValD "kind" == .str "event" &&
@@ -97,5 +109,20 @@ private def broken := { rulebook with
   let .ok [story] := { rulebook with participants := none }.examples | return false
   let .arr #[_, occurrence, reading] := story.getObjValD "steps" | return false
   return occurrence.getObjValD "kind" == .str "event" && reading.getObjValD "kind" == .str "action"
+
+private def simultaneous : Scenario Unit := do
+  together do
+    readTimer
+    readTimer
+  elapsed 2
+
+#guard Id.run do
+  let .ok data := { rulebook with scenarios := [("Parallel", simultaneous)] }.reportData | return false
+  let index := data.getObjValD "occurrences"
+  let group := index.getObjValD (``Model.readTimer).toString
+  let later := index.getObjValD (``Elapsed).toString
+  return group.getObjValD "positions" == Lean.toJson [(1, 1)] &&
+    later.getObjValD "positions" == Lean.toJson [(1, 2)] &&
+    [group, later].all (·.getObjValD "requirements" == .arr #[])
 
 end ReglurTests.Events

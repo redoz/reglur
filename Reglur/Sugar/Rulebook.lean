@@ -77,7 +77,7 @@ elab_rules : command
 
     if (← getEnv).contains (namespaceName ++ `rulebook) then
       throwError "a rulebook is already declared in this namespace"
-    let mut assigned := [`name, `chapters, `catalog, `start, `perform, `isFixture, `stepKind,
+    let mut assigned := [`name, `chapters, `catalog, `start, `perform, `isFixture, `stepKind, `stepSource,
                          `observers, `scenarios, `vocabulary, `title]
     let options := fields.getD #[]
     for field in options do
@@ -120,6 +120,10 @@ elab_rules : command
         | .fixture => `(Reglur.StepKind.fixture)
       `(Lean.Parser.Term.matchAltExpr| | $ctor .. => $kind)
     let stepKind ← `(fun $kinds:matchAlt*)
+    let sources ← tagged.mapM fun step => do
+      let ctor := mkCIdent (declared.action ++ step.short)
+      `(Lean.Parser.Term.matchAltExpr| | $ctor .. => some $(quote step.declaration))
+    let stepSource ← `(fun $sources:matchAlt*)
     let titles ← tagged.mapM fun tagged => do
       let case := mkCIdent (declared.action ++ tagged.short)
       let inputs := tagged.inputs.toArray.map mkIdent
@@ -169,6 +173,7 @@ elab_rules : command
       ← `(Lean.Parser.Term.structInstField| start := $(mkCIdent declared.start)),
       ← `(Lean.Parser.Term.structInstField| perform := $(mkCIdent declared.perform)),
       ← `(Lean.Parser.Term.structInstField| stepKind := $stepKind),
+      ← `(Lean.Parser.Term.structInstField| stepSource := $stepSource),
       ← `(Lean.Parser.Term.structInstField| observers := [$observerTerms,*]),
       ← `(Lean.Parser.Term.structInstField| scenarios := [$scenarioTerms,*]),
       ← `(Lean.Parser.Term.structInstField| vocabulary := some $(quote vocabulary.compress)),

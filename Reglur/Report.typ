@@ -298,6 +298,7 @@ Follow a Lean statement or example link to the appendix and use the return link 
     if group.svg == none { par(description) } else {
       image(bytes(group.svg), format: "svg", width: 100%, alt: description)
     }
+    block(group.requests.map(r => page-link(codes.at(r.declaration), r.action)).join([ · ]))
   }
 }
 #for c in chapters {
@@ -315,7 +316,31 @@ Follow a Lean statement or example link to the appendix and use the return link 
       let extra = a.inputs.filter(name => not phrase.contains("{" + name + "}"))
       entry(codes.at(a.id), phrase + if extra.len() > 0 { ": " + extra.join(", ") } else { "" })
       note(a)
-      if "activity" in a { block(page-link("lean-" + codes.at(a.id), "Lean statement")) }
+      if "requesterRole" in a { block[Requested by: #a.requesterRole] }
+      if "responses" in a {
+        block[Expected response#(if a.responses.len() > 1 { "s" }): #a.responses.map(reading).join([; ])]
+      } else {
+        block[Reglur could not derive the response from #literal(a.handler).]
+      }
+      if "reaction" in a {
+        let r = a.reaction
+        let description = "If the collection is empty, there are no announcements. Otherwise, expect " + r.announcement + " for each item in " + r.collection + "."
+        block(sticky: true, caption("Expected announcements"))
+        if r.svg == none { par(description) } else {
+          image(bytes(r.svg), format: "svg", width: 100%, alt: description)
+        }
+        block(prose(a.reaction.description))
+      }
+      let occurrences = book.occurrences.at(a.id, default: (positions: (), requirements: ()))
+      refs("Checked in examples", occurrences.requirements)
+      let positions = occurrences.positions
+      if positions.len() > 0 {
+        block[Written examples: #positions.map(pair => {
+          let (i, j) = pair
+          link(label("step-" + str(i) + "-" + str(j)), caption(serial("E", i - 1) + " · " + str(j)))
+        }).join([, ])]
+      } else { block[No written example uses this step.] }
+      if "statement" in a { block(page-link("lean-" + codes.at(a.id), "Lean statement")) }
     }
   }
   for (title, entries) in (("Rules", rules), ("Laws", laws)) {
@@ -331,7 +356,7 @@ Follow a Lean statement or example link to the appendix and use the return link 
   #codeblock(json.encode(value, pretty: false), lang: "json")
 ]
 #let participant(p) = if p.name == none { p.role } else { p.name + " (" + p.role + ")" }
-#let step-cells(step) = {
+#let step-cells(step, anchor: none) = {
   let predicted = not step.setup and "response" in step
   let nested = predicted and type(step.response) in (array, dictionary)
   let response = if not predicted { [—] }
@@ -344,7 +369,19 @@ Follow a Lean statement or example link to the appendix and use the return link 
   } else if route != none and route.requester != none {
     [#caption(participant(route.requester) + " → " + route.system) #linebreak() #step.text]
   } else { step.text }
-  let cells = (action, response)
+  let sources = step.at("sources", default: (step.at("source", default: none),))
+  let back = sources.filter(id => id != none and id in codes).map(id => reference(codes.at(id)))
+  let cells = ([#block(action)#if anchor != none { label(anchor) }#back.join([ · ])], response)
+  let checks = step.at("modelChecks", default: ())
+  if checks.len() > 0 {
+    cells.push(table.cell(colspan: 2)[
+      #caption("Model checks") #checks.map(c => {
+        let id = book.checkSources.at(c.index)
+        let code = if id != none and id in codes { codes.at(id) } else { serial("C", c.index) }
+        reference(code) + if c.status == "kept" { [] } else { [ #c.status] }
+      }).join([ · ])
+    ])
+  }
   if route != none and route.notifications.len() > 0 {
     cells.push(table.cell(colspan: 2)[
       #caption("Expected notifications")
@@ -397,7 +434,8 @@ Follow a Lean statement or example link to the appendix and use the return link 
       refs("Illustrates", scenarios.at(i).targets, sticky: true)
     }
     if ex.steps.len() > 0 {
-      sheet(("Step", "Expected response"), (3fr, 2fr), ex.steps.map(step-cells).flatten())
+      sheet(("Step", "Expected response"), (3fr, 2fr), ex.steps.enumerate().map(((j, step)) =>
+        step-cells(step, anchor: "step-" + str(i+1) + "-" + str(j+1))).flatten())
       for obj in book.objects.filter(o => o.example == i + 1) {
         block(breakable: false, width: 100%)[
           #caption("Expected " + obj.relationship + " after step " + str(obj.step) + " · " + obj.observer)
@@ -424,7 +462,7 @@ Follow a Lean statement or example link to the appendix and use the return link 
     block(page-link("lean-" + serial("P", i), "Lean statement"))
   }
 }
-#let handlers = (actions + events).filter(a => "activity" in a)
+#let handlers = (actions + events).filter(a => "statement" in a)
 #let statements = handlers + rules + laws + proofs
 #if statements.len() + samples.len() + definitions.len() > 0 {
   appendix("Lean reference")

@@ -846,10 +846,12 @@ private partial def actionBranches (e : Expr) : ReadM Json := do
     let found ← specialise matcher #[← mkAppM ``Option.some #[item]]
     return questionNode (lookup.getD question) lookup.isSome (answerNode missing) (← actionBranches found)
 
-def actionActivity (value : Expr) : MetaM (Option Json) := do
+def actionOutcomes (value : Expr) : MetaM (Option Json) := do
   lambdaTelescope value fun _ body => do
-    let some graph ← (actionBranches body).run | return none
-    return if (graph.getObjValD "guard").isNull then none else some graph
+    (actionBranches body).run
+
+def actionActivity (value : Expr) : MetaM (Option Json) := do
+  return (← actionOutcomes value).filter fun graph => !(graph.getObjValD "guard").isNull
 
 private def lookupKey (env : Environment) (request e : Expr) : Option (Domain.Collection × String) := do
   let .app (.app (.const lookup []) before) input := e | none

@@ -190,10 +190,9 @@ def openings (model : Model) (day : Nat) (length : Nat) (notBefore : Time) : Lis
   (startTimes.map fun start => ({ day := day, start := start, length := length } : Slot)).filter
     fun slot => slot.start ≥ notBefore && (model.problemWith slot).isNone
 
-/-- The bookings whose reminder falls due while the given number of minutes
-pass, earliest appointment first. A reminder is due at the moment that is
-`reminderNotice` before the appointment starts. A booking made later than that
-gets no reminder. -/
+/-- A reminder is due 24 hours before the appointment starts. A booking made at
+or after that point gets no reminder. Reminders due during this interval appear
+in order of appointment time, earliest first. -/
 def remindersDue (model : Model) (minutes : Nat) : List Booking :=
   (model.bookings.filter fun booking =>
       model.clock + reminderNotice < booking.slot.begins

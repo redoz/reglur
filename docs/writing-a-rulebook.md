@@ -154,6 +154,18 @@ shows Lean directly.
 The separate checks list shows the checks
 actually selected for execution. Declaring a rule alone doesn't select it.
 
+Select a request in the use case diagram, or expand an action or event.
+**Written examples** links to each occurrence, including simultaneous steps.
+Follow the action or event number in the expanded step to return.
+**Checked in examples** lists named requirements that applied in those
+examples. Different inputs or earlier steps may bring other requirements
+into play. **Model checks** shows the result for that step, not a SUT run.
+
+Expand [Time passes](../examples/appointments/appointments.html#V01) to
+see why an hour can pass without a reminder. For a direct `List.map` that
+constructs one announcement per item from a named collection, Reglur shows
+the empty case and the expected announcement. This does not imply delivery.
+
 Expand [Book an appointment](../examples/appointments/appointments.html#A02)
 to follow the activity diagram. Follow the **Yes** or **No** arrow from each
 question. In a rule, select **View activity diagram** below

@@ -38,6 +38,65 @@ def activityDiagram (source : Activity) (shown : Option (List (String × String)
   (some [("otherwise", "booked"), ("invalid", "refused")])
 #guard (rules_for% [activityDiagram]).permits ⟨[("invalid", "refused")], false⟩ none
 
+structure WrittenStep where
+  exampleNumber : Nat
+  position : Nat
+  declarations : List String
+deriving DecidableEq
+
+/-- Open an action from its use case or an event from the events list.
+Show the description, inputs, known requester role for an action and the checked handler.
+Link both ways between the declaration and each written occurrence, including concurrent groups.
+List a group once per declaration. Keep occurrences after a group even when no prediction is available.
+Never use a display title, shared handler name or matching response to identify the declaration.
+Fixtures remain setup. Examples illustrate behaviour; they do not establish all possible outcomes. -/
+@[rule "Each action and event must link to its written steps in order. Each step must link back to its declarations."]
+def occurrences (input : String × List WrittenStep) (links : List (Nat × Nat)) : Prop :=
+  links = input.2.filterMap fun step =>
+    if step.declarations.contains input.1 then some (step.exampleNumber, step.position) else none
+
+#guard (rules_for% [occurrences]).permits
+  ("Clock.tick", [⟨1, 1, ["Other.tick"]⟩, ⟨1, 2, ["Clock.tick", "Clock.tick"]⟩, ⟨1, 3, ["Clock.tick"]⟩])
+  [(1, 2), (1, 3)]
+
+/-- Show the response kind for a direct outcome. For a decision, retain branch priority.
+If the response cannot be derived, name the handler and direct the reader to its checked expression.
+Do not diagnose a missing business rule from a limitation of the reader.
+For a direct list map that constructs one announcement per item, identify the constructor
+and the source collection. The collection can be empty. Do not promise delivery.
+Include the author's explanation of the source definition when available. -/
+@[rule "A response summary must use the checked handler. An unrecognised response must leave the question open."]
+def responseSummary (derived : Option (List String)) (summary : List String × Bool) : Prop :=
+  summary = ((derived.getD []).eraseDups, derived.isNone)
+
+#guard !(rules_for% [responseSummary]).permits none (["accepted"], false)
+
+/-- For each predicted action or event, use the model's response, announcements and observations
+before and after the step. Link to the declarations behind the selected checks that apply.
+Distinguish a broken check from a check that cannot read the step. Neither is evidence about the SUT.
+Keep this evidence local to the example. A check may depend on the input or the preceding state.
+At the declaration, list the distinct named requirements checked in its examples.
+Do not present this list as exhaustive or attribute a group check to an individual request. -/
+@[rule "Example steps must identify applicable checks in selection order. Setup and steps without a prediction must omit these links."]
+def exampleChecks (input : Bool × List (Except String (Option Bool))) (results : List (Nat × String)) : Prop :=
+  results = if input.1 then input.2.zipIdx.filterMap fun (result, i) =>
+    match result with
+    | .ok none => none
+    | .ok (some true) => some (i, "kept")
+    | .ok (some false) => some (i, "broken")
+    | .error _ => some (i, "unreadable")
+    else []
+
+#guard (rules_for% [exampleChecks]).permits
+  (true, [.ok none, .ok (some false), .ok (some true), .error "view"]) [(1, "broken"), (2, "kept"), (3, "unreadable")]
+
+/-- In both editions, a reaction diagram for a direct list map must show the source
+collection, the empty case and the announcement for each item. Use text when labels do not fit.
+Do not infer a delivery, recipient or order relative to the response. -/
+@[rule "An empty collection must produce no announcements. Otherwise, each item must produce one announcement in list order."]
+def mappedReaction (input : List String × (String → String)) (notices : List String) : Prop :=
+  notices = input.1.map input.2
+
 @[rule "When a diagram asks the opposite question, it must exchange the two branches."]
 def questionDirection (source : Bool × String × String) (answers : String × String) : Prop :=
   answers = if source.1 then source.2.swap else source.2

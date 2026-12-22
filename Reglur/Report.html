@@ -135,6 +135,12 @@ section>p,.inputs>p{font-style:italic}
 .illustration svg{display:block;width:100%;height:auto;stroke:var(--teal);font-family:'Segoe UI',system-ui,sans-serif}
 .illustration text{fill:var(--ink)}
 .illustration .identity,.illustration .system{font-weight:600}
+.illustration a:hover ellipse,.illustration a:focus ellipse{stroke-width:3}
+.occurrences{margin:16px 0}
+.occurrences summary{color:var(--teal);cursor:pointer}
+.occurrences ol{list-style:none;padding:0}
+.numbered .occurrences li{display:block;margin:6px 0;font-size:.875rem}
+.occurrences a{margin-right:8px;white-space:nowrap}
 .illustration [fill="#ffffff"]{fill:var(--paper)}
 .illustration [fill="#e3eee8"]{fill:var(--pale)}
 .illustration figcaption{font-size:.875rem;color:var(--soft);text-align:center}
@@ -410,6 +416,8 @@ pre [data-tip]:is(:hover,:focus-visible){background:#d6e8df}
 .setup{color:var(--soft);font-style:italic}
 .setup .track{font-style:normal}
 .expanded td{padding:0}
+.expanded .view>a{display:block;padding:3px 12px}
+.expanded .formal>summary{padding-left:12px}
 .view{background:#f4f7f6;border-left:2px solid #8cb4a6;padding:6px 0;font-size:13px}
 .view header{padding:4px 12px;font-weight:600;color:var(--soft)}
 .inputs{padding:10px 14px;overflow-x:auto}
@@ -693,6 +701,25 @@ for (const item of book.objects) {
   const id=`step-${item.example}-${item.step}`;
   const caption=`Expected ${escapeText(item.relationship)} · ${escapeText(item.observer)}`;
   objectsByStep.set(id,(objectsByStep.get(id)||'')+illustration(item.svg,item.description,caption));
+}
+const stepCodes = new Map();
+for (const [prefix,list] of [['A',actions],['V',events]]) {
+  chapters.flatMap(c=>list.filter(s=>s.chapter===c.id)).forEach((s,i)=>stepCodes.set(s.id,prefix+number(i+1)));
+}
+function stepLinks(ids) {
+  return ids.map(id=>stepCodes.get(id)).filter(Boolean).map(code=>
+    `<a href="#${code}">${code} · ${code.startsWith('V')?'Event':'Action'}</a>`).join(' · ');
+}
+function modelChecks(step) {
+  if (!step.modelChecks?.length) return '';
+  const rows = step.modelChecks.map(({index,status})=>{
+    const ref = requirements.get(book.checkSources[index]);
+    const code = ref?.code ?? 'C'+number(index+1);
+    return `<a href="#${code}">${code} · ${noteText(ref?.title ?? book.checks[index])} — ${status}</a>`;
+  });
+  const issues = step.modelChecks.filter(c=>c.status!=='kept').length;
+  return `<details class="formal"${issues?' open':''}><summary>Model checks (${rows.length})${issues?` · ${issues} problems`:''}</summary>
+    <div class="view">${rows.join('')}</div></details>`;
 }
 const examples = book.examples.map(example).join('');
 // The print edition uses the same SVG. Only interaction belongs here.
@@ -985,9 +1012,15 @@ function claim(x) {
       <details class="formal${reading ? '' : ' fallback'}"><summary>View Lean statement</summary>${lean}</details>
       ${evidenceFor(x.id)}</div></details>`;
 }
-const stepCodes = new Map();
-for (const [prefix,list] of [['A',actions],['V',events]]) {
-  chapters.flatMap(c=>list.filter(s=>s.chapter===c.id)).forEach((s,i)=>stepCodes.set(s.id,prefix+number(i+1)));
+function occurrences(step) {
+  const refs = book.occurrences[step.id]?.positions ?? [];
+  if (!refs.length) return '<p>No written example uses this step.</p>';
+  const groups = Map.groupBy(refs,([i])=>i);
+  const rows = Array.from(groups,([i,positions])=>{
+    const links = positions.map(([,j])=>`<a href="#step-${i}-${j}">Step ${j}</a>`).join('');
+    return `<li><span class="serial">E${number(i)}</span> ${noteText(book.examples[i-1].title)}<br>${links}</li>`;
+  });
+  return `<details class="occurrences"><summary>Written examples (${groups.size})</summary><ol>${rows.join('')}</ol></details>`;
 }
 function stepLine(step) {
   const input = name => `<em>{${words(name)}}</em>`;
@@ -1015,10 +1048,18 @@ function stepLine(step) {
   const extra = step.inputs.filter(name => !step.template?.includes(`{${name}}`));
   const code = stepCodes.get(step.id);
   const title = `<span class="serial">${code}</span><span>${phrase}${extra.length ? ': '+extra.map(input).join(', ') : ''}</span>`;
-  if (!step.activity) return `<li id="${code}">${title}</li>`;
+  const reaction = step.reaction;
+  const checked = (book.occurrences[step.id]?.requirements ?? []).map(id=>requirements.get(id)).filter(Boolean);
+  const outcomes = step.responses ? step.responses.map(readingText).join('; ') :
+    `Reglur could not derive the response from <code>${escapeText(step.handler)}</code>.${step.statement?' See the Lean statement.':''}`;
   return `<li><details id="${code}" class="claim"><summary>${title}</summary><div class="inside">
-    ${step.description?`<p>${noteText(step.description)}</p>`:''}${activity(step.activity,true)}
-    <details class="formal"><summary>View Lean statement</summary>${leanBlock(step,[definitionIndex.get(step.id)])}</details>
+    ${step.description?`<p>${noteText(step.description)}</p>`:''}
+    ${step.requesterRole?`<p><b>Requested by:</b> ${escapeText(step.requesterRole)}</p>`:''}
+    <p><b>Expected response${step.responses?.length>1?'s':''}:</b> ${outcomes}</p>
+    ${reaction?`${illustration(reaction.svg,`If the collection is empty, there are no announcements. Otherwise, expect ${reaction.announcement} for each item in ${reaction.collection}.`,'Expected announcements ')}
+      <p>${noteText(reaction.description)}</p>`:''}
+    ${activity(step.activity,true)}${links([['Checked in examples',checked]])}${occurrences(step)}
+    ${step.statement?`<details class="formal"><summary>View Lean statement</summary>${leanBlock(step,[definitionIndex.get(step.id)])}</details>`:''}
     </div></details></li>`;
 }
 function grouped(list, includeSteps) {
@@ -1044,6 +1085,15 @@ const useCases=book.useCases.map(group=>{
 if (actions.length || events.length || rules.length) section('rules',events.length?'Actions, events &amp; rules':'Actions &amp; rules',
   (events.length?'Actions are requests. Events happen without a requester. ':'')+'Expand a rule to read its requirements and the checked Lean statement.',
   (useCases?`<h3>Use cases</h3><p>These requests can still be refused.</p>${useCases}`:'')+grouped(rules,true));
+for (const figure of article.querySelectorAll('#rules .illustration')) {
+  const links = figure.querySelectorAll('figcaption a');
+  figure.querySelectorAll('g.request').forEach((g,i)=>{
+    const link = document.createElementNS(g.namespaceURI,'a');
+    link.setAttribute('href',links[i].hash);
+    g.replaceWith(link);
+    link.append(g);
+  });
+}
 if (laws.length) section('laws','Laws',
   'An invariant must hold at each observation. A transition law compares the observations before and after a step.',grouped(laws,false));
 
@@ -1300,6 +1350,9 @@ function example(ex,i) {
       details = fixtures.map(s=>`<div class="view"><div class="change">${s}</div></div>`).join('');
       values = cells(c=>start===0?c.opening:'');
     } else {
+      const sources = stepLinks(step.sources);
+      if (sources) details += `<div class="view">${sources}</div>`;
+      details += modelChecks(step);
       for (const [name,input] of Object.entries(step.inputs||{})) {
         if (Array.isArray(input) && input.every(v=>typeof v==='string')) {
           action += `: ${input.length ? input.map(v=>value(v,step.stringLists?.includes(name))).join(', ') : 'None'}`;
@@ -1348,7 +1401,11 @@ function processOverview(process) {
   const alt = (arms,title,inset)=>arms.length===1 ? arms[0] :
     frame('alt',title,arms.map(a=>`<div class="arm">${a}</div>`).join(''),inset);
   const diagram = sequenceDiagram(occurrences.map(o=>o.branch),[],(request,reply)=>{
-    const send = b=>request(b.interaction,escapeText(b.label));
+    const send = b=>{
+      const code = stepCodes.get(b.source);
+      const title = escapeText(b.label);
+      return request(b.interaction,code?`<a href="#${code}">${title}</a>`:title);
+    };
     const receive = b=>reply(b.interaction,answer(b));
     function sequence(position,level) {
       const inset = Math.max(6,40-level*8);
@@ -1426,7 +1483,7 @@ function processMap(process,index) {
         return `<a href="#${code}">${code} · ${noteText(rule?.title ?? book.checks[j])}</a>`;
       }).join('');
       const refs = b.examples.map(n=>`<a href="#E${number(n)}">E${number(n)} · ${escapeText(book.examples[n-1].title)}</a>`).join('');
-      const details = `<div class="view">${refs || 'No written example follows this path.'}${checks}
+      const details = `<div class="view">${stepLinks([b.source])}${refs || 'No written example follows this path.'}${checks}
         <details class="formal"><summary>${label(b.interaction.kind)} and expected response</summary>
         <pre>${highlightJson(b.action)}</pre><pre>${highlightJson(b.response)}</pre></details></div>`;
       return {interaction:b.interaction,action:escapeText(b.label),response:responseSummary(b,process.responseCases),
@@ -1647,11 +1704,11 @@ function showChapter(chapter) {
   }
   previewDestination();
   for (const link of article.querySelectorAll('a[href^="#"]')) {
-    const id = link.hash.split('/').at(-1).replace(/^#/,'');
+    const id = link.getAttribute('href').split('/').at(-1).replace(/^#/,'');
     const target = document.getElementById(id);
     const part = target?.closest('.chapter,.graph,.life,.example,.checks li,#proofs .claim');
     const destination = chapter && part ? (part.hidden ? available.find(c=>parts.get(part)?.has(c.id)) : chapter) : null;
-    link.href='#'+(destination?chapterHash(destination)+'/':'')+id;
+    link.setAttribute('href','#'+(destination?chapterHash(destination)+'/':'')+id);
   }
 }
 let destinationFlash;
@@ -1692,7 +1749,7 @@ document.addEventListener('click',event=>{
   if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || event.defaultPrevented) return;
   const link = event.target.closest('a[href^="#"]');
   if (!link) return;
-  if (location.hash && link.hash === location.hash) {
+  if (location.hash && link.getAttribute('href') === location.hash) {
     history.replaceState(null,'');
     revealTarget();
   } else history.replaceState({readingPosition:scrollY},'');

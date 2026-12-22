@@ -43,7 +43,7 @@ inductive AssemblyProblem where
 deriving DecidableEq, Repr
 
 def firstFieldProblem (fields : List String) : Option AssemblyProblem := Id.run do
-  let mut assigned := ["name", "chapters", "catalog", "start", "perform", "isFixture", "stepKind",
+  let mut assigned := ["name", "chapters", "catalog", "start", "perform", "isFixture", "stepKind", "stepSource",
                        "observers", "scenarios", "vocabulary", "title"]
   for field in fields do
     if assigned.contains field then return some (.repeated field)

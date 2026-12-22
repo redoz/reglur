@@ -25,8 +25,8 @@ private def actor (role : String) (y : Nat) :=
 
 private def useCase (name : String) (origin y : Nat) :=
   s!"<path d=\"M113 {origin}L310 {y}\"/>" ++
-  s!"<ellipse cx=\"452\" cy=\"{y}\" rx=\"142\" ry=\"27\" fill=\"#e3eee8\"/>" ++
-  text 452 (y+6) name "capability" 17
+  s!"<g class=\"request\"><ellipse cx=\"452\" cy=\"{y}\" rx=\"142\" ry=\"27\" fill=\"#e3eee8\"/>" ++
+  text 452 (y+6) name "capability" 17 ++ "</g>"
 
 private def drawRole (system role : String) (actions : List String) : Option String := do
   guard (role.length ≤ 18 && system.length ≤ 38 && actions.length ≤ 7)

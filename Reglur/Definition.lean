@@ -56,6 +56,8 @@ structure Rulebook (Model Action Returned Announced : Type) where
   perform : Model → Action → Outcome Model Returned Announced
   /-- A single classification for replay, laws, exploration and publication. -/
   stepKind : Action → StepKind := fun _ => .action
+  /-- Original declaration, independent of the title or handler. -/
+  stepSource : Action → Option Lean.Name := fun _ => none
   /-- Who can see what, from outside. -/
   observers : List (AnyObserver Model) := []
   /-- The scenarios, each with its name. -/
