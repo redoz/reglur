@@ -31,6 +31,7 @@ def offer : Reglur.Process Model Action Returned where
 /-- The rulebook for booking appointments: this is what the tool is given. It
 gathers the actions, the observers and the scenarios from the other files. -/
 declare_rulebook "appointments" where
+  sourceLink := fun s => Reglur.generatorRevision.map fun rev => s.github "redoz/reglur" rev "examples/appointments"
   participants := participants
   processes := [.explore "What can happen at 09:00?" appointmentInputs, offer]
   processDepth := 3

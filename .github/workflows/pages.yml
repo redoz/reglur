@@ -43,7 +43,8 @@ jobs:
           rulebook/.lake/build/bin/spec report --typst "$RUNNER_TEMP/reglur.typ"
           typst compile --ignore-system-fonts "$RUNNER_TEMP/reglur.typ" site/index.pdf
           rulebook/.lake/build/bin/spec report site/index.html
-          grep -q 'href="./index.pdf"' site/index.html
+          grep -Fq 'href="./index.pdf"' site/index.html
+          grep -Fq "href=\"https://github.com/redoz/reglur/blob/$GITHUB_SHA/rulebook/ReglurSpec/Chapters.lean#L" site/index.html
       - uses: actions/upload-pages-artifact@v5
         with:
           path: site

@@ -189,7 +189,15 @@
   let rest = s.slice(start).trim()
   if rest != "" { block(prose(rest)) }
 }
+#let source-file(x) = {
+  let view = x.at("sourceView", default: none)
+  if view != none {
+    let path = caption(view.file + ":" + str(view.firstLine))
+    block(sticky: true, below: 4pt, if "url" in view { link(view.url, underline(path)) } else { path })
+  }
+}
 #let formal(x) = {
+  source-file(x)
   codeblock(x.statement)
   refs("See also", x.refs.map(r => r.last()).filter(id => id != x.id))
 }
@@ -439,11 +447,18 @@ Follow a Lean statement or example link to the appendix and use the return link 
   }
   cells
 }
+#let scenario-sources = (:)
+#for (i, x) in scenarios.enumerate() {
+  if i < book.examples.len() and x.title == book.examples.at(i).title and "sourceView" in x {
+    scenario-sources.insert(serial("S", i), x)
+  }
+}
 #if book.examples.len() + book.processes.len() > 0 { appendix("Scenarios") }
 #if book.examples.len() > 0 {
   [Each scenario starts fresh. A dash marks setup or a step without a single predicted response.]
   for (i, ex) in book.examples.enumerate() {
-    entry(serial("S", i), ex.title)
+    let code = serial("S", i)
+    entry(code, ex.title, extra: if code in scenario-sources { page-link("lean-" + code, [</> Source]) })
     if i < scenarios.len() {
       origin(scenarios.at(i))
       refs("Illustrates", scenarios.at(i).targets, sticky: true)
@@ -488,7 +503,7 @@ Follow a Lean statement or example link to the appendix and use the return link 
 }
 #let handlers = (actions + events).filter(a => "statement" in a)
 #let statements = handlers + rules + laws + proofs
-#if domain-sources.len() + statements.len() + samples.len() + definitions.len() > 0 {
+#if domain-sources.len() + statements.len() + scenario-sources.len() + samples.len() + definitions.len() > 0 {
   appendix("Lean reference")
 }
 #if domain-sources.len() > 0 {
@@ -498,9 +513,18 @@ Follow a Lean statement or example link to the appendix and use the return link 
     let view = x.at("sourceView", default: none)
     [#block(sticky: true, above: 1.3em)[
       #page-link(origin, "Back to " + words(x.name)) #h(0.7em) #literal(x.id)
-      #if view != none { linebreak(); caption(view.file + ":" + str(view.firstLine)) }
     ]#label("source-" + x.id)]
-    if view == none { formal(x) } else { codeblock(view.statement) }
+    if view == none { formal(x) } else { source-file(x); codeblock(view.statement) }
+  }
+}
+#if scenario-sources.len() > 0 {
+  heading(level: 2, "Scenario declarations")
+  for (code, x) in scenario-sources {
+    [#block(sticky: true, above: 1.3em)[
+      #page-link(code, "Back to " + code) #h(0.7em) #literal(x.id)
+    ]#label("lean-" + code)]
+    source-file(x)
+    codeblock(x.sourceView.statement)
   }
 }
 #for (title, entries) in (("Step handlers", handlers), ("Rules", rules), ("Laws", laws), ("Proof statements", proofs)) {

@@ -33,7 +33,7 @@ private def drawRole (system role : String) (actions : List String) : Option Str
   guard (actions.all fun name => name.length ≤ 26)
   let height := max 192 (70 + 78*actions.length)
   let center := height/2+8
-  let boundary := s!"<rect x=\"242\" y=\"6\" width=\"418\" height=\"{height-12}\" rx=\"10\"/>"
+  let boundary := s!"<rect x=\"242\" y=\"6\" width=\"418\" height=\"{height-12}\" rx=\"3\"/>"
   let cases := actions.zipIdx.map fun (name,i) =>
     useCase name center (center+23+78*i-39*(actions.length-1))
   return canvas 672 height <| boundary ++ text 451 40 system "system" 19 ++

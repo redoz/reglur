@@ -177,6 +177,28 @@ private def report := { Fixtures.rulebook with name := unsafeTitle }.report
   !html.contains "id=\"print\"" && !html.contains "window.print("
 #guard (Fixtures.rulebook.report (some "July #1.pdf")).toOption.any fun html =>
   html.contains "href=\"./July%20%231.pdf\"" && html.contains "Print / PDF"
+
+private def location : Reglur.SourceLocation := ⟨`Bank.pay, "Bank/Pay #1.lean", 9, 9⟩
+#guard location.github "owner/book" "abc" == "https://github.com/owner/book/blob/abc/Bank/Pay%20%231.lean#L9"
+#guard { location with lastLine := 12 }.github "owner/book" "abc" "my book" ==
+  "https://github.com/owner/book/blob/abc/my%20book/Bank/Pay%20%231.lean#L9-L12"
+
+-- A custom viewer can route each handler independently of its action.
+private def internalLink (s : Reglur.SourceLocation) : Option String := do
+  guard (s.declaration == `Bank.pay)
+  return s!"https://code.internal/{s.encodedPath}?from={s.firstLine}&to={s.lastLine}"
+
+#guard Id.run do
+  let item := Json.mkObj [("id", "Bank.transfer"), ("handler", "Bank.pay"), ("statement", "5")]
+  let view := Json.mkObj [("file", location.file), ("firstLine", toJson 9), ("statement", "def pay :=\n  5")]
+  let original := item.setObjVal! "sourceView" view
+  let some linked := (Reglur.Reading.linkSource internalLink original).toOption | return false
+  return (Reglur.Reader.statement linked).render.contains
+      "href=\"https://code.internal/Bank/Pay%20%231.lean?from=9&amp;to=10\"" &&
+    (Reglur.Reading.linkSource internalLink item).toOption == some item &&
+    (Reglur.Reading.linkSource (fun _ => none) original).toOption == some original &&
+    !(Reglur.Reading.linkSource (fun _ => some "javascript:alert(1)") original).isOk
+
 #guard !{ Fixtures.rulebook with scenarios := [("mixed", Fixtures.concurrentSetup)] }.report.isOk
 
 -- A problem must not disappear behind a closed disclosure, even for an

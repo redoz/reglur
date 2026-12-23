@@ -581,6 +581,24 @@ def sourceLines (source : Option (String × Nat × List String))
   [("Book/Rules.lean", 42, "def limit : Nat :="), ("Book/Rules.lean", 43, "  5")]
 #guard !(rules_for% [sourceLines]).permits none [("Book/Rules.lean", 1, "5")]
 
+/-- Give the author's `sourceLink` function the qualified declaration, relative
+file path and inclusive line numbers. For a step, use the handler shown in the
+source window. The author can choose a different repository for each file.
+Use the returned HTTP or HTTPS address for the file name in HTML and the
+print appendix. Keep the original text available offline. Leave the file
+name plain if the author supplies no address. Never link generated code. -/
+@[rule "Each source file link must use the address the author supplies for the declaration’s original line range."]
+def sourceLink (input : Option (String × Nat × List String) × Option String)
+    (links : List (String × Nat × Nat × String)) : Prop :=
+  links = match input with
+    | (some (path, first, _ :: rest), some url) => [(path, first, first + rest.length, url)]
+    | _ => []
+
+#guard (rules_for% [sourceLink]).permits (some ("Rules.lean", 7, ["def limit :=", "  5"]), some "https://code/r")
+  [("Rules.lean", 7, 8, "https://code/r")]
+#guard (rules_for% [sourceLink]).permits (some ("Rules.lean", 7, ["def limit := 5"]), none) []
+#guard !(rules_for% [sourceLink]).permits (none, some "https://code/r") [("Rules.lean", 1, 1, "https://code/r")]
+
 /-- Lay out a lifecycle once in Lean. Include the same standalone SVG in the HTML and Typst data.
 Arrange states in layers from the initial state. Give opposing arrows separate paths and keep their original directions.
 Allow enough space for response labels and conditions. HTML adds interaction to the drawing. The printed diagram must not require a separate image file.

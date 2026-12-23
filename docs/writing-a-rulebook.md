@@ -55,6 +55,41 @@ do not count. If Git metadata is unavailable,
 the version ends after the Lean version. Each printed page carries this
 credit in the centre of its footer.
 
+### Link file names to source
+
+Set `sourceLink` in `declare_rulebook` to make the file name clickable in
+HTML source windows and the PDF appendix. For GitHub, supply the repository,
+the book's revision and, if needed, the directory containing the Lean files:
+
+```lean
+declare_rulebook "Payments" where
+  sourceLink := fun s => some (s.github "team/payments" "v1.2.0" "spec")
+```
+
+For `Rules/Transfers.lean` lines 42–51, the link ends in
+`/blob/v1.2.0/spec/Rules/Transfers.lean#L42-L51`. Use the full commit ID
+for a permanent link. Omit `"spec"` if the files start at the repository root.
+
+For an internal viewer, supply an ordinary Lean function:
+
+```lean
+def internalSource (s : Reglur.SourceLocation) : Option String := do
+  guard (s.file.startsWith "Rules/")
+  return s!"https://code.internal/view/{s.encodedPath}?from={s.firstLine}&to={s.lastLine}"
+
+declare_rulebook "Payments" where
+  sourceLink := internalSource
+```
+
+`s.declaration` is the qualified Lean name, `s.file` is the relative path,
+and `s.encodedPath` escapes each path component for a URL. Both line numbers
+are one-based and inclusive. Return `none` to leave a path plain. Generated
+statements without original source never call the function.
+
+Use HTTP or HTTPS addresses without credentials. Both editions contain the
+URLs you return. The reader only contacts the viewer when someone follows
+a link. The embedded source remains available offline.
+
 ### Write a requirement in controlled English
 
 In the [banking rules](../examples/banking/Banking/Rules.lean), start

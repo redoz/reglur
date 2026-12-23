@@ -184,6 +184,14 @@ private def inspectSource (catalog : Array Json) : Except String Unit := do
   unless lines.any (·.startsWith "def readable ") && (rules_for% [Publication.sourceLines]).permits source shown do
     throw "the readable reply rule lost its original source lines"
   let window := Reglur.Reader.inspectLean (Reglur.Reader.statement item)
+  let last := first + lines.length - 1
+  let expected := Reglur.generatorRevision.map fun rev =>
+    s!"https://github.com/redoz/reglur/blob/{rev}/rulebook/ReglurSpec/Protocol.lean#L{first}-L{last}"
+  let links := (elements "a" window).filterMap fun a => do
+    let .element _ attrs _ := a | none
+    return (content a, first, last, ← attrs.toList.lookup "href")
+  unless (rules_for% [Publication.sourceLink]).permits (source, expected) links do
+    throw "the readable reply file link lost its source range"
   let original ← view.getObjValAs? String "statement"
   let checked ← item.getObjValAs? String "statement"
   unless (elements "summary" window).map content == ["View source"] &&

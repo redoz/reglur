@@ -78,8 +78,16 @@ def statement (x : Json) : Html := Id.run do
   let rows := (lines.zipIdx first).map fun (line, i) =>
     html%{<span data-line={toString i}>{line}</span>}
   let source := Html.ofList (rows.intersperse (.text "\n"))
+  let path := text view "file"
+  let file := match field view "url" with
+    | .str url =>
+      let range := if lines.length == 1 then s!"line {first}" else s!"lines {first}–{first + lines.length - 1}"
+      let title := s!"Open {path}, {range} in a new tab"
+      html%{<a href={url} target="_blank" rel="noopener noreferrer" title={title} aria-label={title}>
+        {path}<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3H3v10h10v-3M9 2h5v5M14 2 7 9"></path></svg></a>}
+    | _ => .text path
   return html%{<div class="lean" data-decl={text x "id"}>
-    <div class="source-heading"><code>{name}</code><code>{text view "file"}</code></div>
+    <div class="source-heading"><code>{name}</code><code>{file}</code></div>
     <pre class="source">{source}</pre></div>}
 
 def inspectLean (body : Html) (subject := "") : Html :=

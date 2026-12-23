@@ -3,6 +3,7 @@ import Reglur.Reach
 import Reglur.Diagram.UseCases
 import Reglur.Diagram.Objects
 import Reglur.Reading.Occurrences
+import Reglur.Reading.Source
 import Reglur.Html
 
 namespace Reglur
@@ -10,7 +11,7 @@ namespace Reglur
 open Lean
 
 -- Embed the generator's version, not the version of the book that imports it.
-private def generatorVersion : String := by
+private def generatorBuild : String × Option String := by
   run_tac
     let metadata := include_str "../lakefile.toml"
     let some version := (metadata.splitOn "\n").findSome? (fun line => do
@@ -20,6 +21,7 @@ private def generatorVersion : String := by
       return version)
       | throwError "missing Reglur package version"
     let mut metadata := s!"lean.{Lean.versionString}"
+    let mut revision : Option String := none
     -- Check for a local repository first: a vendored source tree must not
     -- inherit the enclosing rulebook's revision.
     let file ← IO.FS.realPath (← getFileName)
@@ -33,8 +35,12 @@ private def generatorVersion : String := by
         if let some sha ← git #["rev-parse", "--short=7", "HEAD"] then
           metadata := metadata ++ ".sha." ++ sha
           if let some status ← git #["status", "--porcelain", "--untracked-files=normal"] then
-            unless status.isEmpty do metadata := metadata ++ ".dirty"
-    Elab.Tactic.closeMainGoal `generatorVersion (toExpr s!"{version}+{metadata}")
+            if status.isEmpty then revision ← git #["rev-parse", "HEAD"]
+            else metadata := metadata ++ ".dirty"
+    Elab.Tactic.closeMainGoal `generatorBuild (toExpr (s!"{version}+{metadata}", revision))
+
+/-- Clean commit of the generator, for books shipped in Reglur's own repository. -/
+def generatorRevision : Option String := generatorBuild.2
 
 variable {Model Action Returned Announced : Type}
 variable [BEq Action] [ToJson Action] [ToJson Returned] [ToJson Announced]
@@ -210,8 +216,8 @@ private def processData (book : Rulebook Model Action Returned Announced)
 
 /-- Both editions publish the same declarations, evidence and model replay. -/
 def Rulebook.reportData (book : Rulebook Model Action Returned Announced) : Except String Json := do
-  let catalog ← Json.parse book.catalog
-  let entries ← catalog.getArr?
+  let catalog ← (← Json.parse book.catalog).getArr?
+  let entries ← catalog.mapM (Reading.linkSource book.sourceLink)
   let examples ← book.examples
   let formats := Reading.fieldReadings book.fieldFormats entries examples
   let processes ← (book.processes.zipIdx.mapM fun (p, i) => processData book p i).run' book.processBudget
@@ -221,9 +227,9 @@ def Rulebook.reportData (book : Rulebook Model Action Returned Announced) : Exce
   let chapters := book.chapters.map fun c =>
     Json.mkObj [("id", c.name.toString), ("title", c.title), ("description", c.description),
       ("parent", toJson (c.parent.map Name.toString))]
-  return Json.mkObj [("name", book.name), ("generatorVersion", generatorVersion), ("chapters", toJson chapters),
+  return Json.mkObj [("name", book.name), ("generatorVersion", generatorBuild.1), ("chapters", toJson chapters),
     ("inlineCodePattern", inlineCodePattern),
-    ("catalog", catalog), ("useCases", toJson useCases), ("checks", toJson (book.laws.map (·.title))),
+    ("catalog", .arr entries), ("useCases", toJson useCases), ("checks", toJson (book.laws.map (·.title))),
     ("checkSources", toJson (book.laws.map fun law => law.source.map Name.toString)),
     ("examples", toJson examples), ("occurrences", Reading.stepOccurrences examples book.laws),
     ("fieldReadings", toJson formats),

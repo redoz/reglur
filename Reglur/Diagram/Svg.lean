@@ -14,7 +14,7 @@ private def stateNode (initial : Bool) (name : Name) (p : Point) : Option String
   let fill := if initial then "#e3eee8" else "#ffffff"
   let x := p.x - stateWidth/2
   let y := p.y - stateHeight/2
-  return s!"<rect x=\"{x}\" y=\"{y}\" width=\"{stateWidth}\" height=\"{stateHeight}\" rx=\"12\" fill=\"{fill}\"/>" ++
+  return s!"<rect x=\"{x}\" y=\"{y}\" width=\"{stateWidth}\" height=\"{stateHeight}\" rx=\"5\" fill=\"{fill}\"/>" ++
     text p.x (p.y+6) label "state-label" (if label.length > 10 then 15 else 18)
 
 private def arrow (i : Nat) (r : Route) (label : Reading.TransitionLabel) : String :=

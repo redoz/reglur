@@ -36,6 +36,14 @@ def Participants.notifications (people : Participants Action Announced)
     (notices : List Announced) : List Notification :=
   notices.map people.notification
 
+/-- The declaration shown in a source window. Paths are relative to the Lean
+source root. Both line numbers are one-based and inclusive. -/
+structure SourceLocation where
+  declaration : Lean.Name
+  file : String
+  firstLine : Nat
+  lastLine : Nat
+
 /-- A rulebook describes how a system should behave, apart from the code that
 implements it. The real system is the system under test, or SUT. The author supplies four types:
 
@@ -91,6 +99,8 @@ structure Rulebook (Model Action Returned Announced : Type) where
   processBudget : Nat := 10000
   /-- Presentation only. Keys are qualified entity projections. -/
   fieldFormats : List (Lean.Name × (Nat → String)) := []
+  /-- Link a source file to a web viewer. Return `none` to keep the path plain. -/
+  sourceLink : SourceLocation → Option String := fun _ => none
 
 variable {Model Action Returned Announced : Type}
 
