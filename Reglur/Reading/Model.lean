@@ -49,12 +49,19 @@ structure ResponseCondition where
   response : String
 deriving ToJson, Inhabited
 
+/-- One quantifier and its body, or an unscoped condition in the same conjunction. -/
+structure ConditionGroup where
+  heading : String
+  lines : List String
+deriving ToJson, Inhabited
+
 structure Clause where
   when : String
   requirements : List String
   decisions : List Decision := []
   meaning : Option Meaning := none
   outcome : Option ResponseCondition := none
+  groups : List ConditionGroup := []
 deriving ToJson, Inhabited
 
 abbrev Clauses := List Clause

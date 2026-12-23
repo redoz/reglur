@@ -226,6 +226,14 @@
       }
       if clause.requirements.len() == 1 { block(reading(clause.requirements.first())) }
       else if clause.requirements.len() > 1 { list(..clause.requirements.map(reading)) }
+      for group in clause.groups {
+        if group.heading == "" {
+          for line in group.lines { block(reading(line)) }
+        } else {
+          block(sticky: true, below: 2pt, strong(reading(group.heading + ":")))
+          list(..group.lines.map(reading))
+        }
+      }
       decisions(clause.decisions)
       let m = clause.meaning
       if m != none {

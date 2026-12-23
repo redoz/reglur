@@ -149,10 +149,7 @@ for (const [i,example] of book.examples.entries()) {
 article.querySelectorAll('.life').forEach((el,i)=>{
   const svg=el.querySelector('svg');
   if (!svg) return;
-  svg.classList.add('diagram');
   svg.style.maxWidth=`${svg.viewBox.baseVal.width}px`;
-  svg.setAttribute('role','group');
-  svg.setAttribute('aria-label',el.querySelector('h3').textContent);
   lives[i].edges.forEach((edge,j)=>{
     const panel=document.getElementById(`transition-${i+1}-${j+1}`);
     const example=illustrations.get(edge);

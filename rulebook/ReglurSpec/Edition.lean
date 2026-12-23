@@ -62,6 +62,21 @@ private def inspectActionMaps (data : Json) : Except String Unit := do
     unless !checked.isEmpty && (rules_for% [Publication.actionMap]).permits expected shown do
       throw s!"incomplete action map for {id}"
 
+deriving instance FromJson for Execution.Status
+
+private def inspectRunDiagram (catalog : Array Json) : Except String Unit := do
+  let some item := catalog.find? (·.getObjValD "id" == .str (``Execution.progress).toString)
+    | throw "missing run lifecycle"
+  let svg ← item.getObjValAs? String "svg"
+  let shown : Reglur.Lifecycle Execution.Status := {
+    initial := ← item.getObjValAs? _ "initial"
+    transitions := ← item.getObjValAs? _ "edges"
+    terminal := ← item.getObjValAs? _ "terminal" }
+  unless (rules_for% [Publication.runDiagram]).permits Execution.progress (some shown) &&
+      (svg.splitOn "data-edge=\"").length == shown.transitions.length + 1 &&
+      (svg.splitOn "class=\"terminal\"").length == shown.terminal.length + 1 do
+    throw "the run status diagram lost a transition or terminal state"
+
 def inspectEdition (actual : Reglur.Rulebook Model Action Response Reglur.Silent) :
     Except String Unit := do
   let data ← actual.reportData
@@ -70,6 +85,7 @@ def inspectEdition (actual : Reglur.Rulebook Model Action Response Reglur.Silent
   unless printRules.permits (toJson data.compress).compress [← actual.typstReport] do
     throw "the print edition lost publication data"
   let catalog ← (data.getObjValD "catalog").getArr?
+  inspectRunDiagram catalog
   Publication.English.verify catalog
   let book ← readBook actual.chapters catalog
   unless decide (domain_valid% book []) do throw "duplicate declaration"

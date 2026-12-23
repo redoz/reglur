@@ -106,7 +106,9 @@ private def lifecycle (b : Book) (x : Json) (i : Nat) : Html :=
       html%{<details class="edge-info" id={id}><summary>{title}</summary>{body}</details>}
   let terminal := String.intercalate ", " ((entries x "terminal").toList.map (label ∘ str))
   let legend := html%{<p>Start: {label (text x "initial")}{if terminal.isEmpty then "" else " · Final: " ++ terminal}</p>}
-  let visual := Html.raw (text x "svg")
+  let svg := text x "svg"
+  let visual := if svg.isEmpty then Html.empty else
+    html%{<div class="diagram" role="group" aria-label={name}>{Html.raw svg}</div>}
   html%{<div class="life" data-domain={text x "id"}><h3>{name}</h3>
     {layers visual (legend ++ .ofArray edges) (statement x) "View transitions"}</div>}
 

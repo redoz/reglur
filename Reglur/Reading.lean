@@ -605,7 +605,7 @@ private partial def rowConditions (env : Environment) (book body : Expr) : Optio
   let col ← collection env book records
   return [s!"the {name} must match a {words field} in the list of {words col.field}."]
 
-private partial def domainConditions (env : Environment) (book body : Expr) : Option (List String) := do
+private partial def domainConditions (env : Environment) (book body : Expr) : Option (List ConditionGroup) := do
   if let .letE _ _ value rest _ := body then
     return ← domainConditions env book (rest.instantiate1 value)
   if body.isAppOf ``And then
@@ -613,12 +613,24 @@ private partial def domainConditions (env : Environment) (book body : Expr) : Op
     return (← domainConditions env book a) ++ (← domainConditions env book b)
   if let some (field, rows) := uniqueField env body then
     let col ← collection env book rows
-    return [s!"Each {words col.entity} must have a unique {words field}."]
+    return [⟨"", [s!"Each {words col.entity} must have a unique {words field}."]⟩]
   let .forallE _ _ rest _ := body | none
   let (mem, conditions) ← implication rest
   let col ← collection env book (← memberOf mem (mkBVar 0))
   let lines ← rowConditions env book conditions
-  return lines.map fun line => s!"For each {words col.entity}, {line}"
+  let heading := s!"For each {words col.entity}"
+  if let [line] := lines then return [⟨"", [s!"{heading}, {line}"]⟩]
+  return [⟨heading, lines.map String.capitalize⟩]
+
+private def domainClause (groups : List ConditionGroup) (fails : Bool) (label : String) : Clause :=
+  let lines := groups.flatMap (·.lines)
+  let heading := if !fails then "If all these conditions hold"
+    else if lines.length == 1 then "If this condition fails" else "If any of these conditions fails"
+  let hasHeading := groups.any (!·.heading.isEmpty)
+  let plain := if hasHeading then [] else lines
+  { when := s!"{heading}, the response must be {label}", requirements := plain
+    groups := if hasHeading then groups else []
+    outcome := some ⟨plain, fails, label⟩ }
 
 private def numericCondition (env : Environment) (request test : Expr) : Option String := do
   let (field, relation, value) ← match_expr (meta := false) test with
@@ -641,11 +653,7 @@ private def stateless (env : Environment) (request response body : Expr) : Optio
     return clauses
   if test.isAppOf ``Ne && test.getAppArgs[1]? == some response then
     let_expr Ne _ _ value := test | none
-    let lines ← domainConditions env request claim
-    let heading := if lines.length == 1 then "If this condition fails" else "If any of these conditions fails"
-    let label ← enumValue env value
-    return [{ when := s!"{heading}, the response must be {label}", requirements := lines,
-              outcome := some ⟨lines, true, label⟩ }]
+    return [domainClause (← domainConditions env request claim) true (← enumValue env value)]
   let_expr Eq _ answer value := claim | none
   guard (answer == response)
   let label ← enumValue env value
@@ -656,9 +664,7 @@ private def stateless (env : Environment) (request response body : Expr) : Optio
   guard (arg == request)
   let some (.defnInfo info) := env.find? predicate | none
   let .lam _ _ conditions _ := info.value | none
-  let lines ← domainConditions env request (conditions.instantiate1 request)
-  return [{ when := s!"If all these conditions hold, the response must be {label}", requirements := lines,
-            outcome := some ⟨lines, false, label⟩ }]
+  return [domainClause (← domainConditions env request (conditions.instantiate1 request)) false label]
 
 -- Recognise the two directions of a list inclusion separately. A list
 -- computed from the request keeps its name, just like an ordinary field.
@@ -1069,7 +1075,7 @@ private def translate (kind : String) (value : Expr) : MetaM (Option Clauses) :=
 def describe (kind : String) (value : Expr) : MetaM (Option Clauses) := do
   let some clauses ← translate kind value | return none
   for clause in clauses do
-    for sentence in clause.requirements do
+    for sentence in clause.requirements ++ clause.groups.flatMap (·.lines) do
       if ((sentence.splitOn " ").filter (!·.isEmpty)).length > 25 then return none
   return some clauses
 

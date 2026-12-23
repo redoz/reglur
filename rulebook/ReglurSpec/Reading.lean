@@ -182,6 +182,21 @@ def questionDirection (source : Bool × String × String) (answers : String × S
 
 #guard (rules_for% [questionDirection]).permits (true, "refuse", "continue") ("continue", "refuse")
 
+/-- In both editions, draw the declared run lifecycle as a state machine.
+Waiting can lead directly to Not run. Only Running can lead to Passed, Failed
+or Cut short. Mark each ending where it occurs. Do not insert a transition
+to make all paths the same length. -/
+@[rule "The run status diagram must show the initial state, every declared transition and all four terminal states."]
+def runDiagram (declared : Reglur.Lifecycle Execution.Status)
+    (drawing : Option (Reglur.Lifecycle Execution.Status)) : Prop :=
+  drawing.map (fun d => (d.initial, d.transitions, d.terminal)) =
+    some (declared.initial, declared.transitions, declared.terminal)
+
+#guard (rules_for% [runDiagram]).permits Execution.progress (some Execution.progress)
+#guard !(rules_for% [runDiagram]).permits Execution.progress none
+#guard !(rules_for% [runDiagram]).permits Execution.progress
+  (some { Execution.progress with terminal := [.passed, .failed, .cutShort] })
+
 structure TransitionEvidence where
   declaredEdge : Bool
   sameUpdate : Bool
@@ -392,6 +407,11 @@ Use the same index for checks and checkSources. Match each example to the scenar
 def checkIndex (input : List String × List (Option String)) (pairs : List (String × Option String)) : Prop :=
   input.1.length = input.2.length ∧ pairs = input.1.zip input.2
 
+@[rule "Each link under Checked by must show the check's title, even when it repeats the requirement."]
+def checkTitle (selected shown : String) : Prop := shown = selected
+
+#guard !(rules_for% [checkTitle]).permits "The total never decreases." "Driver check"
+
 /-- For a requirement, print the elaborated function. For a proof, print the theorem type. Use the book namespace and a line width of 88. In refs, pair each end offset with the qualified declaration name. Count UTF-16 code units from zero. Include line breaks. Store each referenced helper definition once. Follow the printed references in each helper until no new definitions remain. -/
 @[rule "Each reference offset must equal the UTF-16 length of the text through the end of the reference."]
 def referenceEnd (throughTerm : String) (offset : Nat) : Prop :=
@@ -460,6 +480,18 @@ def concise (sentences : List String) (withinLimit : Bool) : Prop :=
 @[rule "Reglur must indent the statements under a heading by one level."]
 def indentation (heading : String) (levels : Nat) : Prop :=
   levels = if heading.isEmpty then 0 else 1
+
+/-- In the preview, action map and requirement, introduce a shared collection
+once. List the conditions in their original order. Keep the scope of each
+quantifier separate, even when two collections have the same displayed name. -/
+@[rule "When several conditions apply to each item in one collection, Reglur must show one heading followed by those conditions."]
+def collectionHeading (input : String × List String) (groups : List (String × List String)) : Prop :=
+  input.2.length ≥ 2 → groups = [("For each " ++ input.1, input.2)]
+
+#guard (rules_for% [collectionHeading]).permits ("relationship definition", ["Source", "Target"])
+  [("For each relationship definition", ["Source", "Target"])]
+#guard !(rules_for% [collectionHeading]).permits ("relationship definition", ["Source", "Target"])
+  [("For each relationship definition", ["Source"]), ("For each relationship definition", ["Target"])]
 
 /-- In “For each” headings, expand the entity to show its fields, types and identity in declaration order. Use the same labels as the domain diagram. In a transition, expand a calculated value in the sentence that compares it. Show the checked definition. Define the value rather than instructing the reader to calculate it. Use “The number of …” for a count and “The sum of …” for a sum of natural numbers. Name the collection and, for a sum, the field contributed by each entry. Count repeated entries. An empty list gives zero. Do not describe a filtered list as the entire collection.
 
@@ -619,7 +651,7 @@ def related (condition : Bool) (matchesFound : List Bool) : Prop :=
   (condition = true ↔ matchesFound ≠ []) ∧ ∀ agrees ∈ matchesFound, agrees = true
 
 run_meta do
-  addDocStringCore ``related ("Nodup on a mapped field means that the field values are unique. Distinguish membership in the same record from a match in another collection. If a missing maximum defaults to the minimum, compare the bounds only when the maximum exists.\n\nFor response ≠ refusal → condition, a failed condition requires refusal. A refusal does not imply that the condition failed. For two choices, distinguish an empty list, both choices together and each choice alone.\n\nEach reading contains ordered clauses with when, requirements and decisions. A null reading means that only the Lean statement is available for the checked expression.\n\nLibrary: source and generated readings\n\n```lean\n" ++
+  addDocStringCore ``related ("Nodup on a mapped field means that the field values are unique. Distinguish membership in the same record from a match in another collection. If a missing maximum defaults to the minimum, compare the bounds only when the maximum exists.\n\nFor response ≠ refusal → condition, a failed condition requires refusal. A refusal does not imply that the condition failed. For two choices, distinguish an empty list, both choices together and each choice alone.\n\nEach reading contains ordered clauses. When conditions share a quantifier, read the ordered groups instead of the flat requirements. Each heading applies only to its own lines. A null reading means that only the Lean statement is available for the checked expression.\n\nLibrary: source and generated readings\n\n```lean\n" ++
     (include_str "../Fixtures/Library.lean").trimAscii.toString ++ "\n```\n\n```json\n" ++
     (readings Library.rulebook.catalog).pretty ++ "\n```")
 
@@ -676,6 +708,17 @@ def checkPreview (catalog : String) : MetaM Unit := do
     if line.contains " → " then some line.trimAscii.toString else none
   unless (rules_for% [previewRows]).permits published lines do
     throwError "the editor preview disagrees with the published verdict"
+  let some [reading] ← Reglur.Reading.describe "rule" (← getConstInfo ``Validation.accept).value?.get!
+    | throwError "missing domain acceptance conditions"
+  let collections := reading.groups.filter (!·.heading.isEmpty)
+  let conditions := collections.flatMap (·.lines)
+  let groups := collections.map fun g => (g.heading, g.lines)
+  unless conditions.length == 4 &&
+      (rules_for% [collectionHeading]).permits ("relationship definition", conditions) groups do
+    throwError "the four relationship conditions must share one heading"
+  let preview ← Reglur.preview ``Validation.accept
+  unless (preview.pretty.splitOn "For each relationship definition:").length == 2 do
+    throwError "expected one relationship heading in the editor preview"
 
 private def checkTitle (title : String) : Except String Unit := do
   unless title.endsWith "." do throw "the title needs a final full stop"
@@ -697,7 +740,9 @@ def verify (catalog : Array Json) : Except String Unit := do
         throw s!"{item.getObjValD "id"}: {reason}"
     let .ok clauses := item.getObjValAs? (List Json) "reading" | continue
     for clause in clauses do
-      let sentences ← clause.getObjValAs? (List String) "requirements"
+      let groups ← clause.getObjValAs? (List Json) "groups"
+      let grouped ← groups.mapM (·.getObjValAs? (List String) "lines")
+      let sentences := (← clause.getObjValAs? (List String) "requirements") ++ grouped.flatten
       unless (rules_for% [concise]).permits sentences true do
         throw s!"long generated requirement in {item.getObjValD "id"}"
   let decisions ← rows catalog

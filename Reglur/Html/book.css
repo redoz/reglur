@@ -168,7 +168,7 @@ section>p,.inputs>p{font-style:italic}
 .life{margin-top:28px;font-size:.9375rem;container-type:inline-size}
 .life table{width:100%;border-collapse:collapse;text-align:left}
 .life h3{font:1.4375rem var(--serif);margin-bottom:10px}
-.life .diagram{display:block;width:100%;height:auto;margin:10px auto 20px;stroke:var(--teal);font-family:'Segoe UI',system-ui,sans-serif}
+.life .diagram svg{display:block;width:100%;height:auto;margin:10px auto 20px;stroke:var(--teal);font-family:'Segoe UI',system-ui,sans-serif}
 .diagram rect{fill:var(--paper);stroke:color-mix(in srgb,var(--teal) 60%,var(--line))}
 .diagram rect:first-of-type{fill:var(--pale);stroke:var(--teal)}
 .diagram circle[fill]{fill:var(--teal)}
@@ -270,6 +270,11 @@ summary:hover{color:var(--teal)}
 .reading ul{margin:0;padding-left:17px}
 .reading li+li{margin-top:2px}
 .reading li::marker{content:'–  ';color:#589a85}
+.condition-group,.condition-group [role=list]{display:block}
+.condition-group+.condition-group{margin-top:7px}
+.condition-group strong{font-weight:600}
+.condition-group [role=listitem]{display:list-item;margin:4px 0 0 18px}
+.condition-group [role=listitem]::marker{content:'–  ';color:var(--teal)}
 .decisions{width:100%;margin-top:10px;border-collapse:collapse;text-align:left;font-size:inherit}
 .decisions th{color:var(--soft)}
 .decisions th,.decisions td{padding:8px 0;vertical-align:top}
@@ -348,7 +353,6 @@ pre [data-tip]:is(:hover,:focus-visible){background:#d6e8df}
 .inspection>p{margin:8px 0}
 .inspection>.formal{margin-top:10px}
 .example>.inside{padding-left:40px}
-.life [data-layer]>svg{max-width:100%;height:auto}
 .reading .meaning summary{font-size:.875rem;color:var(--teal)}
 .sequence{--rail:calc(50% / var(--lanes));min-width:calc(var(--lanes) * 125px);margin:0 auto 18px;font-size:14px}
 .participants{display:flex;justify-content:space-between;color:var(--teal);font-weight:600}

@@ -10,6 +10,10 @@ private def previewClause (clause : Reading.Clause) : String := Id.run do
   let indent := if clause.when.isEmpty then "" else "  "
   let heading := if clause.when.isEmpty then [] else [clause.when ++ ":"]
   let mut lines := heading ++ clause.requirements.map (indent ++ ·)
+  for group in clause.groups do
+    if !group.heading.isEmpty then lines := lines ++ [indent ++ group.heading ++ ":"]
+    let prefixText := if group.heading.isEmpty then indent else indent ++ "  - "
+    lines := lines ++ group.lines.map (prefixText ++ ·)
   lines := lines ++ previewTable clause.decisions indent
   if let some m := clause.meaning then
     if let some explanation := m.explanation then

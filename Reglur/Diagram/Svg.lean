@@ -37,23 +37,19 @@ private def startMarker (y : Nat) :=
   s!"<circle cx=\"19\" cy=\"{y}\" r=\"6\" fill=\"#216960\"/>" ++
   s!"<path d=\"M25 {y}H59m-8 -5l8 5 -8 5\"/>"
 
-private def endMarker (layout : Layout) : String := Id.run do
-  let ys : List Nat := layout.terminals.map Point.y
-  let some low := ys.min? | return ""
-  let some high := ys.max? | return ""
-  let y := (low+high)/2
-  let join := layout.width-42
-  let lines := String.join (ys.map fun v => s!"M{layout.width-60} {v}H{join}")
-  return s!"<path d=\"{lines}M{join} {low}V{high}M{join} {y}h17m-7 -4l7 4 -7 4\"/>" ++
-    s!"<circle cx=\"{layout.width-15}\" cy=\"{y}\" r=\"9\"/>" ++
-    s!"<circle cx=\"{layout.width-15}\" cy=\"{y}\" r=\"4\" fill=\"#216960\"/>"
+private def endMarker (p : Point) : String :=
+  let x := p.x + stateWidth/2
+  s!"<g class=\"terminal\"><path d=\"M{x} {p.y}h35m-7 -4l7 4 -7 4\"/>" ++
+    s!"<circle cx=\"{x+45}\" cy=\"{p.y}\" r=\"9\"/>" ++
+    s!"<circle cx=\"{x+45}\" cy=\"{p.y}\" r=\"4\" fill=\"#216960\"/></g>"
 
 def lifecycleSvg (life : Lifecycle Name) (labels : List Reading.TransitionLabel) : Option String := do
-  let layout ← layered life
+  let layout ← layered life (labels.all fun l => l.caption.isEmpty && l.condition.isEmpty)
   guard (layout.routes.length == labels.length)
   let nodes ← layout.states.mapM fun (name, p) => stateNode (name == life.initial) name p
   let edges := (layout.routes.zip labels).zipIdx.map fun ((r, label), i) => arrow i r label
   return canvas layout.width layout.height <|
-    startMarker (layout.height/2) ++ String.join edges ++ String.join nodes ++ endMarker layout
+    startMarker (layout.height/2) ++ String.join edges ++ String.join nodes ++
+    String.join (layout.terminals.map endMarker)
 
 end Reglur.Diagram

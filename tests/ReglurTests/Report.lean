@@ -160,11 +160,13 @@ private def report := { Fixtures.rulebook with name := unsafeTitle }.report
     ("fields", toJson [Json.mkObj [("name", "number")], Json.mkObj [("name", "total")]])]
   let rule := Json.mkObj [("kind", "rule"), ("id", "balance"), ("title", "A balance"),
     ("refs", toJson [["Account", "Account"], ["number", "Account.number"], ["total", "Account.total"]])]
-  let data := Json.mkObj [("catalog", toJson [entity "Account", entity "Receipt", rule])]
+  let data := Json.mkObj [("catalog", toJson [entity "Account", entity "Receipt", rule]),
+    ("checks", toJson ["A balance"]), ("checkSources", toJson ["balance"])]
   let html := (Reglur.Reader.domain (Reglur.Reader.Book.index data)).render
   let [_, panel] := html.splitOn "class=\"reference-count\"" | return false
   return panel.contains "1 reference to Account" && panel.contains "popover=\"auto\"" &&
-    panel.contains "href=\"#R01\"" && panel.contains "Uses: number · total"
+    panel.contains "href=\"#R01\"" && panel.contains "Uses: number · total" &&
+    panel.contains "href=\"#C01\"" && (panel.splitOn "A balance").length == 3
 
 private def spend : Fixtures.Scenario Unit := do
   let _ ← Fixtures.withdraw 60

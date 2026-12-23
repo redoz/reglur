@@ -68,11 +68,19 @@ private def meaning (b : Book) (m : Json) : Html := Id.run do
     html%{<details class="formal"><summary>View Lean definition</summary>{formal}</details>}
   return html%{<details class="meaning"><summary>{text m "term"}</summary>{body}{more}</details>}
 
+private def conditionGroups (c : Json) : Html :=
+  .ofArray <| (entries c "groups").map fun group =>
+    let heading := text group "heading"
+    let lines := (entries group "lines").map fun line => prose (str line)
+    if heading.isEmpty then html%{<span class="condition-group">{lines}</span>} else
+      let items := lines.map fun line => html%{<span role="listitem">{line}</span>}
+      html%{<span class="condition-group"><strong>{prose heading}:</strong><span role="list">{items}</span></span>}
+
 private def clause (b : Book) (c : Json) (visual : Bool) : Html :=
   let condition := text c "when"
   let heading := if condition.isEmpty then Html.empty else html%{<h5>{prose condition}:</h5>}
   let lines := (entries c "requirements").map fun r => prose (str r)
-  let sentences := if lines.size == 1 then Html.ofArray lines else
+  let sentences := if lines.isEmpty then conditionGroups c else if lines.size == 1 then Html.ofArray lines else
     html%{<ul>{lines.map fun r => html%{<li>{r}</li>}}</ul>}
   let body := if visual then activity (field c "activity") else
     sentences ++ decisions (entries c "decisions") ++ meaning b (field c "meaning")
@@ -106,8 +114,7 @@ def evidenceFor (b : Book) (id : String) : Html :=
     if str source != id then none else
     let n := "C" ++ num (i+1)
     let title := str (entries b.data "checks")[i]!
-    let caption := if title == text (b.declarations.getD id .null) "title" then "Driver check" else title
-    some html%{<a href={"#" ++ n} title={title}>{serial n}{note caption}</a>}
+    some html%{<a href={"#" ++ n}>{serial n}{note title}</a>}
   evidence "Illustrated by" (related "scenario") ++ evidence "Checked by" checks ++
     evidence "Proved by" (related "proof")
 
@@ -170,10 +177,11 @@ def actionMap (b : Book) (x : Json) : Html :=
     let #[c] := entries rule "reading" | none
     let outcome := field c "outcome"
     guard (!outcome.isNull)
-    let conditions := (entries outcome "conditions").map fun line => prose (str line)
+    let lines := (entries outcome "conditions").map fun line => prose (str line)
+    let conditions := if lines.isEmpty then conditionGroups c else Html.ofArray lines
     let fails := field outcome "anyFails" == .bool true
-    let trigger := if fails then (if conditions.size == 1 then "If violated" else "If any fail")
-      else if conditions.size == 1 then "If true" else "If all hold"
+    let trigger := if fails then (if lines.size == 1 then "If violated" else "If any fail")
+      else if lines.size == 1 then "If true" else "If all hold"
     return html%{<details class="implication" data-rule={b.code rule}><summary>
       <span class="premise">{conditions}</span><span class="implies">{trigger}</span>
       <span class="conclusion">{prose (text outcome "response")}<small>Why?</small></span></summary>
