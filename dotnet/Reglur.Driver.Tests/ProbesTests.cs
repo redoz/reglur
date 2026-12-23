@@ -181,8 +181,8 @@ public sealed class ProbesTests
         var plain = Compile(probes: false, optimization);
         var probed = Compile(probes: true, optimization);
 
-        Assert.Null(Spans.Read(plain));
-        Assert.NotNull(Spans.Read(probed));
+        Assert.Null(ProbeMap.Read(plain));
+        Assert.NotNull(ProbeMap.Read(probed));
         Assert.Equal(Results(plain), Results(probed));
 
         // And it has noted every place while doing it, optimised or not.
@@ -194,7 +194,7 @@ public sealed class ProbesTests
     public void Every_flag_stands_for_the_stretch_of_source_it_was_made_for()
     {
         var assembly = Compile();
-        var spans = Spans.Read(assembly)!;
+        var spans = ProbeMap.Read(assembly)!;
         Exactly(spans.Files.Where(file => !file.EndsWith("Instrumentation.g.cs", StringComparison.Ordinal)), File, SecondFile, MadeFile);
 
         // A method's first flag is for the method as a whole, and the others for its statements.
@@ -264,7 +264,7 @@ public sealed class ProbesTests
     public void A_method_spread_over_two_files_has_its_flags_in_both()
     {
         var assembly = Compile();
-        var spans = Spans.Read(assembly)!;
+        var spans = ProbeMap.Read(assembly)!;
         var split = assembly.GetType("Sample.Split", throwOnError: true)!;
 
         // The values the fields start with are set in the one constructor, which nobody wrote.
@@ -275,6 +275,31 @@ public sealed class ProbesTests
         using var reached = new Reached(only: one => one == assembly);
         Activator.CreateInstance(split);
         Assert.Equal([Place("11"), Place("22", SecondFile)], Drained(reached));
+    }
+
+    [Theory]
+    [InlineData(100)]
+    [InlineData(10_000)]
+    public void A_flag_can_move_back_by_a_large_number_of_columns(int padding)
+    {
+        // Roslyn emits the return before the condition. Exercise both wider signed encodings.
+        var statement = $"if (ok){new string(' ', padding)}return 1;";
+        var code = $$"""
+            namespace Sample;
+            public static class Wide
+            {
+                public static int Run(bool ok)
+                {
+                    {{statement}}
+                    return 0;
+                }
+            }
+            """;
+        var assembly = Compile(sources: [("/sample/Wide.cs", code)]);
+        var ranges = Of(assembly, ProbeMap.Read(assembly)!, "Wide", "Run");
+        var jump = statement.IndexOf("return", StringComparison.Ordinal) - statement.IndexOf("ok", StringComparison.Ordinal);
+        Assert.Equal(jump, ranges[1].Column - ranges[2].Column);
+        Assert.Equal(ranges[1].Line, ranges[2].Line);
     }
 
     [Fact]
@@ -288,12 +313,15 @@ public sealed class ProbesTests
         lines.Add("}");
         var assembly = Compile(sources: [("/big/Many.cs", string.Join('\n', lines))]);
 
-        using var resource = assembly.GetManifestResourceStream(Spans.Resource)!;
-        var data = new byte[resource.Length];
-        resource.ReadExactly(data);
-        Assert.True(BitConverter.ToInt32(data, 18) > ushort.MaxValue);
-
-        var spans = Spans.Read(data);
+        using var resource = assembly.GetManifestResourceStream(ProbeMap.Resource)!;
+        using var header = new BinaryReader(resource);
+        byte[] prefix = [.. "DAMD"u8, 0, 2];
+        Assert.Equal(prefix, header.ReadBytes(prefix.Length));
+        _ = header.ReadInt32(); // documents
+        _ = header.ReadInt32(); // methods
+        _ = header.ReadInt32(); // GUID heap size
+        Assert.True(header.ReadInt32() > ushort.MaxValue);
+        var spans = ProbeMap.Read(assembly)!;
         var many = assembly.GetType("Big.Many", throwOnError: true)!;
         foreach (var number in (int[])[0, 1, 127, 128, 5000, 16379, 16380, 16381, 16382, Count - 1])
         {
@@ -319,15 +347,17 @@ public sealed class ProbesTests
     public void Bytes_that_are_not_such_a_table_are_refused()
     {
         var assembly = Compile();
-        using var resource = assembly.GetManifestResourceStream(Spans.Resource)!;
+        using var resource = assembly.GetManifestResourceStream(ProbeMap.Resource)!;
         var data = new byte[resource.Length];
         resource.ReadExactly(data);
 
-        Assert.Throws<InvalidDataException>(() => Spans.Read([]));
-        Assert.Throws<InvalidDataException>(() => Spans.Read([.. "DAMX"u8, .. data[4..]]));
-        Assert.Throws<InvalidDataException>(() => Spans.Read([.. data[..5], 3, .. data[6..]]));
-        Assert.Throws<InvalidDataException>(() => Spans.Read(data[..^1]));
-        Assert.Throws<InvalidDataException>(() => Spans.Read([.. data, 0]));
+        byte[] wrongSignature = [.. "DAMX"u8, 0, 2];
+        byte[] wrongVersion = [.. "DAMD"u8, 0, 3];
+        Assert.Throws<InvalidDataException>(() => ProbeMap.Read([]));
+        Assert.Throws<InvalidDataException>(() => ProbeMap.Read([.. wrongSignature, .. data[wrongSignature.Length..]]));
+        Assert.Throws<InvalidDataException>(() => ProbeMap.Read([.. wrongVersion, .. data[wrongVersion.Length..]]));
+        Assert.Throws<InvalidDataException>(() => ProbeMap.Read(data[..^1]));
+        Assert.Throws<InvalidDataException>(() => ProbeMap.Read([.. data, 0]));
     }
 
     [Fact]
@@ -418,7 +448,7 @@ public sealed class ProbesTests
     public void A_place_that_several_flags_stand_for_is_reported_once()
     {
         var assembly = Compile();
-        var spans = Spans.Read(assembly)!;
+        var spans = ProbeMap.Read(assembly)!;
         var counter = assembly.GetType("Sample.Counter", throwOnError: true)!;
         using var reached = new Reached(only: one => one == assembly);
 
@@ -444,7 +474,7 @@ public sealed class ProbesTests
     public void Places_in_generated_source_are_not_reported()
     {
         var assembly = Compile();
-        var spans = Spans.Read(assembly)!;
+        var spans = ProbeMap.Read(assembly)!;
         var up = assembly.GetType("Sample.Made", throwOnError: true)!.GetMethod("Up")!;
         using var reached = new Reached(only: one => one == assembly);
 
@@ -560,7 +590,7 @@ public sealed class ProbesTests
     {
         var plain = Compile(probes: false);
         var assembly = Compile();
-        var spans = Spans.Read(assembly)!;
+        var spans = ProbeMap.Read(assembly)!;
 
         // The hidden classes the compiler makes for lambdas are left aside: one of them changes,
         // because a lambda now takes its method's flags with it.
@@ -662,12 +692,12 @@ public sealed class ProbesTests
                 using var reached = new Reached(only: one => one == assembly);
                 Assert.Equal(6, assembly.GetType("Sut.Thing", throwOnError: true)!.GetMethod("Twice")!.Invoke(null, [3]));
                 Assert.Equal(probes ? ["Thing.cs:7:5", "Thing.cs:9:9"] : [], Drained(reached));
-                Assert.Equal(probes, Spans.Read(assembly) is not null);
+                Assert.Equal(probes, ProbeMap.Read(assembly) is not null);
 
                 // The SUT's own output directory only ever has the plain one.
                 if (System.IO.File.Exists(own))
                 {
-                    Assert.Null(Spans.Read(Assembly.Load(System.IO.File.ReadAllBytes(own))));
+                    Assert.Null(ProbeMap.Read(Assembly.Load(System.IO.File.ReadAllBytes(own))));
                 }
             }
         }
@@ -827,7 +857,7 @@ public sealed class ProbesTests
     /// The stretch of source that a piece of its text takes up, as the compiler's table should
     /// have it. The piece is all on one line.
     /// </summary>
-    private static Span Stretch(string piece, string file = File)
+    private static SourceRange Stretch(string piece, string file = File)
     {
         var source = Sources.Single(one => one.Path.EndsWith("/" + file, StringComparison.Ordinal)).Text.ReplaceLineEndings("\n");
         var at = source.IndexOf(piece, StringComparison.Ordinal);
@@ -858,7 +888,7 @@ public sealed class ProbesTests
     /// <summary>A method's row in the compiler's table: its number in the assembly's table of methods, less 1.</summary>
     private static int Row(MethodBase method) => (method.MetadataToken & 0xFFFFFF) - 1;
 
-    private static Span[] Of(Assembly assembly, Spans spans, string type, string method) =>
+    private static SourceRange[] Of(Assembly assembly, ProbeMap spans, string type, string method) =>
         spans.Of(Row(assembly.GetType($"Sample.{type}", throwOnError: true)!.GetMethod(method)!));
 
     private static object? Call(Assembly assembly, string method, params object[] arguments) =>

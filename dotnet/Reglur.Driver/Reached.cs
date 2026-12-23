@@ -14,7 +14,7 @@ namespace Reglur.Driver;
 /// one for each statement, and set a flag when its statement runs. Such an assembly carries two
 /// things. One is the class <c>Microsoft.CodeAnalysis.Runtime.Instrumentation</c>, compiled into
 /// it from <c>Instrumentation.g.cs</c>, which hands the arrays out and keeps a record of them. The
-/// other is a resource that says which stretch of source each flag stands for; <see cref="Spans"/>
+/// other is a resource that says which stretch of source each flag stands for; <see cref="ProbeMap"/>
 /// reads it. This class finds such assemblies, those loaded already and those loaded later, and
 /// looks through their flags. With no such assembly there is nothing to look through, and asking
 /// costs next to nothing.
@@ -46,7 +46,7 @@ internal sealed class Reached : IDisposable
     private readonly HashSet<string> _reported = new(StringComparer.Ordinal);
 
     /// <summary>One assembly that was built with probes.</summary>
-    private sealed class Probed(bool[]?[]?[] payloads, int[] changes, Spans spans)
+    private sealed class Probed(bool[]?[]?[] payloads, int[] changes, ProbeMap spans)
     {
         /// <summary>The flags of each method that has run, by the method's number. The assembly adds to it.</summary>
         public bool[]?[]?[] Payloads { get; } = payloads;
@@ -54,7 +54,7 @@ internal sealed class Reached : IDisposable
         /// <summary>Its one entry goes up whenever <see cref="Payloads"/> gets an entry.</summary>
         public int[] Changes { get; } = changes;
 
-        public Spans Spans { get; } = spans;
+        public ProbeMap Spans { get; } = spans;
 
         /// <summary>What <see cref="Changes"/> said when <see cref="Payloads"/> was last looked through.</summary>
         public int Seen { get; set; }
@@ -194,10 +194,10 @@ internal sealed class Reached : IDisposable
     /// The place each flag of a method stands for, or nothing for a flag that is not reported:
     /// one in generated source, or one the assembly does not describe.
     /// </summary>
-    private static string?[] Places(Spans spans, int method, int flags)
+    private static string?[] Places(ProbeMap spans, int method, int flags)
     {
         var places = new string?[flags];
-        Span[] described;
+        SourceRange[] described;
         try
         {
             // A method's number counts from 1, and the rows from 0.
@@ -231,7 +231,7 @@ internal sealed class Reached : IDisposable
             if (assembly.IsDynamic
                 || Record(assembly) is not (var payloads, var changes)
                 || _probed.Exists(probed => ReferenceEquals(probed.Payloads, payloads))
-                || Spans.Read(assembly) is not { } spans)
+                || ProbeMap.Read(assembly) is not { } spans)
             {
                 return;
             }

@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Reflection;
 using System.Text;
 
@@ -9,7 +10,7 @@ namespace Reglur.Driver;
 /// the last character.
 /// </summary>
 /// <param name="File">The file's name, without its directory.</param>
-internal readonly record struct Span(string File, int Line, int Column, int EndLine, int EndColumn)
+internal readonly record struct SourceRange(string File, int Line, int Column, int EndLine, int EndColumn)
 {
     /// <summary>Where the stretch starts, as the runner is told: <c>file name:line:column</c>.</summary>
     public string Place => $"{File}:{Line}:{Column}";
@@ -51,54 +52,62 @@ internal readonly record struct Span(string File, int Line, int Column, int EndL
 /// that document.
 /// </para>
 /// </summary>
-internal sealed class Spans
+internal sealed class ProbeMap
 {
     /// <summary>The name of the resource the compiler writes.</summary>
     public const string Resource = "<DynamicAnalysisData>";
 
-    private readonly byte[] _data;
-    private readonly int _methodTable;
-    private readonly int _reference;
-    private readonly int _blobHeap;
-    private readonly int _blobHeapSize;
+    private const byte MajorVersion = 0;
+    private const byte MinorVersion = 2;
+    private readonly ReadOnlyMemory<byte> _methodTable;
+    private readonly ReadOnlyMemory<byte> _blobHeap;
+    private readonly int _blobReferenceSize;
 
-    private Spans(byte[] data)
+    private ProbeMap(byte[] data)
     {
-        _data = data;
-        if (data.Length < 22 || data[0] != 'D' || data[1] != 'A' || data[2] != 'M' || data[3] != 'D')
+        var signature = "DAMD"u8;
+        var headerSize = signature.Length + (2 * sizeof(byte)) + (4 * sizeof(int));
+        if (data.Length < headerSize || !data.AsSpan().StartsWith(signature))
         {
             throw new InvalidDataException($"The resource {Resource} does not start as expected.");
         }
 
-        if (data[4] != 0 || data[5] != 2)
+        var header = new Cursor(data.AsSpan(signature.Length));
+        var major = header.Byte();
+        var minor = header.Byte();
+        if (major != MajorVersion || minor != MinorVersion)
         {
             throw new InvalidDataException(
-                $"The resource {Resource} has version {data[4]}.{data[5]}, and only 0.2 is understood.");
+                $"The resource {Resource} has version {major}.{minor}, and only {MajorVersion}.{MinorVersion} is understood.");
         }
 
-        var documents = BitConverter.ToInt32(data, 6);
-        Methods = BitConverter.ToInt32(data, 10);
-        var guidHeapSize = BitConverter.ToInt32(data, 14);
-        _blobHeapSize = BitConverter.ToInt32(data, 18);
-        _reference = _blobHeapSize <= ushort.MaxValue ? 2 : 4;
-        var guidReference = guidHeapSize <= ushort.MaxValue ? 2 : 4;
-        var documentRow = (2 * _reference) + guidReference;
-        var methodTable = 22 + ((long)documents * documentRow);
-        var heaps = methodTable + ((long)Methods * _reference);
-        if (documents < 0 || Methods < 0 || guidHeapSize < 0 || _blobHeapSize < 0
-            || heaps + guidHeapSize + _blobHeapSize != data.Length)
+        var documents = header.Int32();
+        Methods = header.Int32();
+        var guidHeapSize = header.Int32();
+        var blobHeapSize = header.Int32();
+
+        _blobReferenceSize = ReferenceSize(blobHeapSize);
+        // Document rows contain the name, hash algorithm and hash, in that order.
+        var documentRowSize = _blobReferenceSize + ReferenceSize(guidHeapSize) + _blobReferenceSize;
+        var methodTableStart = headerSize + ((long)documents * documentRowSize);
+        var methodTableSize = (long)Methods * _blobReferenceSize;
+        var blobHeapStart = methodTableStart + methodTableSize + guidHeapSize;
+        if (documents < 0 || Methods < 0 || guidHeapSize < 0 || blobHeapSize < 0
+            || blobHeapStart + blobHeapSize != data.Length)
         {
             throw new InvalidDataException($"The resource {Resource} is not as long as it says it is.");
         }
 
         // Nothing here is negative and the sum is the length of an array, so each part fits.
-        _methodTable = (int)methodTable;
-        _blobHeap = (int)heaps + guidHeapSize;
+        _methodTable = data.AsMemory((int)methodTableStart, (int)methodTableSize);
+        _blobHeap = data.AsMemory((int)blobHeapStart, blobHeapSize);
 
+        var documentTable = data.AsSpan(headerSize, (int)methodTableStart - headerSize);
         var files = new string[documents];
         for (var document = 0; document < documents; document++)
         {
-            files[document] = FileName(Reference(22 + (document * documentRow)));
+            var row = documentTable[(document * documentRowSize)..];
+            files[document] = FileName(BlobReference(row));
         }
 
         Files = files;
@@ -112,7 +121,7 @@ internal sealed class Spans
 
     /// <summary>What the compiler put into this assembly, or nothing if the assembly was built without flags.</summary>
     /// <exception cref="InvalidDataException">The resource is there and cannot be understood.</exception>
-    public static Spans? Read(Assembly assembly)
+    public static ProbeMap? Read(Assembly assembly)
     {
         ArgumentNullException.ThrowIfNull(assembly);
         using var resource = assembly.GetManifestResourceStream(Resource);
@@ -127,7 +136,7 @@ internal sealed class Spans
     }
 
     /// <summary>The same, from the resource's bytes.</summary>
-    public static Spans Read(byte[] data)
+    public static ProbeMap Read(byte[] data)
     {
         ArgumentNullException.ThrowIfNull(data);
         return new(data);
@@ -138,11 +147,11 @@ internal sealed class Spans
     /// stands for. Empty for a method without flags.
     /// </summary>
     /// <exception cref="InvalidDataException">The method's spans cannot be understood.</exception>
-    public Span[] Of(int row)
+    public SourceRange[] Of(int row)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(row);
         ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(row, Methods);
-        var at = Reference(_methodTable + (row * _reference));
+        var at = BlobReference(_methodTable.Span[(row * _blobReferenceSize)..]);
         if (at == 0)
         {
             return [];
@@ -151,9 +160,8 @@ internal sealed class Spans
         try
         {
             var blob = new Cursor(Blob(at));
-            var spans = new List<Span>();
+            var spans = new List<SourceRange>();
             var file = File(blob.Number());
-            int line = -1, column = 0;
             while (!blob.AtEnd)
             {
                 var lines = blob.Number();
@@ -164,18 +172,10 @@ internal sealed class Spans
                     continue;
                 }
 
-                if (line < 0)
-                {
-                    line = blob.Number();
-                    column = blob.Number();
-                }
-                else
-                {
-                    line += blob.Signed();
-                    column += blob.Signed();
-                }
-
-                spans.Add(new(file, line + 1, column + 1, line + lines + 1, column + columns + 1));
+                // Only the first start is absolute and zero-based. Deltas also cross file boundaries.
+                var line = spans.Count == 0 ? blob.Number() + 1 : spans[^1].Line + blob.Signed();
+                var column = spans.Count == 0 ? blob.Number() + 1 : spans[^1].Column + blob.Signed();
+                spans.Add(new(file, line, column, line + lines, column + columns));
             }
 
             return [.. spans];
@@ -213,27 +213,37 @@ internal sealed class Spans
         }
     }
 
-    private int Reference(int at) =>
-        _reference == 2 ? BitConverter.ToUInt16(_data, at) : BitConverter.ToInt32(_data, at);
+    private static int ReferenceSize(int heapSize) => heapSize <= ushort.MaxValue ? sizeof(ushort) : sizeof(int);
+
+    private int BlobReference(ReadOnlySpan<byte> row) =>
+        _blobReferenceSize == sizeof(ushort)
+            ? BinaryPrimitives.ReadUInt16LittleEndian(row)
+            : BinaryPrimitives.ReadInt32LittleEndian(row);
 
     private ReadOnlySpan<byte> Blob(int at)
     {
-        var heap = _data.AsSpan(_blobHeap, _blobHeapSize);
-        var length = new Cursor(heap[at..]);
-        var size = length.Number();
-        return heap.Slice(at + length.Read, size);
+        var blob = new Cursor(_blobHeap.Span[at..]);
+        var size = blob.Number();
+        return blob.Remaining[..size];
     }
 
-    /// <summary>Reads the numbers in a blob, one after the other.</summary>
+    /// <summary>Reads the fixed-width header and the compressed integers in blobs.</summary>
     private ref struct Cursor(ReadOnlySpan<byte> bytes)
     {
-        private readonly ReadOnlySpan<byte> _bytes = bytes;
+        public ReadOnlySpan<byte> Remaining { get; private set; } = bytes;
 
-        public int Read { get; private set; }
+        public readonly bool AtEnd => Remaining.IsEmpty;
 
-        public readonly bool AtEnd => Read >= _bytes.Length;
+        private ReadOnlySpan<byte> Take(int size)
+        {
+            var result = Remaining[..size];
+            Remaining = Remaining[size..];
+            return result;
+        }
 
-        public byte Byte() => _bytes[Read++];
+        public byte Byte() => Take(sizeof(byte))[0];
+
+        public int Int32() => BinaryPrimitives.ReadInt32LittleEndian(Take(sizeof(int)));
 
         /// <summary>A compressed integer that is 0 or more: 1, 2 or 4 bytes, the first one saying which.</summary>
         public int Number() => Number(out _);
@@ -251,21 +261,16 @@ internal sealed class Spans
 
         private int Number(out int bits)
         {
-            var first = Byte();
-            if ((first & 0x80) == 0)
+            // ECMA-335 II.23.2: prefixes 0, 10 and 110 leave 7, 14 and 29 payload bits.
+            // Unlike the header, compressed integers put the most significant byte first.
+            var (encoded, payloadBits) = Remaining[0] switch
             {
-                bits = 7;
-                return first;
-            }
-
-            if ((first & 0x40) == 0)
-            {
-                bits = 14;
-                return ((first & 0x3F) << 8) | Byte();
-            }
-
-            bits = 29;
-            return ((first & 0x1F) << 24) | (Byte() << 16) | (Byte() << 8) | Byte();
+                < 0b1000_0000 => ((int)Byte(), 7),
+                < 0b1100_0000 => (BinaryPrimitives.ReadUInt16BigEndian(Take(sizeof(ushort))), 14),
+                _ => (BinaryPrimitives.ReadInt32BigEndian(Take(sizeof(int))), 29),
+            };
+            bits = payloadBits;
+            return encoded & ((1 << bits) - 1);
         }
     }
 }
