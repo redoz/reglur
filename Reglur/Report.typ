@@ -460,7 +460,7 @@ Follow a Lean statement or example link to the appendix and use the return link 
 }
 #if book.checks.len() > 0 {
   appendix("Checks")
-  [Selected for execution, including checks derived from the domain. This list records no test results.]
+  [Each check states what must be true. The results of a run show whether those requirements were met.]
   for (i, title) in book.checks.enumerate() {
     entry(serial("C", i), title)
     refs("Checks", (book.checkSources.at(i),))
