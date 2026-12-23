@@ -49,6 +49,22 @@ def readingLayers (item : ReadingItem) (shown : List (Layer × String)) : Prop :
 #guard (rules_for% [readingLayers]).permits ⟨"book", false, true, true, .visual⟩ [(.definitions, "book")]
 #guard !(rules_for% [readingLayers]).permits ⟨"book", true, true, true, .lean⟩ [(.lean, "book")]
 
+inductive DisclosureChange where
+  | expand | collapse
+  deriving DecidableEq
+
+/-- Apply the same short transition to opening and closing, including nested
+definitions, diagram notes, example rows and the contents menu. A second
+selection can reverse the transition. Follow the reader's reduced motion
+preference. Printing and the initial page layout need no animation. -/
+@[rule "When a reader expands or collapses content, animate the change unless the reader prefers reduced motion."]
+def disclosureMotion (request : Bool × List DisclosureChange) (animated : List DisclosureChange) : Prop :=
+  animated = if request.1 then [] else request.2
+
+#guard (rules_for% [disclosureMotion]).permits (false, [.expand, .collapse]) [.expand, .collapse]
+#guard !(rules_for% [disclosureMotion]).permits (false, [.expand, .collapse]) [.expand]
+#guard (rules_for% [disclosureMotion]).permits (true, [.expand, .collapse]) []
+
 /-- In the HTML domain diagram, attach each definition to its own entity or
 relationship with a dashed line. Use a folded corner to distinguish a note
 from an entity. Keep separate notes for different relationships between the

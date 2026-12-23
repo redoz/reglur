@@ -121,10 +121,18 @@ for (const figure of article.querySelectorAll('#actions .illustration')) {
     link.append(g);
   });
 }
+// A link can open several nested disclosures. Fade them in at their final
+// size so the destination stays in view as its ancestors open.
+function revealDisclosure(el) {
+  // The browser may already have started opening an ancestor for the fragment.
+  el.classList.add('revealing');
+  el.open=true;
+  requestAnimationFrame(()=>el.classList.remove('revealing'));
+}
 function revealDetails(target) {
   const index=target.querySelector(':scope > details.reference');
-  if (index) index.open=true;
-  for (let el=target.closest('details'); el; el=el.parentElement.closest('details')) el.open=true;
+  if (index) revealDisclosure(index);
+  for (let el=target.closest('details'); el; el=el.parentElement.closest('details')) revealDisclosure(el);
 }
 const grip = document.getElementById('resize');
 const reading = document.getElementById('reading');

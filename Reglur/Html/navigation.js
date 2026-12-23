@@ -51,8 +51,8 @@ function installNavigation() {
       el.hidden = !!chapter && ![...ids].some(id=>includes(chapter,id));
       el.classList.toggle('current',!!chapter && ids.has(chapter.id));
       if (el.matches('details.chapter.current')) {
-        el.open=true;
-        el.closest('.reference').open=true;
+        revealDisclosure(el);
+        revealDisclosure(el.closest('.reference'));
       }
     }
     sections.forEach((section,i)=>{
@@ -103,13 +103,7 @@ function installNavigation() {
     }
     if (!target) return;
     revealDetails(target);
-    if (target.matches('.step')) {
-      const example = target.closest('.example');
-      example.classList.add('revealing');
-      example.open = true;
-      expandRow(target,true);
-      requestAnimationFrame(()=>example.classList.remove('revealing'));
-    }
+    if (target.matches('.step')) expandRow(target,true);
     if (target===heading || page==='whole') scrollTo(0,0);
     else target.scrollIntoView({block:target.matches('section,details')?'start':'center'});
     const focus = target.querySelector(':scope > summary,:scope > .section-title,:scope > h2') || target;

@@ -88,7 +88,6 @@ section>p,.inputs>p{font-style:italic}
 .graph a:hover{text-decoration-style:solid}
 /* Keep the folded tabs on their subjects; give the opened text the full reading width. */
 .graph .inspection::details-content{grid-column:1/-1}
-.graph .inspection:not([open])::details-content{display:none}
 .graph .inspection>div{grid-column:1/-1;margin-top:16px;padding:12px 16px;font-size:.9375rem;background:var(--note);border-left:2px solid var(--leader)}
 .graph .inspection>div>strong{display:block;margin-bottom:4px}
 .graph .inspection>summary{align-self:start;justify-self:center;flex-direction:column;gap:0;max-width:95%;padding:0;color:var(--ink)}
@@ -222,21 +221,6 @@ summary:hover{color:var(--teal)}
 .inside{padding:0 2px 16px;font-size:.875rem;border-bottom:1px solid var(--line)}
 :is(section,.chapter:last-child,#rules .chapter)>.box:last-child>details:last-child>.inside{border-bottom:0}
 .claim[open]>summary,.example[open]>summary{color:var(--teal)}
-@media screen and (prefers-reduced-motion:no-preference){
- summary{transition:color .16s ease}
- .formal>summary:after,pre button:after,.term:after,.step button:before{transition:transform .18s ease}
- .explanation{transition:grid-template-rows .22s ease,opacity .18s ease}
- .expanded:not([hidden]) .view,.definition:not([hidden]){animation:reveal .18s ease-out}
- @keyframes reveal{from{opacity:0;transform:translateY(-3px)}}
- @supports (interpolate-size:allow-keywords) and selector(details::details-content){
-  :is(.claim,.example,.formal)::details-content{
-   interpolate-size:allow-keywords;height:0;overflow:clip;opacity:0;
-   transition:height .22s ease,opacity .18s ease,content-visibility .22s allow-discrete
-  }
-  :is(.claim,.example,.formal)[open]::details-content{height:auto;opacity:1}
-  .example:has(.step:target)::details-content,.example.revealing::details-content{transition:none}
- }
-}
 .example[open]>summary{padding-bottom:8px}
 .inside code:not(.inline-code){display:block;color:var(--soft);margin-bottom:6px}
 .inline-code{font:.94em/1.45 Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
@@ -527,12 +511,14 @@ article{container-type:inline-size}
  .pair{grid-template-columns:repeat(var(--count),minmax(0,1fr));grid-template-rows:repeat(9,auto)}
  .pair .subject .node{grid-area:3/1/4/-1}
  .pair .right .node{grid-row:8}
- .pair .subject .inspection>summary{grid-area:1/1/2/-1;flex-direction:column-reverse}
- .pair .right .inspection>summary{grid-row:9;flex-direction:column}
- .pair .subject:not(.right) .inspection::details-content{display:block;grid-row:2}
- .pair .subject:not(.right) .inspection[open]>summary:before{content:none}
+ .pair .subject .inspection>summary{grid-area:1/1/2/-1}
+ .pair .right .inspection>summary{grid-row:9}
+ .pair .subject:not(.right) .inspection::details-content{grid-row:2}
+ .pair .subject:not(.right) .inspection>summary:before{content:none}
  .pair .subject:not(.right) .inspection>div{margin-top:5px}
- .pair .subject:not(.right) .inspection[open]::details-content:after{content:'';display:block;width:0;height:24px;margin:auto;border-left:2px dashed var(--leader)}
+ /* The upper note grows above the entity. Keep the leader on the entity. */
+ .pair .subject:not(.right) .node{position:relative;margin-top:28px}
+ .pair .subject:not(.right) .node:before{content:'';position:absolute;bottom:calc(100% + 2px);left:calc(50% - 1px);height:28px;border-left:2px dashed var(--leader)}
  .association{--stem:10%}
  .association .edge{grid-area:4/var(--index)/8;display:grid;grid-template-rows:subgrid;position:relative;margin-left:var(--stem);padding-left:12px;text-align:left}
  .edge b{grid-row:2;padding:4px 0 8px}
@@ -574,6 +560,46 @@ article{container-type:inline-size}
  [data-theme=dark] pre .literal{color:#eac484}
  [data-theme=dark] #lean-tip{background:#123426;color:var(--ink);box-shadow:0 0 0 1px #416b55,0 3px 8px #0005}
  [data-theme=dark] pre [data-tip]:is(:hover,:focus-visible){background:#354a45}
+}
+@media screen and (prefers-reduced-motion:no-preference){
+ :root{--unfold:.22s ease;--fade:.18s ease}
+ /* Without intrinsic-size interpolation, fade at the natural height. */
+ @supports (interpolate-size:allow-keywords){:root{--folded-height:0px}}
+ summary{transition:color var(--fade),margin-bottom var(--unfold),padding-bottom var(--unfold)}
+ .reference>.chapter{transition:padding-bottom var(--unfold)}
+ .formal>summary:after,.model-checks>summary:after,pre button:after,.step button:before{transition:transform var(--fade)}
+ .explanation{transition:grid-template-rows var(--unfold),opacity var(--fade)}
+ /* Keep the native disclosure alive through the last frame of closing. */
+ details::details-content{
+  interpolate-size:allow-keywords;overflow:clip;
+  transition:height var(--unfold),opacity var(--fade),content-visibility var(--unfold) allow-discrete
+ }
+ details:not([open])::details-content{height:var(--folded-height,auto);opacity:0}
+ /* Fragment navigation needs the final geometry before it scrolls. */
+ details.revealing[open]::details-content{transition:opacity var(--fade)}
+ @media(scripting:none){
+  details[open]:has(:target)::details-content{transition:opacity var(--fade)}
+ }
+ .definition,.step-detail{
+  interpolate-size:allow-keywords;overflow:clip;
+  transition:height var(--unfold),opacity var(--fade),margin-top var(--unfold),display var(--unfold) allow-discrete
+ }
+ tr.expanded{transition:display var(--unfold) allow-discrete}
+ .definition[hidden],.expanded[hidden] .step-detail{height:var(--folded-height,auto);opacity:0;margin-top:0}
+ .references{transition:opacity var(--fade),translate var(--fade),display var(--fade) allow-discrete,overlay var(--fade) allow-discrete}
+ .references:not(:popover-open){opacity:0;translate:0 -4px}
+ @starting-style{
+  .definition,.step:has(button)+.expanded .step-detail{height:var(--folded-height,auto);opacity:0;margin-top:0}
+  .references:popover-open{opacity:0;translate:0 -4px}
+ }
+ @media(max-width:840px) and (scripting:enabled){
+  aside :is(nav,.tools){
+   interpolate-size:allow-keywords;overflow:clip;
+   transition:height var(--unfold),opacity var(--fade),display var(--unfold) allow-discrete
+  }
+  aside:not(.expanded) :is(nav,.tools){height:var(--folded-height,auto);opacity:0}
+  @starting-style{aside.expanded :is(nav,.tools){height:var(--folded-height,auto);opacity:0}}
+ }
 }
 @media print{
   .reference-count,.references{display:none}

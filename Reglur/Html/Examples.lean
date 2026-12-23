@@ -66,7 +66,8 @@ private def row (b : Book) (i j : Nat) (s : Json) (tracks : Array Column) (openi
   html%{<tr id={id} class={if setup then "step setup" else "step"} data-expand>
     <td><span class="route">{sender}</span><span class="step-title">{(text s "text").capitalize}</span></td>
     <td class="response"><span data-response>{response}</span>{notices}</td>{cells}</tr>
-    <tr class="expanded" id={id ++ "-detail"}><td colspan={toString (tracks.size+2)}>{detail}</td></tr>}
+    <tr class="expanded" id={id ++ "-detail"}><td colspan={toString (tracks.size+2)}>
+      <div class="step-detail">{detail}</div></td></tr>}
 
 def examples (b : Book) : Html :=
   let builder := if (entries b.data "processes").isEmpty then Html.empty else
