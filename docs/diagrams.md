@@ -21,7 +21,7 @@ drawing an arrow by hand.
 - **Capabilities and events:** Start with a request or an occurrence. See
   its inputs, decisions, possible responses, effects and notifications.
   Follow each outcome to its governing requirements, examples and proofs.
-- **Examples:** Follow a written example or build a scenario from selected
+- **Scenarios:** Follow a written scenario or build one from selected
   inputs. Open any step to inspect its behaviour, then return to the same
   path. A scenario builder is not a description of a whole business process.
 

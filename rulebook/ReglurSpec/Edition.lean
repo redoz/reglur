@@ -62,6 +62,52 @@ private def inspectActionMaps (data : Json) : Except String Unit := do
     unless !checked.isEmpty && (rules_for% [Publication.actionMap]).permits expected shown do
       throw s!"incomplete action map for {id}"
 
+-- Inspect the semantic nodes before escaping text or adding browser behaviour.
+private def elements (tag : String) : Html → List Html
+  | .seq nodes => nodes.attach.toList.flatMap fun ⟨node, _⟩ => elements tag node
+  | .element name attrs children =>
+    (if name == tag then [.element name attrs children] else []) ++ elements tag children
+  | _ => []
+
+private def content : Html → String
+  | .text s => s
+  | .seq nodes => String.join (nodes.attach.toList.map fun ⟨node, _⟩ => content node)
+  | .element _ _ children => content children
+  | _ => ""
+
+private def inspectNumbers (data : Json) : Except String Unit := do
+  let book := Reglur.Reader.Book.index data
+  let scenarios := Reglur.Reader.examples book
+  let declarations := elements "details" (Reglur.Reader.grouped book "actions")
+  let numbers := fun kind => declarations.filterMap fun node => do
+    let .element _ attrs _ := node | none
+    let id ← attrs.toList.lookup "data-source"
+    let item ← book.declarations[id]?
+    guard (item.getObjValD "kind" == .str kind)
+    attrs.toList.lookup "id"
+  let ids := (elements "details" scenarios).filterMap fun
+    | .element _ attrs _ => if attrs.toList.lookup "class" == some "example" then attrs.toList.lookup "id" else none
+    | _ => none
+  let written ← data.getObjValAs? (List Json) "examples"
+  let counts := ((book.items "action").size, (book.items "event").size, written.length)
+  unless (rules_for% [Publication.itemNumbers]).permits counts (numbers "action", numbers "event", ids) do
+    throw "incorrect action, event or scenario numbering"
+  let rows := (elements "div" scenarios).filterMap fun
+    | .element _ attrs children => if attrs.toList.lookup "class" == some "step-heading" then some children else none
+    | _ => none
+  let steps := written.flatMap fun ex => (Reglur.Reader.entries ex "steps").toList
+  unless rows.length == steps.length do throw "missing scenario step"
+  for row in rows, step in steps do
+    let .seq #[links, .element "span" attrs _] := row | throw "missing step title"
+    unless attrs.toList.lookup "class" == some "step-title" do throw "expected numbers before the title"
+    let shown := (elements "a" links).filterMap fun
+      | .element _ attrs body => some (content body, ((attrs.toList.lookup "href").getD "").dropPrefix "#" |>.toString)
+      | _ => none
+    let sources ← step.getObjValAs? (List String) "sources"
+    let codes := sources.map fun id => book.codes.getD id ""
+    unless (rules_for% [Publication.stepNumbers]).permits codes shown do
+      throw s!"incorrect step links for {sources}"
+
 private def statements : Html → List Name
   | .seq nodes => nodes.attach.toList.flatMap fun ⟨node, _⟩ => statements node
   | .element _ attrs children =>
@@ -70,14 +116,23 @@ private def statements : Html → List Name
     | none => statements children
   | _ => []
 
-private def noteConnection? (children : Html) : Option (Name × Name) := do
-  let .seq #[.element _ subject _, .element "details" _ note] := children | none
+private def visibleDescription : Html → Option String
+  | .seq nodes => nodes.attach.toList.findSome? fun ⟨node, _⟩ => visibleDescription node
+  | .element "details" _ _ => none
+  | .element "span" attrs (.text s) => if attrs.toList.lookup "data-note" |>.isSome then some s else none
+  | .element _ _ children => visibleDescription children
+  | _ => none
+
+private def noteConnection? (children : Html) : Option (Name × Name × Option String) := do
+  let .seq #[.element _ subject _, .element "div" attrs note] := children | none
+  guard (attrs.toList.lookup "class" == some "domain-note")
   let id ← subject.toList.lookup "data-domain"
-  let [statement] := statements note | return (id.toName, .anonymous)
-  return (id.toName, statement)
+  let visible := visibleDescription note
+  let [statement] := statements note | return (id.toName, .anonymous, visible)
+  return (id.toName, statement, visible)
 
 -- Check each appearance separately: the same entity can occur in several diagrams.
-private def noteConnections : Html → List (Name × Name)
+private def noteConnections : Html → List (Name × Name × Option String)
   | .seq nodes => nodes.attach.toList.flatMap fun ⟨node, _⟩ => noteConnections node
   | .element _ _ children =>
     match noteConnection? children with
@@ -92,8 +147,12 @@ private def inspectDomainNotes (data : Json) : Except String Unit := do
   for item in index.items "entity" ++ index.items "relationship" do
     let id ← item.getObjValAs? String "id"
     unless subjects.contains id.toName do throw s!"missing domain note for {id}"
-  unless (rules_for% [Publication.domainNotes]).permits subjects shown do
+  unless (rules_for% [Publication.domainNotes]).permits subjects (shown.map fun (id, decl, _) => (id, decl)) do
     throw "a domain note is attached to the wrong declaration"
+  for (id, _, visible) in shown do
+    let some item := index.declarations[id.toString]? | throw s!"missing declaration for {id}"
+    unless (rules_for% [Publication.visibleNote]).permits (← item.getObjValAs? String "description") visible do
+      throw s!"missing visible explanation for {id}"
 
 -- Compare the published window with the actual protocol declaration. A moved
 -- declaration must update the gutter without changing the check.
@@ -109,6 +168,21 @@ private def inspectSource (catalog : Array Json) : Except String Unit := do
   let shown := (lines.zipIdx first).map fun (line, i) => (path, i, line)
   unless lines.any (·.startsWith "def readable ") && (rules_for% [Publication.sourceLines]).permits source shown do
     throw "the readable reply rule lost its original source lines"
+  let window := Reglur.Reader.inspectLean (Reglur.Reader.statement item)
+  let original ← view.getObjValAs? String "statement"
+  let checked ← item.getObjValAs? String "statement"
+  unless (elements "summary" window).map content == ["View source"] &&
+      (rules_for% [Publication.leanSource]).permits (some original, checked) ((elements "pre" window).map content) do
+    throw "expected a single source window"
+  let hovers ← view.getObjValAs? (Array Json) "hovers"
+  for (before, word, type) in [("(", "reply", "Json"), ("let ", "body", "Json"),
+      ("let ", "views", "Option (List Json)"), ("(", "notices.isNull", "Bool")] do
+    let offset := Lean.String.utf16Length (((original.splitOn (before ++ word)).headD "") ++ before)
+    let stop := offset + Lean.String.utf16Length word
+    unless hovers.any (fun h => match h with
+      | .arr #[a, b, _, .str ty] => a == toJson offset && b == toJson stop && ty == type
+      | _ => false) do
+      throw s!"missing inferred type for {word}"
   let getter := (``Json.getObjValD).toString
   for code in [item, view] do
     let doc ← (code.getObjValD "hoverDocs").getObjValAs? String getter
@@ -135,6 +209,7 @@ def inspectEdition (actual : Reglur.Rulebook Model Action Response Reglur.Silent
     Except String Unit := do
   let data ← actual.reportData
   inspectDomainNotes data
+  inspectNumbers data
   inspectActionMaps data
   let printRules := rules_for% [Publication.printEdition]
   unless printRules.permits (toJson data.compress).compress [← actual.typstReport] do

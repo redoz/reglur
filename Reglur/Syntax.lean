@@ -1,5 +1,6 @@
 import Lean
 import Reglur.Outcome
+import Reglur.Sugar.SourceInfo
 
 /-!
 # Writing actions as rules

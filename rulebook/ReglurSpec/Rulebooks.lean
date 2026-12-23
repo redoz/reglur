@@ -37,7 +37,7 @@ deriving DecidableEq, Lean.ToExpr
 
 /-- A requirement states what the system must do. A rule relates an input to an answer.
 An invariant constrains each observation. A transition law compares two successive observations.
-Examples illustrate requirements; proofs establish them under stated assumptions. -/
+Scenarios illustrate requirements; proofs establish them under stated assumptions. -/
 @[entity name]
 structure Requirement where
   name : String
@@ -72,7 +72,7 @@ structure Rulebook where
   requirements : List Requirement
   scenarios : List ScenarioDefinition
 
-@[invariant "Each example must name only requirements in its own rulebook."]
+@[invariant "Each scenario must name only requirements in its own rulebook."]
 def knownRequirements (book : Rulebook) : Prop :=
   ∀ scenario ∈ book.scenarios, ∀ name ∈ scenario.illustrates,
     name ∈ book.requirements.map (·.name)
@@ -195,8 +195,8 @@ structure Edition where
   vocabulary : List StepDefinition
   examples : List String
 
-/-- In both editions, number actions (A) and events (V) separately. Show fixtures as setup in examples.
-Identify events in examples and processes, even when the book does not name any participants. -/
+/-- In both editions, number actions (A), events (E) and written scenarios (S) separately.
+Show fixtures as setup. Identify events even when the book does not name any participants. -/
 @[rule "The reading edition must list actions as capabilities and events separately. It must exclude fixtures from both lists."]
 def capabilities (book : Rulebook) (edition : Edition) : Prop :=
   edition.actions = book.steps.filter (·.purpose == .action) ∧
@@ -209,7 +209,7 @@ def vocabulary (book : Rulebook) (edition : Edition) : Prop :=
   edition.vocabulary = book.steps.map fun step =>
     if step.purpose == .event then { step with purpose := .action } else step
 
-@[rule "The reading edition must list only the written examples under their own titles in declaration order."]
+@[rule "The reading edition must list only the written scenarios under their own titles in declaration order."]
 def examples (book : Rulebook) (edition : Edition) : Prop :=
   edition.examples = book.scenarios.map (·.title)
 

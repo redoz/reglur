@@ -5,13 +5,13 @@ namespace ReglurSpec.Processes
 chapter "Building scenarios" where
   description := "Readers can build a scenario from selected actions and events. Each choice shows what the model expects. The available paths do not describe the whole system."
 
-/-- In HTML, put Build a scenario in Examples, before the written examples.
-Offer it even if the book has no written examples. Open it on request.
+/-- In HTML, put Build a scenario in Scenarios, before the written scenarios.
+Offer it even if the book has no written scenarios. Open it on request.
 Let the reader choose a starting point by title. Each starting point keeps
-its own sequence. A draft never changes the written examples or their numbers.
-In print, put the selected paths after the written examples. Keep both in Examples.
+its own sequence. A draft never changes the written scenarios or their numbers.
+In print, put the selected paths after the written scenarios. Keep both in Scenarios.
 Do not present the explored paths as a separate Processes section. -/
-@[rule "Examples must offer the scenario builder exactly when the book provides starting points."]
+@[rule "Scenarios must offer the scenario builder exactly when the book provides starting points."]
 def examplesSection (counts : Nat × Nat) (visible : Bool × Bool) : Prop :=
   visible = (decide (counts.1 + counts.2 > 0), decide (counts.2 > 0))
 
@@ -96,7 +96,7 @@ structure Fork where
 the resulting model. The positive `processDepth` setting limits the steps displayed
 on each path. It must not limit acceptance. Show whether each path may end.
 Mark a cutoff only when the depth hides further actions. -/
-@[rule "Below the step limit, the process must offer every declared choice in order, independently of the written examples."]
+@[rule "Below the step limit, the process must offer every declared choice in order, independently of the written scenarios."]
 def alternatives (fork : Fork) (shown : List String) : Prop :=
   shown = if fork.remaining = 0 then [] else fork.choices
 
@@ -149,7 +149,7 @@ a nonempty path that may end. Use the same action and expected response notation
 as `reach`. Preserve the exact requests, including their inputs, and check the last
 expected response. Offer Copy Lean scenario without requiring a preview.
 Copy the exact draft shown in the preview. If copying fails, open the preview and
-select the text for manual copying. A draft is not a written example or evidence of execution. -/
+select the text for manual copying. A draft is not a written scenario or evidence of execution. -/
 @[rule "The builder must offer a scenario draft only for a nonempty, complete path with a vocabulary."]
 def draft (path : List String × Bool × Bool) (available : Bool) : Prop :=
   available = (!path.1.isEmpty && path.2.1 && path.2.2)
@@ -190,7 +190,7 @@ In HTML let readers choose alternatives, inspect resulting interactions, highlig
 an example's path and see which branches have no illustration. In print retain
 the choices, expected outcomes and illustration references. Neither view reports
 execution against the system under test. -/
-@[rule "An example illustrates a branch only if its opening steps match the entire path to that branch."]
+@[rule "A scenario illustrates a branch only if its opening steps match the entire path to that branch."]
 def illustrations (path : Path) (numbers : List Nat) : Prop :=
   numbers = path.examples.zipIdx.filterMap fun (steps, i) =>
     if (path.actions.map fun a => [a]).isPrefixOf steps then some (i + 1) else none

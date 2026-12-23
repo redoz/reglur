@@ -1,6 +1,6 @@
 function stepLinks(ids) {
   return ids.map(id=>stepCodes.get(id)).filter(Boolean).map(code=>
-    `<a href="#${code}">${code} · ${code.startsWith('V')?'Event':'Action'}</a>`).join(' · ');
+    `<a href="#${code}">${code} · ${code.startsWith('E')?'Event':'Action'}</a>`).join(' · ');
 }
 function participantName(person) {
   return person.name==null ? escapeText(person.role) : `${escapeText(person.name)} (${escapeText(person.role)})`;
@@ -44,9 +44,9 @@ function sequenceDiagram(steps,choices,overview = null) {
       `<span class="route">${label(b.interaction.kind)}</span>${escapeText(b.label)}`;
     const route = sender ? `${participantName(sender)} to ${escapeText(system)}: ` : `${label(b.interaction.kind)}: `;
     const aria = (route+escapeText(b.label)).replaceAll('"','&quot;');
-    const examples = b.examples.map(n=>'E'+number(n)).join(', ');
+    const examples = b.examples.map(n=>'S'+number(n)).join(', ');
     return `<button data-choice="${i}" aria-label="${aria}">${option}
-      <small class="coverage-note">${examples || 'No example'}</small></button>`;
+      <small class="coverage-note">${examples || 'No scenario'}</small></button>`;
   });
   const prompt = choices.length===1?'One choice available':`Choose one of ${choices.length} alternatives`;
   return `<div class="sequence business${headings.length===1?' solo':''}" style="--lanes:${headings.length};--gaps:${headings.length-1}">
@@ -108,10 +108,10 @@ function printedPaths(process) {
   function printTree(choices) {
     if (!choices.length) return '';
     return '<ol>'+choices.map(branch=>{
-      const examples = branch.examples.map(n=>'E'+number(n)).join(', ');
+      const examples = branch.examples.map(n=>'S'+number(n)).join(', ');
       const notices = branch.interaction.notifications.map(n=>`${participantName(n.recipient)}: ${escapeText(n.message)}`);
       return `<li><div>${branch.interaction.kind==='event'?'Event · ':''}${escapeText(branch.label)} → ${responseSummary(branch,process.responseCases)}
-        <small>${examples || 'No example'}${branch.cutoff?' · Further steps not shown':''}</small>
+        <small>${examples || 'No scenario'}${branch.cutoff?' · Further steps not shown':''}</small>
         ${notices.map(n=>`<div>${n}</div>`).join('')}</div>${printTree(branch.choices)}</li>`;
     }).join('')+'</ol>';
   }
@@ -119,11 +119,11 @@ function printedPaths(process) {
 }
 function scenarioBuilder(process,root) {
   const illustrated = book.examples.flatMap((ex,i)=>process.choices.some(b=>b.examples.includes(i+1))?
-    [`<option value="${i+1}">E${number(i+1)} · ${escapeText(ex.title)}</option>`]:[]);
+    [`<option value="${i+1}">S${number(i+1)} · ${escapeText(ex.title)}</option>`]:[]);
   root.innerHTML = `<p>Choose a request or event to see the expected response. Explore up to ${process.depth} steps using selected inputs.</p>
     <div class="process-tools"><button data-restart>Start over</button>
     <label><input class="coverage" type="checkbox"> Show coverage</label>
-    ${illustrated.length?`<select aria-label="Follow a written example"><option value="">Explore freely</option>${illustrated.join('')}</select>`:''}</div>
+    ${illustrated.length?`<select aria-label="Follow a written scenario"><option value="">Explore freely</option>${illustrated.join('')}</select>`:''}</div>
     <div class="process-diagram" aria-live="polite"></div>
     <details class="formal"><summary>View possible paths</summary>
       <p>Alternatives (alt) are separated by a dashed line. An optional part (opt) can be skipped. A loop can repeat.</p>
@@ -146,8 +146,8 @@ function scenarioBuilder(process,root) {
         const code = rule?.code ?? 'C'+number(j+1);
         return `<a href="#${code}">${code} · ${noteText(rule?.title ?? book.checks[j])}</a>`;
       }).join('');
-      const refs = b.examples.map(n=>`<a href="#E${number(n)}">E${number(n)} · ${escapeText(book.examples[n-1].title)}</a>`).join('');
-      const details = `<div class="view">${stepLinks([b.source])}${refs || 'No written example follows this path.'}${checks}
+      const refs = b.examples.map(n=>`<a href="#S${number(n)}">S${number(n)} · ${escapeText(book.examples[n-1].title)}</a>`).join('');
+      const details = `<div class="view">${stepLinks([b.source])}${refs || 'No written scenario follows this path.'}${checks}
         <details class="formal"><summary>${label(b.interaction.kind)} and expected response</summary>
         <pre>${highlightJson(b.action)}</pre><pre>${highlightJson(b.response)}</pre></details></div>`;
       return {interaction:b.interaction,action:escapeText(b.label),response:responseSummary(b,process.responseCases),
@@ -155,7 +155,7 @@ function scenarioBuilder(process,root) {
     });
     const example = select?.value && book.examples[+select.value-1];
     const match = example && example.steps.length>path.length ?
-      `Matched ${path.length} of ${example.steps.length} steps. <a href="#E${number(+select.value)}">Read the full example</a><br>` : '';
+      `Matched ${path.length} of ${example.steps.length} steps. <a href="#S${number(+select.value)}">Read the full scenario</a><br>` : '';
     const end = !path.length ? '' : branch.cutoff ?
       `Step limit reached. ${branch.canEnd?'This scenario can end here.':'This scenario still needs another step.'}` :
       branch.choices.length ? (branch.canEnd?'You can finish here or choose another step.':'Another step is required.') :
@@ -229,5 +229,5 @@ function addBuilder() {
 }
 if (book.processes.length) {
   addBuilder();
-  add(document.getElementById('examples'),`<div class="process-print"><h3>Selected paths</h3>${book.processes.map(printedPaths).join('')}</div>`);
+  add(document.getElementById('scenarios'),`<div class="process-print"><h3>Selected paths</h3>${book.processes.map(printedPaths).join('')}</div>`);
 }

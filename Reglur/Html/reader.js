@@ -32,7 +32,7 @@ const destinations = new Map();
 const requirements = new Map(), stepCodes = new Map();
 for (const el of article.querySelectorAll('[data-source]')) {
   const source = el.dataset.source;
-  if (/^[AV]/.test(el.id)) stepCodes.set(source,el.id);
+  if (/^[AE]/.test(el.id)) stepCodes.set(source,el.id);
   else requirements.set(source,{code:el.id,title:el.querySelector('[data-note]').textContent});
 }
 for (const el of article.querySelectorAll('[data-domain]')) {

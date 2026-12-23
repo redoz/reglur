@@ -159,6 +159,7 @@ elab_rules : command
     for (name, _) in lawExt.getState environment do
       if namespaceName.isPrefixOf name then members := members.push name
     let chapters ← chaptersFor environment namespaceName members
+    saveSourceTerms
     let catalog ← liftTermElabM do
       let mut snapshots := #[]
       for observer in observers, view in views do

@@ -46,13 +46,13 @@ def Book.index (data : Json) : Book := Id.run do
   let b : Book := { data, chapters, codes := {}, declarations }
   let mut codes := b.codes
   let mut requirements := #[]
-  for (tag, list) in [("A", b.items "action"), ("V", b.items "event"), ("R", b.items "rule"),
-      ("L", b.items "invariant" ++ b.items "transition"), ("E", b.items "scenario"), ("P", b.items "proof")] do
-    let ordered := if tag == "E" || tag == "P" then list else
+  for (tag, list) in [("A", b.items "action"), ("E", b.items "event"), ("R", b.items "rule"),
+      ("L", b.items "invariant" ++ b.items "transition"), ("S", b.items "scenario"), ("P", b.items "proof")] do
+    let ordered := if tag == "S" || tag == "P" then list else
       chapters.flatMap fun c => list.filter (field · "chapter" == field c "id")
     if tag == "R" || tag == "L" then requirements := requirements ++ ordered
     for (x, i) in ordered.zipIdx 1 do
-      if tag == "E" then
+      if tag == "S" then
         let some ex := (entries data "examples")[i-1]? | continue
         if field ex "title" != field x "title" then continue
       codes := codes.insert (text x "id") (tag ++ num i)
@@ -70,23 +70,22 @@ def evidence (title : String) (links : Array Html) : Html :=
 def statement (x : Json) : Html := Id.run do
   if (text x "statement").isEmpty then return .empty
   let name := if (field x "handler").isNull then text x "id" else text x "handler"
-  let checked := html%{<pre>{text x "statement"}</pre>}
   let view := field x "sourceView"
   let some first := (field view "firstLine").getNat?.toOption | do
     let title := if (field x "constructorName").isNull then name else text x "constructorName"
-    return html%{<div class="lean" data-decl={text x "id"}><code>{title}</code>{checked}</div>}
+    return html%{<div class="lean" data-decl={text x "id"}><code>{title}</code><pre>{text x "statement"}</pre></div>}
   let lines := (text view "statement").splitOn "\n"
   let rows := (lines.zipIdx first).map fun (line, i) =>
     html%{<span data-line={toString i}>{line}</span>}
   let source := Html.ofList (rows.intersperse (.text "\n"))
   return html%{<div class="lean" data-decl={text x "id"}>
     <div class="source-heading"><code>{name}</code><code>{text view "file"}</code></div>
-    <pre class="source">{source}</pre>
-    <details class="elaboration"><summary>View elaborated Lean</summary>{checked}</details></div>}
+    <pre class="source">{source}</pre></div>}
 
-def inspectLean (body : Html) : Html :=
+def inspectLean (body : Html) (subject := "") : Html :=
   if body.isEmpty then .empty else
-    html%{<details class="formal" data-layer="Lean"><summary>View Lean statement</summary>{body}</details>}
+  let attrs := if subject.isEmpty then #[] else #[("aria-label", "View source for " ++ subject)]
+  html%{<details class="formal" data-layer="Lean"><summary {...attrs}>View source</summary>{body}</details>}
 
 def layers (visual definitions lean : Html) (title := "View definition") : Html :=
   let deeper := definitions ++ inspectLean lean

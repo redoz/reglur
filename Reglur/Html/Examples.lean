@@ -13,9 +13,8 @@ private def stepSources (b : Book) (s : Json) : Html :=
     let code ← b.codes[str source]?
     let kind := label (text x "kind")
     let title := stepTitle b x
-    some html%{<a href={"#" ++ code} title={title} aria-label={s!"{kind} {code}: {title}"}>
-      {kind} {serial code}<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 13 13 3M5 3h8v8"></path></svg></a>}
-  if links.isEmpty then .empty else html%{<div class="step-sources">{links}</div>}
+    some html%{<a class="serial" href={"#" ++ code} title={title} aria-label={s!"{kind} {code}: {title}"}>{code}</a>}
+  if links.isEmpty then .empty else html%{<span class="step-sources">{links}</span>}
 
 private def modelCheck (b : Book) (check : Json) : Html :=
   let i := (field check "index").getNat?.toOption.getD 0
@@ -30,16 +29,14 @@ private def modelCheck (b : Book) (check : Json) : Html :=
   html%{<li><a href={"#" ++ code}>{serial code}{note title}</a>{result}</li>}
 
 private def stepContext (b : Book) (s : Json) : Html :=
-  let sources := stepSources b s
   let checks := entries s "modelChecks"
-  if sources.isEmpty && checks.isEmpty then .empty else
+  if checks.isEmpty then .empty else
   let kept := (checks.filter (text · "status" == "kept")).size
   let attrs := if kept == checks.size then #[] else #[("open", "")]
   let count := if kept == checks.size then s!"{kept} kept" else s!"{kept} of {checks.size} kept"
-  let models := if checks.isEmpty then Html.empty else
-    html%{<details class="model-checks" {...attrs}><summary>Model checks <span>{count}</span></summary>
-      <ul>{checks.map (modelCheck b)}</ul></details>}
-  html%{<div class="step-context">{sources}{models}</div>}
+  html%{<div class="step-context"><details class="model-checks" {...attrs}>
+    <summary>Model checks <span>{count}</span></summary>
+    <ul>{checks.map (modelCheck b)}</ul></details></div>}
 
 private def row (b : Book) (i j : Nat) (s : Json) (tracks : Array Column) (opening : Option Json) : Html :=
   let id := s!"step-{i}-{j}"
@@ -64,7 +61,8 @@ private def row (b : Book) (i j : Nat) (s : Json) (tracks : Array Column) (openi
     let body := if setup then (opening.map (c.cell · true)).getD .empty else c.cell s false
     html%{<td class="track">{body}</td>}
   html%{<tr id={id} class={if setup then "step setup" else "step"} data-expand>
-    <td><span class="route">{sender}</span><span class="step-title">{(text s "text").capitalize}</span></td>
+    <td><span class="route">{sender}</span><div class="step-heading">{stepSources b s}
+      <span class="step-title">{(text s "text").capitalize}</span></div></td>
     <td class="response"><span data-response>{response}</span>{notices}</td>{cells}</tr>
     <tr class="expanded" id={id ++ "-detail"}><td colspan={toString (tracks.size+2)}>
       <div class="step-detail">{detail}</div></td></tr>}
@@ -74,7 +72,7 @@ def examples (b : Book) : Html :=
     html%{<details id="builder" hidden><summary>Build a scenario</summary></details>}
   let scenarios := b.items "scenario"
   let written := (entries b.data "examples").zipIdx.map fun (ex,i) =>
-    let code := "E" ++ num (i+1)
+    let code := "S" ++ num (i+1)
     let x := (scenarios[i]?.filter (b.code · == code)).getD .null
     let steps := entries ex "steps"
     let tracks := columns b steps
@@ -86,7 +84,7 @@ def examples (b : Book) : Html :=
       <tbody>{rows}</tbody></table></div>}
     let refs := evidence "Illustrates" ((entries x "targets").map (b.link ∘ str))
     let more := (entries ex "steps").map fun s =>
-      html%{<li>{text s "text"}{stepSources b s}</li>}
+      html%{<li>{stepSources b s}{text s "text"}</li>}
     let definitions := html%{<p>{note (text x "description")}</p><ol>{more}</ol>}
     let attrs := if i == 0 then #[("open", "")] else #[]
     html%{<details id={code} class="example" {...attrs}><summary>{serial code}{note (text ex "title")}</summary>

@@ -3,7 +3,7 @@ import Reglur
 namespace ReglurSpec.Evidence
 
 chapter "Evidence" where
-  description := "Follow a requirement to its examples, executable checks and proofs. Authors can select a check before anyone runs it."
+  description := "Follow a requirement to its scenarios, executable checks and proofs. Authors can select a check before anyone runs it."
 
 structure Sources where
   requirement : Lean.Name
@@ -17,7 +17,7 @@ structure Links where
   proof : Bool
 
 /-- In the attribute list, place one global illustrates [names] after scenario "Title". Supply at least one name. Resolve each identifier at the attribute. If the target is not already a rule or law, reject it. At assembly, reject targets outside the book namespace. Preserve order and repetitions in the catalog. Executing a relevant step alone does not establish an illustration link. -/
-@[rule "An example illustrates exactly the requirements its author names."]
+@[rule "A scenario illustrates exactly the requirements its author names."]
 def illustration (sources : Sources) (links : Links) : Prop :=
   links.illustration = true ↔ sources.requirement ∈ sources.illustrated
 

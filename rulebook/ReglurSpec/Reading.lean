@@ -54,7 +54,7 @@ inductive DisclosureChange where
   deriving DecidableEq
 
 /-- Apply the same short transition to opening and closing, including nested
-definitions, diagram notes, example rows and the contents menu. A second
+definitions, source windows, scenario rows and the contents menu. A second
 selection can reverse the transition. Follow the reader's reduced motion
 preference. Printing and the initial page layout need no animation. -/
 @[rule "When a reader expands or collapses content, animate the change unless the reader prefers reduced motion."]
@@ -68,7 +68,7 @@ def disclosureMotion (request : Bool × List DisclosureChange) (animated : List 
 /-- In the HTML domain diagram, attach each definition to its own entity or
 relationship with a dashed line. Use a folded corner to distinguish a note
 from an entity. Keep separate notes for different relationships between the
-same entities. Opening a note must keep its subject visible. -/
+same entities. Keep the note and subject visible when inspecting Lean. -/
 @[rule "Each domain note must connect to the declaration it explains, even when two declarations share a name."]
 def domainNotes (subjects : List Lean.Name) (connections : List (Lean.Name × Lean.Name)) : Prop :=
   connections = subjects.map fun subject => (subject, subject)
@@ -76,6 +76,19 @@ def domainNotes (subjects : List Lean.Name) (connections : List (Lean.Name × Le
 #guard (rules_for% [domainNotes]).permits [`Orders.source, `Payments.source]
   [(`Orders.source, `Orders.source), (`Payments.source, `Payments.source)]
 #guard !(rules_for% [domainNotes]).permits [`Orders.source] [(`Orders.source, `Payments.source)]
+
+/-- Use compact plain headings for entity and relationship names. Give each
+field only the space its contents need. Do not stretch rows
+to match a neighbouring entity. Show the complete description inside the diagram
+without repeating the name. Omit the paper note if no description is available.
+Keep the source control available in either case. -/
+@[rule "Show each domain description in its connected note without requiring the reader to expand it."]
+def visibleNote (description : String) (visible : Option String) : Prop :=
+  visible = if description.isEmpty then none else some description
+
+#guard (rules_for% [visibleNote]).permits "A chapter groups declarations." (some "A chapter groups declarations.")
+#guard !(rules_for% [visibleNote]).permits "A chapter groups declarations." (some "Chapter")
+#guard (rules_for% [visibleNote]).permits "" none
 
 /-- The diagram already gives the fields and their types. Explain the entity's purpose
 and link to the requirements that use it. A reference can name the type or one of its
@@ -89,8 +102,8 @@ def entityReferences (uses : List (String × Bool)) (links : List String) : Prop
   [("ownership", true), ("other", false), ("ownership", true), ("titles", true)] ["ownership", "titles"]
 
 /-- In HTML, put the reference count on the entity in the diagram. Open the links
-in a popover without expanding the definition. Readers can use a pointer, touch or
-the keyboard. Keep the definition and its Lean statement available from the name. -/
+in a popover. Readers can use a pointer, touch or the keyboard. Keep the source
+control separate from the heading. -/
 @[rule "When an entity has references, its diagram must show their count. When it has none, omit the control."]
 def referenceCount (links : List String) (shown : Option Nat) : Prop :=
   shown = if links.isEmpty then none else some links.length
@@ -161,7 +174,7 @@ Show the description, inputs, known requester role for an action and the checked
 Link both ways between the declaration and each written occurrence, including concurrent groups.
 List a group once per declaration. Keep occurrences after a group even when no prediction is available.
 Never use a display title, shared handler name or matching response to identify the declaration.
-Fixtures remain setup. Examples illustrate behaviour; they do not establish all possible outcomes. -/
+Fixtures remain setup. Scenarios illustrate behaviour; they do not establish all possible outcomes. -/
 @[rule "Each action and event must link to its written steps in order. Each step must link back to its declarations."]
 def occurrences (input : String × List WrittenStep) (links : List (Nat × Nat)) : Prop :=
   links = input.2.filterMap fun step =>
@@ -170,6 +183,25 @@ def occurrences (input : String × List WrittenStep) (links : List (Nat × Nat))
 #guard (rules_for% [occurrences]).permits
   ("Clock.tick", [⟨1, 1, ["Other.tick"]⟩, ⟨1, 2, ["Clock.tick", "Clock.tick"]⟩, ⟨1, 3, ["Clock.tick"]⟩])
   [(1, 2), (1, 3)]
+
+@[rule "Number actions, events and scenarios separately. Use A for actions, E for events and S for scenarios."]
+def itemNumbers (counts : Nat × Nat × Nat) (codes : List String × List String × List String) : Prop :=
+  let series := fun (tag : String) (count : Nat) =>
+    (List.range' 1 count).map fun n => tag ++ (if n < 10 then "0" else "") ++ toString n
+  codes = (series "A" counts.1, series "E" counts.2.1, series "S" counts.2.2)
+
+#guard (rules_for% [itemNumbers]).permits (1, 1, 2) (["A01"], ["E01"], ["S01", "S02"])
+
+/-- In both editions, link each number to its declaration. In HTML, selecting
+the number must not toggle the row. Keep concurrent steps together, with one
+link per distinct declaration in written order. Setup has no number. -/
+@[rule "In a scenario table, show the linked action or event number before the step title."]
+def stepNumbers (codes : List String) (linksBeforeTitle : List (String × String)) : Prop :=
+  linksBeforeTitle = codes.eraseDups.map fun code => (code, code)
+
+#guard (rules_for% [stepNumbers]).permits ["A02", "E01", "A02"] [("A02", "A02"), ("E01", "E01")]
+#guard !(rules_for% [stepNumbers]).permits ["A02"] [("A02", "A01")]
+#guard (rules_for% [stepNumbers]).permits [] []
 
 /-- Show the response kind for a direct outcome. For a decision, retain branch priority.
 If the response cannot be derived, name the handler and direct the reader to its checked expression.
@@ -184,7 +216,7 @@ def responseSummary (derived : Option (List String)) (summary : List String × B
 #guard !(rules_for% [responseSummary]).permits none (["accepted"], false)
 
 /-- A response selected inside an outcome can depend on a condition or on a choice
-between constructors. Read the alternatives from the handler, not the written examples.
+between constructors. Read the alternatives from the handler, not the written scenarios.
 If any branch is unknown, do not claim a complete list. -/
 @[rule "For a conditional response, Reglur must read both alternatives before listing the possible responses."]
 def responseAlternatives (branches : List (Option String)) (summary : Option (List String)) : Prop :=
@@ -199,7 +231,7 @@ Distinguish a broken check from a check that cannot read the step. Neither is ev
 Keep this evidence local to the example. A check may depend on the input or the preceding state.
 At the declaration, list the distinct named requirements checked in its examples.
 Do not present this list as exhaustive or attribute a group check to an individual request. -/
-@[rule "Example steps must identify applicable checks in selection order. Setup and steps without a prediction must omit these links."]
+@[rule "Scenario steps must identify applicable checks in selection order. Setup and steps without a prediction must omit these links."]
 def exampleChecks (input : Bool × List (Except String (Option Bool))) (results : List (Nat × String)) : Prop :=
   results = if input.1 then input.2.zipIdx.filterMap fun (result, i) =>
     match result with
@@ -212,8 +244,7 @@ def exampleChecks (input : Bool × List (Except String (Option Bool))) (results 
 #guard (rules_for% [exampleChecks]).permits
   (true, [.ok none, .ok (some false), .ok (some true), .error "view"]) [(1, "broken"), (2, "kept"), (3, "unreadable")]
 
-/-- In an expanded step, keep the action or event link beside the model check
-summary. List the requirement numbers and titles in aligned rows. A tick means
+/-- In an expanded step, list the requirement numbers and titles in aligned rows. A tick means
 kept. Name each problem in words and show the affected rows immediately.
 Do not repeat the declaration's internal name or imply a result from the SUT. -/
 @[rule "An expanded step must show how many model checks held. If any check broke or was unreadable, open the list."]
@@ -261,8 +292,8 @@ structure TransitionEvidence where
 /-- In HTML, let readers select a lifecycle arrow to inspect the request, conditions and expected responses.
 Match the decision and the update by their checked response declaration, collection, identity input, state field and requested field.
 Use the update rule's acceptance test to distinguish a change from a refusal.
-Keep the alternatives in decision order. Link both rules and any observed example step.
-An example illustrates a change. It cannot supply a missing condition or establish a general rule.
+Keep the alternatives in decision order. Link both rules and any observed scenario step.
+A scenario illustrates a change. It cannot supply a missing condition or establish a general rule.
 Keep the declared lifecycle visible even when the rules cannot explain an arrow. -/
 @[rule "A lifecycle must show only declared transitions. Each explanation must distinguish the outcomes that change the state from those that preserve it."]
 def transitionExplanation (source : TransitionEvidence) (shown : List (String × Bool)) : Prop :=
@@ -349,12 +380,12 @@ structure ExampleStep where
   hasResponse : Bool
   views : List String
 
-/-- Every example starts at the initial model. Show the written steps and mark setup. Preserve structured inputs omitted from the title, with their original JSON. Display observations before and after each individual action or event. Label the model's answer “Expected response” in examples and decision tables. The actual response comes from the driver.
+/-- Every scenario starts at the initial model. Show the written steps and mark setup. Preserve structured inputs omitted from the title, with their original JSON. Display observations before and after each individual action or event. Label the model's answer “Expected response” in scenarios and decision tables. The actual response comes from the driver.
 
-In HTML, show each written example as a table with expandable step details. Reserve sequence diagrams for processes. Show setup separately. Keep simultaneous actions together. Never infer an order or a reply. Include observed changes and let readers inspect the details. Only report an unchanged observation when both views are available and equal. A link to a specific step must reveal the corresponding table row.
+In HTML, show each written scenario as a table with expandable step details. Reserve sequence diagrams for the scenario builder. Show setup separately. Keep simultaneous actions together. Never infer an order or a reply. Include observed changes and let readers inspect the details. Only report an unchanged observation when both views are available and equal. A link to a specific step must reveal the corresponding table row.
 
-Give each observed resource with a lifecycle or a handle as its identity a persistent column. Follow its declared key, not its position in a list. Order columns by first appearance, including resources created during the example. Show opening balances, changed values and removals. Leave cells blank when the observation is unavailable. Keep the full expected response available when the table summarises it. -/
-@[rule "From the first concurrent group onwards, examples must omit expected responses and views. Setup must omit views. Quick steps must omit slow observers."]
+Give each observed resource with a lifecycle or a handle as its identity a persistent column. Follow its declared key, not its position in a list. Order columns by first appearance, including resources created during the scenario. Show opening balances, changed values and removals. Leave cells blank when the observation is unavailable. Keep the full expected response available when the table summarises it. -/
+@[rule "From the first concurrent group onwards, scenarios must omit expected responses and views. Setup must omit views. Quick steps must omit slow observers."]
 def exampleContents (step : RecordedStep) (shown : ExampleStep) : Prop :=
   shown.hasResponse = (!step.concurrent && !step.earlierGroup) ∧
     shown.views = if shown.hasResponse && !step.setup then
@@ -386,7 +417,7 @@ The optional participants declaration names the system. Consult its requester fu
 Never attribute an event to a requester, even if a general requester function supplies one.
 Its notification function takes one announcement and returns its recipient and message. Authors can check these values in scenarios. The original announcements remain the evidence for comparison with the driver. An unknown actual announcement list does not establish delivery.
 
-In sequence diagrams, draw each request towards the system and its expected response back towards the requester. In example tables, show the requester with the action and expected notifications with the expected response. For an event without a requester, such as time passing, show the event without inventing a sender. Show each notification from the system to its recipient. Preserve repetitions and announcement order. The order of the response relative to the announcements is unspecified.
+In sequence diagrams, draw each request towards the system and its expected response back towards the requester. In scenario tables, show the requester with the action and expected notifications with the expected response. For an event without a requester, such as time passing, show the event without inventing a sender. Show each notification from the system to its recipient. Preserve repetitions and announcement order. The order of the response relative to the announcements is unspecified.
 
 In the shared publication data, include interaction with system, requester and notifications for each predictable business step with declared participants. Each notification contains recipient and message. Each participant contains role and an optional name. Omit interaction for setup and from the first simultaneous group onwards. Without a declaration omit participant details. -/
 @[rule "A predictable interaction must identify the requester, if any, and preserve the recipients and order of all expected notifications."]
@@ -473,12 +504,15 @@ def checkTitle (selected shown : String) : Prop := shown = selected
 def referenceEnd (throughTerm : String) (offset : Nat) : Prop :=
   offset = Lean.String.utf16Length throughTerm
 
-/-- In a checked statement or definition, show the type that Lean infers in the local context. For a named declaration, include its qualified name and available documentation. Keep explanations of notation and links to the domain or definition.
+/-- On the original source, show the type Lean infers for a local name or expression in its own scope. Include binders and uses, even when a nested binder has the same spelling. For a named declaration, include its qualified name and available documentation. Keep explanations of notation and links to the domain or definition.
 
 Each entry in hovers gives the start, exclusive end, declaration name and type. Use UTF-16 offsets. An empty name indicates no named declaration. Look up documentation by qualified name in hoverDocs. On hover or keyboard focus, use the innermost matching range. Never infer a declaration from spelling alone. For source samples without compiler information, explain only the syntax. -/
 @[rule "If several terms contain the same token, the tooltip must describe the innermost term with type information."]
 def hover (innerFirst : List (Option String)) (shown : Option String) : Prop :=
   shown = innerFirst.findSome? id
+
+#guard (rules_for% [hover]).permits [some "Json", some "String → Json"] (some "Json")
+#guard !(rules_for% [hover]).permits [some "String → Json", some "Json → String → Json"] (some "Json → String → Json")
 
 /-- On hover or keyboard focus, give a short explanation from the declaration's
 documentation. If it has none, use a glossary entry for that exact qualified
@@ -491,10 +525,19 @@ def functionHelp (available : Option String × Option String) (shown : Option St
 #guard (rules_for% [functionHelp]).permits (none, some "Glossary") (some "Glossary")
 #guard (rules_for% [functionHelp]).permits (none, none) none
 
+/-- Label the disclosure “View source”. Show the author's declaration once.
+Only if the original source is unavailable, show the checked statement instead. -/
+@[rule "When the source is available, show the original declaration without a second version of the code."]
+def leanSource (available : Option String × String) (shown : List String) : Prop :=
+  shown = [available.1.getD available.2]
+
+#guard (rules_for% [leanSource]).permits (some "def limit := 5", "5") ["def limit := 5"]
+#guard !(rules_for% [leanSource]).permits (some "def limit := 5", "5") ["def limit := 5", "5"]
+#guard (rules_for% [leanSource]).permits (none, "5") ["5"]
+
 /-- In HTML, show the original Lean declaration with its path relative to the
 source root. Use Lean's declaration range. Count each physical line once,
-even when it wraps. Keep the elaborated statement available separately.
-When the source is unavailable, show only the elaborated statement.
+even when it wraps.
 Use compiler references from the source for links in the source. Never reuse
 offsets from the elaborated statement. -/
 @[rule "Only original source lines may carry a file path and line number."]
@@ -511,7 +554,7 @@ def sourceLines (source : Option (String × Nat × List String))
 /-- Lay out a lifecycle once in Lean. Include the same standalone SVG in the HTML and Typst data.
 Arrange states in layers from the initial state. Give opposing arrows separate paths and keep their original directions.
 Allow enough space for response labels and conditions. HTML adds interaction to the drawing. The printed diagram must not require a separate image file.
-Show one initial marker and a shared end marker for the terminal states. On narrow screens and for complex graphs use the table. Mark starting and final states there and link each illustrated change to the first example step showing it. -/
+Show one initial marker and a shared end marker for the terminal states. On narrow screens and for complex graphs use the table. Mark starting and final states there and link each illustrated change to the first scenario step showing it. -/
 @[rule "The diagram and table must preserve the declared transitions in order. A shared end marker must not add a transition."]
 def transitions (declared rows : List (String × String)) : Prop :=
   rows = declared
@@ -531,9 +574,9 @@ namespace English
 chapter "Reading checked statements" where
   description := "The title states the author's intent. The Lean statement determines the meaning. Reglur generates an English reading only if it can express the entire statement.\n\nThis book uses controlled English inspired by ASD-STE100. Name the subject. Use active verbs. Put each condition before its result. Give each sentence one purpose. Use the same term for the same concept. Use a table for alternatives.\n\nUse “must” for an obligation and “must not” for a prohibition. Define a term by its meaning. State what a proof establishes. Describe the circumstances and expected result of an example. These conventions do not imply full ASD-STE100 compliance."
 
-/-- In HTML, a collapsed rule or law shows its number, title and any law label. Expand it to read the notes, samples, generated requirements and evidence. Select “Lean” inside the expanded item to reveal the checked statement, even when there is no generated reading.
+/-- In HTML, a collapsed rule or law shows its number, title and any law label. Expand it to read the notes, samples, generated requirements and evidence. Select “View source” inside the expanded item to reveal the declaration, even when there is no generated reading.
 
-Show parameter types in Lean functions, including functions inside an expanded definition. Use the types from the checked expression. Locate references in the text with the annotations in place.
+Show inferred parameter types on hover or focus, including inside expanded definitions. Keep explicit annotations in the original text.
 
 This example shows the types of both the request and its effect.
 

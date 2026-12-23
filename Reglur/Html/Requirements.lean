@@ -69,9 +69,7 @@ private def meaning (b : Book) (m : Json) : Html := Id.run do
     body := html%{The expected response must be one of the following:<ul>{options}</ul>{more}}
   let formal := statement x
   if body.isEmpty && formal.isEmpty then return .empty
-  let more := if formal.isEmpty then Html.empty else
-    html%{<details class="formal"><summary>View Lean definition</summary>{formal}</details>}
-  return html%{<details class="meaning"><summary>{text m "term"}</summary>{body}{more}</details>}
+  return html%{<details class="meaning"><summary>{text m "term"}</summary>{body}{inspectLean formal}</details>}
 
 private def conditionGroups (c : Json) : Html :=
   .ofArray <| (entries c "groups").map fun group =>
@@ -134,7 +132,7 @@ private def claim (b : Book) (x : Json) : Html :=
 
 private def occurrences (b : Book) (x : Json) : Html := Id.run do
   let occ := field (field b.data "occurrences") (text x "id")
-  let checked := evidence "Checked in examples" ((entries occ "requirements").map (b.link ∘ str))
+  let checked := evidence "Checked in scenarios" ((entries occ "requirements").map (b.link ∘ str))
   let mut rows := #[]
   for (ex,i) in (entries b.data "examples").zipIdx 1 do
     let links := (entries occ "positions").filterMap fun pos => do
@@ -142,9 +140,9 @@ private def occurrences (b : Book) (x : Json) : Html := Id.run do
       guard (a == toJson i)
       return html%{<a href={s!"#step-{i}-{j.compress}"}>Step {j.compress}</a>}
     if !links.isEmpty then
-      rows := rows.push html%{<li>{serial ("E" ++ num i)} {note (text ex "title")}<br/>{links}</li>}
-  if rows.isEmpty then return checked ++ html%{<p>No written example uses this step.</p>}
-  return checked ++ html%{<details class="occurrences"><summary>Written examples ({toString rows.size})</summary>
+      rows := rows.push html%{<li>{serial ("S" ++ num i)} {note (text ex "title")}<br/>{links}</li>}
+  if rows.isEmpty then return checked ++ html%{<p>No written scenario uses this step.</p>}
+  return checked ++ html%{<details class="occurrences"><summary>Written scenarios ({toString rows.size})</summary>
     <ol>{rows}</ol></details>}
 
 def stepTitle (b : Book) (x : Json) : String := Id.run do
@@ -187,7 +185,7 @@ def actionMap (b : Book) (x : Json) : Html :=
       <div class="support">{evidence "Rule" #[b.link (str ref)]}{evidenceFor b (str ref)}
         {inspectLean (statement rule)}</div></details>}
   if branches.isEmpty then .empty else
-    html%{<figure class="action-map"><figcaption>Response conditions checked in written examples.
+    html%{<figure class="action-map"><figcaption>Response conditions checked in written scenarios.
       Read each row independently.</figcaption>{branches}</figure>}
 
 private def step (b : Book) (x : Json) : Html :=
@@ -205,8 +203,7 @@ private def step (b : Book) (x : Json) : Html :=
   let visual := drawing ++ activity (field x "activity") ++ map
   let attrs := if map.isEmpty then #[] else #[("open", "")]
   let source := statement (b.declarations.getD (text r "source") .null)
-  let cause := if source.isEmpty then Html.empty else
-    html%{<details class="formal"><summary>View Lean definition of {text r "collection"}</summary>{source}</details>}
+  let cause := inspectLean source (text r "collection")
   let definitions := html%{{description (text x "description")}{requester}
     <p><b>Expected response:</b> {responses}</p>{description (text r "description")}{cause}{occurrences b x}}
   html%{<li><details id={code} class="claim" data-source={text x "id"} {...attrs}><summary>{serial code}<span data-step-title>{name}</span></summary>

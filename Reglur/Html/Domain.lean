@@ -57,11 +57,13 @@ private def referenceButton (name target : String) (links : Array Html) : Html :
 
 private def definition (x : Json) (target : String) (links : Array Html := #[]) : Html :=
   let name := label (text x "name")
-  let body := if links.isEmpty then Html.empty else
-    html%{<div class="uses"><h5 class="label">Referenced by</h5>{links}</div>}
-  html%{<details class="inspection" data-layer="Definitions">
-    <summary><span>{name}</span></summary><div id={target}>
-      <strong>{name}</strong>{note (text x "description")}{body}{inspectLean (statement x)}</div></details>}
+  let description := text x "description"
+  let paper := if description.isEmpty then Html.empty else
+    html%{<div class="paper">{note description}</div>}
+  let source := statement x
+  let more := if source.isEmpty then Html.empty else inspectLean html%{<div id={target}>{source}</div>} name
+  html%{<div class="domain-note" data-layer="Definitions">
+    <div class="annotation">{paper}{referenceButton name target links}</div>{more}</div>}
 
 private def entity (b : Book) (uses : Uses) (id target : String) (alt := false) : Html :=
   let x := b.declarations.getD id .null
@@ -70,7 +72,7 @@ private def entity (b : Book) (uses : Uses) (id target : String) (alt := false) 
   html%{<div class={if alt then "subject right" else "subject"}>
     <div data-domain={id} data-owner={owner b x} class={if alt then "node alt" else "node"}>
       <h4><svg viewBox="0 0 24 24" aria-hidden="true"><path d={symbol}></path></svg>
-        <a href={"#" ++ target}>{name}</a></h4>
+        {name}</h4>
       {fields x true}{referenceButton name target (referenceLinks b uses x)}</div>
     {definition x target}</div>}
 
@@ -79,7 +81,7 @@ private def graph (b : Book) (uses : Uses) (left right : String) (rels : Array J
     let target := s!"{id}-{i}"
     html%{<div class="association" style={s!"--index:{i+1}"}>
       <div data-domain={text r "id"} data-owner={owner b r} class="edge">
-        <b><a href={"#" ++ target}>{label (text r "name")}</a></b><div></div>
+        <b>{label (text r "name")}</b><div></div>
         <small><span>{bounds (field r "perSource")}</span>
           <span>{bounds (field r "perTarget")}</span></small></div>
       {definition r target (referenceLinks b uses r)}</div>}

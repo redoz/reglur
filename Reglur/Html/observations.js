@@ -153,7 +153,7 @@ article.querySelectorAll('.life').forEach((el,i)=>{
   lives[i].edges.forEach((edge,j)=>{
     const panel=document.getElementById(`transition-${i+1}-${j+1}`);
     const example=illustrations.get(edge);
-    if (example) add(panel,`<p>Example · ${example}</p>`);
+    if (example) add(panel,`<p>Scenario · ${example}</p>`);
     const control=svg.querySelector(`[data-edge="${j}"]`);
     if (!control || !panel.matches('details')) return;
     control.classList.add('edge-control');
@@ -181,6 +181,7 @@ function expandRow(row,open) {
   document.getElementById(button.getAttribute('aria-controls')).hidden = !open;
 }
 article.addEventListener('click',event=>{
+  if (event.target.closest('a')) return;
   const row = event.target.closest('.step[data-expand]');
   if (row) expandRow(row,row.nextElementSibling.hidden);
 });

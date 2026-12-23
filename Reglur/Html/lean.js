@@ -25,7 +25,7 @@ const explanations = new Map(Object.entries({
   let:'Names a value for use in the rest of the expression.', match:'Choose a case based on this value.',
   with:'The possible cases follow.', 'List.map':'Applies a function to each item in a list, in order.'
 }));
-const definitions = book.catalog.filter(x=>x.statement);
+const definitions = book.catalog.filter(x=>x.statement).map(x=>x.sourceView ? {id:x.id,...x.sourceView} : x);
 const definitionIndex = new Map(definitions.map((d,i)=>[d.id,i]));
 function highlightLean(source,refs,path,hovers=[]) {
   const targets = new Map();
@@ -34,7 +34,7 @@ function highlightLean(source,refs,path,hovers=[]) {
   }
   // Lean sends nested ranges, children first. Open outer ranges first at
   // each offset and keep the innermost matching one on top.
-  const pending = hovers.map((_,i)=>i).sort((a,b)=>hovers[b][0]-hovers[a][0] || a-b);
+  const pending = hovers.map((_,i)=>i).sort((a,b)=>hovers[b][0]-hovers[a][0] || hovers[a][1]-hovers[b][1] || a-b);
   const active = [];
   return source.replace(leanTokens,(token,offset) => {
     if (!token.trim()) return token;
@@ -46,7 +46,14 @@ function highlightLean(source,refs,path,hovers=[]) {
     const end = offset+token.length;
     while (active.length && hovers[active.at(-1)][1]<end) active.pop();
     const index = active.at(-1);
-    const hover = index===undefined ? '' : ` data-hover="${index}"`;
+    let hover = index===undefined ? '' : ` data-hover="${index}"`;
+    // In a call, keep the function's signature and show the result inferred
+    // for this use. The enclosing term must have the same compiler-resolved head.
+    const head = hovers[index]?.[2];
+    if (head && endName(head)===token) {
+      const call = active.findLast(i=>i!==index && hovers[i][2]===head && hovers[i][1]>=end);
+      if (call!==undefined && hovers[call][3]!==hovers[index][3]) hover+=` data-call="${call}"`;
+    }
     let kind;
     if (keywords.has(token)) kind = 'keyword';
     else if (/^["'\d]/.test(token)) kind = 'literal';
@@ -70,17 +77,14 @@ function highlightLean(source,refs,path,hovers=[]) {
   });
 }
 function decorateLean(block,path) {
-  const entry = definitions[path.at(-1)];
+  const view = definitions[path.at(-1)];
   block.dataset.path=path.join(',');
-  for (const pre of block.querySelectorAll('pre')) {
-    const source = pre.classList.contains('source');
-    const view = source ? entry.sourceView : entry;
-    const html = highlightLean(view.statement,view.refs,path,view.hovers);
-    if (source) {
-      const lines = html.split('\n');
-      [...pre.children].forEach((line,i)=>line.innerHTML=lines[i]);
-    } else pre.innerHTML=html;
-  }
+  const pre = block.querySelector('pre');
+  const html = highlightLean(view.statement,view.refs,path,view.hovers);
+  if (pre.classList.contains('source')) {
+    const lines = html.split('\n');
+    [...pre.children].forEach((line,i)=>line.innerHTML=lines[i]);
+  } else pre.innerHTML=html;
 }
 // Clone Lean's unhighlighted markup so each expansion has its own controls and link IDs.
 const originals = new Map([...document.getElementById('lean-helpers').content.children].map(el=>[el.dataset.decl,el]));
@@ -135,16 +139,19 @@ function showTip(event) {
   }
   let hint = token.dataset.tip;
   if (token.dataset.hover!==undefined) {
-    const entry = definitions[token.closest('.lean').dataset.path.split(',').at(-1)];
-    const source = token.closest('pre').classList.contains('source');
-    const view = source ? entry.sourceView : entry;
+    const view = definitions[token.closest('.lean').dataset.path.split(',').at(-1)];
     const [start,end,name,type] = view.hovers[token.dataset.hover];
-    const term = view.statement.slice(start,end);
-    // The source index identifies declarations. Only the elaborated expression
-    // carries the inferred type in its local context.
-    const subject = source ? name : term.length<=60 && !term.includes('\n') ? term : 'Expression';
-    line('code',`${subject} : ${type.length>280 ? type.slice(0,277)+'…' : type}`);
-    if (name && name!==subject) line('div',name,'origin');
+    const call = view.hovers[token.dataset.call];
+    const term = call ? view.statement.slice(call[0],call[1]) : view.statement.slice(start,end);
+    const subject = term.length<=100 && !term.includes('\n') ? term : 'Expression';
+    const signature = (term,type)=>`${term} : ${type.length>280 ? type.slice(0,277)+'…' : type}`;
+    if (call) {
+      line('code',signature(subject,call[3]));
+      line('div',signature(name,type),'origin');
+    } else {
+      line('code',signature(subject,type));
+      if (name && name!==subject) line('div',name,'origin');
+    }
     const doc = view.hoverDocs[name];
     if (typeof doc==='string' && (!hint || token.matches('a,button') || endName(name)===token.textContent)) {
       line('div',doc.length>180 ? doc.slice(0,177)+'…' : doc);

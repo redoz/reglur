@@ -29,7 +29,7 @@ typst compile banking.typ banking.pdf
 The first command writes a standalone source file. Only the second needs
 [Typst](https://typst.app/) (tested with 0.15.2). It works offline with
 the compiler's bundled fonts. Use the same rule and law numbers in either
-edition. In the PDF, follow evidence numbers to written examples, selected
+edition. In the PDF, follow evidence numbers to written scenarios, selected
 checks and proofs. The example tables show the model's expected response.
 The **Lean reference** appendix contains the checked statements, theorem
 types, definitions and fenced Lean samples. Follow a **Lean statement** or
@@ -142,16 +142,15 @@ You can preview a declaration before assembling a rulebook or writing a driver.
 
 ### Read the report
 
-Start with an action, a domain diagram or an example. In the domain diagram,
-a dashed line connects each folded note to an entity or relationship.
-Select the note or the name in the diagram to read the definition.
-**View Lean statement** opens the checked Lean. Select the
+Start with an action, a domain diagram or a scenario. In the domain diagram,
+a dashed line connects each description to its entity or relationship.
+**View source** opens the declaration below the diagram. Select the
 reference count on the entity to open its rules and laws in a popover.
 **Uses** identifies fields referenced directly or through published definitions.
-**Evidence** links to the related examples, checks and proofs.
+**Evidence** links to the related scenarios, checks and proofs.
 
 An action map shows independent conditions on responses from rules checked
-in written examples. Select the circled question mark beside a response
+in written scenarios. Select the circled question mark beside a response
 to see the rule, its evidence and its checked statement.
 These maps do not establish coverage. The complete lists
 of rules, laws, checks and proofs are under **Reference**.
@@ -165,12 +164,11 @@ When a diagram is available, it appears first. Open **View definition**
 below it to read the requirements without losing the diagram. Otherwise,
 the explanation appears directly.
 
-**View Lean statement** shows the declaration as written, with its source-relative
-path and original line numbers. Hover over a function or focus it with the keyboard
-to see its signature and a short description when available. Select **View
-elaborated Lean** to inspect the checked expression and the types Lean inferred
-in context. If the source was unavailable at build time, the report shows the
-elaborated statement directly.
+**View source** shows the Lean declaration as written, with its source-relative
+path and original line numbers. Hover over a name or expression, or focus it
+with the keyboard, to see the type Lean inferred there. Function tooltips include
+the signature and a short description when available. If the source was unavailable
+at build time, the report shows the checked statement without line numbers.
 
 Select a name with a dotted underline to expand its definition below the statement.
 You can follow further definitions there. A solid underline links to the
@@ -180,15 +178,15 @@ The separate checks list shows the checks
 actually selected for execution. Declaring a rule alone doesn't select it.
 
 Select a request in the use case diagram, or expand an action or event.
-**Written examples** links to each occurrence, including simultaneous steps.
-Follow the action or event number in the expanded step to return.
-**Checked in examples** lists named requirements that applied in those
-examples. Different inputs or earlier steps may bring other requirements
+**Written scenarios** links to each occurrence, including simultaneous steps.
+Follow the action or event number before the step title to return.
+**Checked in scenarios** lists named requirements that applied in those
+scenarios. Different inputs or earlier steps may bring other requirements
 into play. Expand **Model checks** to see the requirements for that step.
 A tick means the model kept the requirement. Broken or unreadable checks
 open the list automatically. These are model results, not a SUT run.
 
-Expand [Time passes](../examples/appointments/appointments.html#V01) to
+Expand [Time passes](../examples/appointments/appointments.html#E01) to
 see why an hour can pass without a reminder. For a direct `List.map` that
 constructs one announcement per item from a named collection, Reglur shows
 the empty case and the expected announcement. This does not imply delivery.
@@ -209,25 +207,25 @@ state changes. An unrecognised branch structure gets no diagram.
 Select an arrow in the [account lifecycle](../examples/banking/banking.html#transition-1-3)
 to see which requests change the status. For example, closing an active account
 requires a zero balance. Follow **Decision** to the expected response, **Effect**
-to the state update, or **Example** to the step that illustrates the change.
+to the state update, or **Scenario** to the step that illustrates the change.
 Reglur matches the two rules by their checked declarations. An example alone
 cannot establish a condition for a transition.
 
-Open **Examples** in the HTML book. Read down the table to compare each
-action with its expected response and observations. Select **+** for
-details. In the banking example E02,
+Open **Scenarios** in the HTML book. Read down the table to compare each
+action with its expected response and observations. Select a step title for
+details. In banking scenario S02,
 the repeated payment gets the same response, but only the first request
 changes the balances.
 
-Written scenarios supply the examples. Their responses and before/after
-observations come from the model. After a `together` group the report shows
+The model supplies each scenario’s expected responses and before/after
+observations. After a `together` group the report shows
 the steps without predicting a particular ordering. Review the example
 values before sharing the file: it contains the observations, including
 those in collapsed sections. Generating a report doesn't run the SUT.
 
 ### Who takes part?
 
-In [appointments](../examples/appointments/appointments.html#E25), Omar books
+In [appointments](../examples/appointments/appointments.html#S25), Omar books
 first. Jane's appointment starts earlier, so her reminder goes out first.
 The table lists expected notifications in announcement order.
 The example does not specify their timing relative to the response.
@@ -248,7 +246,7 @@ Only `@[action]` declarations can appear here. `@[event]` and `@[fixture]`
 never acquire a requester, even if a catch-all mapping returns one.
 An action with no known requester remains an action.
 
-Expand a [bank transfer](../examples/banking/banking.html#E01) to see an
+Expand a [bank transfer](../examples/banking/banking.html#S01) to see an
 **object diagram** of the expected accounts and owners after that step.
 One observer must return a domain snapshot containing both collections.
 Reglur recognises direct equality with the target key, groups up to four
@@ -266,7 +264,7 @@ when the driver reports them. An unknown announcement list cannot confirm delive
 
 ### Build a scenario
 
-Open [Examples → Build a scenario](../examples/appointments/appointments.html#builder).
+Open [Scenarios → Build a scenario](../examples/appointments/appointments.html#builder).
 Choose **What can happen at 09:00?** as the starting point.
 Select **Jane requests 09:00 tomorrow**, **One hour passes**, then
 **Jane asks to cancel booking 1**. Jane receives a reminder and can still
@@ -275,7 +273,7 @@ cancel. Repeat with today's appointment. This time the appointment has started.
 The scenario builder starts empty. Select a possible request or event to add one
 step. **Change step** takes you back to that choice and removes everything
 that followed it. **Start over** clears the path. **Show coverage** marks
-the alternatives that written examples illustrate.
+the alternatives that written scenarios illustrate.
 
 When the path can end, choose **Copy Lean scenario**. **Preview Lean**
 shows the same draft. Place it in the scenario namespace with `open Reglur.Scenario`.
@@ -468,7 +466,7 @@ Use the exact name inside braces, without extra spaces.
 
 #### Events
 
-The [appointment book](../examples/appointments/appointments.html#V01)
+The [appointment book](../examples/appointments/appointments.html#E01)
 models time passing as an event. The model determines which reminders
 fall due. The driver determines how to advance time in the SUT.
 
@@ -483,7 +481,7 @@ def Model.wait (model : Model) (minutes : Nat) : Outcome :=
 
 Like an action, an event can instead use a structure and a separate `@[handler]`.
 Events participate in processes, concurrent groups, replay and applicable law
-checks. They can produce notifications. The reading edition lists events (V)
+checks. They can produce notifications. The reading edition lists events (E)
 separately from actions (A). Changing only the tag from action to event preserves
 the driver vocabulary and fingerprint.
 

@@ -1,4 +1,4 @@
-import Lean
+import Reglur.Sugar.SourceInfo
 
 namespace Reglur.Sugar
 open Lean Meta
@@ -29,8 +29,7 @@ private structure ModuleSource where
   file : FileMap
   uses : Std.HashMap String (Array (Name × Lsp.Range)) := {}
 
--- Only the compiler's cross-reference index can identify a name in the original
--- syntax. Pretty-printer positions refer to a different string.
+-- Modules compiled without Reglur still have Lean's index of global references.
 private def moduleUses (mod : Name) : IO (Std.HashMap String (Array (Name × Lsp.Range))) := do
   try
     let index ← Server.Ilean.load ((← findOLean mod).withExtension "ilean")
@@ -73,27 +72,35 @@ private def sourceView (src : ModuleSource) (mod name : Name) (ranges : Declarat
   let mut refs := #[]
   let mut hovers := #[]
   let mut docs : NameMap String := {}
-  let mut types : NameMap String := {}
+  let env ← getEnv
+  let mut terms := (sourceTerms.find? env name).getD #[]
   for (decl, loc) in src.uses.getD name.toString #[] do
-    let a := file.lspPosToUtf8Pos loc.start
-    let b := file.lspPosToUtf8Pos loc.end
+    let some info := env.find? decl | continue
+    let range := file.lspRangeToUtf8Range loc
+    if terms.any (fun t => t.range == range && t.declaration == some decl) then continue
+    terms := terms.push ⟨range, some decl, (← ppExpr info.type).pretty⟩
+  -- The compiler gives children first. A macro can leave several terms on
+  -- the same span; retain the innermost one rather than its expansion.
+  let mut seen : Std.HashSet (Nat × Nat) := {}
+  for term in terms do
+    let ⟨a, b⟩ := term.range
     unless start ≤ a && a < b && b ≤ stop do continue
-    let .str _ short := decl | continue
-    let some info := (← getEnv).find? decl | continue
+    if seen.contains (a.byteIdx, b.byteIdx) then continue
+    seen := seen.insert (a.byteIdx, b.byteIdx)
     let word := String.Pos.Raw.extract file.source a b
-    unless word == short || word.endsWith ("." ++ short) do continue
     let offset := Lean.String.utf16Length (String.Pos.Raw.extract file.source start a)
     let endOffset := offset + Lean.String.utf16Length word
-    unless types.contains decl do
-      types := types.insert decl (← ppExpr info.type).pretty
-      let doc ← functionSummary decl
-      if !doc.isEmpty then docs := docs.insert decl doc
-    refs := refs.push (endOffset, decl.toString)
-    hovers := hovers.push (Json.arr #[toJson offset, toJson endOffset, .str decl.toString, .str (types.getD decl "")])
+    let id := (term.declaration.map Name.toString).getD ""
+    hovers := hovers.push (Json.arr #[toJson offset, toJson endOffset, .str id, .str term.type])
+    let some decl@(.str _ short) := term.declaration | continue
+    unless word == short || word.endsWith ("." ++ short) do continue
+    refs := refs.push (endOffset, id)
+    unless docs.contains decl do docs := docs.insert decl (← functionSummary decl)
   let path := String.intercalate "/" (modToFilePath "." mod "lean").components.tail
   return some <| Json.mkObj [("file", path), ("firstLine", toJson range.pos.line), ("statement", source),
     ("refs", toJson refs), ("hovers", .arr hovers),
-    ("hoverDocs", Json.mkObj (docs.toList.map fun (n, doc) => (n.toString, .str doc)))]
+    ("hoverDocs", Json.mkObj (docs.toList.filterMap fun (n, doc) =>
+      if doc.isEmpty then none else some (n.toString, .str doc)))]
 
 /-- Capture only published declarations, once per book, while the sources are
 available. A standalone report does not read files from the reader's machine. -/

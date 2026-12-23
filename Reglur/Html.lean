@@ -30,8 +30,8 @@ private def contents (b : Book) : Html × Html := Id.run do
     ("actions", if hasEvents then "Actions & events" else "Actions",
       if hasEvents then "Actions are requests. Events happen without a requester." else "",
       useCases b ++ grouped b "actions"),
-    ("examples", "Examples", if (entries b.data "examples").isEmpty then "" else
-      "Each example starts fresh. Read down the table to follow the steps.", examples b),
+    ("scenarios", "Scenarios", if (entries b.data "examples").isEmpty then "" else
+      "Each scenario starts fresh. Read down the table to follow the steps.", examples b),
     ("rules", "Rules", "", grouped b "rules"),
     ("laws", "Laws", "An invariant must hold at each observation. A transition law compares the observations before and after a step.", grouped b "laws"),
     ("checks", "Checks", "Each check states what must be true. The results of a run show whether those requirements were met.", checks b),

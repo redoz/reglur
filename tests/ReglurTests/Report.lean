@@ -121,6 +121,29 @@ The balance must not increase.
   return requests ≥ 3 && fields.contains (``Fixtures.Model.balance).toString &&
     fields.contains (``Fixtures.Withdrawal.balance).toString
 
+-- The second binder shadows the first, but not in its own right-hand side.
+-- The supplementary character makes byte, character and UTF-16 offsets differ.
+def shadow (value : Nat) : String :=
+  let value := "📖" ++ toString value
+  value
+
+run_cmd do
+  Reglur.Sugar.saveSourceTerms
+  let item := Json.mkObj [("id", (``shadow).toString), ("statement", "")]
+  let #[entry] ← Elab.Command.liftTermElabM (Reglur.Sugar.attachSourceViews #[item])
+    | throwError "expected one source window"
+  let view := entry.getObjValD "sourceView"
+  let .ok source := view.getObjValAs? String "statement" | throwError "missing local declaration"
+  let .ok ranges := view.getObjValAs? (Array Json) "hovers" | throwError "missing type information"
+  let parts := (source.splitOn "value").dropLast
+  unless parts.length == 4 do throwError "expected two binders and two uses"
+  let mut offset := 0
+  for part in parts, type in ["Nat", "String", "Nat", "String"] do
+    offset := offset + Lean.String.utf16Length part
+    unless ranges.contains (.arr #[toJson offset, toJson (offset + 5), .str "", .str type]) do
+      throwError "expected value : {type} at UTF-16 offset {offset}"
+    offset := offset + 5
+
 -- The same scenario also makes an affordable withdrawal. That is not an
 -- illustration unless the author says so.
 private def targets (kind : String) := (catalog.filter fun entry =>
@@ -148,7 +171,7 @@ private def report := { Fixtures.rulebook with name := unsafeTitle }.report
   return body.contains "&lt;/script&gt;" && body.contains "class=\"step-table\"" &&
     body.contains "data-layer=\"Visual\"" && body.contains "<details class=\"inspection\"" &&
     body.contains "<details class=\"formal\" data-layer=\"Lean\"" && body.contains "data-decl=" &&
-    body.contains "id=\"E01\"" && !body.contains "<script"
+    body.contains "id=\"S01\"" && body.contains "href=\"#A01\"" && !body.contains "<script"
 #guard report.toOption.any fun html => !html.contains unsafeTitle &&
   html.contains "\\u003c/script>" && html.contains "setup: an account with 100"
 #guard !{ Fixtures.rulebook with scenarios := [("mixed", Fixtures.concurrentSetup)] }.report.isOk

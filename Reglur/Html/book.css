@@ -74,34 +74,28 @@ section>p{font-size:.9375rem}
 section>p,.inputs>p{font-style:italic}
 .section-title{gap:13px;margin-bottom:6px}
 .num{color:var(--teal);font-size:13px;letter-spacing:.7px;border-bottom:2px solid #76bda7;padding-bottom:2px}
-.graph{--note:#fffae5;--fold:#e6d7a4;--leader:#927b41;--count:1;display:grid;grid-template-rows:repeat(var(--count),auto auto);margin:24px 0 0;padding:28px 5%;background:radial-gradient(#d2e0dc .8px,transparent 1px) 0 0/14px 14px,#f1f6f3}
-.graph:not(.pair) .node{width:min(100%,22rem);justify-self:center}
-.pair{grid-template-columns:minmax(0,1fr) 28% minmax(0,1fr)}
-.subject,.association,.graph .inspection{display:contents}
-.subject{--column:1}
+.graph{--note:#fffae5;--fold:#e6d7a4;--leader:#927b41;--count:1;display:grid;grid-template-rows:repeat(var(--count),auto auto auto);margin:20px 0 0;padding:20px 3% 12px;background:radial-gradient(#d2e0dc .8px,transparent 1px) 0 0/14px 14px,#f1f6f3}
+.graph:not(.pair) :is(.node,.annotation){width:min(100%,22rem);justify-self:center}
+.pair{grid-template-columns:minmax(0,1fr) 30% minmax(0,1fr)}
+.subject,.association,.domain-note,.domain-note>.formal{display:contents}
+.subject{--column:1;--note-row:-3;--source-row:-2}
 .subject.right{--column:3}
-.subject .node{grid-area:1/var(--column)/-2}
-.subject .inspection>summary{grid-area:-2/var(--column)}
-.association .edge{grid-area:calc(2 * var(--index) - 1)/2}
-.association .inspection>summary{grid-area:calc(2 * var(--index))/2}
-.graph :is(h4,b) a{color:inherit;text-decoration:underline dotted;text-underline-offset:4px}
-.graph a:hover{text-decoration-style:solid}
-/* Keep the folded tabs on their subjects; give the opened text the full reading width. */
-.graph .inspection::details-content{grid-column:1/-1}
-.graph .inspection>div{grid-column:1/-1;margin-top:16px;padding:12px 16px;font-size:.9375rem;background:var(--note);border-left:2px solid var(--leader)}
-.graph .inspection>div>strong{display:block;margin-bottom:4px}
-.graph .inspection>summary{align-self:start;justify-self:center;flex-direction:column;gap:0;max-width:95%;padding:0;color:var(--ink)}
-.graph .inspection>summary:before{content:'';height:28px;border-left:2px dashed var(--leader)}
-.graph .inspection>summary:after{content:none}
-.graph .inspection>summary>span{display:flex;align-items:center;gap:10px;padding:9px 20px 9px 13px;line-height:1.3;
+.subject .node,.subject:before{grid-area:1/var(--column)/-3}
+.subject .node{align-self:center}
+.subject:has(.paper):before{content:'';justify-self:center;align-self:end;height:50%;border-left:2px dashed var(--leader)}
+.association{--column:2;--note-row:calc(3 * var(--index) - 1);--source-row:calc(3 * var(--index))}
+.association .edge{grid-area:calc(3 * var(--index) - 2)/2}
+.annotation{grid-area:var(--note-row)/var(--column);min-width:0}
+.association .annotation{margin-inline:10px}
+.annotation:has(.paper):before{content:'';display:block;width:0;height:18px;margin:auto;border-left:2px dashed var(--leader)}
+.paper{padding:9px 14px 9px 11px;font-size:.875rem;line-height:1.45;text-wrap:pretty;
   background:linear-gradient(225deg,transparent 9px,var(--fold) 9px) top right/13px 13px no-repeat,var(--note);
   border:1px solid var(--fold);clip-path:polygon(0 0,calc(100% - 14px) 0,100% 14px,100% 100%,0 100%)}
-.graph .inspection>summary>span:after{content:'+';font:17px/1 system-ui;color:var(--teal)}
-.graph .inspection[open]>summary>span:after{content:'−'}
-.graph .inspection[open]>summary>span,.graph .inspection>summary:hover>span{border-color:var(--leader)}
-.uses{margin:14px 0}
-.uses h5{margin:0;color:var(--soft)}
-.reference-count{width:100%;padding:8px 14px;gap:7px;border-top:1px solid var(--line);font-size:.875rem;color:var(--teal);interest-delay:350ms 400ms}
+/* Keep the controls with their subjects. Source windows span the drawing. */
+.domain-note>.formal>summary{grid-area:var(--source-row)/var(--column);justify-self:center;align-self:start;padding:7px 0;font-size:.8125rem}
+.domain-note>.formal::details-content,.domain-note>.formal>div{grid-column:1/-1}
+.domain-note>.formal>div{padding:10px 0}
+.reference-count{width:100%;padding:5px 11px;gap:7px;border-top:1px solid var(--line);font-size:.875rem;color:var(--teal);interest-delay:350ms 400ms}
 .reference-count svg{width:15px;height:15px}
 .reference-count:is(:hover,:focus-visible),.reference-count:has(+ :popover-open){background:var(--pale)}
 .references{width:min(32rem,100% - 32px);max-height:75dvh;padding:0 18px 6px;border:1px solid var(--line);border-radius:10px;box-shadow:0 8px 36px #0003;background:var(--paper);color:var(--ink);font-size:.9rem;overscroll-behavior:contain}
@@ -111,7 +105,7 @@ section>p,.inputs>p{font-style:italic}
 .reference-heading button:hover,.use>a:is(:hover,:focus-visible){color:var(--teal)}
 @supports (anchor-scope:--refs){
   @media(min-width:700px){
-    .node{anchor-scope:--refs}
+    .node,.annotation{anchor-scope:--refs}
     .reference-count{anchor-name:--refs}
     .references{position-anchor:--refs;inset:auto;top:anchor(bottom);left:clamp(16px,anchor(left),100% - 32rem - 16px);margin:5px 0;position-try-fallbacks:flip-block,--right-references,--left-references,--center-references}
     @position-try --right-references{inset:0 auto 0 anchor(right);margin:auto 5px}
@@ -126,19 +120,20 @@ section>p,.inputs>p{font-style:italic}
 .use summary{justify-content:flex-start;font-size:.8125rem;padding:2px 0;color:var(--teal)}
 .use summary:after{font-size:15px;margin-left:0}
 .node{display:flex;flex-direction:column;border:1px solid #b6d2c8;border-top:2px solid #437e71;background:var(--paper)}
-.node .row{flex-grow:1}
-.node h4{gap:9px;padding:12px 15px;background:#e5f0e9;color:#125948;border-bottom:1px solid #cee4da;font:bold 1.1875rem var(--serif)}
+.node h4{gap:7px;padding:7px 11px;background:#e5f0e9;color:#125948;border-bottom:1px solid #cee4da;font:bold 1rem/1.3 var(--serif)}
+.node h4 svg{width:17px;height:17px}
 .node.alt{border-color:#b9cde6;border-top-color:#547391}
 .node.alt h4{background:#e9eff4;color:#284f70;border-color:#cfdef4}
-.row{justify-content:space-between;gap:7px;padding:9px 14px;font-size:.875rem}
+.row{justify-content:space-between;gap:7px;padding:4px 11px;font-size:.875rem}
 .row+.row{border-top:1px solid #e3e9e6}
 .type{font-size:12px;color:var(--soft);text-align:right}
 .row>.type,.life .state-value{font-family:Consolas,monospace;overflow-wrap:anywhere}
 .key{color:var(--teal);margin-left:3px;font-size:10px;vertical-align:super;letter-spacing:.6px}
-.edge{display:flex;flex-direction:column;text-align:center;color:#355c59;font-size:14px;font-weight:600}
-.edge b{padding:14px 6px 10px}
+.edge{display:flex;flex-direction:column;text-align:center;color:#355c59;font-size:.875rem;font-weight:600}
+.edge b{padding:7px 6px}
 .edge:before,.edge:after{content:'';flex:1}
-.edge:after{border-left:2px dashed var(--leader);align-self:center;min-height:8px}
+.edge:after{align-self:center;min-height:28px}
+.association:has(.paper) .edge:after{border-left:2px dashed var(--leader)}
 .edge div{height:2px;background:#679b90;position:relative}
 .edge div:before,.edge div:after{content:'';position:absolute;top:-3px;border-radius:50%;background:#437e71;width:8px;height:8px}
 .edge div:before{left:-3px}.edge div:after{right:-3px}
@@ -322,8 +317,6 @@ pre.source{white-space:normal;padding:11px 10px 11px 0}
 .source>[data-line]{display:block;position:relative;white-space:pre-wrap;min-height:1lh;padding-left:6.5ch}
 .source>[data-line]:before{content:attr(data-line);position:absolute;left:0;width:4ch;padding-right:1ch;color:var(--soft);border-right:1px solid var(--line);text-align:right;user-select:none}
 .source>[data-line]:is(:hover,:focus-within){background:var(--pale)}
-.elaboration>summary{justify-content:flex-start;gap:8px;color:var(--teal);font-size:.8125rem}
-.elaboration>summary:after{font-size:16px;margin-left:0}
 pre .keyword{color:#754493;font-weight:bold}
 pre .operator{color:#9b422c}
 pre .type{color:var(--blue)}
@@ -446,7 +439,8 @@ pre [data-tip]:is(:hover,:focus-visible){background:#d6e8df}
 .step[data-expand]{cursor:pointer;user-select:none}
 .step[data-expand]:hover,.step:has([aria-expanded=true]){background:color-mix(in srgb,var(--pale) 55%,transparent)}
 .step td:first-child{min-width:160px;padding-left:26px}
-.step button{display:block;color:inherit;text-align:left;padding:0;position:relative;font:inherit}
+.step-heading{position:relative;display:flex;align-items:baseline}
+.step button{display:block;color:inherit;text-align:left;padding:0;font:inherit}
 .step button:before{content:'';position:absolute;left:-18px;top:.45em;width:5px;height:5px;border:solid var(--teal);border-width:0 1px 1px 0;transform:rotate(-45deg)}
 .step button[aria-expanded=true]:before{transform:rotate(45deg)}
 .response{color:var(--teal);font-weight:550;min-width:106px}
@@ -458,11 +452,9 @@ pre [data-tip]:is(:hover,:focus-visible){background:#d6e8df}
 .setup .track{font-style:normal}
 .expanded td{padding:0}
 .step-context{display:flow-root;padding:4px 12px 4px 26px;background:color-mix(in srgb,var(--pale) 22%,transparent);border-bottom:1px solid var(--line)}
-.step-sources{display:flex;gap:6px 16px;flex-wrap:wrap}
-.step-context .step-sources:has(+ .model-checks){float:right;margin-left:12px}
-.step-sources a{display:inline-flex;align-items:center;gap:5px;color:var(--teal);text-decoration:none;padding:6px 0}
-.step-sources svg{width:12px;height:12px}
-.step-sources .serial{min-width:0;line-height:inherit;align-self:center}
+.step-sources{display:inline-flex;flex-wrap:wrap;gap:0 6px;margin-right:10px}
+.step-sources a{line-height:1.45;text-decoration:underline dotted;text-underline-offset:3px}
+.step-sources a:focus-visible{outline:2px solid var(--teal);outline-offset:2px}
 .model-checks>summary{padding:6px 0;gap:9px;font:inherit;font-weight:600;color:var(--ink);overflow:hidden}
 .model-checks>summary span{font-weight:400;color:var(--soft)}
 .model-checks>summary:after{margin:0 2px 3px 0;flex:none;color:var(--teal)}
@@ -505,32 +497,39 @@ footer{margin-top:32px;border-top:1px solid var(--line);padding-top:16px;color:v
  aside.expanded .tools{display:flex}nav{margin:12px 0;padding-top:8px}nav a{padding:9px 6px}
 }
 article{container-type:inline-size}
+@container (min-width:711px){
+ /* Two relationships share the same endpoints. Put the first note above
+    its line and the second below, keeping the lines close to the fields. */
+ .pair:has(.association+.association) .subject .node,.pair:has(.association+.association) .subject:before{grid-row:3/-3}
+ .pair:has(.association+.association) .edge:before{flex:none}
+ .association:has(+.association):nth-child(2){--note-row:2;--source-row:1}
+ .association:has(+.association):nth-child(2) .annotation{display:flex;flex-direction:column-reverse}
+ .association:has(+.association):nth-child(2) .edge{grid-row:3;flex-direction:column-reverse}
+ .association:has(+.association):nth-child(2) .edge small span{margin-top:-23px}
+ .pair:has(.association+.association+.association) .node{align-self:stretch}
+}
 @container (max-width:710px){
- .graph{padding:18px}
- /* The two bounds, label and note size their own rows between the entities. */
- .pair{grid-template-columns:repeat(var(--count),minmax(0,1fr));grid-template-rows:repeat(9,auto)}
+ .graph{padding:14px}
+ .pair{grid-template-columns:repeat(var(--count),minmax(0,1fr));grid-template-rows:repeat(11,auto)}
  .pair .subject .node{grid-area:3/1/4/-1}
- .pair .right .node{grid-row:8}
- .pair .subject .inspection>summary{grid-area:1/1/2/-1}
- .pair .right .inspection>summary{grid-row:9}
- .pair .subject:not(.right) .inspection::details-content{grid-row:2}
- .pair .subject:not(.right) .inspection>summary:before{content:none}
- .pair .subject:not(.right) .inspection>div{margin-top:5px}
- /* The upper note grows above the entity. Keep the leader on the entity. */
- .pair .subject:not(.right) .node{position:relative;margin-top:28px}
- .pair .subject:not(.right) .node:before{content:'';position:absolute;bottom:calc(100% + 2px);left:calc(50% - 1px);height:28px;border-left:2px dashed var(--leader)}
- .association{--stem:10%}
- .association .edge{grid-area:4/var(--index)/8;display:grid;grid-template-rows:subgrid;position:relative;margin-left:var(--stem);padding-left:12px;text-align:left}
+ .pair .right .node{grid-row:9}
+ .pair .subject:before{content:none}
+ .pair .subject :is(.annotation,.formal>summary){grid-column:1/-1}
+ .pair .subject:not(.right){--note-row:2;--source-row:1}
+ .pair .subject:not(.right) .annotation{display:flex;flex-direction:column-reverse}
+ .association{--stem:8%;--column:var(--index);--note-row:6;--source-row:7}
+ .association .edge{grid-area:4/var(--index)/9;display:grid;grid-template-rows:subgrid;position:relative;margin-left:var(--stem);padding-left:12px;text-align:left}
  .edge b{grid-row:2;padding:4px 0 8px}
  .edge:before,.edge:after{content:none}
  .edge div{position:absolute;inset:0 auto 0 0;width:2px;height:auto}
  .edge div:after{top:auto;bottom:-3px}
  .edge small{display:contents}
  .edge small span{grid-row:1;margin:6px 0}
- .edge small span+span{grid-row:4}
- .association .inspection>summary{grid-area:6/var(--index);justify-self:start;flex-direction:row;margin-left:var(--stem);max-width:calc(100% - var(--stem) - 4px)}
- .association .inspection>summary:before{width:18px;flex:none;height:0;border-left:0;border-top:2px dashed var(--leader)}
- .association .inspection>summary>span{padding:8px 14px 8px 8px;gap:5px}
+ .edge small span+span{grid-row:5}
+ .association .annotation{position:relative;margin:0 0 0 calc(var(--stem) + 14px)}
+ .association .annotation:before{position:absolute;right:100%;top:16px;width:14px;height:0;border-left:0;border-top:2px dashed var(--leader)}
+ .association .paper{padding:7px 12px 7px 8px}
+ .association .formal>summary{margin-left:calc(var(--stem) + 14px);position:relative}
 }
 @media screen and (min-width:621px){
  main{padding-left:clamp(60px,5vw,76px)}
@@ -603,7 +602,7 @@ article{container-type:inline-size}
 }
 @media print{
   .reference-count,.references{display:none}
-  .why,.branch ol,.example .inspection,.graph .inspection,.inspection>summary,.edge:after{display:none}
+  .why,.branch ol,.example .inspection,.graph .domain-note>.formal,.inspection>summary{display:none}
   #builder{display:none}
   .process-print{display:block}.process-print div{break-inside:avoid}
  .journal{overflow:visible}.journal table,.step button{font-size:9pt}.journal .track,.step td:first-child,.response{min-width:0}
