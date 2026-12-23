@@ -149,8 +149,9 @@ reference count on the entity to open its rules and laws in a popover.
 **Evidence** links to the related examples, checks and proofs.
 
 An action map shows independent conditions on responses from rules checked
-in written examples. Select **Why?** to see the rule, its evidence and its
-checked statement. These maps do not establish coverage. The complete lists
+in written examples. Select the circled question mark beside a response
+to see the rule, its evidence and its checked statement.
+These maps do not establish coverage. The complete lists
 of rules, laws, checks and proofs are under **Reference**.
 
 The report uses the book's annotated entities, relationships, lifecycles,
@@ -182,7 +183,8 @@ the empty case and the expected announcement. This does not imply delivery.
 
 Expand [Book an appointment](../examples/appointments/appointments.html#A02)
 to follow the activity diagram. Follow the **Yes** or **No** arrow from each
-question. Select **Why?** on a response to see which answers lead to it.
+question. Select a response marked with a circled question mark to see
+which answers lead to it.
 Open the definition beneath the diagram to compare the decision
 with its table. The enclosing conditions still apply.
 

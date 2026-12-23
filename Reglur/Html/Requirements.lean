@@ -3,11 +3,16 @@ import Reglur.Html.Book
 namespace Reglur.Reader
 open Lean
 
+private def why : Html :=
+  html%{<svg class="why" viewBox="0 0 24 24" role="img" aria-label="Why this response?">
+    <title>Why this response?</title><circle cx="12" cy="12" r="10"></circle>
+    <path d="M9 9a3 3 0 1 1 4.5 2.6C12.5 12.2 12 12.6 12 14M12 17h.01"></path></svg>}
+
 private def branch (down question : Html) (x : Json) (path : Array Html) : Html :=
   let outcome := html%{<small>Expected response</small>{prose (text x "response")}}
   if path.isEmpty then html%{<div class="fork">{down}<span class="answer">{outcome}</span></div>} else
     html%{<details class="branch"><summary class="fork">{down}{question}
-      <span class="answer">{outcome}<small class="why">Why?</small></span></summary><ol>{path}</ol></details>}
+      <span class="answer">{outcome}{why}</span></summary><ol>{path}</ol></details>}
 
 private def activity (root : Json) : Html := Id.run do
   if root.isNull then return .empty
@@ -184,7 +189,7 @@ def actionMap (b : Book) (x : Json) : Html :=
       else if lines.size == 1 then "If true" else "If all hold"
     return html%{<details class="implication" data-rule={b.code rule}><summary>
       <span class="premise">{conditions}</span><span class="implies">{trigger}</span>
-      <span class="conclusion">{prose (text outcome "response")}<small>Why?</small></span></summary>
+      <span class="conclusion">{prose (text outcome "response")}{why}</span></summary>
       <div class="support">{evidence "Rule" #[b.link (str ref)]}{evidenceFor b (str ref)}
         {inspectLean (statement rule)}</div></details>}
   if branches.isEmpty then .empty else

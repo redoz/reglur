@@ -292,8 +292,6 @@ details.implication>summary:after{content:none}
 .implies{text-align:center;color:var(--soft);font-size:.8125rem;border-bottom:1px solid currentColor;position:relative;margin-top:-22px;line-height:22px}
 .implies:after{content:'';position:absolute;right:1px;bottom:-4px;width:7px;height:7px;border:solid currentColor;border-width:1px 1px 0 0;transform:rotate(45deg)}
 .conclusion{text-align:center;background:var(--pale);color:var(--teal);border-color:currentColor;border-radius:12px}
-.conclusion small{display:block;text-decoration:underline dotted;text-underline-offset:3px}
-.implication[open] .conclusion small,.implication>summary:hover small{text-decoration-style:solid}
 .support{padding:4px 12px 14px;border-left:2px solid var(--teal);margin:10px 0 18px}
 .support>.formal{margin-top:10px}
 @container (max-width:510px){
@@ -316,8 +314,15 @@ details.implication>summary:after{content:none}
 .activity .down:after{transform:rotate(135deg);left:-4.5px;bottom:2px}
 .activity .fork>*:not(.arrow,.down){align-self:stretch;align-content:center}
 .activity .answer small{display:block;color:var(--teal);font-size:13px;margin-bottom:3px}
-.activity .answer .why{margin:6px 0 0;text-decoration:underline dotted;text-underline-offset:3px}
-.branch[open] .why,.fork:hover .why{text-decoration-style:solid}
+@media screen{
+  .branch .answer,.implication .conclusion{position:relative;padding-inline:10px 32px}
+  .why{position:absolute;right:9px;top:50%;transform:translateY(-50%);width:17px;height:17px;color:var(--teal)}
+  :is(.branch,.implication)[open]>summary .why,summary:is(:hover,:focus-visible) .why{fill:var(--teal);stroke:var(--paper)}
+}
+@container (max-width:510px){
+  .branch .answer{padding-inline:7px}
+  .branch .why{right:7px;top:0;background:var(--pale);border-radius:50%}
+}
 .activity .branch ol{margin:10px 0;padding:10px 12px 10px 2.5em;background:var(--pale);text-align:left;color:var(--ink);font:normal .875rem/1.5 system-ui}
 .activity .branch li{display:list-item;padding:0;font:inherit}
 .activity .branch li+li{margin-top:6px}
@@ -527,7 +532,7 @@ article{container-type:inline-size}
 }
 @media print{
   .reference-count,.references{display:none}
-  .activity .answer .why,.branch ol,.example .inspection,.graph-definitions,.inspection>summary{display:none}
+  .why,.branch ol,.example .inspection,.graph-definitions,.inspection>summary{display:none}
   #builder{display:none}
   .process-print{display:block}.process-print div{break-inside:avoid}
  .journal{overflow:visible}.journal table,.step button{font-size:9pt}.journal .track,.step td:first-child,.response{min-width:0}

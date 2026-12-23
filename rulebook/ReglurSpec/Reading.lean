@@ -107,6 +107,21 @@ def responsePath (path shown : List (String × Bool)) : Prop := shown = path
 #guard !(rules_for% [responsePath]).permits [("Account exists", true), ("Account closed", true)]
   [("Account closed", true)]
 
+structure ExplanationIcon where
+  accessibleName : String
+  separateLine : Bool
+deriving DecidableEq
+
+/-- In HTML, use a small question mark beside the response in an activity
+diagram or action map. Keep the whole row selectable by pointer or keyboard.
+Give the icon an accessible name. Omit it when there is no explanation. -/
+@[rule "An explanation icon must share the response's space without adding a separate line."]
+def explanationIcon (hasExplanation : Bool) (shown : Option ExplanationIcon) : Prop :=
+  shown = if hasExplanation then some ⟨"Why this response?", false⟩ else none
+
+#guard (rules_for% [explanationIcon]).permits true (some ⟨"Why this response?", false⟩)
+#guard (rules_for% [explanationIcon]).permits false none
+
 structure WrittenStep where
   exampleNumber : Nat
   position : Nat
