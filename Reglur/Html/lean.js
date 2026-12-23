@@ -129,6 +129,9 @@ function showTip(event) {
   const token = event.target.closest('[data-tip]');
   if (!token) return;
   hideTip();
+  // A native popover is above the document, including fixed-position tooltips.
+  const layer = token.closest('.source-panel') || document.body;
+  if (tooltip.parentElement!==layer) layer.append(tooltip);
   tipOwner = token;
   tooltip.replaceChildren();
   function line(tag,content,style='') {
@@ -180,6 +183,10 @@ article.addEventListener('pointerover',showTip);
 article.addEventListener('pointerout',hideTip);
 article.addEventListener('focusin',showTip);
 article.addEventListener('focusout',hideTip);
+for (const panel of article.querySelectorAll('.source-panel')) {
+  panel.addEventListener('beforetoggle',hideTip);
+  panel.addEventListener('scroll',hideTip,{passive:true});
+}
 addEventListener('keydown',event=>{if (event.key==='Escape') hideTip()});
 // Focusing an off-screen token scrolls it into view before focusin, but
 // delivers the scroll event after the tooltip has already been positioned.

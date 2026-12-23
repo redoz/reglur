@@ -7,8 +7,8 @@ the total alone cannot tell us whether the bank honoured Jane's request.
 ## Read the rulebook
 
 Open [Bank transfers](banking.html) in a browser to explore the domain,
-rules, laws and worked examples without a Lean installation. Regenerate
-the single-file edition here with `lake exe banking report banking.html`.
+rules, laws and scenarios without a Lean installation. The [PDF](banking.pdf)
+includes the Lean appendix. See [how to regenerate both editions](../../docs/writing-a-rulebook.md#sharing-a-rulebook).
 
 1. [Domain and actions](Banking/Domain.lean). Accounts are identified by
    number. A customer can own several accounts. This example uses unique

@@ -18,22 +18,26 @@ to see a domain diagram and declarative rules. Open the file in a browser.
 The book works offline. Enable JavaScript for the scenario builder, chapter
 filters and compiler tooltips.
 
-For a paginated edition with a table of contents, run these commands in
+To include **Print / PDF** in the HTML reader, generate the PDF first.
+Run these commands in
 `examples/banking`:
 
 ```sh
 lake exe banking report --typst banking.typ
-typst compile banking.typ banking.pdf
+typst compile --ignore-system-fonts banking.typ banking.pdf
+lake exe banking report banking.html
 ```
 
 The first command writes a standalone source file. Only the second needs
-[Typst](https://typst.app/) (tested with 0.15.2). It works offline with
-the compiler's bundled fonts. Use the same rule and law numbers in either
+[Typst](https://typst.app/) (tested with 0.15.1). It works offline with
+the compiler's bundled fonts. The HTML command links to a PDF with the same
+base name in the same folder if one exists. Regenerate both editions after
+changes and share the two files together. Use the same rule and law numbers in either
 edition. In the PDF, follow evidence numbers to written scenarios, selected
 checks and proofs. The example tables show the model's expected response.
 The **Lean reference** appendix contains the checked statements, theorem
-types, definitions and fenced Lean samples. Follow a **Lean statement** or
-**Lean example** link to the code. Each entry links back to the main text.
+types, definitions and fenced Lean samples. Follow a **Source**, **Lean statement**
+or **Lean example** link to the code. Each entry links back to the main text.
 The source embeds the full publication data, including observations.
 Both editions recognise qualified names, mixed-case identifiers, names
 with underscores, annotations, command options and literals in prose.
@@ -144,7 +148,8 @@ You can preview a declaration before assembling a rulebook or writing a driver.
 
 Start with an action, a domain diagram or a scenario. In the domain diagram,
 a dashed line connects each description to its entity or relationship.
-**View source** opens the declaration below the diagram. Select the
+Select the `</>` icon beside a name to open its declaration in a popover.
+Press Escape or select the close button to return to the diagram. Select the
 reference count on the entity to open its rules and laws in a popover.
 **Uses** identifies fields referenced directly or through published definitions.
 **Evidence** links to the related scenarios, checks and proofs.

@@ -173,7 +173,10 @@ private def report := { Fixtures.rulebook with name := unsafeTitle }.report
     body.contains "<details class=\"formal\" data-layer=\"Lean\"" && body.contains "data-decl=" &&
     body.contains "id=\"S01\"" && body.contains "href=\"#A01\"" && !body.contains "<script"
 #guard report.toOption.any fun html => !html.contains unsafeTitle &&
-  html.contains "\\u003c/script>" && html.contains "setup: an account with 100"
+  html.contains "\\u003c/script>" && html.contains "setup: an account with 100" &&
+  !html.contains "id=\"print\"" && !html.contains "window.print("
+#guard (Fixtures.rulebook.report (some "July #1.pdf")).toOption.any fun html =>
+  html.contains "href=\"./July%20%231.pdf\"" && html.contains "Print / PDF"
 #guard !{ Fixtures.rulebook with scenarios := [("mixed", Fixtures.concurrentSetup)] }.report.isOk
 
 -- A problem must not disappear behind a closed disclosure, even for an

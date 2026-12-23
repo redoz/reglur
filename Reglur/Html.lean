@@ -1,5 +1,6 @@
 import Reglur.Html.Domain
 import Reglur.Html.Examples
+import Std.Http.Data.URI.Encoding
 
 namespace Reglur.Reader
 open Lean
@@ -61,7 +62,16 @@ private def script := String.intercalate "\n" [
   include_str "Html/reader.js", include_str "Html/lean.js", include_str "Html/observations.js",
   include_str "Html/builder.js", include_str "Html/navigation.js"]
 
-def render (data : Json) : String :=
+def pdfLink (companion : Option String) : Html :=
+  match companion with
+  | none => .empty
+  | some file =>
+    let href := "./" ++ toString (Std.Http.URI.EncodedSegment.encode file)
+    html%{<a id="print" href={href} type="application/pdf">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9V3h12v6M6 18H3V9h18v9h-3M6 14h12v7H6zM17 11.5h1"></path></svg>
+      Print / PDF</a>}
+
+def render (data : Json) (companion : Option String := none) : String :=
   let (nav, article) := contents (Book.index data)
   let title := text data "name"
   let title := if title == "Reglur" then title else title ++ " · Reglur"
@@ -69,6 +79,7 @@ def render (data : Json) : String :=
   let shell := (shell.replace "<!--STYLES-->" (include_str "Html/book.css")).replace "<!--SCRIPT-->" script
   -- Escaped HTML cannot introduce another placeholder. Insert the JSON last.
   let shell := shell.replace "<!--TITLE-->" (Html.text title).render
+  let shell := shell.replace "<!--PDF-->" (pdfLink companion).render
   let shell := (shell.replace "<!--TOC-->" nav.render).replace "<!--ARTICLE-->" article.render
   shell.replace "<!--RULEBOOK-->" (data.compress.replace "<" "\\u003c")
 

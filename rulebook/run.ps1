@@ -17,6 +17,14 @@ try {
 
     $bin = Join-Path $PSScriptRoot '.lake/build/bin'
     $ext = if ($IsWindows) { '.exe' } else { '' }
+    if (Get-Command typst -ErrorAction SilentlyContinue) {
+        & "$bin/spec$ext" report --typst .lake/build/reglur.typ
+        if ($LASTEXITCODE) { throw 'Could not generate the Typst rulebook.' }
+        typst compile --ignore-system-fonts .lake/build/reglur.typ reglur.pdf
+        if ($LASTEXITCODE) { throw 'Could not publish the PDF rulebook.' }
+    } else {
+        Write-Warning 'Typst is unavailable. The PDF will not be refreshed.'
+    }
     & "$bin/spec$ext" report reglur.html
     if ($LASTEXITCODE) { throw 'Could not publish the HTML rulebook.' }
     Check-Book "$bin/spec$ext" "$bin/subject$ext"

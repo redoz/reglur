@@ -230,9 +230,10 @@ def Rulebook.reportData (book : Rulebook Model Action Returned Announced) : Exce
     ("objects", toJson (Diagram.objectDiagrams entries examples formats)),
     ("responseCases", toJson (responseCases book.vocabularyJson)),
     ("processes", toJson processes)]
-def Rulebook.report (book : Rulebook Model Action Returned Announced) : Except String String := do
+def Rulebook.report (book : Rulebook Model Action Returned Announced) (companion : Option String := none) :
+    Except String String := do
   let data ← book.reportData
-  return Reader.render data
+  return Reader.render data companion
 
 /-- Quote the JSON a second time for the Typst string literal. The inner JSON
 already escapes control characters; only quotes and backslashes need escaping. -/

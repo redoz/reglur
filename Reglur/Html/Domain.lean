@@ -55,13 +55,24 @@ private def referenceButton (name target : String) (links : Array Html) : Html :
         <button type="button" popovertarget={panel} popovertargetaction="hide" aria-label="Close references">×</button></div>
       {links}</div>}
 
+private def sourceButton (x : Json) (target : String) : Html :=
+  if (text x "statement").isEmpty then .empty else
+  let title := "View source for " ++ label (text x "name")
+  html%{<button class="source-button" type="button" popovertarget={target} title={title} aria-label={title}>
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7 2 12l5 5M17 7l5 5-5 5M14 4l-4 16"></path></svg>
+  </button>}
+
 private def definition (x : Json) (target : String) (links : Array Html := #[]) : Html :=
   let name := label (text x "name")
   let description := text x "description"
   let paper := if description.isEmpty then Html.empty else
     html%{<div class="paper">{note description}</div>}
   let source := statement x
-  let more := if source.isEmpty then Html.empty else inspectLean html%{<div id={target}>{source}</div>} name
+  let more := if source.isEmpty then Html.empty else
+    html%{<div class="source-panel" id={target} popover="auto" role="dialog" aria-labelledby={target ++ "-title"} data-layer="Lean">
+      <div class="reference-heading"><h5 id={target ++ "-title"}>{name}</h5>
+        <button type="button" popovertarget={target} popovertargetaction="hide" aria-label="Close source" autofocus>×</button></div>
+      {source}</div>}
   html%{<div class="domain-note" data-layer="Definitions">
     <div class="annotation">{paper}{referenceButton name target links}</div>{more}</div>}
 
@@ -72,7 +83,7 @@ private def entity (b : Book) (uses : Uses) (id target : String) (alt := false) 
   html%{<div class={if alt then "subject right" else "subject"}>
     <div data-domain={id} data-owner={owner b x} class={if alt then "node alt" else "node"}>
       <h4><svg viewBox="0 0 24 24" aria-hidden="true"><path d={symbol}></path></svg>
-        {name}</h4>
+        {name}{sourceButton x target}</h4>
       {fields x true}{referenceButton name target (referenceLinks b uses x)}</div>
     {definition x target}</div>}
 
@@ -81,7 +92,7 @@ private def graph (b : Book) (uses : Uses) (left right : String) (rels : Array J
     let target := s!"{id}-{i}"
     html%{<div class="association" style={s!"--index:{i+1}"}>
       <div data-domain={text r "id"} data-owner={owner b r} class="edge">
-        <b>{label (text r "name")}</b><div></div>
+        <b>{label (text r "name")}{sourceButton r target}</b><div></div>
         <small><span>{bounds (field r "perSource")}</span>
           <span>{bounds (field r "perTarget")}</span></small></div>
       {definition r target (referenceLinks b uses r)}</div>}

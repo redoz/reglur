@@ -33,6 +33,8 @@
 #let proofs = items("proof")
 #let definitions = items("definition").sorted(key: x => x.id)
 #let entities = ordered(items("entity"))
+#let domain-sources = ordered(items("entity") + items("relationship") + items("lifecycle"))
+  .filter(x => x.at("statement", default: "") != "")
 #let serial(prefix, i) = prefix + (if i < 9 { "0" } else { "" }) + str(i + 1)
 #let codes = (:)
 #for (prefix, entries) in (("R", rules), ("L", laws), ("A", actions), ("E", events), ("D", definitions), ("T", entities)) {
@@ -148,10 +150,10 @@
   }
   s.split("\n\n").join(parbreak())
 }
-#let entry(code, title) = [
+#let entry(code, title, extra: none) = [
   #block(width: 100%, above: 1.45em, below: 0.6em, sticky: true,
     stroke: (top: 0.6pt + sage), inset: (top: 6pt))[
-    #grid(columns: (3.4em, 1fr), caption(code), strong(prose(title)))
+    #grid(columns: (3.4em, 1fr, auto), caption(code), strong(prose(title)), extra)
   ]#label(code)
 ]
 #let page-link(target, title) = link(label(target))[
@@ -254,9 +256,14 @@
 #let short(id) = id.split(".").last()
 #let words(s) = s.replace(regex("[a-z][A-Z]"), m => m.text.first() + " " + lower(m.text.last())).replace("_", " ")
 #let bounds(b) = str(b.min) + "–" + if b.max == none { "many" } else { str(b.max) }
+#let domain-link(x) = {
+  if x.at("statement", default: "") != "" {
+    page-link("source-" + x.id, [</> Source])
+  }
+}
 #let domain(c) = {
   for e in owned(entities, c) {
-    entry(codes.at(e.id), words(e.name))
+    entry(codes.at(e.id), words(e.name), extra: domain-link(e))
     note(e)
     sheet(("Field", "Type"), (1fr, 1fr), e.fields.map(f => (
       if f.name == e.key { [#words(e.keyLabel)  #caption[ID]] } else { words(f.name) }, literal(f.type))).flatten())
@@ -266,11 +273,14 @@
     section("Relationships")
     sheet(("Relationship", "Per source", "Per target"), (2fr, 1fr, 1fr),
       relations.map(r => (
-        [*#r.name* #linebreak() #literal(short(r.source)) → #literal(short(r.target)) #note(r)],
+        [*#r.name*#label("domain-" + r.id) #h(1fr) #domain-link(r) #linebreak()
+          #literal(short(r.source)) → #literal(short(r.target)) #note(r)],
         bounds(r.perSource), bounds(r.perTarget))).flatten())
   }
   for life in owned(items("lifecycle"), c) {
-    section(short(life.entity) + " · " + life.field)
+    [#block(sticky: true, above: 1.3em)[
+      #caption(upper(short(life.entity) + " · " + life.field)) #h(1fr) #domain-link(life)
+    ]#label("domain-" + life.id)]
     note(life)
     if life.svg != none {
       block(breakable: false, image(bytes(life.svg), format: "svg", width: 100%))
@@ -478,8 +488,20 @@ Follow a Lean statement or example link to the appendix and use the return link 
 }
 #let handlers = (actions + events).filter(a => "statement" in a)
 #let statements = handlers + rules + laws + proofs
-#if statements.len() + samples.len() + definitions.len() > 0 {
+#if domain-sources.len() + statements.len() + samples.len() + definitions.len() > 0 {
   appendix("Lean reference")
+}
+#if domain-sources.len() > 0 {
+  heading(level: 2, "Domain declarations")
+  for x in domain-sources {
+    let origin = if x.kind == "entity" { codes.at(x.id) } else { "domain-" + x.id }
+    let view = x.at("sourceView", default: none)
+    [#block(sticky: true, above: 1.3em)[
+      #page-link(origin, "Back to " + words(x.name)) #h(0.7em) #literal(x.id)
+      #if view != none { linebreak(); caption(view.file + ":" + str(view.firstLine)) }
+    ]#label("source-" + x.id)]
+    if view == none { formal(x) } else { codeblock(view.statement) }
+  }
 }
 #for (title, entries) in (("Step handlers", handlers), ("Rules", rules), ("Laws", laws), ("Proof statements", proofs)) {
   if entries.len() == 0 { continue }
@@ -505,6 +527,6 @@ Follow a Lean statement or example link to the appendix and use the return link 
   heading(level: 2, "Definitions")
   for d in definitions {
     entry(codes.at(d.id), d.id)
-    formal(d)
+    if domain-sources.any(x => x.id == d.id) { domain-link(d) } else { formal(d) }
   }
 }

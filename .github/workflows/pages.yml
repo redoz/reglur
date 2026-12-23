@@ -31,10 +31,19 @@ jobs:
         run: |
           lake exe compatibility --tally .lake/build/bin/tally
           lake exe compatibility .lake/build/bin/spec .lake/build/bin/subject
-      - name: Generate the HTML rulebook
+      - name: Install Typst
+        run: |
+          curl -fsSL --retry 3 https://github.com/typst/typst/releases/download/v0.15.1/typst-x86_64-unknown-linux-musl.tar.xz -o typst.tar.xz
+          echo 'a6d077d0a95eed5a2eba715b2dae06be954f624ccbf85758a03f389ded33118c  typst.tar.xz' | sha256sum --check
+          tar -xf typst.tar.xz
+          echo "$PWD/typst-x86_64-unknown-linux-musl" >> "$GITHUB_PATH"
+      - name: Generate the PDF and HTML rulebook
         run: |
           mkdir site
+          rulebook/.lake/build/bin/spec report --typst "$RUNNER_TEMP/reglur.typ"
+          typst compile --ignore-system-fonts "$RUNNER_TEMP/reglur.typ" site/index.pdf
           rulebook/.lake/build/bin/spec report site/index.html
+          grep -q 'href="./index.pdf"' site/index.html
       - uses: actions/upload-pages-artifact@v5
         with:
           path: site

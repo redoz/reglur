@@ -123,13 +123,28 @@ private def visibleDescription : Html → Option String
   | .element _ _ children => visibleDescription children
   | _ => none
 
+private def sourcePopover? (subject note : Html) : Option Publication.DomainSource := do
+  let buttons := (elements "h4" subject ++ elements "b" subject).flatMap (elements "button")
+  let [.element _ attrs _] := buttons | none
+  let target ← attrs.toList.lookup "popovertarget"
+  let panel ← (elements "div" note).findSome? fun
+    | .element _ props children =>
+      if props.toList.lookup "id" == some target && props.toList.lookup "popover" == some "auto" then
+        some children
+      else none
+    | _ => none
+  let [decl] := statements panel | none
+  return .popover decl
+
 private def noteConnection? (children : Html) : Option (Name × Name × Option String) := do
-  let .seq #[.element _ subject _, .element "div" attrs note] := children | none
+  let .seq #[.element _ subject body, .element "div" attrs note] := children | none
   guard (attrs.toList.lookup "class" == some "domain-note")
   let id ← subject.toList.lookup "data-domain"
   let visible := visibleDescription note
-  let [statement] := statements note | return (id.toName, .anonymous, visible)
-  return (id.toName, statement, visible)
+  let [decl] := statements note | return (id.toName, .anonymous, visible)
+  unless (rules_for% [Publication.domainSource]).permits (false, some decl) (sourcePopover? body note) do
+    return (id.toName, .anonymous, visible)
+  return (id.toName, decl, visible)
 
 -- Check each appearance separately: the same entity can occur in several diagrams.
 private def noteConnections : Html → List (Name × Name × Option String)
@@ -148,7 +163,7 @@ private def inspectDomainNotes (data : Json) : Except String Unit := do
     let id ← item.getObjValAs? String "id"
     unless subjects.contains id.toName do throw s!"missing domain note for {id}"
   unless (rules_for% [Publication.domainNotes]).permits subjects (shown.map fun (id, decl, _) => (id, decl)) do
-    throw "a domain note is attached to the wrong declaration"
+    throw "a domain note or source icon is attached to the wrong declaration"
   for (id, _, visible) in shown do
     let some item := index.declarations[id.toString]? | throw s!"missing declaration for {id}"
     unless (rules_for% [Publication.visibleNote]).permits (← item.getObjValAs? String "description") visible do
@@ -210,6 +225,12 @@ def inspectEdition (actual : Reglur.Rulebook Model Action Response Reglur.Silent
   let data ← actual.reportData
   inspectDomainNotes data
   inspectNumbers data
+  for file in [none, some "index.pdf"] do
+    let links := (elements "a" (Reglur.Reader.pdfLink file)).filterMap fun
+      | .element _ attrs _ => (attrs.toList.lookup "href").map fun href => (href.dropPrefix "./").toString
+      | _ => none
+    unless (rules_for% [Publication.pdfLink]).permits file links do
+      throw "incorrect link to the print edition"
   inspectActionMaps data
   let printRules := rules_for% [Publication.printEdition]
   unless printRules.permits (toJson data.compress).compress [← actual.typstReport] do

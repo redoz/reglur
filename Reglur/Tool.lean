@@ -229,9 +229,15 @@ def Rulebook.main (book : Rulebook Model Action Returned Announced) (args : List
     let some (format, file) := parseReport rest | do
       IO.eprintln usage
       return 2
-    let result := match format with
-      | .html => book.report
-      | .typst => book.typstReport
+    let result ← match format with
+      | .html => do
+        let pdf := (System.FilePath.mk file).withExtension "pdf"
+        let available ← try
+          pure ((← pdf.metadata).type == .file)
+        catch _ => pure false
+        let companion := if available && pdf.toString != file then pdf.fileName else none
+        pure (book.report companion)
+      | .typst => pure book.typstReport
     match result with
     | .error problem =>
       IO.eprintln problem

@@ -68,7 +68,7 @@ def disclosureMotion (request : Bool × List DisclosureChange) (animated : List 
 /-- In the HTML domain diagram, attach each definition to its own entity or
 relationship with a dashed line. Use a folded corner to distinguish a note
 from an entity. Keep separate notes for different relationships between the
-same entities. Keep the note and subject visible when inspecting Lean. -/
+same entities. Inspecting Lean must not move the diagram. -/
 @[rule "Each domain note must connect to the declaration it explains, even when two declarations share a name."]
 def domainNotes (subjects : List Lean.Name) (connections : List (Lean.Name × Lean.Name)) : Prop :=
   connections = subjects.map fun subject => (subject, subject)
@@ -90,6 +90,36 @@ def visibleNote (description : String) (visible : Option String) : Prop :=
 #guard !(rules_for% [visibleNote]).permits "A chapter groups declarations." (some "Chapter")
 #guard (rules_for% [visibleNote]).permits "" none
 
+inductive DomainSource where
+  | popover (declaration : Lean.Name)
+  | appendix (declaration : Lean.Name)
+  deriving DecidableEq
+
+/-- In the HTML diagram, put a source icon at the right of each entity heading
+and beside each relationship name. Keep the name plain. Open the declaration
+in a popover without expanding the diagram. Provide a close button and support
+Escape. In print, link to the declaration in the Lean appendix and back.
+Omit the control when there is no declaration to show. -/
+@[rule "Each domain source icon must open its own declaration in HTML. In print, link to that declaration in the appendix."]
+def domainSource (input : Bool × Option Lean.Name) (target : Option DomainSource) : Prop :=
+  target = input.2.map (if input.1 then DomainSource.appendix else DomainSource.popover)
+
+#guard (rules_for% [domainSource]).permits (false, some `Payments.Account) (some (.popover `Payments.Account))
+#guard !(rules_for% [domainSource]).permits (false, some `Payments.Account) (some (.popover `Orders.Account))
+#guard (rules_for% [domainSource]).permits (true, some `Orders.source) (some (.appendix `Orders.source))
+#guard (rules_for% [domainSource]).permits (false, none) none
+
+/-- Publish the Typst PDF beside the HTML file with the same base name.
+Make Print / PDF a direct relative link that works offline without JavaScript.
+Do not invoke the browser's print dialog. Omit the link for HTML-only editions. -/
+@[rule "When a Typst PDF accompanies the HTML rulebook, Print / PDF must open that file."]
+def pdfLink (companion : Option String) (links : List String) : Prop :=
+  links = companion.toList
+
+#guard (rules_for% [pdfLink]).permits (some "index.pdf") ["index.pdf"]
+#guard !(rules_for% [pdfLink]).permits (some "index.pdf") ["index.typ"]
+#guard (rules_for% [pdfLink]).permits none []
+
 /-- The diagram already gives the fields and their types. Explain the entity's purpose
 and link to the requirements that use it. A reference can name the type or one of its
 projections, directly or through a published definition. Do not match words in titles.
@@ -102,8 +132,8 @@ def entityReferences (uses : List (String × Bool)) (links : List String) : Prop
   [("ownership", true), ("other", false), ("ownership", true), ("titles", true)] ["ownership", "titles"]
 
 /-- In HTML, put the reference count on the entity in the diagram. Open the links
-in a popover. Readers can use a pointer, touch or the keyboard. Keep the source
-control separate from the heading. -/
+in a popover. Readers can use a pointer, touch or the keyboard. Keep the
+reference count separate from the source icon. -/
 @[rule "When an entity has references, its diagram must show their count. When it has none, omit the control."]
 def referenceCount (links : List String) (shown : Option Nat) : Prop :=
   shown = if links.isEmpty then none else some links.length

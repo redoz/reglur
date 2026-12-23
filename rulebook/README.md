@@ -1,6 +1,6 @@
 # Reglur's own rulebook
 
-The [HTML edition](reglur.html) publishes the checked declarations under
+The [HTML](reglur.html) and [PDF](reglur.pdf) editions publish the checked declarations under
 `ReglurSpec`. Use those statements to settle questions of behaviour. Titles,
 notes and generated English explain them. A driver run is evidence for its
 particular scripts; a theorem covers the cases in its statement.

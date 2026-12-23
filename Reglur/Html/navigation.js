@@ -89,7 +89,7 @@ function installNavigation() {
   let destinationFlash;
   function revealTarget() {
     destinationFlash?.cancel();
-    for (const panel of article.querySelectorAll('.references')) panel.hidePopover?.();
+    for (const panel of article.querySelectorAll('[popover]')) panel.hidePopover?.();
     const [page,fragment] = location.hash.slice(1).split('/');
     const chapter = available.find(c=>chapterHash(c)===page);
     showChapter(chapter);
@@ -102,6 +102,12 @@ function installNavigation() {
       return;
     }
     if (!target) return;
+    if (target.matches('.source-panel')) {
+      const button=article.querySelector(`.source-button[popovertarget="${target.id}"]`);
+      button?.scrollIntoView({block:'center'});
+      target.showPopover?.({source:button});
+      return;
+    }
     revealDetails(target);
     if (target.matches('.step')) expandRow(target,true);
     if (target===heading || page==='whole') scrollTo(0,0);
@@ -146,7 +152,6 @@ function installNavigation() {
   nav.onclick = event => {
     if (event.target.closest('a[href]')) toggleContents(false);
   };
-  document.getElementById('print').onclick = () => window.print();
 }
 let folded = [];
 addEventListener('beforeprint',()=> {
