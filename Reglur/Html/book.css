@@ -83,6 +83,24 @@ section>p,.inputs>p{font-style:italic}
 .graph-definitions .inspection>div{padding:4px 0 12px;font-size:.875rem}
 .uses{margin:14px 0}
 .uses h5{margin:0;color:var(--soft)}
+.reference-count{width:100%;padding:8px 14px;gap:7px;border-top:1px solid var(--line);font-size:.875rem;color:var(--teal);interest-delay:350ms 400ms}
+.reference-count svg{width:15px;height:15px}
+.reference-count:is(:hover,:focus-visible),.reference-count:has(+ :popover-open){background:var(--pale)}
+.references{width:min(32rem,100% - 32px);max-height:75dvh;padding:0 18px 6px;border:1px solid var(--line);border-radius:10px;box-shadow:0 8px 36px #0003;background:var(--paper);color:var(--ink);font-size:.9rem;overscroll-behavior:contain}
+.reference-heading{display:flex;align-items:center;justify-content:space-between;gap:10px;position:sticky;top:0;background:var(--paper);border-bottom:1px solid var(--line)}
+.reference-heading h5{margin:0;font:600 1rem/1.35 var(--serif)}
+.reference-heading button{font-size:1.4rem;line-height:1;color:var(--soft);padding:10px}
+.reference-heading button:hover,.use>a:is(:hover,:focus-visible){color:var(--teal)}
+@supports (anchor-scope:--refs){
+  @media(min-width:700px){
+    .node{anchor-scope:--refs}
+    .reference-count{anchor-name:--refs}
+    .references{position-anchor:--refs;inset:auto;top:anchor(bottom);left:clamp(16px,anchor(left),100% - 32rem - 16px);margin:5px 0;position-try-fallbacks:flip-block,--right-references,--left-references,--center-references}
+    @position-try --right-references{inset:0 auto 0 anchor(right);margin:auto 5px}
+    @position-try --left-references{inset:0 anchor(left) 0 auto;margin:auto 5px}
+    @position-try --center-references{inset:0;margin:auto}
+  }
+}
 .use{padding:9px 0}
 .use+.use{border-top:1px solid var(--line)}
 .use>a{display:flex;gap:12px;color:var(--ink);text-decoration:none}
@@ -504,6 +522,7 @@ article{container-type:inline-size}
  [data-theme=dark] pre [data-tip]:is(:hover,:focus-visible){background:#354a45}
 }
 @media print{
+  .reference-count,.references{display:none}
   .activity .answer .why,.branch ol,.example .inspection,.graph-definitions,.inspection>summary{display:none}
   #builder{display:none}
   .process-print{display:block}.process-print div{break-inside:avoid}

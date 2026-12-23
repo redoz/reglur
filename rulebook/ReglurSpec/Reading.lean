@@ -53,12 +53,23 @@ def readingLayers (item : ReadingItem) (shown : List (Layer × String)) : Prop :
 and link to the requirements that use it. A reference can name the type or one of its
 projections, directly or through a published definition. Do not match words in titles.
 Keep the complete reference available by chapter and preserve direct links to every item. -/
-@[rule "An entity explanation must link each requirement that references the entity or its fields once, in reading order."]
+@[rule "Each entity must link each requirement that references the entity or its fields once, in reading order."]
 def entityReferences (uses : List (String × Bool)) (links : List String) : Prop :=
   links = ((uses.filter Prod.snd).map Prod.fst).eraseDups
 
 #guard (rules_for% [entityReferences]).permits
   [("ownership", true), ("other", false), ("ownership", true), ("titles", true)] ["ownership", "titles"]
+
+/-- In HTML, put the reference count on the entity in the diagram. Open the links
+in a popover without expanding the definition. Readers can use a pointer, touch or
+the keyboard. Keep the definition and its Lean statement available from the name. -/
+@[rule "When an entity has references, its diagram must show their count. When it has none, omit the control."]
+def referenceCount (links : List String) (shown : Option Nat) : Prop :=
+  shown = if links.isEmpty then none else some links.length
+
+#guard (rules_for% [referenceCount]).permits ["ownership", "titles"] (some 2)
+#guard (rules_for% [referenceCount]).permits [] none
+#guard !(rules_for% [referenceCount]).permits [] (some 0)
 
 /-- Show the conditions and consequences of named requirements checked in written
 examples of an action. Show each requirement independently. Their order does not

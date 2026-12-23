@@ -89,6 +89,7 @@ function installNavigation() {
   let destinationFlash;
   function revealTarget() {
     destinationFlash?.cancel();
+    for (const panel of article.querySelectorAll('.references')) panel.hidePopover?.();
     const [page,fragment] = location.hash.slice(1).split('/');
     const chapter = available.find(c=>chapterHash(c)===page);
     showChapter(chapter);

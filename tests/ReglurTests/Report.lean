@@ -153,6 +153,19 @@ private def report := { Fixtures.rulebook with name := unsafeTitle }.report
   html.contains "\\u003c/script>" && html.contains "setup: an account with 100"
 #guard !{ Fixtures.rulebook with scenarios := [("mixed", Fixtures.concurrentSetup)] }.report.isOk
 
+-- A type and two projections used by one rule still give one reference.
+-- Another entity with the same field names must not acquire a button.
+#guard Id.run do
+  let entity := fun (id : String) => Json.mkObj [("kind", "entity"), ("id", id), ("name", id),
+    ("fields", toJson [Json.mkObj [("name", "number")], Json.mkObj [("name", "total")]])]
+  let rule := Json.mkObj [("kind", "rule"), ("id", "balance"), ("title", "A balance"),
+    ("refs", toJson [["Account", "Account"], ["number", "Account.number"], ["total", "Account.total"]])]
+  let data := Json.mkObj [("catalog", toJson [entity "Account", entity "Receipt", rule])]
+  let html := (Reglur.Reader.domain (Reglur.Reader.Book.index data)).render
+  let [_, panel] := html.splitOn "class=\"reference-count\"" | return false
+  return panel.contains "1 reference to Account" && panel.contains "popover=\"auto\"" &&
+    panel.contains "href=\"#R01\"" && panel.contains "Uses: number · total"
+
 private def spend : Fixtures.Scenario Unit := do
   let _ ← Fixtures.withdraw 60
   let _ ← Fixtures.withdraw 60

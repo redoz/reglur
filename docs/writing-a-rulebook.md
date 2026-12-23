@@ -143,7 +143,8 @@ You can preview a declaration before assembling a rulebook or writing a driver.
 ### Read the report
 
 Start with an action, a domain diagram or an example. In the domain diagram,
-select an entity to see its meaning and the requirements that reference it.
+select an entity's name to see its meaning and checked Lean. Select the
+reference count on the entity to open its rules and laws in a popover.
 **Uses** identifies fields referenced directly or through published definitions.
 **Evidence** links to the related examples, checks and proofs.
 
