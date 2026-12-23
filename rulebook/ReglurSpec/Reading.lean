@@ -49,6 +49,18 @@ def readingLayers (item : ReadingItem) (shown : List (Layer × String)) : Prop :
 #guard (rules_for% [readingLayers]).permits ⟨"book", false, true, true, .visual⟩ [(.definitions, "book")]
 #guard !(rules_for% [readingLayers]).permits ⟨"book", true, true, true, .lean⟩ [(.lean, "book")]
 
+/-- In the HTML domain diagram, attach each definition to its own entity or
+relationship with a dashed line. Use a folded corner to distinguish a note
+from an entity. Keep separate notes for different relationships between the
+same entities. Opening a note must keep its subject visible. -/
+@[rule "Each domain note must connect to the declaration it explains, even when two declarations share a name."]
+def domainNotes (subjects : List Lean.Name) (connections : List (Lean.Name × Lean.Name)) : Prop :=
+  connections = subjects.map fun subject => (subject, subject)
+
+#guard (rules_for% [domainNotes]).permits [`Orders.source, `Payments.source]
+  [(`Orders.source, `Orders.source), (`Payments.source, `Payments.source)]
+#guard !(rules_for% [domainNotes]).permits [`Orders.source] [(`Orders.source, `Payments.source)]
+
 /-- The diagram already gives the fields and their types. Explain the entity's purpose
 and link to the requirements that use it. A reference can name the type or one of its
 projections, directly or through a published definition. Do not match words in titles.

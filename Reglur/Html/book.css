@@ -74,13 +74,32 @@ section>p{font-size:.9375rem}
 section>p,.inputs>p{font-style:italic}
 .section-title{gap:13px;margin-bottom:6px}
 .num{color:var(--teal);font-size:13px;letter-spacing:.7px;border-bottom:2px solid #76bda7;padding-bottom:2px}
-.graph{margin:24px 0 0;padding:28px 5%;background:radial-gradient(#d2e0dc .8px,transparent 1px) 0 0/14px 14px,#f1f6f3}
-.graph>.node{max-width:22rem;margin-inline:auto}
+.graph{--note:#fffae5;--fold:#e6d7a4;--leader:#927b41;--count:1;display:grid;grid-template-rows:repeat(var(--count),auto auto);margin:24px 0 0;padding:28px 5%;background:radial-gradient(#d2e0dc .8px,transparent 1px) 0 0/14px 14px,#f1f6f3}
+.graph:not(.pair) .node{width:min(100%,22rem);justify-self:center}
+.pair{grid-template-columns:minmax(0,1fr) 28% minmax(0,1fr)}
+.subject,.association,.graph .inspection{display:contents}
+.subject{--column:1}
+.subject.right{--column:3}
+.subject .node{grid-area:1/var(--column)/-2}
+.subject .inspection>summary{grid-area:-2/var(--column)}
+.association .edge{grid-area:calc(2 * var(--index) - 1)/2}
+.association .inspection>summary{grid-area:calc(2 * var(--index))/2}
 .graph :is(h4,b) a{color:inherit;text-decoration:underline dotted;text-underline-offset:4px}
 .graph a:hover{text-decoration-style:solid}
-.graph-definitions{margin-top:16px;background:var(--paper);padding:0 12px}
-.graph-definitions .inspection+.inspection{border-top:1px solid var(--line)}
-.graph-definitions .inspection>div{padding:4px 0 12px;font-size:.875rem}
+/* Keep the folded tabs on their subjects; give the opened text the full reading width. */
+.graph .inspection::details-content{grid-column:1/-1}
+.graph .inspection:not([open])::details-content{display:none}
+.graph .inspection>div{grid-column:1/-1;margin-top:16px;padding:12px 16px;font-size:.9375rem;background:var(--note);border-left:2px solid var(--leader)}
+.graph .inspection>div>strong{display:block;margin-bottom:4px}
+.graph .inspection>summary{align-self:start;justify-self:center;flex-direction:column;gap:0;max-width:95%;padding:0;color:var(--ink)}
+.graph .inspection>summary:before{content:'';height:28px;border-left:2px dashed var(--leader)}
+.graph .inspection>summary:after{content:none}
+.graph .inspection>summary>span{display:flex;align-items:center;gap:10px;padding:9px 20px 9px 13px;line-height:1.3;
+  background:linear-gradient(225deg,transparent 9px,var(--fold) 9px) top right/13px 13px no-repeat,var(--note);
+  border:1px solid var(--fold);clip-path:polygon(0 0,calc(100% - 14px) 0,100% 14px,100% 100%,0 100%)}
+.graph .inspection>summary>span:after{content:'+';font:17px/1 system-ui;color:var(--teal)}
+.graph .inspection[open]>summary>span:after{content:'−'}
+.graph .inspection[open]>summary>span,.graph .inspection>summary:hover>span{border-color:var(--leader)}
 .uses{margin:14px 0}
 .uses h5{margin:0;color:var(--soft)}
 .reference-count{width:100%;padding:8px 14px;gap:7px;border-top:1px solid var(--line);font-size:.875rem;color:var(--teal);interest-delay:350ms 400ms}
@@ -107,30 +126,8 @@ section>p,.inputs>p{font-style:italic}
 .use>small,.use>details{display:block;margin-left:36px;color:var(--soft)}
 .use summary{justify-content:flex-start;font-size:.8125rem;padding:2px 0;color:var(--teal)}
 .use summary:after{font-size:15px;margin-left:0}
-.pair{display:grid;align-items:center;grid-template-columns:minmax(0,1fr) 25% minmax(0,1fr)}
-.edges{display:grid;gap:85px}
-.chain{padding-inline:2%}
-.chain .pair{grid-template-columns:20% 15% 24% 15% 26%}
-.chain .row{display:block;padding:6px 10px}
-.chain .type{display:block;text-align:left}
-.chain .edge small{left:2px;right:2px;font-size:11px}
-.chain .node h4{padding-inline:10px}
-.chain .caption{text-wrap:balance}
-.joined{overflow-x:auto}
-.joined .pair{min-width:680px;grid-template-columns:20% 16% 24% 15% 25%}
-.joined .node h4{font-size:1.067rem;gap:6px;padding-inline:8px}
-.joined .pair>.node:not(:first-child){align-self:stretch}
-.joined .pair>.node:last-child{grid-column:3/6}
-.joined .node:last-child .row{display:flex}
-.joined .down{display:flex;gap:0;grid-column:3}
-.joined .down+.down{grid-column:5}
-.joined .down .edge{flex:1;height:108px;display:grid;place-items:center}
-.joined .down .edge div{width:2px;height:100%;margin:auto}
-.joined .down .edge div:after{top:auto;bottom:-3px}
-.joined .down .edge b,.joined .down .edge small span{background:#f1f6f3;padding:1px 3px}
-.joined .down .edge b{inset:auto;z-index:1;font-size:13px}
-.joined .down .edge small{inset:10px 0;flex-direction:column;align-items:center}
-.node{border:1px solid #b6d2c8;border-top:2px solid #437e71;background:var(--paper)}
+.node{display:flex;flex-direction:column;border:1px solid #b6d2c8;border-top:2px solid #437e71;background:var(--paper)}
+.node .row{flex-grow:1}
 .node h4{gap:9px;padding:12px 15px;background:#e5f0e9;color:#125948;border-bottom:1px solid #cee4da;font:bold 1.1875rem var(--serif)}
 .node.alt{border-color:#b9cde6;border-top-color:#547391}
 .node.alt h4{background:#e9eff4;color:#284f70;border-color:#cfdef4}
@@ -139,12 +136,15 @@ section>p,.inputs>p{font-style:italic}
 .type{font-size:12px;color:var(--soft);text-align:right}
 .row>.type,.life .state-value{font-family:Consolas,monospace;overflow-wrap:anywhere}
 .key{color:var(--teal);margin-left:3px;font-size:10px;vertical-align:super;letter-spacing:.6px}
-.edge{text-align:center;color:#355c59;font-size:14px;font-weight:600;position:relative}
-.edge b{position:absolute;bottom:15px;left:0;right:0}
+.edge{display:flex;flex-direction:column;text-align:center;color:#355c59;font-size:14px;font-weight:600}
+.edge b{padding:14px 6px 10px}
+.edge:before,.edge:after{content:'';flex:1}
+.edge:after{border-left:2px dashed var(--leader);align-self:center;min-height:8px}
 .edge div{height:2px;background:#679b90;position:relative}
 .edge div:before,.edge div:after{content:'';position:absolute;top:-3px;border-radius:50%;background:#437e71;width:8px;height:8px}
 .edge div:before{left:-3px}.edge div:after{right:-3px}
-.edge small{position:absolute;top:9px;left:8px;right:8px;display:flex;justify-content:space-between;font-size:12px}
+.edge small{height:0;display:grid;grid-template-columns:1fr 1fr;gap:20px;font-size:12px}
+.edge small span{margin-top:6px}
 .caption{font-size:.9375rem;margin-top:22px;text-align:center;color:#355c59}
 .box{margin-top:16px}
 .illustration{margin:18px auto;max-width:672px;container-type:inline-size}
@@ -514,13 +514,28 @@ footer{margin-top:32px;border-top:1px solid var(--line);padding-top:16px;color:v
 article{container-type:inline-size}
 @container (max-width:710px){
  .graph{padding:18px}
- .graph:not(.joined){
-  .pair{display:flex;flex-direction:column}.node{width:100%}
-  .row{display:flex}.edges{display:flex;justify-content:space-evenly;gap:0;width:100%}
-  .edge{height:80px;width:100%}.edge div{width:2px;height:100%;margin:auto}
-  .edge div:after{top:auto;bottom:-3px}.edge b{left:auto;right:55%;bottom:28px}
-  .edge small{left:55%;bottom:5px;flex-direction:column;align-items:start;top:5px}
- }
+ /* The two bounds, label and note size their own rows between the entities. */
+ .pair{grid-template-columns:repeat(var(--count),minmax(0,1fr));grid-template-rows:repeat(9,auto)}
+ .pair .subject .node{grid-area:3/1/4/-1}
+ .pair .right .node{grid-row:8}
+ .pair .subject .inspection>summary{grid-area:1/1/2/-1;flex-direction:column-reverse}
+ .pair .right .inspection>summary{grid-row:9;flex-direction:column}
+ .pair .subject:not(.right) .inspection::details-content{display:block;grid-row:2}
+ .pair .subject:not(.right) .inspection[open]>summary:before{content:none}
+ .pair .subject:not(.right) .inspection>div{margin-top:5px}
+ .pair .subject:not(.right) .inspection[open]::details-content:after{content:'';display:block;width:0;height:24px;margin:auto;border-left:2px dashed var(--leader)}
+ .association{--stem:10%}
+ .association .edge{grid-area:4/var(--index)/8;display:grid;grid-template-rows:subgrid;position:relative;margin-left:var(--stem);padding-left:12px;text-align:left}
+ .edge b{grid-row:2;padding:4px 0 8px}
+ .edge:before,.edge:after{content:none}
+ .edge div{position:absolute;inset:0 auto 0 0;width:2px;height:auto}
+ .edge div:after{top:auto;bottom:-3px}
+ .edge small{display:contents}
+ .edge small span{grid-row:1;margin:6px 0}
+ .edge small span+span{grid-row:4}
+ .association .inspection>summary{grid-area:6/var(--index);justify-self:start;flex-direction:row;margin-left:var(--stem);max-width:calc(100% - var(--stem) - 4px)}
+ .association .inspection>summary:before{width:18px;flex:none;height:0;border-left:0;border-top:2px dashed var(--leader)}
+ .association .inspection>summary>span{padding:8px 14px 8px 8px;gap:5px}
 }
 @media screen and (min-width:621px){
  main{padding-left:clamp(60px,5vw,76px)}
@@ -537,8 +552,7 @@ article{container-type:inline-size}
  [data-theme=dark] aside{background:#021e12;color:#f1eddb;box-shadow:9px 0 24px -8px #0003}
  [data-theme=dark] :is(nav,.tools){border-color:#36634b}
   [data-theme=dark] :is(nav a:not(.active),aside button):not(:hover){color:#d0dfd2}
- [data-theme=dark] .graph{background:radial-gradient(#20382b .8px,transparent 1px) 0 0/14px 14px,#091910}
- [data-theme=dark] .joined .down .edge :is(b,small span){background:#091910}
+ [data-theme=dark] .graph{--note:#282519;--fold:#685c37;--leader:#c0a766;background:radial-gradient(#20382b .8px,transparent 1px) 0 0/14px 14px,#091910}
  [data-theme=dark] .node{border-color:#336548;border-top-color:#76c497}
  [data-theme=dark] .node h4{background:#062819;color:#afe6c2;border-color:#336548}
  [data-theme=dark] .node.alt{border-color:#405972;border-top-color:#83a9ce}
@@ -554,7 +568,7 @@ article{container-type:inline-size}
 }
 @media print{
   .reference-count,.references{display:none}
-  .why,.branch ol,.example .inspection,.graph-definitions,.inspection>summary{display:none}
+  .why,.branch ol,.example .inspection,.graph .inspection,.inspection>summary,.edge:after{display:none}
   #builder{display:none}
   .process-print{display:block}.process-print div{break-inside:avoid}
  .journal{overflow:visible}.journal table,.step button{font-size:9pt}.journal .track,.step td:first-child,.response{min-width:0}

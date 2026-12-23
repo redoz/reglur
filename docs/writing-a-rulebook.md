@@ -143,7 +143,9 @@ You can preview a declaration before assembling a rulebook or writing a driver.
 ### Read the report
 
 Start with an action, a domain diagram or an example. In the domain diagram,
-select an entity's name to see its meaning and checked Lean. Select the
+a dashed line connects each folded note to an entity or relationship.
+Select the note or the name in the diagram to read the definition.
+**View Lean statement** opens the checked Lean. Select the
 reference count on the entity to open its rules and laws in a popover.
 **Uses** identifies fields referenced directly or through published definitions.
 **Evidence** links to the related examples, checks and proofs.

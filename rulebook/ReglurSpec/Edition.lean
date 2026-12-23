@@ -62,6 +62,39 @@ private def inspectActionMaps (data : Json) : Except String Unit := do
     unless !checked.isEmpty && (rules_for% [Publication.actionMap]).permits expected shown do
       throw s!"incomplete action map for {id}"
 
+private def statements : Html → List Name
+  | .seq nodes => nodes.attach.toList.flatMap fun ⟨node, _⟩ => statements node
+  | .element _ attrs children =>
+    match attrs.toList.lookup "data-decl" with
+    | some id => [id.toName]
+    | none => statements children
+  | _ => []
+
+private def noteConnection? (children : Html) : Option (Name × Name) := do
+  let .seq #[.element _ subject _, .element "details" _ note] := children | none
+  let id ← subject.toList.lookup "data-domain"
+  let [statement] := statements note | return (id.toName, .anonymous)
+  return (id.toName, statement)
+
+-- Check each appearance separately: the same entity can occur in several diagrams.
+private def noteConnections : Html → List (Name × Name)
+  | .seq nodes => nodes.attach.toList.flatMap fun ⟨node, _⟩ => noteConnections node
+  | .element _ _ children =>
+    match noteConnection? children with
+    | some connection => [connection]
+    | none => noteConnections children
+  | _ => []
+
+private def inspectDomainNotes (data : Json) : Except String Unit := do
+  let index := Reglur.Reader.Book.index data
+  let shown := noteConnections (Reglur.Reader.domain index)
+  let subjects := shown.map Prod.fst
+  for item in index.items "entity" ++ index.items "relationship" do
+    let id ← item.getObjValAs? String "id"
+    unless subjects.contains id.toName do throw s!"missing domain note for {id}"
+  unless (rules_for% [Publication.domainNotes]).permits subjects shown do
+    throw "a domain note is attached to the wrong declaration"
+
 deriving instance FromJson for Execution.Status
 
 private def inspectRunDiagram (catalog : Array Json) : Except String Unit := do
@@ -80,6 +113,7 @@ private def inspectRunDiagram (catalog : Array Json) : Except String Unit := do
 def inspectEdition (actual : Reglur.Rulebook Model Action Response Reglur.Silent) :
     Except String Unit := do
   let data ← actual.reportData
+  inspectDomainNotes data
   inspectActionMaps data
   let printRules := rules_for% [Publication.printEdition]
   unless printRules.permits (toJson data.compress).compress [← actual.typstReport] do

@@ -55,34 +55,36 @@ private def referenceButton (name target : String) (links : Array Html) : Html :
         <button type="button" popovertarget={panel} popovertargetaction="hide" aria-label="Close references">×</button></div>
       {links}</div>}
 
+private def definition (x : Json) (target : String) (links : Array Html := #[]) : Html :=
+  let name := label (text x "name")
+  let body := if links.isEmpty then Html.empty else
+    html%{<div class="uses"><h5 class="label">Referenced by</h5>{links}</div>}
+  html%{<details class="inspection" data-layer="Definitions">
+    <summary><span>{name}</span></summary><div id={target}>
+      <strong>{name}</strong>{note (text x "description")}{body}{inspectLean (statement x)}</div></details>}
+
 private def entity (b : Book) (uses : Uses) (id target : String) (alt := false) : Html :=
   let x := b.declarations.getD id .null
   let name := label (text x "name")
   let symbol := if alt then "M12 3 2 8l10 5 10-5zM2 12l10 5 10-5M2 16l10 5 10-5" else "M3 5h18v14H3zM3 10h18M9 10v9"
-  html%{<div data-domain={id} data-owner={owner b x} class={if alt then "node alt" else "node"}>
-    <h4><svg viewBox="0 0 24 24" aria-hidden="true"><path d={symbol}></path></svg>
-      <a href={"#" ++ target}>{name}</a></h4>
-    {fields x true}{referenceButton name target (referenceLinks b uses x)}</div>}
-
-private def definition (x : Json) (target : String) (links : Array Html := #[]) : Html :=
-  let body := if links.isEmpty then Html.empty else
-    html%{<div class="uses"><h5 class="label">Referenced by</h5>{links}</div>}
-  html%{<details class="inspection" data-layer="Definitions">
-    <summary>{label (text x "name")}</summary><div id={target}>
-      {note (text x "description")}{body}{inspectLean (statement x)}</div></details>}
+  html%{<div class={if alt then "subject right" else "subject"}>
+    <div data-domain={id} data-owner={owner b x} class={if alt then "node alt" else "node"}>
+      <h4><svg viewBox="0 0 24 24" aria-hidden="true"><path d={symbol}></path></svg>
+        <a href={"#" ++ target}>{name}</a></h4>
+      {fields x true}{referenceButton name target (referenceLinks b uses x)}</div>
+    {definition x target}</div>}
 
 private def graph (b : Book) (uses : Uses) (left right : String) (rels : Array Json) (id : String) : Html :=
   let edges := rels.zipIdx.map fun (r,i) =>
-    html%{<div data-domain={text r "id"} data-owner={owner b r} class="edge">
-      <b><a href={s!"#{id}-{i}"}>{label (text r "name")}</a></b><div></div><small><span>{bounds (field r "perSource")}</span>
-      <span>{bounds (field r "perTarget")}</span></small></div>}
-  let a := id ++ "-left"
-  let z := id ++ "-right"
-  let links := rels.zipIdx.map fun (r,i) => definition r s!"{id}-{i}" (referenceLinks b uses r)
-  html%{<div class="graph"><div class="pair">{entity b uses left a}<div class="edges">{edges}</div>
-    {entity b uses right z true}</div><div class="graph-definitions">
-      {definition (b.declarations.getD left .null) a}{links}{definition (b.declarations.getD right .null) z}
-    </div></div>}
+    let target := s!"{id}-{i}"
+    html%{<div class="association" style={s!"--index:{i+1}"}>
+      <div data-domain={text r "id"} data-owner={owner b r} class="edge">
+        <b><a href={"#" ++ target}>{label (text r "name")}</a></b><div></div>
+        <small><span>{bounds (field r "perSource")}</span>
+          <span>{bounds (field r "perTarget")}</span></small></div>
+      {definition r target (referenceLinks b uses r)}</div>}
+  html%{<div class="graph pair" style={s!"--count:{rels.size}"}>
+    {entity b uses left (id ++ "-left")}{edges}{entity b uses right (id ++ "-right") true}</div>}
 
 private def lifecycle (b : Book) (x : Json) (i : Nat) : Html :=
   let name := label (text (b.declarations.getD (text x "entity") .null) "name") ++ " " ++ words (text x "field")
@@ -127,8 +129,7 @@ def domain (b : Book) : Html := Id.run do
   for x in b.items "entity" do
     unless relations.any (fun r => field x "id" == field r "source" || field x "id" == field r "target") do
       let target := s!"definition-graph-{graphs.size}"
-      graphs := graphs.push html%{<div class="graph">{entity b uses (text x "id") target}
-        <div class="graph-definitions">{definition x target}</div></div>}
+      graphs := graphs.push html%{<div class="graph">{entity b uses (text x "id") target}</div>}
   return .ofArray graphs ++ .ofArray (((b.items "lifecycle").zipIdx 1).map fun (x,i) => lifecycle b x i)
 
 end Reglur.Reader
