@@ -106,12 +106,6 @@ private def description (s : String) : Html := Id.run do
     rest := "\n\n" ++ String.intercalate "\n" (lines.drop (code.length + 2))
   return body
 
-def checkLink (b : Book) (i : Nat) : Html :=
-  let id := str ((entries b.data "checkSources")[i]?.getD .null)
-  let code := b.codes.getD id ("C" ++ num (i+1))
-  let title := str ((entries b.data "checks")[i]?.getD .null)
-  html%{<a href={"#" ++ code}>{serial code}{note title}</a>}
-
 def evidenceFor (b : Book) (id : String) : Html :=
   let related := fun kind => (b.items kind).filterMap fun y =>
     if (entries y "targets").contains (.str id) then some (b.link (text y "id")) else none
@@ -153,7 +147,7 @@ private def occurrences (b : Book) (x : Json) : Html := Id.run do
   return checked ++ html%{<details class="occurrences"><summary>Written examples ({toString rows.size})</summary>
     <ol>{rows}</ol></details>}
 
-private def stepTitle (b : Book) (x : Json) : String := Id.run do
+def stepTitle (b : Book) (x : Json) : String := Id.run do
   let template := text x "template"
   let mut title := if template.isEmpty then label (text x "title") else template
   let extra := (entries x "inputs").filterMap fun k =>

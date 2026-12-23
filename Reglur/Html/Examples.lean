@@ -7,6 +7,40 @@ open Lean
 private def person (x : Json) :=
   if (field x "name").isNull then text x "role" else s!"{text x "name"} ({text x "role"})"
 
+private def stepSources (b : Book) (s : Json) : Html :=
+  let links := (entries s "sources").filterMap fun source => do
+    let x ← b.declarations[str source]?
+    let code ← b.codes[str source]?
+    let kind := label (text x "kind")
+    let title := stepTitle b x
+    some html%{<a href={"#" ++ code} title={title} aria-label={s!"{kind} {code}: {title}"}>
+      {kind} {serial code}<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 13 13 3M5 3h8v8"></path></svg></a>}
+  if links.isEmpty then .empty else html%{<div class="step-sources">{links}</div>}
+
+private def modelCheck (b : Book) (check : Json) : Html :=
+  let i := (field check "index").getNat?.toOption.getD 0
+  let source := str ((entries b.data "checkSources")[i]?.getD .null)
+  let code := b.codes.getD source ("C" ++ num (i+1))
+  let title := str ((entries b.data "checks")[i]?.getD .null)
+  let status := text check "status"
+  let result := if status == "kept" then
+      html%{<svg class="kept" viewBox="0 0 16 16" role="img" aria-label="Kept">
+        <title>Kept</title><path d="M2.5 8.5 6 12 13.5 4"></path></svg>}
+    else html%{<strong>{status.capitalize}</strong>}
+  html%{<li><a href={"#" ++ code}>{serial code}{note title}</a>{result}</li>}
+
+private def stepContext (b : Book) (s : Json) : Html :=
+  let sources := stepSources b s
+  let checks := entries s "modelChecks"
+  if sources.isEmpty && checks.isEmpty then .empty else
+  let kept := (checks.filter (text · "status" == "kept")).size
+  let attrs := if kept == checks.size then #[] else #[("open", "")]
+  let count := if kept == checks.size then s!"{kept} kept" else s!"{kept} of {checks.size} kept"
+  let models := if checks.isEmpty then Html.empty else
+    html%{<details class="model-checks" {...attrs}><summary>Model checks <span>{count}</span></summary>
+      <ul>{checks.map (modelCheck b)}</ul></details>}
+  html%{<div class="step-context">{sources}{models}</div>}
+
 private def row (b : Book) (i j : Nat) (s : Json) (tracks : Array Column) (opening : Option Json) : Html :=
   let id := s!"step-{i}-{j}"
   let setup := field s "setup" == .bool true
@@ -22,20 +56,10 @@ private def row (b : Book) (i j : Nat) (s : Json) (tracks : Array Column) (openi
   let pictures := (entries b.data "objects").filterMap fun o =>
     if field o "example" != toJson i || field o "step" != toJson j then none else
       some (illustration o (text o "description") (.text s!"Expected {text o "relationship"} · {text o "observer"}"))
-  let sources := (entries s "sources").map (b.link ∘ str)
-  let checks := (entries s "modelChecks").map fun check =>
-    let index := (field check "index").getNat?.toOption.getD 0
-    html%{<div>{checkLink b index} — {text check "status"}</div>}
-  let issues := (entries s "modelChecks").filter (text · "status" != "kept")
-  let attrs := if issues.isEmpty then #[] else #[("open", "")]
-  let problems := if issues.isEmpty then "" else s!" · {issues.size} problems"
-  let models := if checks.isEmpty then Html.empty else
-    html%{<details class="formal" {...attrs}><summary>Model checks ({toString checks.size}){problems}</summary>
-      <div class="view">{checks}</div></details>}
   let inputs := if (field s "inputs").isNull then Html.empty else html%{<pre>{(field s "inputs").pretty}</pre>}
   let views := (entries s "views").map fun v =>
     html%{<details><summary>{label (text v "name")} · Before → After</summary><pre>{v.pretty}</pre></details>}
-  let detail := evidence "Step" sources ++ models ++ html%{<div data-observation>{inputs}{views}</div>} ++ .ofArray pictures
+  let detail := stepContext b s ++ html%{<div data-observation>{inputs}{views}</div>} ++ .ofArray pictures
   let cells := tracks.map fun c =>
     let body := if setup then (opening.map (c.cell · true)).getD .empty else c.cell s false
     html%{<td class="track">{body}</td>}
@@ -61,8 +85,7 @@ def examples (b : Book) : Html :=
       <tbody>{rows}</tbody></table></div>}
     let refs := evidence "Illustrates" ((entries x "targets").map (b.link ∘ str))
     let more := (entries ex "steps").map fun s =>
-      let links := (entries s "sources").map (b.link ∘ str)
-      html%{<li>{text s "text"}{evidence "Step" links}</li>}
+      html%{<li>{text s "text"}{stepSources b s}</li>}
     let definitions := html%{<p>{note (text x "description")}</p><ol>{more}</ol>}
     let attrs := if i == 0 then #[("open", "")] else #[]
     html%{<details id={code} class="example" {...attrs}><summary>{serial code}{note (text ex "title")}</summary>

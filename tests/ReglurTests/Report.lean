@@ -153,6 +153,18 @@ private def report := { Fixtures.rulebook with name := unsafeTitle }.report
   html.contains "\\u003c/script>" && html.contains "setup: an account with 100"
 #guard !{ Fixtures.rulebook with scenarios := [("mixed", Fixtures.concurrentSetup)] }.report.isOk
 
+-- A problem must not disappear behind a closed disclosure, even for an
+-- unnamed check. Keep its selection number and distinguish unreadable results.
+#guard Id.run do
+  let checks := ["kept", "unreadable", "broken"].zipIdx.map fun (status, i) =>
+    Json.mkObj [("index", toJson i), ("status", status)]
+  let step := Json.mkObj [("modelChecks", toJson checks)]
+  let data := Json.mkObj [("checks", toJson ["First", "Second", "Third"]),
+    ("examples", toJson [Json.mkObj [("steps", toJson [step])]])]
+  let html := (Reglur.Reader.examples (Reglur.Reader.Book.index data)).render
+  return html.contains "class=\"model-checks\" open" && html.contains "1 of 3 kept" &&
+    html.contains "href=\"#C02\"" && html.contains "Unreadable" && html.contains "Broken"
+
 -- A type and two projections used by one rule still give one reference.
 -- Another entity with the same field names must not acquire a button.
 #guard Id.run do

@@ -339,9 +339,9 @@ pre .literal{color:#875409}
 pre a{text-decoration:underline #8cb4a6;text-underline-offset:3px}
 pre span[data-tip]{cursor:help}
 pre button{display:inline-block;font:inherit;padding:0;vertical-align:baseline;text-decoration:underline dotted;text-underline-offset:3px}
-pre button:after,.term:after,.formal>summary:after{content:'';display:inline-block;width:5px;height:5px;margin:0 3px 3px 5px;border:solid currentColor;border-width:0 1px 1px 0;transform:rotate(45deg)}
+pre button:after,.term:after,:is(.formal,.model-checks)>summary:after{content:'';display:inline-block;width:5px;height:5px;margin:0 3px 3px 5px;border:solid currentColor;border-width:0 1px 1px 0;transform:rotate(45deg)}
 .formal>summary:after{margin-left:0}
-pre button[aria-expanded=true]:after,.term[aria-expanded=true]:after,.formal[open]>summary:after{content:'';transform:rotate(225deg);margin-bottom:0}
+pre button[aria-expanded=true]:after,.term[aria-expanded=true]:after,:is(.formal,.model-checks)[open]>summary:after{content:'';transform:rotate(225deg);margin-bottom:0}
 .definition{margin:12px 0 0 14px}
 .definition pre{border-left-color:#b3cbc2}
 pre [data-tip]:is(:hover,:focus-visible){background:#d6e8df}
@@ -453,8 +453,8 @@ pre [data-tip]:is(:hover,:focus-visible){background:#d6e8df}
 .step[data-expand]{cursor:pointer;user-select:none}
 .step[data-expand]:hover,.step:has([aria-expanded=true]){background:color-mix(in srgb,var(--pale) 55%,transparent)}
 .step td:first-child{min-width:160px;padding-left:26px}
-.step button{color:inherit;text-align:left;padding:0;position:relative;font:inherit}
-.step button:before{content:'';position:absolute;left:-18px;width:5px;height:5px;border:solid var(--teal);border-width:0 1px 1px 0;transform:rotate(-45deg)}
+.step button{display:block;color:inherit;text-align:left;padding:0;position:relative;font:inherit}
+.step button:before{content:'';position:absolute;left:-18px;top:.45em;width:5px;height:5px;border:solid var(--teal);border-width:0 1px 1px 0;transform:rotate(-45deg)}
 .step button[aria-expanded=true]:before{transform:rotate(45deg)}
 .response{color:var(--teal);font-weight:550;min-width:106px}
 .journal .track{text-align:right;border-left:1px solid var(--line);font-variant-numeric:tabular-nums;min-width:110px}
@@ -464,7 +464,29 @@ pre [data-tip]:is(:hover,:focus-visible){background:#d6e8df}
 .setup{color:var(--soft);font-style:italic}
 .setup .track{font-style:normal}
 .expanded td{padding:0}
-.expanded .view>a{display:block;padding:3px 12px}
+.step-context{display:flow-root;padding:4px 12px 4px 26px;background:color-mix(in srgb,var(--pale) 22%,transparent);border-bottom:1px solid var(--line)}
+.step-sources{display:flex;gap:6px 16px;flex-wrap:wrap}
+.step-context .step-sources:has(+ .model-checks){float:right;margin-left:12px}
+.step-sources a{display:inline-flex;align-items:center;gap:5px;color:var(--teal);text-decoration:none;padding:6px 0}
+.step-sources svg{width:12px;height:12px}
+.step-sources .serial{min-width:0;line-height:inherit;align-self:center}
+.model-checks>summary{padding:6px 0;gap:9px;font:inherit;font-weight:600;color:var(--ink);overflow:hidden}
+.model-checks>summary span{font-weight:400;color:var(--soft)}
+.model-checks>summary:after{margin:0 2px 3px 0;flex:none;color:var(--teal)}
+.model-checks>summary:hover,.model-checks li a:hover{color:var(--teal)}
+.step-context :is(summary,a):focus-visible{outline:2px solid var(--teal);outline-offset:2px}
+.model-checks ul{clear:both;list-style:none;padding:0;margin:3px 0 2px}
+.model-checks li{display:flex;align-items:baseline;gap:12px;padding:8px 0;border-top:1px solid var(--line)}
+.model-checks li a{display:grid;grid-template-columns:3em 1fr;gap:6px;flex:1;align-items:baseline;color:var(--ink);text-decoration:none}
+.model-checks .serial{line-height:inherit}
+.model-checks .kept{color:var(--teal);width:15px;height:15px;align-self:flex-start;margin-top:2px}
+.model-checks strong{color:var(--ink);font-weight:600}
+.step-sources a:hover,.model-checks a:hover [data-note]{text-decoration:underline;text-underline-offset:3px}
+@container (max-width:480px){
+  .step-context{padding-inline:10px}
+  .model-checks li{flex-wrap:wrap;gap:4px 8px}
+  .model-checks li strong{width:100%;padding-left:calc(3em + 6px)}
+}
 .expanded .formal>summary{padding-left:12px}
 .view{background:#f4f7f6;border-left:2px solid #8cb4a6;padding:6px 0;font-size:13px}
 .view header{padding:4px 12px;font-weight:600;color:var(--soft)}

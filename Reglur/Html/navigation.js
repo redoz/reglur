@@ -156,7 +156,7 @@ function installNavigation() {
 }
 let folded = [];
 addEventListener('beforeprint',()=> {
-  folded = [...document.querySelectorAll('details:not([open],.branch,.implication,.formal:not(.fallback))')];
+  folded = [...document.querySelectorAll('details:not([open],.branch,.implication,.model-checks,.formal:not(.fallback))')];
   folded.forEach(d=>d.open=true);
 });
 addEventListener('afterprint',()=>folded.forEach(d=>d.open=false));

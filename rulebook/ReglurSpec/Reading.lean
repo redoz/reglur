@@ -184,6 +184,19 @@ def exampleChecks (input : Bool × List (Except String (Option Bool))) (results 
 #guard (rules_for% [exampleChecks]).permits
   (true, [.ok none, .ok (some false), .ok (some true), .error "view"]) [(1, "broken"), (2, "kept"), (3, "unreadable")]
 
+/-- In an expanded step, keep the action or event link beside the model check
+summary. List the requirement numbers and titles in aligned rows. A tick means
+kept. Name each problem in words and show the affected rows immediately.
+Do not repeat the declaration's internal name or imply a result from the SUT. -/
+@[rule "An expanded step must show how many model checks held. If any check broke or was unreadable, open the list."]
+def stepSummary (results : List String) (summary : Option (Nat × Bool)) : Prop :=
+  summary = if results.isEmpty then none else
+    some ((results.filter (· == "kept")).length, results.any (· != "kept"))
+
+#guard (rules_for% [stepSummary]).permits [] none
+#guard (rules_for% [stepSummary]).permits ["kept", "kept"] (some (2, false))
+#guard (rules_for% [stepSummary]).permits ["kept", "unreadable", "broken"] (some (1, true))
+
 /-- In both editions, a reaction diagram for a direct list map must show the source
 collection, the empty case and the announcement for each item. Use text when labels do not fit.
 Do not infer a delivery, recipient or order relative to the response. -/

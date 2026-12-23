@@ -174,7 +174,9 @@ Select a request in the use case diagram, or expand an action or event.
 Follow the action or event number in the expanded step to return.
 **Checked in examples** lists named requirements that applied in those
 examples. Different inputs or earlier steps may bring other requirements
-into play. **Model checks** shows the result for that step, not a SUT run.
+into play. Expand **Model checks** to see the requirements for that step.
+A tick means the model kept the requirement. Broken or unreadable checks
+open the list automatically. These are model results, not a SUT run.
 
 Expand [Time passes](../examples/appointments/appointments.html#V01) to
 see why an hour can pass without a reminder. For a direct `List.map` that
