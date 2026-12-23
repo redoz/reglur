@@ -157,7 +157,7 @@
   ]#label(code)
 ]
 #let page-link(target, title) = link(label(target))[
-  #caption(title) #text(size: 9pt, fill: muted)[· p. #context counter(page).at(label(target)).first()]
+  #caption(title) #text(size: 9pt, fill: muted)[· Page #context counter(page).at(label(target)).first()]
 ]
 #let fences = regex("(?ms)^```(\\w*)\\r?\\n(.*?)\\r?\\n```\\r?$")
 // Index samples by their owner and source position, not their text or title.
@@ -189,15 +189,25 @@
   let rest = s.slice(start).trim()
   if rest != "" { block(prose(rest)) }
 }
-#let source-file(x) = {
-  let view = x.at("sourceView", default: none)
-  if view != none {
-    let path = caption(view.file + ":" + str(view.firstLine))
-    block(sticky: true, below: 4pt, if "url" in view { link(view.url, underline(path)) } else { path })
+#let source-heading(name, view: none, back: none, code: none) = block(
+  width: 100%, sticky: true, above: 15pt, below: 5pt,
+)[
+  #set text(font: ("DejaVu Sans Mono", "New Computer Modern Math"), size: 8pt,
+    hyphenate: false, ligatures: false)
+  #set smartquote(enabled: false)
+  #grid(columns: (1fr, auto), column-gutter: 12pt, [
+    #if back == none { text(fill: muted, code + "  ") }
+    #verbatim(name)
+  ], if back != none {
+    let ref = if code == none { "← Page " } else { "← " + code + " · Page " }
+    link(label(back), text(fill: muted)[#ref#context counter(page).at(label(back)).first()])
+  })
+  #if view != none {
+    let path = verbatim(view.file + ":" + str(view.firstLine))
+    block(above: 4pt, if "url" in view { link(view.url, text(fill: teal)[#path~↗]) } else { text(fill: muted, path) })
   }
-}
+]
 #let formal(x) = {
-  source-file(x)
   codeblock(x.statement)
   refs("See also", x.refs.map(r => r.last()).filter(id => id != x.id))
 }
@@ -511,19 +521,14 @@ Follow a Lean statement or example link to the appendix and use the return link 
   for x in domain-sources {
     let origin = if x.kind == "entity" { codes.at(x.id) } else { "domain-" + x.id }
     let view = x.at("sourceView", default: none)
-    [#block(sticky: true, above: 1.3em)[
-      #page-link(origin, "Back to " + words(x.name)) #h(0.7em) #literal(x.id)
-    ]#label("source-" + x.id)]
-    if view == none { formal(x) } else { source-file(x); codeblock(view.statement) }
+    [#source-heading(x.id, view: view, back: origin)#label("source-" + x.id)]
+    if view == none { formal(x) } else { codeblock(view.statement) }
   }
 }
 #if scenario-sources.len() > 0 {
   heading(level: 2, "Scenario declarations")
   for (code, x) in scenario-sources {
-    [#block(sticky: true, above: 1.3em)[
-      #page-link(code, "Back to " + code) #h(0.7em) #literal(x.id)
-    ]#label("lean-" + code)]
-    source-file(x)
+    [#source-heading(x.id, view: x.sourceView, back: code, code: code)#label("lean-" + code)]
     codeblock(x.sourceView.statement)
   }
 }
@@ -532,25 +537,23 @@ Follow a Lean statement or example link to the appendix and use the return link 
   heading(level: 2, title)
   for (i, x) in entries.enumerate() {
     let code = if x.kind == "proof" { serial("P", i) } else { codes.at(x.id) }
-    [#block(sticky: true, above: 1.3em)[
-      #page-link(code, "Back to " + code) #h(0.7em) #literal(x.at("handler", default: x.id))
-    ]#label("lean-" + code)]
+    [#source-heading(x.at("handler", default: x.id), view: x.at("sourceView", default: none),
+      back: code, code: code)#label("lean-" + code)]
     formal(x)
   }
 }
 #if samples.len() > 0 {
   heading(level: 2, "Lean examples")
   for sample in samples.values() {
-    [#block(sticky: true, above: 1.3em)[
-      #page-link("origin-" + sample.code, "Back to example " + sample.code) #h(0.7em) #literal(sample.owner)
-    ]#label(sample.code)]
+    [#source-heading(sample.owner, back: "origin-" + sample.code, code: sample.code)#label(sample.code)]
     codeblock(sample.source)
   }
 }
 #if definitions.len() > 0 {
   heading(level: 2, "Definitions")
   for d in definitions {
-    entry(codes.at(d.id), d.id)
+    let code = codes.at(d.id)
+    [#source-heading(d.id, view: d.at("sourceView", default: none), code: code)#label(code)]
     if domain-sources.any(x => x.id == d.id) { domain-link(d) } else { formal(d) }
   }
 }
