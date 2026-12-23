@@ -124,7 +124,7 @@ article.addEventListener('click',event=>{
   button.dataset.tip = `${open?'Hide':'Show'} definition of ${entry.id}`;
 });
 const tooltip = document.getElementById('lean-tip');
-let tipOwner, tipScrollY;
+let tipOwner, tipScrollY, tipPanelScroll;
 function showTip(event) {
   const token = event.target.closest('[data-tip]');
   if (!token) return;
@@ -165,6 +165,7 @@ function showTip(event) {
   tooltip.hidden = false;
   token.setAttribute('aria-describedby',tooltip.id);
   tipScrollY = scrollY;
+  tipPanelScroll = layer.scrollTop;
   const rect = token.getBoundingClientRect();
   const x = rect.left + (rect.width-tooltip.offsetWidth)/2;
   tooltip.style.left = `${Math.max(8,Math.min(x,innerWidth-tooltip.offsetWidth-8))}px`;
@@ -180,15 +181,15 @@ function hideTip() {
   tipOwner = null;
 }
 article.addEventListener('pointerover',showTip);
-article.addEventListener('pointerout',hideTip);
+article.addEventListener('pointerout',event=>{if (tipOwner?.contains(event.target)) hideTip()});
 article.addEventListener('focusin',showTip);
 article.addEventListener('focusout',hideTip);
-for (const panel of article.querySelectorAll('.source-panel')) {
-  panel.addEventListener('beforetoggle',hideTip);
-  panel.addEventListener('scroll',hideTip,{passive:true});
-}
-addEventListener('keydown',event=>{if (event.key==='Escape') hideTip()});
 // Focusing an off-screen token scrolls it into view before focusin, but
 // delivers the scroll event after the tooltip has already been positioned.
+for (const panel of article.querySelectorAll('.source-panel')) {
+  panel.addEventListener('beforetoggle',hideTip);
+  panel.addEventListener('scroll',()=>{if (panel.scrollTop!==tipPanelScroll) hideTip()},{passive:true});
+}
+addEventListener('keydown',event=>{if (event.key==='Escape') hideTip()});
 addEventListener('scroll',()=>{if (scrollY!==tipScrollY) hideTip()},{passive:true});
 addEventListener('resize',hideTip);
