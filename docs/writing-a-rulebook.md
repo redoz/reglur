@@ -163,8 +163,16 @@ English sentences or a decision table from the Lean definition. Read the
 table from the top. The first matching condition determines the response.
 When a diagram is available, it appears first. Open **View definition**
 below it to read the requirements without losing the diagram. Otherwise,
-the explanation appears directly. **View Lean statement** reveals the checked expression. Select a
-name with a dotted underline to expand its definition below the statement.
+the explanation appears directly.
+
+**View Lean statement** shows the declaration as written, with its source-relative
+path and original line numbers. Hover over a function or focus it with the keyboard
+to see its signature and a short description when available. Select **View
+elaborated Lean** to inspect the checked expression and the types Lean inferred
+in context. If the source was unavailable at build time, the report shows the
+elaborated statement directly.
+
+Select a name with a dotted underline to expand its definition below the statement.
 You can follow further definitions there. A solid underline links to the
 domain model. If Reglur cannot translate the whole statement, the checked
 Lean remains available without a partial translation.

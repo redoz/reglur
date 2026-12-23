@@ -6,6 +6,7 @@ import Reglur.Reading.Objects
 import Reglur.Reading.Steps
 import Reglur.Diagram.Svg
 import Reglur.Sugar.Actions
+import Reglur.Sugar.Source
 import Lean.Widget.TaggedText
 import Lean.Data.Lsp.Utf16
 
@@ -131,8 +132,7 @@ private def recordHover (start : Nat) (ctx : LocalContext) (expr : Expr) (decl :
   modify fun s => { s with hovers := s.hovers.push hover }
   if let some n := decl then
     unless (← get).docs.contains n do
-      let doc := (← findDocString? (← getEnv) n).getD ""
-      let intro := (doc.splitOn "\n\n").head!.trimAscii.toString
+      let intro ← functionSummary n
       modify fun s => { s with docs := s.docs.insert n intro }
 
 -- Keep the same UTF-16 coordinates for links and hovers. Visit children
@@ -268,6 +268,6 @@ def catalogFor (root : Name) (chapters : List Chapter) (steps : Array TaggedActi
             | some value => Prod.fst <$> statement root value
             | none => pure (Json.mkObj [])
         domain := domain.push (← entry name (data.mergeObj source))
-  return .arr (domain ++ items)
+  return .arr (← attachSourceViews (domain ++ items))
 
 end Reglur.Sugar

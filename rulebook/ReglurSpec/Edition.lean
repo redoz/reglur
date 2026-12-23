@@ -95,6 +95,27 @@ private def inspectDomainNotes (data : Json) : Except String Unit := do
   unless (rules_for% [Publication.domainNotes]).permits subjects shown do
     throw "a domain note is attached to the wrong declaration"
 
+-- Compare the published window with the actual protocol declaration. A moved
+-- declaration must update the gutter without changing the check.
+private def inspectSource (catalog : Array Json) : Except String Unit := do
+  let some item := catalog.find? (·.getObjValD "id" == .str (``Protocol.readable).toString)
+    | throw "missing readable reply rule"
+  let view := item.getObjValD "sourceView"
+  let path ← view.getObjValAs? String "file"
+  let first ← view.getObjValAs? Nat "firstLine"
+  let lines := (← view.getObjValAs? String "statement").splitOn "\n"
+  let file := (include_str "Protocol.lean").crlfToLf.splitOn "\n"
+  let source := some ("ReglurSpec/Protocol.lean", first, (file.drop (first - 1)).take lines.length)
+  let shown := (lines.zipIdx first).map fun (line, i) => (path, i, line)
+  unless lines.any (·.startsWith "def readable ") && (rules_for% [Publication.sourceLines]).permits source shown do
+    throw "the readable reply rule lost its original source lines"
+  let getter := (``Json.getObjValD).toString
+  for code in [item, view] do
+    let doc ← (code.getObjValD "hoverDocs").getObjValAs? String getter
+    unless doc.contains "null" && (← code.getObjValAs? (Array Json) "hovers").any
+        (fun range => (range.getArrVal? 2).toOption == some (.str getter)) do
+      throw "the JSON lookup lost its explanation"
+
 deriving instance FromJson for Execution.Status
 
 private def inspectRunDiagram (catalog : Array Json) : Except String Unit := do
@@ -119,6 +140,7 @@ def inspectEdition (actual : Reglur.Rulebook Model Action Response Reglur.Silent
   unless printRules.permits (toJson data.compress).compress [← actual.typstReport] do
     throw "the print edition lost publication data"
   let catalog ← (data.getObjValD "catalog").getArr?
+  inspectSource catalog
   inspectRunDiagram catalog
   Publication.English.verify catalog
   let book ← readBook actual.chapters catalog

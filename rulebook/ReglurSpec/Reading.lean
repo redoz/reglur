@@ -464,6 +464,34 @@ Each entry in hovers gives the start, exclusive end, declaration name and type. 
 def hover (innerFirst : List (Option String)) (shown : Option String) : Prop :=
   shown = innerFirst.findSome? id
 
+/-- On hover or keyboard focus, give a short explanation from the declaration's
+documentation. If it has none, use a glossary entry for that exact qualified
+name when available. Never borrow an explanation from a different namespace. -/
+@[rule "A function tooltip must prefer the author's documentation to a glossary entry."]
+def functionHelp (available : Option String × Option String) (shown : Option String) : Prop :=
+  shown = (available.1 <|> available.2)
+
+#guard (rules_for% [functionHelp]).permits (some "Author", some "Glossary") (some "Author")
+#guard (rules_for% [functionHelp]).permits (none, some "Glossary") (some "Glossary")
+#guard (rules_for% [functionHelp]).permits (none, none) none
+
+/-- In HTML, show the original Lean declaration with its path relative to the
+source root. Use Lean's declaration range. Count each physical line once,
+even when it wraps. Keep the elaborated statement available separately.
+When the source is unavailable, show only the elaborated statement.
+Use compiler references from the source for links in the source. Never reuse
+offsets from the elaborated statement. -/
+@[rule "Only original source lines may carry a file path and line number."]
+def sourceLines (source : Option (String × Nat × List String))
+    (shown : List (String × Nat × String)) : Prop :=
+  shown = match source with
+    | none => []
+    | some (file, first, lines) => lines.zipIdx first |>.map fun (line, i) => (file, i, line)
+
+#guard (rules_for% [sourceLines]).permits (some ("Book/Rules.lean", 42, ["def limit : Nat :=", "  5"]))
+  [("Book/Rules.lean", 42, "def limit : Nat :="), ("Book/Rules.lean", 43, "  5")]
+#guard !(rules_for% [sourceLines]).permits none [("Book/Rules.lean", 1, "5")]
+
 /-- Lay out a lifecycle once in Lean. Include the same standalone SVG in the HTML and Typst data.
 Arrange states in layers from the initial state. Give opposing arrows separate paths and keep their original directions.
 Allow enough space for response labels and conditions. HTML adds interaction to the drawing. The printed diagram must not require a separate image file.

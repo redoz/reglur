@@ -1,6 +1,5 @@
-// Lean's pretty printer supplies expressions, without source comments or declarations.
-const keywords = new Set('fun λ if then else let in have show from match with by do return for forall exists ∀ ∃ ∃!'.split(' '));
-const leanTokens = /"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])'|«[^»]*»|[\p{L}_][\p{L}\p{M}\p{N}_'?!]*|0[xX][\da-fA-F]+|\d+(?:\.\d+)?|∃!|[\p{Sm}+:*/%-]+|./gsu;
+const keywords = new Set('def theorem structure inductive where deriving private protected abbrev partial fun λ if then else let in have show from match with by do return for forall exists ∀ ∃ ∃!'.split(' '));
+const leanTokens = /--[^\n]*|\/-.*?-\/|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])'|«[^»]*»|[\p{L}_][\p{L}\p{M}\p{N}_'?!]*|0[xX][\da-fA-F]+|\d+(?:\.\d+)?|∃!|[\p{Sm}+:*/%-]+|./gsu;
 const explanations = new Map(Object.entries({
   fun:'Names the inputs to a function. Its result follows the arrow.',
   '=>':'What follows is the result for these inputs or this case.',
@@ -31,7 +30,7 @@ const definitionIndex = new Map(definitions.map((d,i)=>[d.id,i]));
 function highlightLean(source,refs,path,hovers=[]) {
   const targets = new Map();
   for (const [end,name] of refs) {
-    if ((destinations.has(name) || definitionIndex.has(name)) && !targets.has(end)) targets.set(end,name);
+    if ((destinations.has(name) || originals.has(name)) && !targets.has(end)) targets.set(end,name);
   }
   // Lean sends nested ranges, children first. Open outer ranges first at
   // each offset and keep the innermost matching one on top.
@@ -39,6 +38,10 @@ function highlightLean(source,refs,path,hovers=[]) {
   const active = [];
   return source.replace(leanTokens,(token,offset) => {
     if (!token.trim()) return token;
+    if (token.startsWith('--') || token.startsWith('/-') || token.includes('\n')) {
+      const style = token.startsWith('"') ? 'literal' : 'comment';
+      return token.split('\n').map(s=>`<span class="${style}">${escapeText(s)}</span>`).join('\n');
+    }
     while (pending.length && hovers[pending.at(-1)][0]<=offset) active.push(pending.pop());
     const end = offset+token.length;
     while (active.length && hovers[active.at(-1)][1]<end) active.pop();
@@ -58,8 +61,7 @@ function highlightLean(source,refs,path,hovers=[]) {
         return `<a class="${kind || 'field'}" href="#${destinations.get(name)}"${hover} data-tip="View ${title} in the domain model">${text}</a>`;
       const index = definitionIndex.get(name);
       if (!path.includes(index))
-        return `<button type="button" class="${kind || 'field'}" data-definition="${index}" aria-expanded="false"
-          aria-controls="definition-${nextPanel()}"${hover} data-tip="Show definition of ${title}">${text}</button>`;
+        return `<button type="button" class="${kind || 'field'}" data-definition="${index}" aria-expanded="false" aria-controls="definition-${nextPanel()}"${hover} data-tip="Show definition of ${title}">${text}</button>`;
     }
     const tip = explanations.get(token==='map' && source.slice(Math.max(0,offset-5),offset)==='List.' ? 'List.map' : token);
     if (tip || (hover && !/^[.,;()[\]{}]$/.test(token)))
@@ -67,16 +69,28 @@ function highlightLean(source,refs,path,hovers=[]) {
     return kind ? `<span class="${kind}">${text}</span>` : text;
   });
 }
-function leanBlock(entry,path) {
-  return `<div class="lean" data-path="${path.join(',')}"><code>${escapeText(entry.handler ?? entry.id)}</code>` +
-    `<pre>${highlightLean(entry.statement,entry.refs,path,entry.hovers)}</pre></div>`;
+function decorateLean(block,path) {
+  const entry = definitions[path.at(-1)];
+  block.dataset.path=path.join(',');
+  for (const pre of block.querySelectorAll('pre')) {
+    const source = pre.classList.contains('source');
+    const view = source ? entry.sourceView : entry;
+    const html = highlightLean(view.statement,view.refs,path,view.hovers);
+    if (source) {
+      const lines = html.split('\n');
+      [...pre.children].forEach((line,i)=>line.innerHTML=lines[i]);
+    } else pre.innerHTML=html;
+  }
 }
-for (const block of article.querySelectorAll('.lean[data-decl]')) {
-  const index = definitionIndex.get(block.dataset.decl);
-  const entry = definitions[index];
-  block.dataset.path=String(index);
-  block.querySelector('pre').innerHTML=highlightLean(entry.statement,entry.refs,[index],entry.hovers);
+// Clone Lean's unhighlighted markup so each expansion has its own controls and link IDs.
+const originals = new Map([...document.getElementById('lean-helpers').content.children].map(el=>[el.dataset.decl,el]));
+const leanBlocks = article.querySelectorAll('.lean[data-decl]');
+for (const block of leanBlocks) {
+  const id = block.dataset.decl;
+  if (!originals.has(id)) originals.set(id,block.cloneNode(true));
 }
+for (const block of leanBlocks)
+  decorateLean(block,[definitionIndex.get(block.dataset.decl)]);
 for (const pre of article.querySelectorAll('pre[data-language]')) {
   if (pre.dataset.language==='lean') pre.innerHTML=highlightLean(pre.textContent,[],[]);
   if (pre.dataset.language==='json') pre.innerHTML=highlightJsonText(pre.textContent);
@@ -95,7 +109,9 @@ article.addEventListener('click',event=>{
     panel = document.createElement('div');
     panel.id = id;
     panel.className = 'definition';
-    add(panel,leanBlock(entry,[...path,index]));
+    const copy = originals.get(entry.id).cloneNode(true);
+    decorateLean(copy,[...path,index]);
+    panel.append(copy);
     block.append(panel);
   }
   const open = button.getAttribute('aria-expanded')==='false';
@@ -117,20 +133,25 @@ function showTip(event) {
     part.textContent = content;
     tooltip.append(part);
   }
+  let hint = token.dataset.tip;
   if (token.dataset.hover!==undefined) {
     const entry = definitions[token.closest('.lean').dataset.path.split(',').at(-1)];
-    const [start,end,name,type] = entry.hovers[token.dataset.hover];
-    const term = entry.statement.slice(start,end);
-    // The inferred type belongs to this expression, not to the underlying
-    // declaration (for example, equality has type Prop only after application).
-    const subject = term.length<=60 && !term.includes('\n') ? term : 'Expression';
+    const source = token.closest('pre').classList.contains('source');
+    const view = source ? entry.sourceView : entry;
+    const [start,end,name,type] = view.hovers[token.dataset.hover];
+    const term = view.statement.slice(start,end);
+    // The source index identifies declarations. Only the elaborated expression
+    // carries the inferred type in its local context.
+    const subject = source ? name : term.length<=60 && !term.includes('\n') ? term : 'Expression';
     line('code',`${subject} : ${type.length>280 ? type.slice(0,277)+'…' : type}`);
     if (name && name!==subject) line('div',name,'origin');
-    const doc = entry.hoverDocs[name];
-    if (typeof doc==='string' && (!token.dataset.tip || token.matches('a,button')))
-      line('div',doc.length>320 ? doc.slice(0,317)+'…' : doc);
+    const doc = view.hoverDocs[name];
+    if (typeof doc==='string' && (!hint || token.matches('a,button') || endName(name)===token.textContent)) {
+      line('div',doc.length>180 ? doc.slice(0,177)+'…' : doc);
+      if (!token.matches('a,button')) hint = '';
+    }
   }
-  if (token.dataset.tip) line('div',token.dataset.tip,token.matches('a,button')?'hint':'');
+  if (hint) line('div',hint,token.matches('a,button')?'hint':'');
   tooltip.hidden = false;
   token.setAttribute('aria-describedby',tooltip.id);
   const rect = token.getBoundingClientRect();
