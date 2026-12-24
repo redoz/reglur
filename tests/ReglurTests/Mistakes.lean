@@ -157,6 +157,28 @@ def unchanged (model : Model) : Outcome := { returned := model.count, announced 
 
 declare_actions starting from { count := 7 }
 
+#fails_with "field `laws` has already been specified"
+  declare_rulebook "Duplicate before type error" where
+    laws := false
+    laws := []
+#end
+
+#fails_with "unknown rulebook field `colour`"
+  declare_rulebook "Unknown before type error" where
+    laws := false
+    colour := true
+#end
+
+#fails_with "`@[scenario]` goes on a definition of type `Scenario Unit`"
+  @[scenario "requires input"]
+  def parameter (_ : Nat) : Scenario Unit := bump
+#end
+
+#fails_with "`@[scenario]` goes on a definition of type `Scenario Unit`"
+  @[scenario "returns a count"]
+  def result : Scenario Nat := bump
+#end
+
 structure Shown where
   count : Nat
 deriving Repr, DecidableEq

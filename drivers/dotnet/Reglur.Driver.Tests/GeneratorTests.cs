@@ -177,10 +177,24 @@ public sealed class GeneratorTests
             StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void Recursive_records_need_a_finite_value_and_unambiguous_nulls()
+    {
+        const string field = """{ "name": "note", "type": { "option": "string" } }""";
+        string MapWith(string type) =>
+            Small.Replace(field, $$"""{ "name": "next", "type": {{type}} }""", StringComparison.Ordinal);
+
+        AssertCompiles(MapWith("""{ "option": { "ref": "Map" } }"""));
+        AssertRejected(MapWith("""{ "ref": "Map" }"""), "no finite value for Map");
+        AssertRejected(MapWith("""{ "option": { "option": "int" } }"""), "adjacent options");
+    }
+
     [Theory]
     [InlineData(Small)]
     [InlineData(Booked)]
-    public void What_it_writes_compiles_without_a_warning(string vocabulary)
+    public void What_it_writes_compiles_without_a_warning(string vocabulary) => AssertCompiles(vocabulary);
+
+    private static void AssertCompiles(string vocabulary)
     {
         var references = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!)
             .Split(Path.PathSeparator)

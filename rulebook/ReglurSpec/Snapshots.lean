@@ -102,16 +102,19 @@ structure TypeDeclaration where
   record : Bool
   role : TypeRole
 
+/-- Write @[value], @[entity key] or @[domain]. The declaration itself must define an inductive type, which
+can be a structure. Its type must be Type. It must have no parameters or indices. Do not unfold aliases.
+A value need not be a record. An entity must be a structure. For the key, supply one identifier that
+names a direct field. Do not use a computed property or an inherited projection. This check permits any
+key type.
+
+A snapshot must be a structure. An empty snapshot is valid. For each direct field, inspect the
+elaborated projection result without unfolding aliases. First, require List E with a named constant E.
+Next, check that E already has an entity annotation. Then check that no earlier field contains a
+collection of E. Field defaults do not affect these checks. -/
 @[rule "Reglur must check the declared type before the identity field or snapshot collections. It must complete each collection check in field order."]
 def domainType (input : TypeDeclaration) (issue : Option AnnotationIssue) : Prop :=
   issue = typeIssue input.inductiveDecl input.closed input.record input.role
-
-open Lean in
-run_meta do
-  addDocStringCore ``domainType ("Write @[value], @[entity key] or @[domain]. The declaration itself must define an inductive type, which can be a structure. Its type must be Type. It must have no parameters or indices. Do not unfold aliases. A value need not be a record. An entity must be a structure. For the key, supply one identifier that names a direct field. Do not use a computed property or an inherited projection. This check permits any key type.\n\n" ++
-    "A snapshot must be a structure. An empty snapshot is valid. For each direct field, inspect the elaborated projection result without unfolding aliases. First, require List E with a named constant E. Next, check that E already has an entity annotation. Then check that no earlier field contains a collection of E. Field defaults do not affect these checks.\n\n" ++
-    "In Aviary, each bird must have exactly one nest. Each nest can have up to four birds.\n\n```lean\n" ++
-    (include_str "../cleanroom/declarations/Aviary.lean").trimAscii.toString ++ "\n```")
 
 inductive Directions where
   | manyToOne
@@ -279,16 +282,34 @@ def selectionIssue (request : DomainRequest) : Option SelectionIssue := Id.run d
       | _ => false) then return some .decision
   return lives.findSome? (requiredRows rows)
 
+/-- Write `domain_valid% snapshot [relationships]`, `domain_step% before after [lifecycles]` or
+`domain_laws% observer [relationships and lifecycles]`. Each argument is one Lean term at maximum
+precedence. Parenthesise a compound term. Use a comma-separated list of identifiers without a trailing
+comma. The list can be empty. Keep repetitions. Before selection checks, Lean reports syntax and
+argument elaboration errors at their source.
+
+For a step, use the first snapshot's type as the expected type of the second. Then require
+definitionally equal types. Reduce the snapshot type to weak head normal form. If collections has no
+value, the type lacks @[domain]. An empty list indicates a valid empty domain. For a proposition, check
+the domain before any name. Resolve each global identifier without overloading. Before moving to the
+next identifier, check its role and required collections. Even if both directions use .any, require the
+source collection before the target collection. A lifecycle requires its entity collection. Equality
+must be decidable for both keys and states.
+
+For laws, require an expression of type Reglur.Observer M V. The observer need not be registered. Before
+checking V, resolve and classify every selection from left to right. Before building any executable
+check, check all relationship collections in selection order. Process each key in field order, then each
+constrained direction. For each obligation, first require Decidable for that obligation. Then require
+Lean.FromJson V. Each collection pairs the entity name with a flag that indicates whether Lean can
+decide key uniqueness. An empty domain with no obligations needs neither Decidable nor Lean.FromJson V.
+Only then check lifecycle collections and equality. A predicate without a decision procedure can still
+appear in a proposition or an unconstrained relationship.
+
+A local binder does not hide a global selection. If two open namespaces supply a name, qualify it even
+when only one declaration has the required role. -/
 @[rule "For propositions, Reglur must check selections in order. For outside laws, Reglur must check all names, then snapshot obligations, then lifecycles."]
 def firstSelectionIssue (request : DomainRequest) (issue : Option SelectionIssue) : Prop :=
   issue = selectionIssue request
-
-run_meta do
-  Lean.addDocStringCore ``firstSelectionIssue ("Write `domain_valid% snapshot [relationships]`, `domain_step% before after [lifecycles]` or `domain_laws% observer [relationships and lifecycles]`. Each argument is one Lean term at maximum precedence. Parenthesise a compound term. Use a comma-separated list of identifiers without a trailing comma. The list can be empty. Keep repetitions. Before selection checks, Lean reports syntax and argument elaboration errors at their source.\n\n" ++
-    "For a step, use the first snapshot's type as the expected type of the second. Then require definitionally equal types. Reduce the snapshot type to weak head normal form. If collections has no value, the type lacks @[domain]. An empty list indicates a valid empty domain. For a proposition, check the domain before any name. Resolve each global identifier without overloading. Before moving to the next identifier, check its role and required collections. Even if both directions use .any, require the source collection before the target collection. A lifecycle requires its entity collection. Equality must be decidable for both keys and states.\n\n" ++
-    "For laws, require an expression of type Reglur.Observer M V. The observer need not be registered. Before checking V, resolve and classify every selection from left to right. Before building any executable check, check all relationship collections in selection order. Process each key in field order, then each constrained direction. For each obligation, first require Decidable for that obligation. Then require Lean.FromJson V. Each collection pairs the entity name with a flag that indicates whether Lean can decide key uniqueness. An empty domain with no obligations needs neither Decidable nor Lean.FromJson V. Only then check lifecycle collections and equality. A predicate without a decision procedure can still appear in a proposition or an unconstrained relationship.\n\n" ++
-    "A local binder does not hide a global selection. If two open namespaces supply a name, qualify it even when only one declaration has the required role. In Greenhouse, `domain_valid% m [near, missing]` with `m : MapOnly` fails at near for lack of Bed. For an observer of MapOnly, `domain_laws% observer [near, missing]` fails at missing first.\n\n```lean\n" ++
-    (include_str "../cleanroom/declarations/Greenhouse.lean").trimAscii.toString ++ "\n```")
 
 structure Collection where
   Entity : Type

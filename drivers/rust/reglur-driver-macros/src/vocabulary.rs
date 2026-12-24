@@ -323,6 +323,16 @@ mod tests {
     }
 
     #[test]
+    fn recursive_records_need_a_finite_value_and_unambiguous_nulls() {
+        let top_with = |ty: &str| SMALL.replace(r#""type": "string""#, &format!(r#""type": {ty}"#));
+        Vocabulary::read(&top_with(r#"{"option":{"ref":"Top"}}"#)).unwrap();
+        assert!(problem_with(&top_with(r#"{"ref":"Top"}"#)).contains("no finite value for Top"));
+        assert!(
+            problem_with(&top_with(r#"{"option":{"option":"int"}}"#)).contains("adjacent options")
+        );
+    }
+
+    #[test]
     fn reads_every_part_of_the_file() {
         let vocabulary = Vocabulary::read(SMALL).unwrap();
         assert_eq!(vocabulary.rulebook, "small");

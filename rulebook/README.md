@@ -24,6 +24,12 @@ vocabulary and a line-by-line exchange. In the second response try changing
 both totals from 5 to 4. The model comparison must fail but the law must pass:
 the total still increased from 2.
 
+For a larger example, follow a [bank transfer](../examples/banking/Banking/Scenarios.lean)
+from its [rules](../examples/banking/Banking/Rules.lean) to its
+[proofs](../examples/banking/Banking/Proofs.lean). The [vending machine](../examples/vending/Vending.lean)
+shows how [C#](../examples/vending/csharp/Vending.Driver) and
+[Rust](../examples/vending/rust/driver) drivers use the same vocabulary.
+
 | Topic | Where to read |
 |---|---|
 | Declarations and names | [Writing a rulebook](https://redoz.github.io/reglur/#chapter-ReglurSpec.Authoring), [composition](https://redoz.github.io/reglur/#chapter-ReglurSpec.Composition) |

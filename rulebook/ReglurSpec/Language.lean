@@ -58,22 +58,48 @@ structure Assembly where
   existingBook : Bool
   fields : List String
 
+/-- Inside a namespace, write chapter followed by a string literal. Optionally add where description :=
+followed by one string literal. An unknown or second field is a syntax error. Check the namespace first.
+Next, reject an empty title or one containing only ASCII whitespace. Then reject a second declaration in
+the same namespace. Different chapters may share a title. When reopening the namespace, omit chapter.
+
+At declare_actions, check visible step signatures before excluding models already assembled. Reject
+problems in this order:
+
+1. An empty selection.
+2. Duplicate step names.
+3. Different models.
+4. Incompatible response or announcement types.
+
+A second command cannot extend an existing Action. Use at most one starting from expression of the model
+type. If the original function shadows a generated call in a reopened namespace, qualify the call.
+
+At declare_rulebook, write a literal title. The title may be empty. Prefer the current namespace's
+Action. Otherwise, require exactly one visible set. Reject an existing rulebook in this namespace. After
+an optional where, write indented field assignments in any order. An empty block is valid.
+
+Before gathering observers or elaborating values, check keys in source order. Report the first invalid
+key at that key. Generated fields already have assignments. For example, laws := false followed by laws
+:= [] fails at the second laws. If colour := true replaces the second assignment, the first error is
+unknown colour. When all keys are valid, Lean reports term errors. Diagnostic wording need not match.
+
+Use ordinary Lean terms in the author's scope. The fields have these defaults:
+
+- laws : List Reglur.Law defaults to [].
+- pickAction : Option (Model → Reglur.Gen Action) defaults to none. Lean coerces a picker function to some.
+- participants : Option (Reglur.Participants Action Notice) defaults to none. Use the book's announcement type for Notice.
+- The Nat fields randomScenarios, shortest and longest default to 0, 5 and 35 respectively.
+
+- processes : List (Reglur.Process Model Action Returned) defaults to [].
+- processDepth : Nat defaults to 4. It bounds the published paths only.
+- processBudget : Nat defaults to 10000. Count all displayed choices across processes.
+- fieldFormats : List (Lean.Name × (Nat → String)) defaults to []. Use the first matching qualified field name for a natural number in an observation. Keep its exact value for comparisons. -/
 @[rule "Reglur must check the action selection, existing rulebook and field names in that order."]
 def assemblyProblem (request : Assembly) (first : Option AssemblyProblem) : Prop :=
   first = if request.visibleSets == 0 then some .missingActions
           else if request.visibleSets > 1 && !request.localSet then some .ambiguousActions
           else if request.existingBook then some .existingBook
           else firstFieldProblem request.fields
-
-run_meta do
-  Lean.addDocStringCore ``assemblyProblem ("Inside a namespace, write chapter followed by a string literal. Optionally add where description := followed by one string literal. An unknown or second field is a syntax error. Check the namespace first. Next, reject an empty title or one containing only ASCII whitespace. Then reject a second declaration in the same namespace. Different chapters may share a title. When reopening the namespace, omit chapter.\n\n" ++
-    "At declare_actions, check visible step signatures before excluding models already assembled. Reject problems in this order:\n\n1. An empty selection.\n2. Duplicate step names.\n3. Different models.\n4. Incompatible response or announcement types.\n\n" ++
-    "A second command cannot extend an existing Action. Use at most one starting from expression of the model type. If the original function shadows a generated call in a reopened namespace, qualify the call.\n\n" ++
-    "At declare_rulebook, write a literal title. The title may be empty. Prefer the current namespace's Action. Otherwise, require exactly one visible set. Reject an existing rulebook in this namespace. After an optional where, write indented field assignments in any order. An empty block is valid.\n\n" ++
-    "Before gathering observers or elaborating values, check keys in source order. Report the first invalid key at that key. Generated fields already have assignments. For example, laws := false followed by laws := [] fails at the second laws. If colour := true replaces the second assignment, the first error is unknown colour. When all keys are valid, Lean reports term errors. Diagnostic wording need not match.\n\n" ++
-    "Use ordinary Lean terms in the author's scope. The fields have these defaults:\n\n- laws : List Reglur.Law defaults to [].\n- pickAction : Option (Model → Reglur.Gen Action) defaults to none. Lean coerces a picker function to some.\n- participants : Option (Reglur.Participants Action Notice) defaults to none. Use the book's announcement type for Notice.\n- The Nat fields randomScenarios, shortest and longest default to 0, 5 and 35 respectively.\n\n" ++
-    "- processes : List (Reglur.Process Model Action Returned) defaults to [].\n- processDepth : Nat defaults to 4. It bounds the published paths only.\n- processBudget : Nat defaults to 10000. Count all displayed choices across processes.\n- fieldFormats : List (Lean.Name × (Nat → String)) defaults to []. Use the first matching qualified field name for a natural number in an observation. Keep its exact value for comparisons.\n\nQuay starts with four ships. Its one arrival returns five.\n\n```lean\n" ++
-    (include_str "../cleanroom/declarations/Quay.lean").trimAscii.toString ++ "\n```")
 
 inductive AttributeIssue where
   | scope | conflict | kind | braces | unknownInput
@@ -148,17 +174,33 @@ def bookIssue (issues : BookIssues) : Option BookIssue :=
      else if issues.externalIllustration then some .illustration
      else issues.invalidValues.head?.map .value)
 
+/-- After selecting actions and checking for an existing rulebook, check these items in order:
+
+1. Field names.
+2. Conflicting annotations in the namespace.
+3. Observer types for model selection.
+4. Conflicts among annotations selected by model.
+
+Describe step inputs, the response and announcements before describing the selected observers. Check
+observers in declaration order. For each observer, check these items in order:
+
+1. Display name literal.
+2. Nonblank display text.
+3. Duplicate code name.
+4. Duplicate display name.
+5. Slow flag.
+6. Record view.
+
+Finish the vocabulary and encoders before checking for duplicate chapters. Then check illustration
+targets. Report observer and link errors at declare_rulebook.
+
+Check optional field values last, in source order. Use each field's declared type as its expected type.
+Keep each expression in the author's scope. Before moving to the next field, resolve postponed checks
+such as a missing numeral instance. Point to the offending term. Reglur must report the first error.
+Lean may report further problems. -/
 @[rule "Reglur must check observers, chapters and illustration targets before field values."]
 def firstBookIssue (issues : BookIssues) (issue : Option BookIssue) : Prop :=
   issue = bookIssue issues
-
-run_meta do
-  Lean.addDocStringCore ``firstBookIssue ("After selecting actions and checking for an existing rulebook, check these items in order:\n\n1. Field names.\n2. Conflicting annotations in the namespace.\n3. Observer types for model selection.\n4. Conflicts among annotations selected by model.\n\n" ++
-    "Describe step inputs, the response and announcements before describing the selected observers. Check observers in declaration order. For each observer, check these items in order:\n\n1. Display name literal.\n2. Nonblank display text.\n3. Duplicate code name.\n4. Duplicate display name.\n5. Slow flag.\n6. Record view.\n\n" ++
-    "Finish the vocabulary and encoders before checking for duplicate chapters. Then check illustration targets. Report observer and link errors at declare_rulebook.\n\n" ++
-    "Check optional field values last, in source order. Use each field's declared type as its expected type. Keep each expression in the author's scope. Before moving to the next field, resolve postponed checks such as a missing numeral instance. Point to the offending term. Reglur must report the first error. Lean may report further problems.\n\n" ++
-    "In Canal, try these changes separately:\n\n- Rename downstream to Far.upstream. Change lower to upper. Reglur reports the duplicate code name first.\n- Remove the handler. Make amount implicit. Since raiseBy comes first, Reglur reports its implicit input first.\n- Replace both 8 and [] with false. Reglur reports longest first. If you move laws above longest, Reglur reports laws first.\n\n```lean\n" ++
-    (include_str "../cleanroom/declarations/Canal.lean").trimAscii.toString ++ "\n```")
 
 structure InputBinder where
   name : String
@@ -174,6 +216,19 @@ def stepBinders (inputs : List InputBinder) (accepted : Bool) : Prop :=
   accepted = (decide (inputs.map InputBinder.name).Nodup && inputs.all fun b =>
     !b.name.isEmpty && b.explicit && b.fixedType && !b.defaultReadsModel)
 
+/-- Preserve ordinary Lean function defaults on generated steps and Action constructors. This includes
+defaults that use earlier step inputs or a tactic. Lean supplies omitted defaults at the call. Defaults
+do not make JSON keys optional.
+
+A request is a structure without parameters. Each field supplies a required step input even if it has a
+structure default. Register the request before its handler. At the handler attribute, require two
+explicit leading parameters. The model comes first, followed by the tagged request itself without a
+default. Either binder may be anonymous. Reject an unrelated request, a second handler or a handler that
+also carries a step tag.
+
+At declare_actions, reject a missing handler or extra handler parameters. Require a result of type
+Reglur.Outcome for the same model. Keep generated step names distinct and free in the assembly
+namespace. -/
 @[rule "Callers may omit only function inputs with defaults. Reglur must always send their values."]
 def mayOmit (input : StepInput) (allowed : Bool) : Prop :=
   allowed = (!input.requestField && input.hasDefault)
@@ -202,13 +257,6 @@ At declare_rulebook, check for collisions only among observers selected for this
 def observerNames (names : List (String × String)) (accepted : Bool) : Prop :=
   accepted = (decide (names.map Prod.fst).Nodup && decide (names.map Prod.snd).Nodup &&
     names.all fun pair => !pair.2.trimAscii.isEmpty)
-
-run_meta do
-  Lean.addDocStringCore ``mayOmit ("Preserve ordinary Lean function defaults on generated steps and Action constructors. This includes defaults that use earlier step inputs or a tactic. Lean supplies omitted defaults at the call. Defaults do not make JSON keys optional.\n\n" ++
-    "A request is a structure without parameters. Each field supplies a required step input even if it has a structure default. Register the request before its handler. At the handler attribute, require two explicit leading parameters. The model comes first, followed by the tagged request itself without a default. Either binder may be anonymous. Reject an unrelated request, a second handler or a handler that also carries a step tag.\n\n" ++
-    "At declare_actions, reject a missing handler or extra handler parameters. Require a result of type Reglur.Outcome for the same model. Keep generated step names distinct and free in the assembly namespace.\n\n" ++
-    "In Bakery, `sell` requires both `boxes` and `size`. Change the `restock` binders to (whole : Nat) (sliced : Nat := whole + 1). Calling `restock (whole := 1)` then sends `whole 1` and `sliced 2`. Both forms return 9. The setup title reads `setup: stock 12 loaves`. The sale title repeats the box count.\n\n```lean\n" ++
-    (include_str "../cleanroom/declarations/Bakery.lean").trimAscii.toString ++ "\n```")
 
 structure Declarations where
   model : String
@@ -294,17 +342,28 @@ def resolveRequirement (scope : RequirementLookup) : NameResolution :=
     | [name] => .selected name
     | _ => .ambiguous
 
+/-- For each identifier in rules_for% and laws_for%, use Lean global constant resolution without overloading
+(Lean.resolveGlobalConstNoOverload). Local binders are not candidates. For ordinary unqualified
+identifiers, inspect non-root enclosing namespaces from innermost outwards. Stop at the first namespace
+with visible matches, including exported aliases. Otherwise, combine opened names and root-level
+matches. Neither opening order nor a selective open breaks a tie.
+
+Use the names visible at the selection site. A plain open omits protected declarations. An explicit open
+of a protected name can bring it into scope. Hiding removes only that route. Renaming gives a new
+spelling.
+
+Count multiple paths to the same declaration only once. An export or rename provides a path to the
+original qualified name. A separately defined abbrev is a new declaration. To narrow the search, use
+relative qualification. Use `_root_.` to start at the root.
+
+When no declaration matches, report an unknown constant. When several distinct declarations match,
+report ambiguity with the qualified alternatives. Point at that identifier. Do not filter by
+annotations, observer view, expected type, decision procedure or previously selected names. After a role
+error, do not retry an outer namespace. A second occurrence of the same declaration fails the duplicate
+check even if it uses an alias. -/
 @[rule "Before checking role or type, Reglur must resolve each requirement to one global declaration."]
 def requirementName (scope : RequirementLookup) (result : NameResolution) : Prop :=
   result = resolveRequirement scope
-
-run_meta do
-  Lean.addDocStringCore ``requirementName ("For each identifier in rules_for% and laws_for%, use Lean global constant resolution without overloading (Lean.resolveGlobalConstNoOverload). Local binders are not candidates. For ordinary unqualified identifiers, inspect non-root enclosing namespaces from innermost outwards. Stop at the first namespace with visible matches, including exported aliases. Otherwise, combine opened names and root-level matches. Neither opening order nor a selective open breaks a tie.\n\n" ++
-    "Use the names visible at the selection site. A plain open omits protected declarations. An explicit open of a protected name can bring it into scope. Hiding removes only that route. Renaming gives a new spelling.\n\n" ++
-    "Count multiple paths to the same declaration only once. An export or rename provides a path to the original qualified name. A separately defined abbrev is a new declaration. To narrow the search, use relative qualification. To start at the root, use _root_.Canopy.Forest.yieldOf.\n\n" ++
-    "When no declaration matches, report an unknown constant. When several distinct declarations match, report ambiguity with the qualified alternatives. Point at that identifier. Do not filter by annotations, observer view, expected type, decision procedure or previously selected names. After a role error, do not retry an outer namespace. A second occurrence of the same declaration fails the duplicate check even if it uses an alias.\n\n" ++
-    "In Canopy, after open Forest Orchard, neither yieldOf nor capacity alone identifies a requirement. Qualifying both preserves the distinct sources in the order written.\n\n```lean\n" ++
-    (include_str "../cleanroom/declarations/Canopy.lean").trimAscii.toString ++ "\n```")
 
 structure RequirementChoice where
   lookup : RequirementLookup
@@ -431,12 +490,37 @@ structure Completion where
   wheneverNotices : List Notice
   result : Reglur.Outcome Model Response Notice
 
+/-- Import Reglur.Syntax explicitly. Open with rules for m : Model, handing back Response, announcing
+Notice. Write at least one action. Follow each action name with zero or more (input : Type) binders. No
+colon follows the header. Indent the steps. Close with end rules.
+
+Evaluate steps in order. The name before denotes the entry model. A let step binds a value. The
+assignment m.field := value updates the model that later steps see. Write refuse reason if condition or
+let pattern := value else refuse reason.
+
+At the first true refusal condition or failed match with a refusal, evaluate the reason using the
+tentative changes. Restore the entry model. Discard all announcements. Return .refused reason rather
+than the reason itself. If an action uses refusal, the response type must provide this constructor.
+Ordinary Lean functions have no automatic rollback. -/
 @[invariant "At the first applicable refusal, the action must roll back."]
 def rollback (action : Completion) : Prop :=
   ∀ reason, action.ending = .refuse reason →
     action.result.returned = action.refused reason ∧
     action.result.model = action.before ∧ action.result.announced = []
 
+/-- Write announce notice or hand back response, optionally followed by if condition. A false condition
+skips only that step. End each action with an unconditional hand back or refuse. Reject steps after
+either unconditional ending. Each announcement uses the values at its own step.
+
+At the first applicable hand back, return its response with the current model. Write whenever condition,
+announce notice clauses before the actions. On success, evaluate these clauses in declaration order
+against the entry and final models. Append their notices after the action notices. Keep repeated
+notices.
+
+Each action defines a function taking the model first, then its inputs in declaration order. Generate
+Action with one constructor per action. Derive Repr, DecidableEq and Inhabited. The perform function
+takes the model and an Action and returns the same Reglur.Outcome as the action function. This block
+does not declare Scenario. -/
 @[invariant "At the first applicable hand back, the action must keep its changes."]
 def success (action : Completion) : Prop :=
   ∀ response, action.ending = .handBack response →
@@ -447,6 +531,21 @@ structure BlockNames where
   model : String
   groups : List (List String)
 
+/-- Write (small large : Nat) for two explicit inputs of the same type. Use the same names, types and order
+on the action function and Action constructor. Reject a repeated input at its second occurrence. The
+action name may also be an input. Use ordinary Lean identifiers, including quoted names. Generated
+bookkeeping must not capture user names.
+
+Reserve before for the entry model. The name following rules for denotes the current model. Reject
+before as the model name. Neither name may appear as a bare identifier in a block let pattern. This
+restriction does not extend into ordinary Lean expressions. Assign the whole current model or a field
+path rooted at its name. Reject any other assignment at its target.
+
+For named response and notice types, actions can use their constructors without qualification. This also
+applies to constructors of the named reason type that refused takes. Lean resolves ambiguous names.
+
+Each whenever may contain several announce lines, each with its own optional if. Evaluate these in the
+block scope with before and the final model. Action inputs and locals cannot change their meaning. -/
 @[rule "Reglur must read grouped inputs from left to right. Input names must differ from the model name and before."]
 def blockInputs (names : BlockNames) (accepted : Option (List String)) : Prop :=
   let ordered := names.groups.flatten
@@ -491,6 +590,18 @@ inductive BlockScope where
   | header | ownCommand | eachAction | close
 deriving DecidableEq
 
+/-- The header, each whenever, each action and end rules are separate Lean commands. You may interleave
+ordinary definitions, proofs, opens and other commands. They keep their usual scope after end rules. A
+helper can use an earlier action but not a later one. It does not inherit action inputs, before, the
+current model binding or the automatic constructor opens. A doc comment on an action documents its
+function. A doc comment on end rules documents Action.
+
+At the header, resolve simple response and notice type names for constructor opens. Check the form of
+each whenever immediately. At each action, elaborate the clause's condition and notices in that action's
+Lean scope. Exclude action inputs and locals. An open limited to one action does not extend to the next.
+
+Keep model and input types available at end rules. The generated declarations use those type expressions
+again. Generate constructors in action order, ignoring intervening commands. -/
 @[rule "Reglur must define each action immediately. It must generate Action and perform only at end rules."]
 def blockScopes (term : BlockTerm) (scopes : List BlockScope) : Prop :=
   scopes = match term with
@@ -546,30 +657,6 @@ def patternEnding (pattern : Bool × Option OnMismatch) (valid : Bool) : Prop :=
     | some .other => false
     | some _ => true
 
-open Lean in
-run_meta do
-  addDocStringCore ``blockScopes ("The header, each whenever, each action and end rules are separate Lean commands. You may interleave ordinary definitions, proofs, opens and other commands. They keep their usual scope after end rules. A helper can use an earlier action but not a later one. It does not inherit action inputs, before, the current model binding or the automatic constructor opens. A doc comment on an action documents its function. A doc comment on end rules documents Action.\n\n" ++
-    "At the header, resolve simple response and notice type names for constructor opens. Check the form of each whenever immediately. At each action, elaborate the clause's condition and notices in that action's Lean scope. Exclude action inputs and locals. An open limited to one action does not extend to the next.\n\n" ++
-    "Keep model and input types available at end rules. The generated declarations use those type expressions again. Generate constructors in action order, ignoring intervening commands.\n\n" ++
-    "CanalGate declares capacity after the clause but before both actions. Before the declaration of preview, a proof and a helper can already use fill. Starting at six litres, fill 1 announces rose then full. Starting at six, preview returns eight, keeps six and announces nothing.\n\n```lean\n" ++
-    (include_str "../cleanroom/CanalGate.lean").trimAscii.toString ++ "\n```")
-  addDocStringCore ``blockInputs ("Write (small large : Nat) for two explicit inputs of the same type. Use the same names, types and order on the action function and Action constructor. Reject a repeated input at its second occurrence. The action name may also be an input. Use ordinary Lean identifiers, including quoted names. Generated bookkeeping must not capture user names.\n\n" ++
-    "Reserve before for the entry model. The name following rules for denotes the current model. Reject before as the model name. Neither name may appear as a bare identifier in a block let pattern. This restriction does not extend into ordinary Lean expressions. Assign the whole current model or a field path rooted at its name. Reject any other assignment at its target.\n\n" ++
-    "For named response and notice types, actions can use their constructors without qualification. This also applies to constructors of the named reason type that refused takes. Lean resolves ambiguous names.\n\n" ++
-    "Each whenever may contain several announce lines, each with its own optional if. Evaluate these in the block scope with before and the final model. Action inputs and locals cannot change their meaning.\n\n" ++
-    "In Sorting, a missing label returns the tentative attempt number but restores the entry model. To keep the attempt and its inspection notice, replace else refuse .missing belt.attempts with else hand back .packed belt.packed. Renaming an input to minimum does not change the threshold of two.\n\n```lean\n" ++
-    (include_str "../cleanroom/Sorting.lean").trimAscii.toString ++ "\n```")
-  addDocStringCore ``rollback ("Import Reglur.Syntax explicitly. Open with rules for m : Model, handing back Response, announcing Notice. Write at least one action. Follow each action name with zero or more (input : Type) binders. No colon follows the header. Indent the steps. Close with end rules.\n\n" ++
-    "Evaluate steps in order. The name before denotes the entry model. A let step binds a value. The assignment m.field := value updates the model that later steps see. Write refuse reason if condition or let pattern := value else refuse reason.\n\n" ++
-    "At the first true refusal condition or failed match with a refusal, evaluate the reason using the tentative changes. Restore the entry model. Discard all announcements. Return .refused reason rather than the reason itself. If an action uses refusal, the response type must provide this constructor. Ordinary Lean functions have no automatic rollback.\n\n" ++
-    "In Pantry, a shortage uses the tentative reservation to calculate the missing quantity. Neither the reservation nor its notices survive.\n\n```lean\n" ++
-    (include_str "../cleanroom/Pantry.lean").trimAscii.toString ++ "\n```")
-  addDocStringCore ``success ("Write announce notice or hand back response, optionally followed by if condition. A false condition skips only that step. End each action with an unconditional hand back or refuse. Reject steps after either unconditional ending. Each announcement uses the values at its own step.\n\n" ++
-    "At the first applicable hand back, return its response with the current model. Write whenever condition, announce notice clauses before the actions. On success, evaluate these clauses in declaration order against the entry and final models. Append their notices after the action notices. Keep repeated notices.\n\n" ++
-    "Each action defines a function taking the model first, then its inputs in declaration order. Generate Action with one constructor per action. Derive Repr, DecidableEq and Inhabited. The perform function takes the model and an Action and returns the same Reglur.Outcome as the action function. This block does not declare Scenario.\n\n" ++
-    "In Press, using the last sheet completes printing early. The two matching clauses still add notices. A failed refill restores the pause setting.\n\n```lean\n" ++
-    (include_str "../cleanroom/Press.lean").trimAscii.toString ++ "\n```")
-
 end ReglurSpec.Behaviour
 
 namespace ReglurSpec.Recording
@@ -578,6 +665,19 @@ structure ScenarioDeclaration where
   title : Option String
   closedScenarioUnit : Bool
 
+/-- After declare_actions, write @[scenario "Title"] on a definition. Preserve the literal exactly,
+including empty or whitespace-only titles. For example, @[scenario ""] is valid. For @[scenario], report
+the missing string literal at the closing bracket.
+
+An abbreviation for Scenario Unit is valid. For a parameter, another result type or an unrelated
+definition, report this error at the attribute:
+
+```text
+`@[scenario]` goes on a definition of type `Scenario Unit`
+```
+
+At declaration time, before declare_rulebook, check the body from a fresh model. Keep successful
+scenarios in declaration order, even when titles repeat or no actions occur. -/
 @[rule "A scenario must have a literal title. Its definition must have type Scenario Unit with no remaining arguments."]
 def scenarioShape (declaration : ScenarioDeclaration) (wellFormed : Bool) : Prop :=
   wellFormed = (declaration.title.isSome && declaration.closedScenarioUnit)
@@ -641,17 +741,23 @@ def affectedDefinitions (definitions : List LocalDefinition) : List String := Id
 def blockedByBody (input : List LocalDefinition × String) (blocked : Bool) : Prop :=
   blocked = (affectedDefinitions input.1).contains input.2
 
+/-- Elaborate every helper as an ordinary Lean definition, even if no scenario calls it. Even at count zero,
+type-check the repeated body. Type-check statements after a failing condition. Run an untagged helper
+only when a caller invokes it. A well-typed helper can contain a failing expectation, a read before any
+step or an empty group. In a do block, let n := ← returned is a read, just like let n ← returned.
+
+Keep Lean's body diagnostics. Follow references through helper calls within this module. Check the
+scenario and its local dependencies for synthetic placeholders that Lean inserted during error recovery.
+If any contain such a placeholder, skip both evaluation and registration of that scenario. Do not add a
+failure at the attribute or a secondary cannot-evaluate error. Check unrelated declarations
+independently.
+
+An explicit sorry does not count as error recovery. In that case, reject an unevaluable scenario at its
+attribute. -/
 @[rule "Before recording a scenario, Reglur must check its entire body, tag and signature."]
 def scenarioStage (body : ScenarioBody) (stage : ScenarioStage) : Prop :=
   stage = if !body.wellTyped then .bodyError else if !body.tagged then .helper
     else if !body.closedScenarioUnit then .wrongSignature else .record
-
-run_meta do
-  Lean.addDocStringCore ``scenarioStage ("Elaborate every helper as an ordinary Lean definition, even if no scenario calls it. Even at count zero, type-check the repeated body. Type-check statements after a failing condition. Run an untagged helper only when a caller invokes it. A well-typed helper can contain a failing expectation, a read before any step or an empty group. In a do block, let n := ← returned is a read, just like let n ← returned.\n\n" ++
-    "Keep Lean's body diagnostics. Follow references through helper calls within this module. Check the scenario and its local dependencies for synthetic placeholders that Lean inserted during error recovery. If any contain such a placeholder, skip both evaluation and registration of that scenario. Do not add a failure at the attribute or a secondary cannot-evaluate error. Check unrelated declarations independently.\n\n" ++
-    "An explicit sorry does not count as error recovery. In that case, reject an unevaluable scenario at its attribute.\n\n" ++
-    "In Tide, try these changes separately:\n\n- Replace times 2 reading with together reading. Lean reports the error at reading because the group requires Scenario Unit.\n- Replace times 2 reading with times 0 42. Lean reports the error at 42 because it needs OfNat for the expected scenario type.\n- Replace checkLevel 2 with checkLevel 3. After two steps, Reglur reports a scenario failure at the attribute.\n\n```lean\n" ++
-    (include_str "../cleanroom/scenarios/Tide.lean").trimAscii.toString ++ "\n```")
 
 structure EqualitySupport where
   decidable : Bool
@@ -679,9 +785,9 @@ deriving DecidableEq
 
 /-- Elaborate expect p as decide (p). Locate the call at expect. Retain the source positions of nested expressions and lifted reads. If a direct equality cannot supply printable values, discard the printing attempt. Elaborate the ordinary decision. Do not report errors from the printing attempt.
 
-In Tide, the error location depends on the condition:
+For a scenario with a Nat response and a record view called gauge:
 
-- Both expect "high" and expect (← see gauge) fail at expect. Neither condition is a proposition or Boolean.
+- Both `expect "high"` and `expect (← see gauge)` fail at `expect`. Neither condition is a proposition or Boolean.
 - In expect (← returned) = "high", Lean points at the string because it expects a Nat.
 - In expect 2 = "two", Lean infers String and needs OfNat String 2 at the numeral.
 
@@ -713,6 +819,28 @@ structure Failure where
   values : Option (String × String)
 deriving DecidableEq
 
+/-- The expect command introduces no names. Stop at the first failure. Point the compiler error at the
+scenario attribute. Give the title and the number of completed steps, including earlier iterations.
+
+For a failed condition, give the file and the one-based line number of expect. Show the original
+condition, including line breaks and embedded reads. If returned or announced precedes the first step,
+the read fails first. Distinguish a missing response from a missing announcement. Report zero steps.
+
+Only an outermost actual = expected with Repr for the compared type adds values. Label the right value
+expected. Label the left value the rules give. Use Lean representations, including quotes on strings.
+Without Repr, still check the equality. For parentheses around the entire equality, Boolean == or
+compound conditions, omit the value pair.
+
+If the second step returns 5 instead of 6, the diagnostic starts as follows:
+
+```text
+the rules do not meet the scenario "Wrong amount"
+after 2 steps: FILE:LINE: expect (← returned) = 6
+  expected:       6
+  the rules give: 5
+```
+
+Use the same labels for a single step. Check each declaration independently. -/
 @[rule "Reglur must report the first failed condition with its source line. For printable direct equalities, it must show both values."]
 def diagnostic (input : Expectation) (error : Option Failure) : Prop :=
   error = if input.holds then none else
@@ -753,6 +881,65 @@ structure PathFailure where
   orders : List (List Nat)
   assertion : Bool
 
+/-- Open Reglur.Scenario. For the generated Scenario type, write ordinary Lean helpers with parameters and
+any result X. Only a tagged scenario must return Unit.
+
+- quickly (steps : Scenario X) : Scenario X preserves the result.
+- times (count : Nat) (steps : Scenario X) : Scenario Unit discards each result.
+- together (steps : Scenario Unit) : Scenario Unit needs BEq on the model.
+- see observer returns Scenario View.
+- returned returns Scenario Response.
+- announced returns Scenario (List Notice).
+
+A stand-alone step takes the Unit result. An unconstrained binding, even let _ ← step, asks for the
+response. When gathering a step inside a generic helper, specify Scenario Unit for that step.
+
+These helpers can report failures:
+
+- fail (message : String) : Scenario X stops with that message.
+- expectThat (condition : Prop) [Decidable condition] (otherwise : String := "what was expected does not hold") : Scenario Unit fails with otherwise when false.
+- verify (verdict : Option String) : Scenario Unit fails on some message.
+- expectEqual (actual expected : X) : Scenario Unit uses the comparison described above.
+
+For these failures and failed expect conditions, append the orders of completed groups. For structural
+errors and unavailable reads, omit those orders.
+
+At the scenario attribute, run from the fresh model. Stop at the first failing path. Number positions
+from one. Search depth first, trying the last remaining position first. Within each group, visit each
+pair of model and remaining positions once. When all remaining actions preserve the model, append their
+positions in original order.
+
+Keep the first order for each distinct final model. Run the continuation in order of discovery. For
+several groups, retain the order for each. Only after every path succeeds, check for divergent scripts.
+Compare both observation modes and requests. Count the steps on the first path.
+
+For invalid groups, use the applicable message:
+
+```text
+`together` cannot be used inside `together`
+run fixtures separately, outside `together`
+inside `together` a step cannot be asked what it handed back: that depends on which step came first
+`together` needs at least two steps
+```
+
+If the search exceeds its limit, report:
+
+```text
+the steps taken together can leave more different models on the way than can be looked at: take fewer together, or steps that get in each other's way
+```
+
+For an unavailable response, use the applicable message:
+
+```text
+nothing has been done yet, so nothing was handed back
+the latest steps were taken together, so no one thing was handed back
+```
+
+For announced, replace handed back with announced. If scripts differ, report:
+
+```text
+what this scenario does after `together` depends on which step came first, so there is no one list of steps to replay
+``` -/
 @[rule "Reglur must count a completed concurrent group as one step. It must show the orders leading to a failed assertion."]
 def pathMessage (failure : PathFailure) (text : String) : Prop :=
   let orders := failure.orders.map fun order => String.intercalate ", " (order.map toString)
@@ -760,31 +947,6 @@ def pathMessage (failure : PathFailure) (text : String) : Prop :=
     "\n  when the steps taken together happen in the order " ++ String.intercalate "; then " orders
     else ""
   text = s!"after {failure.completed} steps: {failure.message}{suffix}"
-
-run_meta do
-  Lean.addDocStringCore ``pathMessage ("Open Reglur.Scenario. For the generated Scenario type, write ordinary Lean helpers with parameters and any result X. Only a tagged scenario must return Unit.\n\n" ++
-    "- quickly (steps : Scenario X) : Scenario X preserves the result.\n- times (count : Nat) (steps : Scenario X) : Scenario Unit discards each result.\n- together (steps : Scenario Unit) : Scenario Unit needs BEq on the model.\n- see observer returns Scenario View.\n- returned returns Scenario Response.\n- announced returns Scenario (List Notice).\n\n" ++
-    "A stand-alone step takes the Unit result. An unconstrained binding, even let _ ← step, asks for the response. When gathering a step inside a generic helper, specify Scenario Unit for that step.\n\n" ++
-    "These helpers can report failures:\n\n- fail (message : String) : Scenario X stops with that message.\n- expectThat (condition : Prop) [Decidable condition] (otherwise : String := \"what was expected does not hold\") : Scenario Unit fails with otherwise when false.\n- verify (verdict : Option String) : Scenario Unit fails on some message.\n- expectEqual (actual expected : X) : Scenario Unit uses the comparison described above.\n\n" ++
-    "For these failures and failed expect conditions, append the orders of completed groups. For structural errors and unavailable reads, omit those orders.\n\n" ++
-    "At the scenario attribute, run from the fresh model. Stop at the first failing path. Number positions from one. Search depth first, trying the last remaining position first. Within each group, visit each pair of model and remaining positions once. When all remaining actions preserve the model, append their positions in original order.\n\n" ++
-    "Keep the first order for each distinct final model. Run the continuation in order of discovery. For several groups, retain the order for each. Only after every path succeeds, check for divergent scripts. Compare both observation modes and requests. Count the steps on the first path.\n\n" ++
-    "For invalid groups, use the applicable message:\n\n```text\n`together` cannot be used inside `together`\nrun fixtures separately, outside `together`\ninside `together` a step cannot be asked what it handed back: that depends on which step came first\n`together` needs at least two steps\n```\n\n" ++
-    "If the search exceeds its limit, report:\n\n```text\nthe steps taken together can leave more different models on the way than can be looked at: take fewer together, or steps that get in each other's way\n```\n\n" ++
-    "For an unavailable response, use the applicable message:\n\n```text\nnothing has been done yet, so nothing was handed back\nthe latest steps were taken together, so no one thing was handed back\n```\n\n" ++
-    "For announced, replace handed back with announced. If scripts differ, report:\n\n```text\nwhat this scenario does after `together` depends on which step came first, so there is no one list of steps to replay\n```\n\n" ++
-    "In Beacon, race first tries 2, 1, leaving green. Then 1, 2 leaves red. Replacing the last expectation with expect colour = .red fails after 3 steps in order 2, 1. Calling light colour instead would make the script depend on the order.\n\n```lean\n" ++
-    (include_str "../cleanroom/scenarios/Beacon.lean").trimAscii.toString ++ "\n```")
-  Lean.addDocStringCore ``scenarioShape ("After declare_actions, write @[scenario \"Title\"] on a definition. Preserve the literal exactly, including empty or whitespace-only titles. For example, @[scenario \"\"] is valid. For @[scenario], report the missing string literal at the closing bracket.\n\n" ++
-    "An abbreviation for Scenario Unit is valid. For a parameter, another result type or an unrelated definition, report this error at the attribute:\n\n```text\n`@[scenario]` goes on a definition of type `Scenario Unit`\n```\n\n" ++
-    "At declaration time, before declare_rulebook, check the body from a fresh model. Keep successful scenarios in declaration order, even when titles repeat or no actions occur.\n\nMill records two, five, zero and one steps respectively. Only the first three steps of the second script skip slow observations.\n\n```lean\n" ++
-    (include_str "../cleanroom/scenarios/Mill.lean").trimAscii.toString ++ "\n```")
-  Lean.addDocStringCore ``diagnostic ("The expect command introduces no names. Stop at the first failure. Point the compiler error at the scenario attribute. Give the title and the number of completed steps, including earlier iterations.\n\n" ++
-    "For a failed condition, give the file and the one-based line number of expect. Show the original condition, including line breaks and embedded reads. If returned or announced precedes the first step, the read fails first. Distinguish a missing response from a missing announcement. Report zero steps.\n\n" ++
-    "Only an outermost actual = expected with Repr for the compared type adds values. Label the right value expected. Label the left value the rules give. Use Lean representations, including quotes on strings. Without Repr, still check the equality. For parentheses around the entire equality, Boolean == or compound conditions, omit the value pair.\n\n" ++
-    "Insert these invalid declarations before end Mill. For Wrong amount, the message starts as follows:\n\n```text\nthe rules do not meet the scenario \"Wrong amount\"\nafter 2 steps: FILE:LINE: expect (← returned) = 6\n  expected:       6\n  the rules give: 5\n```\n\n" ++
-    "Use the same labels for a single step. The loop fails on its third grind. The scenario expects 3, but the model returns 2. Check each later declaration independently.\n\n```lean\n" ++
-    (include_str "../cleanroom/scenarios/Invalid.lean.inc").trimAscii.toString ++ "\n```")
 
 structure Context where
   steps : List Step

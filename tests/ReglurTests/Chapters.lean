@@ -1,5 +1,7 @@
 import Reglur
 import ReglurTests.Support
+import ReglurTests.Imports.Requirements
+import ReglurTests.Imports.Proof
 
 namespace ReglurTests.Other
 chapter "Another book"
@@ -56,3 +58,29 @@ declare_rulebook "Bank"
   c.title == "Payments" && c.description == "Moving money." && c.parent.isNone
 
 end ReglurTests.Book
+
+namespace ReglurTests.Imports
+
+#fails_with "conflicting requirement annotations for `ReglurTests.disputed`"
+  def duplicate := rules_for% [disputed]
+#end
+
+-- Only the selected declarations matter. Both branches imported the same `paid`.
+#guard (rules_for% [paid, charged]).permits 0 0
+
+structure Model where
+deriving DecidableEq
+
+@[action] def Model.pay (m : Model) (cents : Nat) : Reglur.Outcome Model Nat Reglur.Silent :=
+  ⟨cents, [], m⟩
+
+declare_actions
+declare_rulebook "Charges"
+
+-- `charged` was unannotated in the module that registered the proof.
+#guard Id.run do
+  let .ok entries := (Lean.Json.parse rulebook.catalog).bind Lean.Json.getArr? | return false
+  let some proof := entries.find? (·.getObjValD "kind" == .str "proof") | return false
+  return proof.getObjValD "targets" == Lean.toJson ([``paid, ``charged, ``paid].map (·.toString))
+
+end ReglurTests.Imports

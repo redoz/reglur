@@ -67,14 +67,16 @@ structure EmptyChoice where
   state : Nat
   fallback : Nat
 
+/-- Even for a nonempty list, both oneOf and weighted require [Inhabited α]. Use the instance at the call
+site. The numbers here represent the supplied default and the returned value.
+
+An empty list and a list of only zero weights are both valid. Neither case causes a panic, a retry or a
+skipped action. The generator never evaluates a branch with zero weight. If the selected generator
+itself picks from an empty list, it consumes a second draw. If the picker is never called, as in a
+zero-step script, it consumes no draws. -/
 @[rule "If no choice qualifies, the generator must consume one draw. It must return the result type's default. It must not run a branch."]
 def emptyChoice (input : EmptyChoice) (result : Nat × Nat) : Prop :=
   result.1 = input.fallback ∧ draw ⟨input.state,0⟩ (result.2 / (2^32), result.2)
-
-run_meta do
-  Lean.addDocStringCore ``emptyChoice ("Even for a nonempty list, both oneOf and weighted require [Inhabited α]. Use the instance at the call site. The numbers here represent the supplied default and the returned value.\n\nAn empty list and a list of only zero weights are both valid. Neither case causes a panic, a retry or a skipped action. The generator never evaluates a branch with zero weight. If the selected generator itself picks from an empty list, it consumes a second draw. If the picker is never called, as in a zero-step script, it consumes no draws.\n\n" ++
-    "In the Shoal example, the first depth defaults to twelve metres. The next depth is three metres. Each adjustment defaults to zero without a draw below five. In each step, the third draw selects the offset after the depth and adjustment selections.\n\n```lean\n" ++
-    (include_str "../cleanroom/Shoal.lean").trimAscii.toString ++ "\n```")
 
 private def sampled (gen : Gen Nat) (state : Nat) : Nat × Nat :=
   let (value, next) := StateT.run gen ⟨state⟩
@@ -255,6 +257,12 @@ def foldedSteps (steps : List String) : List String :=
   runs.map fun (step, count) =>
     if count = 1 then "  " ++ step else s!"  times {count} ({step})"
 
+/-- Begin each suggestion with a blank line. Use the first target for the title and definition name. For
+each run of ASCII letters and digits, capitalise only the first character. Give each target its own
+bullet line.
+
+Even for an announcement or observation, replay the path from the initial model to obtain the final
+expected response. The assertion checks only that response. -/
 @[rule "Before the final step, the suggestion must group consecutive identical calls. It must check the final step's expected response separately."]
 def suggestedScenario (s : Suggestion) (lines : List String) : Prop :=
   let first := s.targets.headD ""
@@ -266,10 +274,6 @@ def suggestedScenario (s : Suggestion) (lines : List String) : Prop :=
     "@[scenario " ++ reprStr ("reaches " ++ first) ++ "]",
     s!"def {name} : Scenario Unit := do"] ++ foldedSteps s.steps.dropLast ++
     ["  let result ← " ++ s.steps.getLast?.getD "", "  expect result = " ++ s.response]
-
-run_meta do
-  Lean.addDocStringCore ``suggestedScenario ("Begin each suggestion with a blank line. Use the first target for the title and definition name. For each run of ASCII letters and digits, capitalise only the first character. Give each target its own bullet line.\n\nEven for an announcement or observation, replay the path from the initial model to obtain the final expected response. The assertion checks only that response.\n\nIn the Library hold example, reach --models 8 --draws 9 finds ten new targets in two model visits. Five paths suffice. The third incorrect PIN locks the hold, alerts staff and changes the shelf. Print the first two attempts together. Bind the third result. Insert the suggestions before declare_rulebook.\n\n```lean\n" ++
-    (include_str "../cleanroom/LibraryHold.lean").trimAscii.toString ++ "\n```")
 
 #guard Id.run do
   let targets := ["handed back: changed.high is true", "announced: false"]

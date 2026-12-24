@@ -121,6 +121,29 @@ inductive HostEffect where
   | identify | replace | execute | finish | reject
 deriving DecidableEq
 
+/-- The runner's sending rules and the driver's receiving rules differ. Accept exactly one command per
+request. A request is the string stop or an object with one key and an object value. The key is hello,
+start, perform or together. Even if only one key is a command, reject extra outer keys. Ignore unknown
+fields inside a valid body. Before dispatch, reject an unknown command or malformed request. Explain the
+error on standard error. Send no reply for that request. Keep earlier replies. Exit with status 1. On
+stop or end of input, close the session. Exit with status 0 without a reply.
+
+Answer every hello object with protocol 2 and the driver's own fingerprint. This includes empty objects
+and objects with a different version or fingerprint. The runner decides compatibility. The host accepts
+start without a prior hello. Require text values for scenario and run. Before calling the factory again,
+release the previous session, even for the same run. On every exit, close the last session. The runner
+times start. The factory receives no budget. The host ignores start.within.
+
+For perform and together, require a Boolean thorough. The runner supplies within. If the sender omits
+within, the host applies no limit. If present, within must contain a nonnegative signed 64-bit integer
+in milliseconds. Zero means the budget has expired. Even at zero, make the call. A completed step can
+still produce a reply. The runner enforces the outer timeout. If a callback fails, the host issues a
+diagnostic. It ends the conversation with status 1 without a partial reply.
+
+In C#, for a positive limit up to 4294967294 milliseconds, schedule cancellation. For a larger limit,
+provide a cancellable token without a local timer. If a cancellation exception escapes after the token
+expires, report that the driver gave up. In Rust, pass the entire duration to limit. The driver must
+arrange timeouts for blocking calls. -/
 @[rule "A greeting identifies the driver. It must not start or reset a session. Only start creates a session."]
 def dispatch (request : Dispatch) (effect : HostEffect) : Prop :=
   effect = match request.before, request.command with
@@ -136,6 +159,29 @@ structure ViewSchedule where
   thorough : Bool
   observers : List (String × Bool)
 
+/-- These rules apply to generated hosts. The runner accepts the required sightings in any order. Invoke
+fixtures through the same dispatch as actions. Even for silence, write announced as an array. Before
+observation, collect notices once per step. Write one sightings array with shownAs names. A group has
+one shared session and one final report. The author cannot group fixtures. The C# host dispatches by
+action name without rechecking that restriction.
+
+C# 15: compile the vocabulary as a .rulebook.json AdditionalFiles item. Use the driver generator as the
+analyzer. Use Reglur.Driver as the runtime. Return Driver.Serve from Main. Its factory receives a Run
+(Id and Scenario) and returns a fresh Driver. When an IDisposable session ends, dispose of it. During
+each step, expose the protected Cancellation token. The group and observers share this token. After the
+step, reset it. With no limit, use CancellationToken.None. At zero, cancel immediately. Pass the token
+into blocking calls. Start group members together. Wait for all members to finish. Report the first
+failure in request order.
+
+Rust: use reglur_driver::rulebook!("../../vending.rulebook.json"); at the library root. The vocabulary
+path is relative to the crate manifest. Import the generated items in the binary. Return serve's
+ExitCode. Its factory borrows a Run with id() and scenario() and returns a fresh Driver implementation.
+Before replacement, drop the old implementation. The optional trait method fn limit(&mut self, limit:
+Option<std::time::Duration>) runs before each action, including fixtures. None means no limit. The
+default implementation does nothing. Reject together instead of executing a sequence.
+
+The vending machine has both drivers. Compare `examples/vending/csharp/Vending.Driver` with
+`examples/vending/rust/driver`. Both use `vending.rulebook.json`. -/
 @[rule "After draining notices, the driver must call regular observers first. On thorough steps, it must then call slow observers. Each group must follow vocabulary order."]
 def observationOrder (step : ViewSchedule) (names : List String) : Prop :=
   names = ((step.observers.filter (fun o => !o.2)) ++
@@ -168,6 +214,17 @@ structure StreamEffect where
   result : StreamResult
 deriving DecidableEq
 
+/-- The public runtime function has this signature: reglur_driver::converse<S: Session>(fingerprint: &str,
+start: impl FnMut(&Run) -> S, requests: impl std::io::BufRead, answers: impl std::io::Write) ->
+Result<(), String>. Supply a generated session or implement Session directly. The runtime validates the
+envelope. It passes the action JSON unchanged to the session. The session interprets the action. Use the
+same dispatch and session lifetime as on standard streams.
+
+Read UTF-8 lines as with BufRead::lines, including a final line without LF. Before parsing, trim each
+line with str::trim. Invalid UTF-8 is a read error. A blank line requires no request or reply. Write one
+JSON value followed by LF. The flags indicate attempts. Finish writing before flushing. If output fails,
+earlier bytes can remain, including part of the current reply. Do not retry the request. On stop or EOF,
+the runtime returns Ok(()). Leave any lines after stop unread in the supplied reader. -/
 @[rule "On a stream, the Rust runtime must skip blank lines. Before reading again, it must flush each reply. At the first failure, it must stop."]
 def streamEffect (input : StreamInput) (effect : StreamEffect) : Prop :=
   effect = match input with
@@ -178,12 +235,6 @@ def streamEffect (input : StreamInput) (effect : StreamEffect) : Prop :=
     | .reply => ⟨true, true, .next⟩
     | .writeFailure => ⟨true, false, .answerError⟩
     | .flushFailure => ⟨true, true, .answerError⟩
-
-run_meta do
-  addDocStringCore ``streamEffect ("The public runtime function has this signature: reglur_driver::converse<S: Session>(fingerprint: &str, start: impl FnMut(&Run) -> S, requests: impl std::io::BufRead, answers: impl std::io::Write) -> Result<(), String>. Supply a generated session or implement Session directly. The runtime validates the envelope. It passes the action JSON unchanged to the session. The session interprets the action. Use the same dispatch and session lifetime as on standard streams.\n\n" ++
-    "Read UTF-8 lines as with BufRead::lines, including a final line without LF. Before parsing, trim each line with str::trim. Invalid UTF-8 is a read error. A blank line requires no request or reply. Write one JSON value followed by LF. The flags indicate attempts. Finish writing before flushing. If output fails, earlier bytes can remain, including part of the current reply. Do not retry the request. On stop or EOF, the runtime returns Ok(()). Leave any lines after stop unread in the supplied reader.\n\n" ++
-    "Meter uses borrowed in-memory streams and a hand-written session. The last line is outside the conversation.\n\n```rust\n" ++
-    (include_str "../cleanroom/drivers/Meter.rs").trimAscii.toString ++ "\n```")
 
 inductive DriverFailure where
   | read (reason : String)
@@ -200,19 +251,6 @@ def streamFailure (failure : DriverFailure)
     | .reject request reason => (.requestError, some request, false, some reason)
     | .panic request message => (.requestError, some request, true, message)
     | .answer request reason => (.answerError, some request, false, some reason)
-
-run_meta do
-  addDocStringCore ``dispatch ("The runner's sending rules and the driver's receiving rules differ. Accept exactly one command per request. A request is the string stop or an object with one key and an object value. The key is hello, start, perform or together. Even if only one key is a command, reject extra outer keys. Ignore unknown fields inside a valid body. Before dispatch, reject an unknown command or malformed request. Explain the error on standard error. Send no reply for that request. Keep earlier replies. Exit with status 1. On stop or end of input, close the session. Exit with status 0 without a reply.\n\n" ++
-    "Answer every hello object with protocol 2 and the driver's own fingerprint. This includes empty objects and objects with a different version or fingerprint. The runner decides compatibility. The host accepts start without a prior hello. Require text values for scenario and run. Before calling the factory again, release the previous session, even for the same run. On every exit, close the last session. The runner times start. The factory receives no budget. The host ignores start.within.\n\n" ++
-    "For perform and together, require a Boolean thorough. The runner supplies within. If the sender omits within, the host applies no limit. If present, within must contain a nonnegative signed 64-bit integer in milliseconds. Zero means the budget has expired. Even at zero, make the call. A completed step can still produce a reply. The runner enforces the outer timeout. If a callback fails, the host issues a diagnostic. It ends the conversation with status 1 without a partial reply.\n\n" ++
-    "In C#, for a positive limit up to 4294967294 milliseconds, schedule cancellation. For a larger limit, provide a cancellable token without a local timer. If a cancellation exception escapes after the token expires, report that the driver gave up. In Rust, pass the entire duration to limit. The driver must arrange timeouts for blocking calls.\n\n" ++
-    "Depot: fill 3. Then receive 4 with labels A and B. Return 4. Announce A before B. On a thorough step, both observers see 7. A quick countStock returns 7 with no notices and only the on shelf sighting. After another start, it returns 0.\n\n```lean\n" ++
-    (include_str "../cleanroom/drivers/Depot.lean").trimAscii.toString ++ "\n```")
-  addDocStringCore ``observationOrder ("These rules apply to generated hosts. The runner accepts the required sightings in any order. Invoke fixtures through the same dispatch as actions. Even for silence, write announced as an array. Before observation, collect notices once per step. Write one sightings array with shownAs names. A group has one shared session and one final report. The author cannot group fixtures. The C# host dispatches by action name without rechecking that restriction.\n\n" ++
-    "C# 15: compile the vocabulary as a .rulebook.json AdditionalFiles item. Use the driver generator as the analyzer. Use Reglur.Driver as the runtime. Here the root namespace is Sample. Return Driver.Serve from Main. Its factory receives a Run (Id and Scenario) and returns a fresh Driver. When an IDisposable session ends, dispose of it. During each step, expose the protected Cancellation token. The group and observers share this token. After the step, reset it. With no limit, use CancellationToken.None. At zero, cancel immediately. Pass the token into blocking calls. Start group members together. Wait for all members to finish. Report the first failure in request order.\n\n```csharp\n" ++
-    (include_str "../cleanroom/drivers/Depot.cs").trimAscii.toString ++ "\n```\n\n" ++
-    "Rust: use reglur_driver::rulebook!(\"sample.rulebook.json\"); at the library root. The vocabulary path is relative to the crate manifest. Import the generated items in the binary. Return serve's ExitCode. Its factory borrows a Run with id() and scenario() and returns a fresh Driver implementation. Before replacement, drop the old implementation. The optional trait method fn limit(&mut self, limit: Option<std::time::Duration>) runs before each action, including fixtures. None means no limit. The default implementation does nothing. Reject together instead of executing a sequence.\n\n```rust\n" ++
-    (include_str "../cleanroom/drivers/Depot.rs").trimAscii.toString ++ "\n```")
 
 -- Check the production request encoders against the declarations above.
 -- Leave actions opaque: the envelope must preserve any rulebook's payload.
@@ -277,16 +315,19 @@ structure ProbeProject where
   marked : Bool
   csharp : Bool
 
+/-- After the driver's project references, import Reglur.Probes.targets. Set ReglurSut="true" on each direct
+ProjectReference to instrument. Build the driver with dotnet build -p:ReglurProbes=true. A reference
+from a marked project does not transfer the mark. The marked project must leave
+CustomBeforeMicrosoftCommonTargets available. Do not edit the system under test. Do not add a runtime
+dependency to it. Build with the C# compiler's Instrument=TestCoverage and its payload helper. Use
+separate intermediate and output directories. Run the driver from its normal location. Building again
+without probes restores plain assemblies there.
+
+See `examples/vending/csharp/Vending.Driver/Vending.Driver.csproj`. Only the reference to the vending
+machine has the `ReglurSut` attribute. -/
 @[rule "Only probe builds may instrument C# projects. The driver must directly reference each such project as a system under test."]
 def instrumented (project : ProbeProject) (enabled : Bool) : Prop :=
   enabled = (project.enabled && project.direct && project.marked && project.csharp)
-
-run_meta do
-  addDocStringCore ``instrumented ("After the driver's project references, import Reglur.Probes.targets. Set ReglurSut=\"true\" on each direct ProjectReference to instrument. Build the driver with dotnet build -p:ReglurProbes=true. A reference from a marked project does not transfer the mark. The marked project must leave CustomBeforeMicrosoftCommonTargets available. Do not edit the system under test. Do not add a runtime dependency to it. Build with the C# compiler's Instrument=TestCoverage and its payload helper. Use separate intermediate and output directories. Run the driver from its normal location. Building again without probes restores plain assemblies there.\n\n" ++
-    "Silo implements the stock operations of Depot. Add these entries to its driver's project. Adjust the two relative paths.\n\n```xml\n<ItemGroup>\n  <ProjectReference Include=\"../Storage/Storage.csproj\" ReglurSut=\"true\" />\n</ItemGroup>\n<Import Project=\"../Reglur.Driver.Probes/Reglur.Probes.targets\" />\n```\n\nStorage/Silo.cs:\n\n```csharp\n" ++
-    (include_str "../cleanroom/drivers/Silo.cs").trimAscii.toString ++
-    "\n```\n\nDriver using the Depot vocabulary:\n\n```csharp\n" ++
-    (include_str "../cleanroom/drivers/SiloDriver.cs").trimAscii.toString ++ "\n```")
 
 structure ProbeSpan where
   file : String
@@ -316,9 +357,7 @@ def reachedField (window : ProbeWindow) : Option (List String) :=
 
 /-- A driver conversation starts with an empty set of reported names. After a successful perform or together, wait for notices and all requested observations. Then collect all set flags from previously loaded and newly loaded assemblies. Include startup, setup and any other hits since the previous collection. On hello, start, stop or failure, do not collect hits. A group has one collection. A later start replaces the session but keeps the set. A fresh driver process starts over.
 
-Even for a fixture, add the new names to the set. The runner ignores fixture reports. If the driver first reports a place during setup, later hits cannot rediscover it in that conversation. The runner separately combines business hits across restarts. Order within reached does not matter.
-
-In Silo, a quick fill after start reports constructor, Fill and Shelf places. A second quick fill has no reached field. A thorough step adds Audit. The first zero delivery reaches Silo.cs:12:28 even if a positive delivery already ran. -/
+Even for a fixture, add the new names to the set. The runner ignores fixture reports. If the driver first reports a place during setup, later hits cannot rediscover it in that conversation. The runner separately combines business hits across restarts. Order within reached does not matter. -/
 @[rule "The C# driver must report each new place once per conversation, including setup. If no places are new, it must omit reached."]
 def probeReport (window : ProbeWindow) (reached : Option (List String)) : Prop :=
   reached.map (fun xs => xs.mergeSort) = reachedField window

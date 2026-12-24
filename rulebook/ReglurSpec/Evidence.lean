@@ -42,15 +42,22 @@ def Claim.targets : Claim → List Lean.Name
   | .both left right => left.targets ++ right.targets
   | .other => []
 
+/-- Give a theorem one global evidence annotation with a nonblank literal title. At the attribute, inspect
+the theorem type. Ignore metadata. Substitute local let bindings. Follow the result of every universal
+binder, including implication. Traverse And from left to right. Otherwise, accept only a direct
+application whose head is an already tagged requirement. Do not unfold aliases. Do not search inside
+other connectives, including equivalence. If the theorem has no such conclusion, reject it before
+checking its transitive axiom dependencies.
+
+At assembly, consider proofs declared under this book. Keep only their conclusions about requirements in
+this book.
+
+In the banking rulebook, `transfer_conserves_money` proves that a transfer preserves the total balance.
+The proof covers refusals as well as successful transfers. -/
 @[rule "Reglur must publish conclusions in order, including repetitions. If a proof concludes no requirement in this book, Reglur must omit it."]
 def publishedProof (input : Lean.Name × Claim) (targets : Option (List Lean.Name)) : Prop :=
   let localNames := input.2.targets.filter (input.1.isPrefixOf ·)
   targets = if localNames.isEmpty then none else some localNames
-
-run_meta do
-  Lean.addDocStringCore ``publishedProof ("Give a theorem one global evidence annotation with a nonblank literal title. At the attribute, inspect the theorem type. Ignore metadata. Substitute local let bindings. Follow the result of every universal binder, including implication. Traverse And from left to right. Otherwise, accept only a direct application whose head is an already tagged requirement. Do not unfold aliases. Do not search inside other connectives, including equivalence. If the theorem has no such conclusion, reject it before checking its transitive axiom dependencies.\n\n" ++
-    "At assembly, consider proofs declared under this book. Keep only their conclusions about requirements in this book. In Scale, the proof concludes inRange, rises and inRange again. The example illustrates exactWeight and rises. Its two executable checks come from rises and inRange, in that order.\n\n```lean\n" ++
-    (include_str "../cleanroom/declarations/Scale.lean").trimAscii.toString ++ "\n```")
 
 def rules := rules_for% [illustration, selection, conclusion]
 

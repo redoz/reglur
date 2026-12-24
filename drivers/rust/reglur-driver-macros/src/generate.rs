@@ -748,6 +748,20 @@ mod tests {
     }
 
     #[test]
+    fn mutual_recursion_boxes_inline_links_but_not_lists() {
+        let text = SMALL
+            .replace(r#""type": "int""#, r#""type": {"ref": "Top"}"#)
+            .replace(
+                r#""type": "string""#,
+                r#""type": {"option": {"ref": "Item"}}"#,
+            );
+        let code = squeezed(&generated(&text).unwrap());
+        assert!(code.contains("number: ::std::boxed::Box<Top>"));
+        assert!(code.contains("label: ::std::option::Option<::std::boxed::Box<Item>>"));
+        assert!(code.contains("items: ::std::vec::Vec<Item>"));
+    }
+
+    #[test]
     fn a_type_that_holds_itself_in_a_list_is_not_copy() {
         let text = SMALL.replace(
             "{\"name\": \"number\", \"type\": \"int\"}",

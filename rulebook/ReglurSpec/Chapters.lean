@@ -84,21 +84,30 @@ def firstConflict (assignments : List Annotation) : Option Annotation := Id.run 
     seen := assignment :: seen
   return none
 
+/-- A global Lean attribute can describe a declaration from another module. Identify the declaration by its
+resolved Lean name. That name determines its chapter. The module or namespace that adds the annotation
+does not affect ownership. Count a shared import once. Two independent assignments conflict even if the
+annotations are identical. Neither branch overrides the other.
+
+If a duplicate is visible, check it at the later attribute. Independent branches can each compile. At
+their first joint use, check only the relevant assignments in import order, dependencies first. At the
+consuming command, report the role and qualified declaration name of the first repeat. For rules_for%
+and laws_for%, check each selected name at its identifier before using its annotation. The requirement
+role covers rule, invariant and transition. A proof has its own role. Domain annotations share another
+role.
+
+At declare_actions, check visible step assignments before signatures. Action, fixture and handler
+compete for the same role on the function they annotate. Allow only one handler per request. At
+declare_rulebook, check field names first. Next, check requirements, proofs and domain annotations under
+the book namespace. Then check scenario, illustration and observer assignments for this model, even
+outside the namespace. A scenario and its illustrates list occupy different roles. Repeated targets
+within one list do not count as a second assignment.
+
+At assembly, check the conclusions of imported proofs again. Another module can have added a requirement
+annotation since the proof was registered. -/
 @[rule "For each declaration, Reglur must reject the first repeated role assignment even if the titles match."]
 def competing (visibleAssignments : List Annotation) (problem : Option Annotation) : Prop :=
   problem = firstConflict visibleAssignments
-
-run_meta do
-  let modules := [("Base", include_str "../cleanroom/declarations/Toll/Base.lean"),
-                  ("East", include_str "../cleanroom/declarations/Toll/East.lean"),
-                  ("West", include_str "../cleanroom/declarations/Toll/West.lean"),
-                  ("Book", include_str "../cleanroom/declarations/Toll/Book.lean")]
-  Lean.addDocStringCore ``competing ("A global Lean attribute can describe a declaration from another module. Identify the declaration by its resolved Lean name. That name determines its chapter. The module or namespace that adds the annotation does not affect ownership. Count a shared import once. Two independent assignments conflict even if the annotations are identical. Neither branch overrides the other.\n\n" ++
-    "If a duplicate is visible, check it at the later attribute. Independent branches can each compile. At their first joint use, check only the relevant assignments in import order, dependencies first. At the consuming command, report the role and qualified declaration name of the first repeat. For rules_for% and laws_for%, check each selected name at its identifier before using its annotation. The requirement role covers rule, invariant and transition. A proof has its own role. Domain annotations share another role.\n\n" ++
-    "At declare_actions, check visible step assignments before signatures. Action, fixture and handler compete for the same role on the function they annotate. Allow only one handler per request. At declare_rulebook, check field names first. Next, check requirements, proofs and domain annotations under the book namespace. Then check scenario, illustration and observer assignments for this model, even outside the namespace. A scenario and its illustrates list occupy different roles. Repeated targets within one list do not count as a second assignment.\n\n" ++
-    "In Toll, both roads import Base. Charges owns the rule, proof and scenario. West can register the theorem because it already concludes paid. At assembly, inspect the conclusions again. East has also tagged charged, so the proof links to paid and charged in that order. Reversing the imports does not change those links. Adding attribute [transition \"Unchanged\"] Toll.Charges.charged to West instead creates a requirement conflict at declare_rulebook.\n\n" ++
-    String.intercalate "\n\n" (modules.map fun (name, source) =>
-      s!"Toll/{name}.lean\n\n```lean\n{source.trimAscii}\n```"))
 
 /-- At assembly, resolve ownership even for declarations that precede their chapter or its parent. All chapters share book-level declarations. A helper namespace does not create a chapter. Ownership determines where an item appears. It does not affect whether a requirement applies. -/
 @[rule "The nearest enclosing chapter owns each declaration. If no chapter encloses it, the book owns it."]

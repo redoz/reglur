@@ -211,6 +211,26 @@ def part (json : Json) (path : List String) : String :=
     expect (← returned) = .ok
 #end
 
+#fails_with "nothing has been done yet, so nothing was announced"
+  @[scenario "no notices yet"]
+  def unread : Scenario Unit := do
+    expect (← announced) = []
+#end
+
+#fails_with "after 3 steps: Counter.lean:"
+  @[scenario "failure in the third iteration"]
+  def exhausted : Scenario Unit := do
+    times 4 do
+      add 1 .small none
+      expect (← see screen).count < 3
+#end
+
+#fails_with "expected:       \"ground\"\n  the rules give: \"whole\""
+  @[scenario "quoted strings"]
+  def quotation : Scenario Unit := do
+    expect "whole" = "ground"
+#end
+
 #fails_with "it stopped here"
   @[scenario "stopping by hand"]
   def stopping : Scenario Unit := do

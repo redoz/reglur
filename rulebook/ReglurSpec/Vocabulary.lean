@@ -42,6 +42,18 @@ structure AppliedType where
   head : String
   arguments : List String
 
+/-- Expand reducible aliases. Use the unqualified Lean name. For a type with arguments, append Of once. Then
+append the recursively formed argument labels without separators. Use Nat, String, List, Array and
+Option in labels. This also applies when the JSON shape is a number, text, an array or null. The driver
+generator treats each label as a single name. Do not split it at Of. Do not emit a generic native type.
+
+Before reading the fields, substitute the concrete types for the constructor parameters. Parameters are
+not fields. Include one definition for each distinct named type reachable through fields or the
+interface. Even within its own definition, reuse the type's reference. Supply missing JSON encoders for
+the concrete types. Retain the usual container encodings.
+
+Support types and named type constructors as parameters. At declare_rulebook, reject indexed inductives
+and value parameters before deriving encoders or expanding fields. -/
 @[rule "Each concrete type must have one name. Its argument labels must follow declaration order."]
 def specialization (concrete : AppliedType) (label : String) : Prop :=
   label = concrete.head ++
@@ -52,6 +64,26 @@ structure ConstructorArgument where
   remaining : Nat
   supplied : List String
 
+/-- A parameter such as F : Type → Type takes a type constructor, not a value or a callback. After expanding
+reducible aliases, accept List, Array or Option. Also accept a named unindexed record or choice with at
+least one type argument still to supply. Each remaining input must be a type. Keep a partial
+constructor's existing arguments in its label. Do not list the partial constructor under types. Only
+completed types that the interface uses need definitions.
+
+For example, `Series (Tagged String) Bool` has the label `SeriesOfTaggedOfStringBool`. Its field of type
+`Tagged String Bool` refers to `TaggedOfStringBool`. The sender includes no type arguments in the value.
+
+As for other action inputs, provide Lean's equality, display and default instances where necessary. For
+a field of type F α, the corresponding assumption must concern F α, not just α. After substitution,
+supply missing JSON encoders, including those for enclosing types. For example, suppose Outer α contains
+Series List α. Outer Nat must encode that field as a record containing an array of numbers. A driver
+reads ordinary vocabulary version 1. Reject an unknown reference or a type expression for applying a
+constructor in a vocabulary.
+
+Even if an anonymous function would produce a supported field, reject it. This includes an alias that
+expands to a lambda. There is no constructor label to publish. Reject functions as data. After
+substitution, recheck all field requirements. For example, Series Option (Option Nat) has adjacent
+options. -/
 @[rule "Each field must complete the named type constructor it uses. It must retain the constructor's existing arguments."]
 def completeConstructor (input : ConstructorArgument) (field : AppliedType) : Prop :=
   input.supplied.length = input.remaining ∧
@@ -76,31 +108,21 @@ def constructible (types : Json) : Bool := Id.run do
   return table.toList.all fun (name, entry) =>
     known.contains name || entries entry "choice" == some []
 
+/-- At declare_rulebook and when reading a vocabulary, check all definitions, even unused ones. Start with
+no known named values. A record needs a value for every field. A choice needs one case with values for
+all its fields. An empty record and a fieldless case qualify immediately. Primitive values, handles,
+empty lists and absent options suffice without following any references inside them. A direct reference
+needs a known value. Repeat until no new type qualifies. Reject remaining types except explicitly empty
+choices. Definition order does not matter.
+
+An empty choice is legal but supplies no value. For example, an optional Never can be absent. A required
+Never cannot complete a record or end a recursion.
+
+A Rust box provides storage indirection. It cannot end a chain. Check the notice type even if no action
+sends notices. For no notices, use Silent. It produces announced:null and no named definition. -/
 @[invariant "Every record and every choice with cases must have at least one finite value."]
 def finiteValues (file : Json) : Prop :=
   constructible (file.getObjValD "types") = true
-
-run_meta do
-  addDocStringCore ``specialization ("Expand reducible aliases. Use the unqualified Lean name. For a type with arguments, append Of once. Then append the recursively formed argument labels without separators. Use Nat, String, List, Array and Option in labels. This also applies when the JSON shape is a number, text, an array or null. The driver generator treats each label as a single name. Do not split it at Of. Do not emit a generic native type.\n\n" ++
-    "Before reading the fields, substitute the concrete types for the constructor parameters. Parameters are not fields. Include one definition for each distinct named type reachable through fields or the interface. Even within its own definition, reuse the type's reference. Supply missing JSON encoders for the concrete types. Retain the usual container encodings.\n\n" ++
-    "Routes: PlanOfNatOptionOfString has two fields of PathOfNat and one of PathOfOptionOfString. Each via.rest refers to its own specialization. In Rust construct a leg with PathOfNat::Via { point: 2, rest: Box::new(PathOfNat::Stop) }. The corresponding C# value is new PathOfNat.Via(2, new PathOfNat.Stop()). Both encode as {\"via\":{\"point\":2,\"rest\":\"stop\"}}. No type argument or box travels in JSON.\n\n```lean\n" ++
-    (include_str "../cleanroom/drivers/Routes.lean").trimAscii.toString ++ "\n```\n\n" ++
-    "C#:\n\n```csharp\n" ++ (include_str "../cleanroom/drivers/Routes.cs").trimAscii.toString ++
-    "\n```\n\nRust:\n\n```rust\n" ++ (include_str "../cleanroom/drivers/Routes.rs").trimAscii.toString ++ "\n```\n\n" ++
-    "Support types and named type constructors as parameters. At declare_rulebook, reject indexed inductives and value parameters before deriving encoders or expanding fields. Tower has a ground case. However, following above would require a new index at every step.\n\n```lean\n" ++
-    (include_str "../cleanroom/drivers/Tower.lean").trimAscii.toString ++ "\n```")
-  addDocStringCore ``completeConstructor ("A parameter such as F : Type → Type takes a type constructor, not a value or a callback. After expanding reducible aliases, accept List, Array or Option. Also accept a named unindexed record or choice with at least one type argument still to supply. Each remaining input must be a type. Keep a partial constructor's existing arguments in its label. Do not list the partial constructor under types. Only completed types that the interface uses need definitions.\n\n" ++
-    "Readings: Series (Tagged String) Bool is SeriesOfTaggedOfStringBool. Its readings field is Tagged String Bool, a reference to TaggedOfStringBool. Series List Nat has an array of numbers. Series Option Nat has a nullable number. All three require the field key readings. The sender includes no parameter, constructor name or type argument with the value. The same rules apply to cases and recursive fields.\n\n" ++
-    "As for other action inputs, provide Lean's equality, display and default instances where necessary. For a field of type F α, the corresponding assumption must concern F α, not just α. After substitution, supply missing JSON encoders, including those for enclosing types. For example, suppose Outer α contains Series List α. Outer Nat must encode that field as a record containing an array of numbers. A driver reads ordinary vocabulary version 1. Reject an unknown reference or a type expression for applying a constructor in a vocabulary.\n\n```lean\n" ++
-    (include_str "../cleanroom/drivers/Readings.lean").trimAscii.toString ++
-    "\n```\n\nC#:\n\n```csharp\n" ++ (include_str "../cleanroom/drivers/Readings.cs").trimAscii.toString ++
-    "\n```\n\nRust:\n\n```rust\n" ++ (include_str "../cleanroom/drivers/Readings.rs").trimAscii.toString ++ "\n```\n\n" ++
-    "Even if an anonymous function would produce a supported field, reject it. This includes an alias that expands to a lambda. There is no constructor label to publish. Reject functions as data. After substitution, recheck all field requirements. For example, Series Option (Option Nat) has adjacent options. Transform fails at declare_rulebook.\n\n```lean\n" ++
-    (include_str "../cleanroom/drivers/Transform.lean").trimAscii.toString ++ "\n```")
-  addDocStringCore ``finiteValues ("At declare_rulebook and when reading a vocabulary, check all definitions, even unused ones. Start with no known named values. A record needs a value for every field. A choice needs one case with values for all its fields. An empty record and a fieldless case qualify immediately. Primitive values, handles, empty lists and absent options suffice without following any references inside them. A direct reference needs a known value. Repeat until no new type qualifies. Reject remaining types except explicitly empty choices. Definition order does not matter.\n\n" ++
-    "An empty choice is legal but supplies no value. For example, an optional Never can be absent. A required Never cannot complete a record or end a recursion.\n\n" ++
-    "A Rust box solves only a storage problem. It cannot end a chain. Even though the action sends no notices, Endless is invalid. For no notices, use Silent. It produces announced:null and no named definition.\n\n```lean\n" ++
-    (include_str "../cleanroom/drivers/Endless.lean").trimAscii.toString ++ "\n```")
 
 def named (items : List Json) : Bool :=
   (items.all fun item => (text item "name").any fun n => !n.isEmpty && !n.endsWith "?") &&
@@ -155,19 +177,17 @@ structure DriverIdentity where
   target : Target
   wire : Json
 
+/-- The runner owns the bindings. The generated driver gets neither an index nor a binding table. Use the
+same text type for inputs, responses, notices and observations. The codec must not add or remove a
+suffix. It must not interpret a leading question mark. It must not substitute a name. The driver looks
+up the supplied string in the system under test. Actions called lookup, bind and handles use the
+ordinary method naming rules. -/
 @[rule "The codec must pass the exact identity text to the driver. Before calling the driver, it must reject nontext identities."]
 def driverIdentity (input : DriverIdentity) (argument : Option (String × String)) : Prop :=
   let native := match input.target with
     | .csharp => "string"
     | .rust => "String"
   argument = input.wire.getStr?.toOption.map (native, ·)
-
-run_meta do
-  addDocStringCore ``driverIdentity ("The runner owns the bindings. The generated driver gets neither an index nor a binding table. Use the same text type for inputs, responses, notices and observations. The codec must not add or remove a suffix. It must not interpret a leading question mark. It must not substitute a name. The driver looks up the supplied string in the system under test. Actions called lookup, bind and handles use the ordinary method naming rules.\n\n" ++
-    "Marina: before issue, ?berth-7 is unknown. The system under test then assigns that exact text to berth 1. Locate must now find it. Looking up an owner returns the latest berth. Earlier berths still exist. A new start clears the register.\n\n```lean\n" ++
-    (include_str "../cleanroom/drivers/Marina.lean").trimAscii.toString ++
-    "\n```\n\n```csharp\n" ++ (include_str "../cleanroom/drivers/Marina.cs").trimAscii.toString ++
-    "\n```\n\n```rust\n" ++ (include_str "../cleanroom/drivers/Marina.rs").trimAscii.toString ++ "\n```")
 
 structure RunText where
   id : String
@@ -210,6 +230,16 @@ def needsBox (field : FieldLayout) : Bool :=
     | .rust => (inlineReference field.fieldType).any fun name =>
         containsInline field.types field.owner [name] (field.types.getObj?.toOption.map (·.size) |>.getD 0)
 
+/-- Even if a named type refers to itself, describe it once. For every record field and every case field,
+follow references directly or through an option. Stop at a list. If this path reaches the owner from the
+referenced type, use Box<T> in Rust. A path of zero steps counts. Apply this rule to every link on a
+cycle, including cycles between different types. Put the box inside Option. Do not box top-level
+arguments, results or list elements. A box changes neither the vocabulary nor JSON. A recursive type is
+not Copy.
+
+Decode a finite value to its full depth. A repeated type name does not mark the end. Keep the standard
+list and option encoders when deriving an enclosing type. Lean may need an explicit DecidableEq for
+nested recursive action inputs. -/
 @[rule "The Rust generator must box a field reference exactly when it closes a cycle without a list. The C# generator must use ordinary record references."]
 def recursiveLayout (field : FieldLayout) (boxed : Bool) : Prop :=
   boxed = needsBox field
@@ -227,6 +257,18 @@ def reachableTypes (graph : TypeReferences) : List String := Id.run do
     if names.length == before then break
   return names
 
+/-- Start from action and fixture inputs, responses, notices and observer views. Follow fields of every case
+or record, including through lists, arrays and options. Count only named definitions, not the
+containers. A mutual block does not make all its members reachable. Ignore unreachable siblings, even
+ones with unsupported fields. Validate every reachable field, including ones behind an existing encoder.
+
+Keep each specialization separate. Close a cycle with a reference to the same concrete type. Supply the
+missing encoders together so each can use the others. Even for a parameter such as F : Type → Type, use
+completed fields. When encoding a member inside another member, preserve its supplied encoder. Do not
+generate a replacement. Do not require an encoder for an unrelated sibling.
+
+A cycle through required fields needs a case that ends the cycle. An optional reference can end it with
+null. -/
 @[rule "The vocabulary must include exactly the concrete named types reachable from the interface."]
 def mutualTypes (graph : TypeReferences) (definitions : List String) : Prop :=
   let names := reachableTypes graph
@@ -237,46 +279,35 @@ structure TypePair where
   first : String
   second : String
 
+/-- Follow the completed fields, not just the declarations in one mutual block. A user-defined container is
+an ordinary named record or choice. Keep its fields and tags in JSON. Do not follow a type argument that
+is never used in a field. Supply missing encoders for a recursive group together. Keep an existing
+encoder, including a generic one that becomes available with the item encoder. A list breaks an inline
+storage cycle, but its items still need encoders.
+
+A wrapper alone provides neither an empty value nor storage indirection. A choice with a fieldless case
+can provide a finite value. After substitution, check for adjacent options, including inside the
+wrapper. -/
 @[rule "Two concrete types share a recursive group exactly when each can reach the other through fields, including list items."]
 def recursiveGroup (pair : TypePair) (together : Bool) : Prop :=
   let reaches := fun start finish =>
     (reachableTypes ⟨[start], pair.fields⟩).contains finish
   together = (reaches pair.first pair.second && reaches pair.second pair.first)
 
+/-- Apply this test to every option in inputs, responses, notices and views, including inside lists and
+named definitions. At declare_rulebook and when reading a vocabulary, reject an option whose immediate
+item is another option. Both none and some none would be null. Do not flatten them. Do not invent a tag.
+For three distinct states, use a named choice.
+
+A list, record or choice between options keeps them distinct. For `Option (List (Option Int))`, use
+`IReadOnlyList<int?>?` in C# and `Option<Vec<Option<i32>>>` in Rust. Preserve null, [], [null] and [0]
+as four different values. -/
 @[rule "A present optional value must differ from absence. Options must not directly contain other options."]
 def optionalItem (item : Json) (accepted : Bool) : Prop :=
   accepted = distinctFromNull item
 
 #guard !shape .null (Json.mkObj [("option", Json.mkObj [("option", .str "nat")])])
 #guard shape .null (Json.mkObj [("option", Json.mkObj [("list", Json.mkObj [("option", .str "nat")])])])
-
-run_meta do
-  addDocStringCore ``recursiveGroup ("Follow the completed fields, not just the declarations in one mutual block. A user-defined container is an ordinary named record or choice. Keep its fields and tags in JSON. Do not follow a type argument that is never used in a field. Supply missing encoders for a recursive group together. Keep an existing encoder, including a generic one that becomes available with the item encoder. A list breaks an inline storage cycle, but its items still need encoders.\n\n" ++
-    "Folders has three named types in one group: Entry, ContentsOfEntry and ShortcutOfEntry. Both an empty folder and a link without a target are finite values. Write them as {\"folder\":{\"items\":{\"children\":[]}}} and {\"link\":{\"destination\":{\"target\":null}}}. A bare list or an omitted target is invalid. Rust boxes the destination and the present target. The children vector already provides indirection, so neither items nor its children need a box.\n\n```lean\n" ++
-    (include_str "../cleanroom/drivers/Folders.lean").trimAscii.toString ++
-    "\n```\n\nC#:\n\n```csharp\n" ++ (include_str "../cleanroom/drivers/Folders.cs").trimAscii.toString ++
-    "\n```\n\nRust:\n\n```rust\n" ++ (include_str "../cleanroom/drivers/Folders.rs").trimAscii.toString ++
-    "\n```\n\nRedirects cannot finish. Every Page requires a DestinationOfPage, which requires a Page. At assembly and when reading its vocabulary, reject Redirects. A wrapper alone provides neither an empty value nor storage indirection. A choice with a fieldless case can provide a finite value. After substitution, check for adjacent options, including inside the wrapper.\n\n```lean\n" ++
-    (include_str "../cleanroom/drivers/Redirects.lean").trimAscii.toString ++ "\n```")
-  addDocStringCore ``mutualTypes ("Start from action and fixture inputs, responses, notices and observer views. Follow fields of every case or record, including through lists, arrays and options. Count only named definitions, not the containers. A mutual block does not make all its members reachable. Ignore unreachable siblings, even ones with unsupported fields. Validate every reachable field, including ones behind an existing encoder.\n\n" ++
-    "Keep each specialization separate. Close a cycle with a reference to the same concrete type. Supply the missing encoders together so each can use the others. Even for a parameter such as F : Type → Type, use completed fields. When encoding a member inside another member, preserve its supplied encoder. Do not generate a replacement. Do not require an encoder for an unrelated sibling.\n\n" ++
-    "Journeys needs RouteOfString and LegOfString. A finish ends the route. A pause refers back to a route. A travel contains a leg whose via contains another route. Write the actual nested values, with no block name, reference marker or box in JSON. Rust boxes all three inline links. Replacing next with a list breaks the cycle through Leg. Neither link on that path needs a box. The pause still does.\n\n```lean\n" ++
-    (include_str "../cleanroom/drivers/Journeys.lean").trimAscii.toString ++
-    "\n```\n\nC#:\n\n```csharp\n" ++ (include_str "../cleanroom/drivers/Journeys.cs").trimAscii.toString ++
-    "\n```\n\nRust:\n\n```rust\n" ++ (include_str "../cleanroom/drivers/Journeys.rs").trimAscii.toString ++
-    "\n```\n\nLoop has no finite route or leg. At declare_rulebook, reject Loop. Both generators must reject the equivalent vocabulary. An optional next would let the last leg finish with null. Unless a case provides an exit, a cycle through required fields alone cannot finish.\n\n```lean\n" ++
-    (include_str "../cleanroom/drivers/Loop.lean").trimAscii.toString ++ "\n```")
-  addDocStringCore ``recursiveLayout ("Even if a named type refers to itself, describe it once. For every record field and every case field, follow references directly or through an option. Stop at a list. If this path reaches the owner from the referenced type, use Box<T> in Rust. A path of zero steps counts. Apply this rule to every link on a cycle, including cycles between different types. Put the box inside Option. Do not box top-level arguments, results or list elements. A box changes neither the vocabulary nor JSON. A recursive type is not Copy.\n\n" ++
-    "Orchard: a cutting stores its parent as Plant in C# and Box<Plant> in Rust. Construct a Rust parent with Box::new(Plant::Seed). Decode a finite value to its full depth. A repeated type name does not mark the end. Reject a missing or invalid parent just as at the root.\n\n```lean\n" ++
-    (include_str "../cleanroom/drivers/Orchard.lean").trimAscii.toString ++
-    "\n```\n\nNursery: a list already provides indirection. Keep the standard list and option encoders even while deriving the enclosing type. A fork with no branches and no tip is {\"fork\":{\"branches\":[],\"tip\":null}}. Never derive new cases for List or Option. Lean may need an explicit DecidableEq for nested recursive action inputs. This book uses the tree as output.\n\n```lean\n" ++
-    (include_str "../cleanroom/drivers/Nursery.lean").trimAscii.toString ++
-    "\n```\n\nC#:\n\n```csharp\n" ++ (include_str "../cleanroom/drivers/Nursery.cs").trimAscii.toString ++
-    "\n```\n\nRust:\n\n```rust\n" ++ (include_str "../cleanroom/drivers/Nursery.rs").trimAscii.toString ++ "\n```")
-  addDocStringCore ``optionalItem ("Apply this test to every option in inputs, responses, notices and views, including inside lists and named definitions. At declare_rulebook and when reading a vocabulary, reject an option whose immediate item is another option. Both none and some none would be null. Do not flatten them. Do not invent a tag. For three distinct states, use a named choice.\n\nAmendment fails this test.\n\n```lean\n" ++
-    (include_str "../cleanroom/drivers/Amendment.lean").trimAscii.toString ++
-    "\n```\n\nA list, record or choice between options keeps them distinct. Survey readings use IReadOnlyList<int?>? in C# and Option<Vec<Option<i32>>> in Rust. Preserve null, [], [null] and [0] as four different values.\n\n```lean\n" ++
-    (include_str "../cleanroom/drivers/Survey.lean").trimAscii.toString ++ "\n```")
 
 inductive NumberKind where
   | natural | signed
@@ -295,6 +326,14 @@ def integerValue (input : IntegerInput) : Option Int := do
   | .natural, .rust => guard (0 ≤ value && value ≤ 4294967295)
   return value
 
+/-- Use one UTF-8 JSON value per line. A number token consists of an optional minus and decimal digits.
+Reject leading zeros except for zero itself. Read -0 as zero. Write zero as 0. Never coerce text, a
+Boolean, a fraction or an exponent to an integer. In requests, every number must fit a signed 64-bit
+integer, even in an extra field.
+
+Check the vocabulary type on both input and output. Signed integers range from -2147483648 to
+2147483647. Naturals start at zero. The maximum is 2147483647 in C# and 4294967295 in Rust. In C#, the
+driver must not write a negative int for a natural. Never wrap, clamp or round. -/
 @[rule "The driver must accept a whole number only if its spelling and range are valid for the target type."]
 def numberReading (input : IntegerInput) (result : Option Int) : Prop :=
   result = integerValue input
@@ -308,6 +347,16 @@ structure ObjectKeys where
   required : List String
   supplied : List String
 
+/-- Before reading the declared fields, check the entire request. Permit at most 128 nested objects and
+arrays, including the outer request. Before comparing keys, decode escapes. Reject duplicate keys in
+every object, including unrecognized objects. Accept literal Unicode or equivalent escapes. Combine
+surrogate pairs. Reject isolated surrogates. Preserve the decoded text without case folding or
+normalization.
+
+Read record and case fields by exact name in any order. Ignore extra valid fields. When writing, omit
+them. A choice still needs exactly one tag. Null represents an absent option. A present option uses the
+unwrapped item. An empty list, an empty string and a fieldless case are present values. Do not treat a
+missing key as null. -/
 @[rule "Each declared key must occur once, even for an optional field. Before ignoring extra fields, the driver must validate the JSON."]
 def recordKeys (keys : ObjectKeys) (accepted : Bool) : Prop :=
   accepted = true ↔ keys.supplied.Nodup ∧ ∀ key ∈ keys.required, key ∈ keys.supplied
@@ -316,16 +365,6 @@ def recordKeys (keys : ObjectKeys) (accepted : Bool) : Prop :=
 @[rule "On a codec error, the driver must explain the error on standard error. It must not reply to that request. It must exit with status 1."]
 def codecFailure (error : String) (exitAndReply : Nat × Option Json) : Prop :=
   error ≠ "" ∧ exitAndReply.1 = 1 ∧ exitAndReply.2.isNone
-
-run_meta do
-  addDocStringCore ``numberReading ("Use one UTF-8 JSON value per line. A number token consists of an optional minus and decimal digits. Reject leading zeros except for zero itself. Read -0 as zero. Write zero as 0. Never coerce text, a Boolean, a fraction or an exponent to an integer. In requests, every number must fit a signed 64-bit integer, even in an extra field.\n\n" ++
-    "Check the vocabulary type on both input and output. Signed integers range from -2147483648 to 2147483647. Naturals start at zero. The maximum is 2147483647 in C# and 4294967295 in Rust. In C#, the driver must not write a negative int for a natural. Never wrap, clamp or round.\n\n" ++
-    "Atlas: a map sheet contains rows of marks. A null stop differs from a point with null altitude. Keep every row, empty list, repeated mark and position in order. In all three samples, the actual response must match the supplied sheet exactly. The announcement must also match that sheet exactly.\n\n```lean\n" ++
-    (include_str "../cleanroom/drivers/Atlas.lean").trimAscii.toString ++ "\n```")
-  addDocStringCore ``recordKeys ("Before reading the declared fields, check the entire request. Permit at most 128 nested objects and arrays, including the outer request. Before comparing keys, decode escapes. Reject duplicate keys in every object, including unrecognized objects. Accept literal Unicode or equivalent escapes. Combine surrogate pairs. Reject isolated surrogates. Preserve the decoded text without case folding or normalization.\n\n" ++
-    "Read record and case fields by exact name in any order. Ignore extra valid fields. When writing, omit them. A choice still needs exactly one tag. Null represents an absent option. A present option uses the unwrapped item. An empty list, an empty string and a fieldless case are present values. Do not treat a missing key as null.\n\n" ++
-    "Dispatch: compare a delivery with no following stops (null) to a delivery with an explicitly empty list ([]). The nested address can be a string tag or a case with its own fields.\n\n```lean\n" ++
-    (include_str "../cleanroom/drivers/Dispatch.lean").trimAscii.toString ++ "\n```")
 
 inductive Construction where
   | positionalRecord | initializedRecord | enumeration | closedRecord
@@ -337,6 +376,24 @@ structure DataType where
   caseSizes : Option (List Nat)
   soleFieldReferencesOwner : Bool := false
 
+/-- Take the type name from the types table. A record has a record entry, not a list of case sizes. For a
+choice count the fields of each case in order. Preserve field and case order. At declare_actions Lean
+derives Repr, DecidableEq and Inhabited for Action. At least one action must supply a constructor Lean
+can inhabit.
+
+C# 15: normally, emit an internal sealed positional record. If the only field refers to the record
+itself, the constructor would conflict with the copy constructor. This applies to direct references and
+references through an option. In this case, give the field a public required init property instead.
+Construct the record with an initializer, for example new Link { Next = null }. Keep the original JSON
+field name next.
+
+If every case of a choice is fieldless, use an internal enum. Otherwise, emit an internal closed record.
+Inside it, emit an internal sealed nested record for each case, even fieldless ones. Use PascalCase for
+properties and cases. If a nested record would have its enclosing type's name, append Case. Construct a
+fieldless nested record with new and empty parentheses.
+
+For example, Ticket.ticket becomes Ticket.TicketCase. The wire tag remains ticket. Priority.next_day
+becomes Priority.NextDay. -/
 @[rule "If any case has fields, the C# generator must use a closed record. The Rust generator must use an enum for every choice."]
 def construction (input : DataType) (shape : Construction) : Prop :=
   shape = match input.target, input.caseSizes with
@@ -349,6 +406,18 @@ structure SelectedCase where
   tag : String
   parts : List (String × Json)
 
+/-- A record is an object. Read by original field name, not position. Write every field. Option.none is
+null, never a missing key. Read lists in order. Reject missing fields, wrong types, unknown or
+differently cased tags and multiple tags. Reject an object for a fieldless case, even with an empty or
+null payload. Actions use the same encoding. Apply these rules recursively to requests, responses,
+notices and views.
+
+Rust: for records, emit a public struct with public snake_case fields. For choices, emit a public enum
+with PascalCase variants. For empty cases, use unit variants. Otherwise, use named fields, even for one
+field. Escape keywords such as type with r#. Where Rust disallows raw identifiers, append an underscore
+to self, Self, super or crate. Derive Debug, Clone, PartialEq and Eq. Add Copy only when every field of
+every case permits it. Numbers and booleans permit Copy. Options follow their item. Named types follow
+their fields. Text, handles, lists and recursive cycles prevent Copy. -/
 @[rule "For a fieldless case, the encoder must write a string. Otherwise, it must put the named fields under exactly one original case name."]
 def choiceEncoding (selected : SelectedCase) (encoded : Json) : Prop :=
   (encoded == if selected.parts.isEmpty then Json.str selected.tag
@@ -371,6 +440,22 @@ Otherwise, supply the missing encoders for the parts, including list and option 
 def encoderSelection (available : EncoderAvailability) (source : EncoderSource) : Prop :=
   source = if available.beforeParts || available.afterParts then .existing else .derived
 
+/-- Compare JSON values, not the order of object members or the spelling of escapes. Preserve every declared
+field and its value, list order, choice tags and the action envelope. Write null for an absent option.
+This obligation also applies to responses, notices and views.
+
+Keep supplied encoders. Derive missing enclosing encoders. For a record with a string zone and an
+optional natural priority, `{"zone":"east","priority":null}` is valid.
+
+Assembly does not prove that arbitrary Lean code meets this obligation. Use the selected encoder's
+result without repairing it. The generator sees only the vocabulary. The label
+{"area":"east","priority":null} is invalid. A missing priority key, a text priority or a bare string
+instead of the label is also invalid. In each case, the driver must reject the request before calling
+the action. Exit with status 1 without a reply to that request.
+
+Readers ignore additional valid record fields, but a writer adding one has changed the JSON value. A
+driver receiving zone north instead of east reads north. It cannot infer the original zone. Successful
+decoding alone does not establish that the encoder preserved the value. -/
 @[rule "An author's encoder must write the declared JSON representation of the original value."]
 def faithfulEncoding (declared written : Json) : Prop :=
   (written == declared) = true
@@ -379,28 +464,6 @@ def faithfulEncoding (declared written : Json) : Prop :=
 @[rule "After conversion to the target language, field and case names must remain distinct within their scopes."]
 def distinctMembers (generated : List String) (accepted : Bool) : Prop :=
   accepted = decide generated.Nodup
-
-run_meta do
-  addDocStringCore ``faithfulEncoding ("Compare JSON values, not the order of object members or the spelling of escapes. Preserve every declared field and its value, list order, choice tags and the action envelope. Write null for an absent option. This obligation also applies to responses, notices and views.\n\n" ++
-    "Parcels supplies a Label encoder. Derive the missing enclosing encoders. The second sample's first label must encode as {\"zone\":\"east\",\"priority\":null}. Reversing the key order is valid.\n\n```lean\n" ++
-    (include_str "../cleanroom/drivers/Parcels.lean").trimAscii.toString ++ "\n```\n\n" ++
-    "Assembly does not prove that arbitrary Lean code meets this obligation. Use the selected encoder's result without repairing it. The generator sees only the vocabulary. The label {\"area\":\"east\",\"priority\":null} is invalid. A missing priority key, a text priority or a bare string instead of the label is also invalid. In each case, the driver must reject the request before calling the action. Exit with status 1 without a reply to that request.\n\n" ++
-    "Readers ignore additional valid record fields, but a writer adding one has changed the JSON value. A driver receiving zone north instead of east reads north. It cannot infer the original zone. Successful decoding alone does not establish that the encoder preserved the value.")
-  addDocStringCore ``construction ("Take the type name from the types table. A record has a record entry, not a list of case sizes. For a choice count the fields of each case in order. Preserve field and case order. At declare_actions Lean derives Repr, DecidableEq and Inhabited for Action. At least one action must supply a constructor Lean can inhabit. Freight derives Inhabited for its input types.\n\n" ++
-    "C# 15: normally, emit an internal sealed positional record. If the only field refers to the record itself, the constructor would conflict with the copy constructor. This applies to direct references and references through an option. In this case, give the field a public required init property instead. Construct the record with an initializer, for example new Link { Next = null }. Keep the original JSON field name next.\n\n" ++
-    "If every case of a choice is fieldless, use an internal enum. Otherwise, emit an internal closed record. Inside it, emit an internal sealed nested record for each case, even fieldless ones. Use PascalCase for properties and cases. If a nested record would have its enclosing type's name, append Case. Construct a fieldless nested record with new and empty parentheses.\n\n" ++
-    "Freight: Ticket.ticket becomes Ticket.TicketCase. The wire tag remains ticket. Priority.next_day becomes Priority.NextDay.\n\n```lean\n" ++
-    (include_str "../cleanroom/drivers/Freight.lean").trimAscii.toString ++
-    "\n```\n\nC# construction and exhaustive matching:\n\n```csharp\n" ++
-    (include_str "../cleanroom/drivers/Freight.cs").trimAscii.toString ++
-    "\n```\n\nRust construction and exhaustive matching:\n\n```rust\n" ++
-    (include_str "../cleanroom/drivers/Freight.rs").trimAscii.toString ++ "\n```")
-  addDocStringCore ``choiceEncoding ("A record is an object. Read by original field name, not position. Write every field. Option.none is null, never a missing key. Read lists in order. Reject missing fields, wrong types, unknown or differently cased tags and multiple tags. Reject an object for a fieldless case, even with an empty or null payload. Actions use the same encoding. Apply these rules recursively to requests, responses, notices and views.\n\n" ++
-    "Rust: for records, emit a public struct with public snake_case fields. For choices, emit a public enum with PascalCase variants. For empty cases, use unit variants. Otherwise, use named fields, even for one field. Escape keywords such as type with r#. Where Rust disallows raw identifiers, append an underscore to self, Self, super or crate. Derive Debug, Clone, PartialEq and Eq. Add Copy only when every field of every case permits it. Numbers and booleans permit Copy. Options follow their item. Named types follow their fields. Text, handles, lists and recursive cycles prevent Copy.\n\n" ++
-    "Studio: the Swatch record contains a list of Ink choices. Ink is Copy but Swatch is not. The field type is Type in C# and r#type in Rust.\n\n```lean\n" ++
-    (include_str "../cleanroom/drivers/Studio.lean").trimAscii.toString ++
-    "\n```\n\nC#:\n\n```csharp\n" ++ (include_str "../cleanroom/drivers/Studio.cs").trimAscii.toString ++
-    "\n```\n\nRust:\n\n```rust\n" ++ (include_str "../cleanroom/drivers/Studio.rs").trimAscii.toString ++ "\n```")
 
 structure Member where
   target : Target
@@ -454,6 +517,26 @@ def validName (input : NativeName) : Bool :=
   let csharp := match input.target with | .csharp => true | .rust => false
   Unicode.valid input.original csharp && Unicode.valid stem csharp && (csharp || stem != "_")
 
+/-- Use Unicode 15.1. Take the decoded identifier from Lean: «港» names 港. Lean quotation marks are syntax.
+Preserve the exact scalar sequence in the vocabulary and JSON. Do not normalize wire keys. Do not impose
+native identifier restrictions on display names or data. Reject invalid names in the target generator,
+not at rulebook assembly.
+
+Check the original and the converted stem before adding keyword escapes. Both must be in NFC. Reject
+rather than repair decomposed spellings. Start with underscore or an XID_Start character of category L
+or Nl. Continue with these or XID_Continue characters of category Nd, Mn or Mc. C# only accepts
+characters through U+FFFF. Rust also accepts supplementary characters. Neither accepts format controls,
+subscript digits or emoji. Rust rejects a lone underscore.
+
+Use full, unconditional Unicode case mappings on each scalar independently. Do not use locale, case
+folding or final-sigma context. PascalCase uppercases the first scalar of each nonempty
+underscore-separated part, even if it expands. For example, ßeta becomes SSeta. For snake_case, detect
+the same boundaries as in ASCII. Use Uppercase, Lowercase and decimal digit (Nd) on the original
+neighbouring scalars. Lowercase every scalar. For example, ΣΟΣ becomes σοσ and İ becomes i followed by
+U+0307. Uncased letters such as 港 leave word boundaries unchanged.
+
+Compare final names exactly within their scope. For example, Þing and þing collide in both languages.
+The names ßeta and sSeta collide as C# methods only. -/
 @[rule "Both the original and converted identifiers must be valid and already in canonical form."]
 def unicodeName (input : NativeName) (accepted : Bool) : Prop :=
   accepted = validName input
@@ -508,6 +591,21 @@ def selectedNamespace (project : CSharpProject) : NamespaceSelection :=
   else if (root.splitOn ".").all namespacePart then .generated (root ++ ".Rulebook")
   else .invalid
 
+/-- Select AdditionalFiles by the suffix .rulebook.json, ignoring ASCII case. Ignore other files. Without a
+match, emit nothing. Two matches in one compilation would both declare Driver. Even if their paths
+differ, reject multiple matches. Use separate projects for separate rulebooks.
+
+Use the effective build_property.RootNamespace visible to the analyzer. If you omit RootNamespace, the
+.NET SDK normally supplies the project name. An empty property or no analyzer setting supplies no
+prefix. Preserve each dot-separated C# identifier exactly, including an explicit @ escape. Apply the C#
+identifier rules above to each unescaped part. For a reserved keyword, require @. Before emitting
+source, reject empty parts or invalid names. Do not repair them. For an invalid root or multiple files,
+report REGLUR001. Even North.Rulebook becomes North.Rulebook.Rulebook.
+
+The generated Driver and vocabulary types are internal to the compilation. Derive from Driver in that
+project. Driver.Fingerprint is the vocabulary fingerprint as a public const string. The factory
+parameter type is Reglur.Driver.Run from the runtime. Neither the file name, the Lean namespace nor the
+rulebook title selects a namespace. -/
 @[rule "For one vocabulary, the C# generator must append Rulebook to the project's root namespace. Without a root, it must use Rulebook alone."]
 def driverNamespace (project : CSharpProject) (selection : NamespaceSelection) : Prop :=
   selection = selectedNamespace project
@@ -521,6 +619,23 @@ def exportedPaths (input : RustModule) : List String :=
   (types ++ ["Driver", "FINGERPRINT", "session", "serve"]).map fun item =>
     String.intercalate "::" (input.path ++ [item])
 
+/-- Use a single string literal for the path relative to the Cargo manifest. When the vocabulary changes,
+regenerate the driver. The invocation can be at the crate root or inside a module. It adds no enclosing
+module. It does not change the visibility of its parents. For access from another crate, use public
+parents. Separate modules may contain identical names. The path here consists of the caller's crate name
+and any enclosing modules. Compare exports as a set.
+
+FINGERPRINT is a public const &str equal to the vocabulary fingerprint. For D: Driver, session(driver:
+D) takes ownership and returns impl reglur_driver::Session. serve(start: impl FnMut(&reglur_driver::Run)
+-> D) returns std::process::ExitCode. The macro does not re-export runtime items. Import Run, Session,
+Json, Performed and Sighting from reglur_driver. An identically named vocabulary type belongs to the
+generated module.
+
+Session::perform(&mut self, action: &Json, thorough: bool, limit: Option<std::time::Duration>) ->
+Result<Performed, String> takes the action itself without the protocol envelope. Before decoding the
+action, pass the limit to Driver. Reject an unknown or malformed action without dispatch. On success,
+return the same returned: Json, announced: Vec<Json> and sightings: Vec<Sighting> as for one served
+step. Each sighting has observer: String and view: Json. -/
 @[rule "The module that invokes rulebook! must directly export the Rust types, Driver, FINGERPRINT, session and serve."]
 def moduleExports (input : RustModule) (paths : List String) : Prop :=
   paths.all (exportedPaths input).contains = true ∧ (exportedPaths input).all paths.contains = true
@@ -672,18 +787,6 @@ structure RustImport where
 def directImport (request : RustImport) (available : Bool) : Prop :=
   available = (request.parentsPublic && (exportedPaths request.generated).contains request.requestedPath)
 
-run_meta do
-  addDocStringCore ``driverNamespace ("Select AdditionalFiles by the suffix .rulebook.json, ignoring ASCII case. Ignore other files. Without a match, emit nothing. Two matches in one compilation would both declare Driver. Even if their paths differ, reject multiple matches. Use separate projects for separate rulebooks.\n\n" ++
-    "Use the effective build_property.RootNamespace visible to the analyzer. If you omit RootNamespace, the .NET SDK normally supplies the project name. An empty property or no analyzer setting supplies no prefix. Preserve each dot-separated C# identifier exactly, including an explicit @ escape. Apply the C# identifier rules above to each unescaped part. For a reserved keyword, require @. Before emitting source, reject empty parts or invalid names. Do not repair them. For an invalid root or multiple files, report REGLUR001. Even North.Rulebook becomes North.Rulebook.Rulebook.\n\n" ++
-    "The generated Driver and vocabulary types are internal to the compilation. Derive from Driver in that project. Driver.Fingerprint is the vocabulary fingerprint as a public const string. The factory parameter type is Reglur.Driver.Run from the runtime. Neither the file name, the Lean namespace nor the rulebook title selects a namespace. Weir: write the vocabulary to water.rulebook.json. In Basin.csproj, set RootNamespace to North.Water.\n\n```lean\n" ++
-    (include_str "../cleanroom/drivers/Weir.lean").trimAscii.toString ++
-    "\n```\n\n```csharp\n" ++ (include_str "../cleanroom/drivers/Weir.cs").trimAscii.toString ++ "\n```")
-  addDocStringCore ``moduleExports ("Use a single string literal for the path relative to the Cargo manifest. When the vocabulary changes, regenerate the driver. The invocation can be at the crate root or inside a module. It adds no enclosing module. It does not change the visibility of its parents. For access from another crate, use public parents. Separate modules may contain identical names. The path here consists of the caller's crate name and any enclosing modules. Compare exports as a set.\n\n" ++
-    "FINGERPRINT is a public const &str equal to the vocabulary fingerprint. For D: Driver, session(driver: D) takes ownership and returns impl reglur_driver::Session. serve(start: impl FnMut(&reglur_driver::Run) -> D) returns std::process::ExitCode. The macro does not re-export runtime items. Import Run, Session, Json, Performed and Sighting from reglur_driver. An identically named vocabulary type belongs to the generated module.\n\n" ++
-    "Session::perform(&mut self, action: &Json, thorough: bool, limit: Option<std::time::Duration>) -> Result<Performed, String> takes the action itself without the protocol envelope. Before decoding the action, pass the limit to Driver. Reject an unknown or malformed action without dispatch. On success, return the same returned: Json, announced: Vec<Json> and sightings: Vec<Sighting> as for one served step. Each sighting has observer: String and view: Json.\n\n" ++
-    "Weir: in the river library use this module. The binary imports its API and calls a session directly before starting the host.\n\n```rust\npub mod north {\n    reglur_driver::rulebook!(\"water.rulebook.json\");\n}\n```\n\n```rust\n" ++
-    (include_str "../cleanroom/drivers/Weir.rs").trimAscii.toString ++ "\n```")
-
 def objectMembers := ["Equals", "ReferenceEquals", "GetHashCode", "GetType", "ToString",
   "MemberwiseClone", "Finalize"]
 
@@ -808,7 +911,7 @@ def firstCSharpNameIssue (book : NativeNames) : Option CSharpNameIssue := Id.run
     if let some issue := csharpScopeIssue .inputs inputs then return some issue
   return none
 
-/-- In Lake, a method named serve takes precedence over any invalid field name. If all methods are valid, an invalid field in Area takes precedence over one in Zone. This applies even if Zone comes first in the file. For a mixed choice, check that final case names are distinct before checking any payload. -/
+/-- A method named serve takes precedence over any invalid field name. If all methods are valid, an invalid field in Area takes precedence over one in Zone. This applies even if Zone comes first in the file. For a mixed choice, check that final case names are distinct before checking any payload. -/
 @[rule "The C# generator must check names in this order: methods, types in ordinal name order, action inputs."]
 def csharpNaming (book : NativeNames) (issue : Option CSharpNameIssue) : Prop :=
   issue = firstCSharpNameIssue book
@@ -846,43 +949,42 @@ def rustNaming (book : NativeNames) (issue : Option RustNameIssue) : Prop :=
 #guard identifier .csharp .input "class" == "@class"
 #guard identifier .csharp .field "class" == "Class"
 
+/-- Generate methods from name, never from shownAs. The runner writes the same vocabulary and sends the same
+requests to every language. Only the driver maps them to native calls. For observers report shownAs in
+sightings. Keep input keys, choice tags and record keys unchanged on the wire. Reject two methods with
+the same generated name rather than merging their requests.
+
+For ordinary ASCII identifiers, C# removes underscores and capitalizes the first letter of each nonempty
+part. Keep the rest, including capitals. Rust keeps underscores and lowercases letters. If a capital
+follows a lowercase letter or digit, insert an underscore before the capital. If a lowercase letter
+follows a run of capitals, insert an underscore before the last capital. After this conversion, apply
+Rust keyword escaping.
+
+Generate actions and fixtures in order. Then generate observers. C# uses protected abstract methods on
+Driver. Keep the input names. Escape reserved words with @. Rust uses methods on the Driver trait with
+&mut self, followed by owned snake_case inputs. Use vocabulary order for inputs. Use the common response
+type for actions and fixtures. An observer takes no inputs and returns its view. When notices are
+possible, C# supplies Announce and Rust requires announced. The Rust method returns a Vec of notices
+since the previous call, oldest first.
+
+For example, readHTTPCode calls ReadHTTPCode in C# and read_http_code in Rust. -/
 @[rule "The driver generator must convert method names. Messages must retain the original action name or observer display name."]
 def driverNames (member : Member) (methodAndWire : String × String) : Prop :=
   methodAndWire = (identifier member.target .method member.name, member.shownAs.getD member.name)
 
 run_meta do
-  addDocStringCore ``unicodeName ("Use Unicode 15.1. Take the decoded identifier from Lean: «港» names 港. Lean quotation marks are syntax. Preserve the exact scalar sequence in the vocabulary and JSON. Do not normalize wire keys. Do not impose native identifier restrictions on display names or data. Reject invalid names in the target generator, not at rulebook assembly.\n\n" ++
-    "Check the original and the converted stem before adding keyword escapes. Both must be in NFC. Reject rather than repair decomposed spellings. Start with underscore or an XID_Start character of category L or Nl. Continue with these or XID_Continue characters of category Nd, Mn or Mc. C# only accepts characters through U+FFFF. Rust also accepts supplementary characters. Neither accepts format controls, subscript digits or emoji. Rust rejects a lone underscore.\n\n" ++
-    "Use full, unconditional Unicode case mappings on each scalar independently. Do not use locale, case folding or final-sigma context. PascalCase uppercases the first scalar of each nonempty underscore-separated part, even if it expands. For example, ßeta becomes SSeta. For snake_case, detect the same boundaries as in ASCII. Use Uppercase, Lowercase and decimal digit (Nd) on the original neighbouring scalars. Lowercase every scalar. For example, ΣΟΣ becomes σοσ and İ becomes i followed by U+0307. Uncased letters such as 港 leave word boundaries unchanged.\n\n" ++
-    "Compare final names exactly within their scope. For example, Þing and þing collide in both languages. The names ßeta and sSeta collide as C# methods only. Harbour uses the literal keys γραμμήID and 港.\n\n```lean\n" ++
-    (include_str "../cleanroom/drivers/Harbour.lean").trimAscii.toString ++
-    "\n```\n\nC#: SkráFerð receives a Ferð.\n\n```csharp\n" ++ (include_str "../cleanroom/drivers/Harbour.cs").trimAscii.toString ++
-    "\n```\n\nRust: skrá_ferð receives a Ferð.\n\n```rust\n" ++ (include_str "../cleanroom/drivers/Harbour.rs").trimAscii.toString ++ "\n```")
   addDocStringCore ``escaping ("Preserve type names and C# input names. Apply PascalCase to cases in both languages and to C# methods and properties. Use snake_case for Rust methods, fields and inputs. Compare keywords case-sensitively. Apply the same escape to every declaration and use, including references inside containers. Neither an escape nor a suffix changes a wire key, case tag or observer display name.\n\n" ++
     "Prefix these C# keywords with @: " ++ String.intercalate ", " csharpKeywords ++
     ". When naming a type, also prefix record, file, required and scoped. Leave contextual input names such as async unchanged.\n\n" ++
     "Prefix these Rust keywords with r#: " ++ String.intercalate ", " rustKeywords ++
     ". Instead append one underscore for self, Self, super and crate. Thus self as a method becomes self_, but as a variant it becomes Self_.\n\n" ++
-    "Lean quotes such as «match» let the author use a keyword as a name. Preserve the identifier when generating Lean constructors, binders and step functions. The quotation marks are syntax, not part of the name. Indexing: match receives class, type and event. An observer named async reports last match.\n\n```lean\n" ++
-    (include_str "../cleanroom/drivers/Indexing.lean").trimAscii.toString ++
-    "\n```\n\nC#:\n\n```csharp\n" ++ (include_str "../cleanroom/drivers/Indexing.cs").trimAscii.toString ++
-    "\n```\n\nRust:\n\n```rust\n" ++ (include_str "../cleanroom/drivers/Indexing.rs").trimAscii.toString ++ "\n```")
+    "Lean quotes such as «match» let the author use a keyword as a name. Preserve the identifier when generating Lean constructors, binders and step functions. The quotation marks are syntax, not part of the name.")
   addDocStringCore ``availableMethods ("Before escaping the converted identifier, validate it. For ASCII, require a letter or underscore first. Then allow only letters, digits or underscores. Rust rejects a lone underscore. Reject empty names, punctuation, pre-escaped names and leading digits. Report a generator error before compiling invalid source.\n\n" ++
     "Check final names within each scope. All types share one scope. All methods share another. Each method's inputs, each choice's cases and each record's or case's fields have separate scopes. Even if signatures differ, reject duplicate names. For example, Rust self and self_ both become self_. Never number a collision. After adding Case, check C# cases again. Do not compare display names with method names.\n\n" ++
     "Reserve Driver as a type in both languages. In C#, also reserve Codec and var as types. Even @var would hide local type inference. Input names occupy a different scope. In Rust, a vocabulary type can have the name bool, i32, u32 or str. Qualify built-in types with ::std::primitive. Vocabulary names must not hide library types such as String and Option.\n\nReserve these C# methods: " ++
     String.intercalate ", " (hostMembers .csharp false) ++
     ". Reserve limit in Rust. When notices are possible, also reserve Announce in C# and announced in Rust. A C# property must not have its containing record's name. For properties and nested cases, also reserve Clone, EqualityContract, PrintMembers and Deconstruct. Reserve these object members in the same scopes: " ++
-    String.intercalate ", " objectMembers ++ ".\n\nSchema: the same keyword names a type and an input. These are separate scopes.\n\n```lean\n" ++
-    (include_str "../cleanroom/drivers/Schema.lean").trimAscii.toString ++
-    "\n```\n\nC#:\n\n```csharp\n" ++ (include_str "../cleanroom/drivers/Schema.cs").trimAscii.toString ++
-    "\n```\n\nRust:\n\n```rust\n" ++ (include_str "../cleanroom/drivers/Schema.rs").trimAscii.toString ++ "\n```")
-  addDocStringCore ``driverNames ("Generate methods from name, never from shownAs. The runner writes the same vocabulary and sends the same requests to every language. Only the driver maps them to native calls. For observers report shownAs in sightings. Keep input keys, choice tags and record keys unchanged on the wire. Reject two methods with the same generated name rather than merging their requests.\n\n" ++
-    "For ordinary ASCII identifiers, C# removes underscores and capitalizes the first letter of each nonempty part. Keep the rest, including capitals. Rust keeps underscores and lowercases letters. If a capital follows a lowercase letter or digit, insert an underscore before the capital. If a lowercase letter follows a run of capitals, insert an underscore before the last capital. After this conversion, apply Rust keyword escaping.\n\n" ++
-    "Generate actions and fixtures in order. Then generate observers. C# uses protected abstract methods on Driver. Keep the input names. Escape reserved words with @. Rust uses methods on the Driver trait with &mut self, followed by owned snake_case inputs. Use vocabulary order for inputs. Use the common response type for actions and fixtures. An observer takes no inputs and returns its view. When notices are possible, C# supplies Announce and Rust requires announced. The Rust method returns a Vec of notices since the previous call, oldest first.\n\n" ++
-    "Parcel: load_batch calls LoadBatch or load_batch. readHTTPCode calls ReadHTTPCode or read_http_code. rack2View calls Rack2View or rack2_view and reports second rack.\n\n```lean\n" ++
-    (include_str "../cleanroom/drivers/Parcel.lean").trimAscii.toString ++
-    "\n```\n\nArchive: URLLine calls URLLine or url_line. The file names and optional item cross the boundary as values.\n\n```lean\n" ++
-    (include_str "../cleanroom/drivers/Archive.lean").trimAscii.toString ++ "\n```")
+    String.intercalate ", " objectMembers ++ ". A type and an input can use the same name because they have separate scopes.")
 
 #guard methodStem .csharp "load_batch" == "LoadBatch"
 #guard methodStem .rust "readHTTPCode" == "read_http_code"

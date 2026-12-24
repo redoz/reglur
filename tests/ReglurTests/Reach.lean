@@ -12,6 +12,20 @@ namespace ReglurTests.Reach
 
 open Lean Reglur
 
+private inductive Depth where
+  | metres (n : Nat)
+deriving DecidableEq
+
+private instance : Inhabited Depth := ⟨.metres 12⟩
+
+-- Each empty choice consumes one draw. A zero-weight branch consumes none.
+#guard Id.run do
+  let seed := Rng.seeded 42
+  let (depth, next) := Gen.oneOf ([] : List Depth) seed
+  let (adjustment, last) := Gen.weighted [(0, Gen.below 5)] next
+  return depth == .metres 12 && adjustment == 0 &&
+    last.state == ((seed.below 0).2.below 0).2.state
+
 structure Model where
   count : Nat := 0
 deriving Repr, DecidableEq

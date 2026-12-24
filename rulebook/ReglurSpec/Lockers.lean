@@ -24,16 +24,27 @@ def recognised (value : Json) : Option Marker := do
   guard (value == markerJson marker)
   return marker
 
+/-- Before translation, Lean.ToJson writes a Handle as {"$handle":{"kind":"pass","index":0}}. It writes an
+OwnName as {"$own":{"kind":"journalist","text":"Ada"}}. Model JSON reserves these two shapes. Use the
+actual kind string. At both levels, require exactly the keys shown, in any order. The index is a Lean
+JSON Nat, including zero. The driver's integer limit does not apply. Both kind and text are strings and
+can be empty. Do not trim, normalise or coerce values.
+
+For a handle marker, Reglur.handleIn returns some (kind,index). For an own name marker, Reglur.ownNameIn
+returns some text. For other values, each function returns none. Treat an unrecognised object as
+ordinary data. Keep its keys. Visit its values recursively. Visit array elements in order.
+
+markOwnNames run changes only own names. Names.fill bindings unknown changes only handles. For each
+unbound handle, it calls unknown kind index. Apply marking before filling. For requests, use
+Names.neverNamed. Neither operation interprets strings as markers.
+
+Rulebook.foresee marks own names in the request, expected response and announcements. It leaves handles
+for later binding. For captions, shown replaces handles with their numeric indices. It replaces own
+names with their original text. It then uses compact JSON. For a top-level string, it omits the quotes.
+Structured example inputs, expected responses and views retain the model markers. -/
 @[rule "For Reglur to recognise a model identity, the entire JSON value must match the marker for that kind and value."]
 def modelMarker (value : Json) (result : Option Marker) : Prop :=
   result = recognised value
-
-run_meta do
-  addDocStringCore ``modelMarker ("Before translation, Lean.ToJson writes a Handle as {\"$handle\":{\"kind\":\"pass\",\"index\":0}}. It writes an OwnName as {\"$own\":{\"kind\":\"journalist\",\"text\":\"Ada\"}}. Model JSON reserves these two shapes. Use the actual kind string. At both levels, require exactly the keys shown, in any order. The index is a Lean JSON Nat, including zero. The driver's integer limit does not apply. Both kind and text are strings and can be empty. Do not trim, normalise or coerce values.\n\n" ++
-    "For a handle marker, Reglur.handleIn returns some (kind,index). For an own name marker, Reglur.ownNameIn returns some text. For other values, each function returns none. Treat an unrecognised object as ordinary data. Keep its keys. Visit its values recursively. Visit array elements in order.\n\nmarkOwnNames run changes only own names. Names.fill bindings unknown changes only handles. For each unbound handle, it calls unknown kind index. Apply marking before filling. For requests, use Names.neverNamed. Neither operation interprets strings as markers.\n\n" ++
-    "Rulebook.foresee marks own names in the request, expected response and announcements. It leaves handles for later binding. For captions, shown replaces handles with their numeric indices. It replaces own names with their original text. It then uses compact JSON. For a top-level string, it omits the quotes. Structured example inputs, expected responses and views retain the model markers.\n\n" ++
-    "In the Pressroom example, issue sends Ada-r for run r. Suppose the driver reports serial P7, holder Ada-r and note Ada in the actual response. It also announces P7. Then inspectPass sends the same three strings. A numeric serial or a marker object in the actual response disagrees with the model.\n\n```lean\n" ++
-    (include_str "../cleanroom/declarations/Pressroom.lean").trimAscii.toString ++ "\n```")
 
 inductive IdentityType where
   | handle (kind : String)
