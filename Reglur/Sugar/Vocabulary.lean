@@ -2,6 +2,7 @@ import Lean
 import Reglur.Definition
 import Reglur.Handle
 import Reglur.OwnName
+import Reglur.Vocabulary
 import Reglur.Sugar.Registry
 import Reglur.Sugar.Actions
 
@@ -120,9 +121,12 @@ def ensureToJson (type : Expr) : CommandElabM Unit := do
 
 /-! ## Describing the types -/
 
-/-- The types described so far: the name a driver knows each by, the type, and
-its description. -/
-abbrev DescribeM := StateRefT (Array (String × Expr × Json)) MetaM
+structure DescribedType where
+  label : String
+  type : Expr
+  definition : Option Vocabulary.Definition := none
+
+abbrev DescribeM := StateRefT (Array DescribedType) MetaM
 
 /-- The name a driver knows a type by: `Coins`, or `PerResourceOfSlots` for
 `PerResource Slots`. -/
@@ -149,26 +153,26 @@ partial def labelOf (type : Expr) : MetaM String := do
       label := label ++ (← labelOf argument)
   return label
 
-partial def describe (type : Expr) : DescribeM Json := do
+partial def describe (type : Expr) : DescribeM Vocabulary.ValueType := do
   let type ← whnfR type
   if type.isForall then
     throwError "a driver cannot be told about `{type}`: a function is not driver data"
   match type.getAppFnArgs with
-  | (``Nat, #[]) => return Json.str "nat"
-  | (``Int, #[]) => return Json.str "int"
-  | (``String, #[]) => return Json.str "string"
-  | (``Bool, #[]) => return Json.str "bool"
-  | (``List, #[item]) | (``Array, #[item]) => return Json.mkObj [("list", ← describe item)]
+  | (``Nat, #[]) => return .nat
+  | (``Int, #[]) => return .int
+  | (``String, #[]) => return .string
+  | (``Bool, #[]) => return .bool
+  | (``List, #[item]) | (``Array, #[item]) => return .list (← describe item)
   | (``Option, #[item]) =>
     if (← whnfR item).isAppOf ``Option then
       throwError "adjacent options in `{type}` both encode absence as null; use a named choice"
-    return Json.mkObj [("option", ← describe item)]
+    return .option (← describe item)
   -- To a driver an own name is text: the runner has marked it by then.
-  | (``Reglur.OwnName, #[_]) => return Json.str "string"
+  | (``Reglur.OwnName, #[_]) => return .string
   | (``Reglur.Handle, #[kind]) =>
     let .lit (.strVal kindText) ← whnf kind
       | throwError "the kind of a handle must be written out as text, as in `Reglur.Handle \"booking\"`"
-    return Json.mkObj [("handle", kindText)]
+    return .handle kindText
   | (name, arguments) =>
     let some (.inductInfo info) := (← getEnv).find? name
       | throwError "a driver cannot be told about `{type}`: it is not made of structures, \
@@ -176,12 +180,13 @@ partial def describe (type : Expr) : DescribeM Json := do
     unless info.numIndices == 0 do
       throwError "indexed driver type `{type}` is not supported"
     let label ← labelOf type
-    match (← get).find? (·.1 == label) with
-    | some (_, known, _) =>
-      unless ← isDefEq known type do
+    match (← get).find? (·.label == label) with
+    | some known =>
+      unless ← isDefEq known.type type do
         throwError "two different types would both be called `{label}` in a driver"
     | none =>
-      modify (·.push (label, type, Json.null))
+      -- Reserve the name before descending into recursive fields.
+      modify (·.push { label, type })
       let parameters := arguments.extract 0 info.numParams
       let cases ← info.ctors.toArray.mapM fun constructor => do
         let constructorType ← instantiateForall (← getConstInfo constructor).type parameters
@@ -194,18 +199,15 @@ partial def describe (type : Expr) : DescribeM Json := do
           if key.endsWith "?" then
             throwError "the part `{declaration.userName}` of `{constructor}` has a name ending \
               in `?`, which Lean writes as JSON in a way of its own: name it without the `?`"
-          return Json.mkObj [("name", key),
-                             ("type", ← describe declaration.type)]
-        return (constructor.getString!, fields)
-      let description :=
-        if isStructure (← getEnv) name then
-          Json.mkObj [("record", Json.arr cases[0]!.2)]
-        else
-          Json.mkObj [("choice", Json.arr (cases.map fun (caseName, fields) =>
-            Json.mkObj [("name", caseName), ("fields", Json.arr fields)]))]
+          return Vocabulary.Field.mk key (← describe declaration.type)
+        return Vocabulary.Constructor.mk constructor.getString! fields
+      let definition : Vocabulary.Definition ← if isStructure (← getEnv) name then do
+          let #[record] := cases | throwError "expected one constructor for `{name}`"
+          pure (.record record.fields)
+        else pure (.choice cases)
       modify fun described => described.map fun entry =>
-        if entry.1 == label then (label, type, description) else entry
-    return Json.mkObj [("ref", label)]
+        if entry.label == label then { entry with definition := some definition } else entry
+    return .ref label
 
 /-- The model an observer watches and what it sees, read from its type. -/
 def observerTypes (observer : Name) : MetaM (Name × Expr) := do
@@ -225,15 +227,8 @@ def outcomeTypes (declared : Declared) : MetaM (Expr × Expr) := do
 
 -- Only direct references require a value before their enclosing record or case
 -- can be constructed. Lists and options already have [] and none.
-private def checkFinite (definitions : Array (String × Expr × Json)) : MetaM Unit := do
-  let mut pending : Array (String × Array (Array String)) := definitions.map fun (name, _, entry) =>
-    let groups : Array Json := match entry.getObjVal? "record" with
-      | .ok fields => #[fields]
-      | .error _ => ((entry.getObjValD "choice").getArr?.toOption.getD #[]).map
-          (fun c => Json.getObjValD c "fields")
-    (name, groups.map fun group =>
-      (group.getArr?.toOption.getD #[]).filterMap fun f =>
-        ((f.getObjValD "type").getObjValAs? String "ref").toOption)
+private def checkFinite (definitions : Array (String × Vocabulary.Definition)) : MetaM Unit := do
+  let mut pending := definitions.map fun (name, entry) => (name, entry.dependencies)
   let mut known : Std.HashSet String := {}
   while !pending.isEmpty do
     let (ready, rest) := pending.partition fun (_, alternatives) =>
@@ -246,60 +241,55 @@ private def checkFinite (definitions : Array (String × Expr × Json)) : MetaM U
     for (name, _) in ready do known := known.insert name
     pending := rest
 
-/-- The whole vocabulary of a rulebook, as JSON. -/
+private def describeActions (declared : Declared) : DescribeM (Array Vocabulary.Action) := do
+  let label := declared.action.getString!
+  discard <| describe (mkConst declared.action)
+  let some action := (← get).find? (·.label == label)
+    | throwError "`{declared.action}` could not be described"
+  modify (·.filter (·.label != label))
+  let some (.choice cases) := action.definition
+    | throwError "`{declared.action}` is not a choice between actions"
+  return cases.map fun entry =>
+    let fixture := declared.steps.any fun step => step.isFixture && step.short.getString! == entry.name
+    { name := entry.name, inputs := entry.fields, fixture }
+
+private def describeObservers (observers : Array Name) : DescribeM (Array Vocabulary.Observer) := do
+  let mut views : Array Vocabulary.Observer := #[]
+  for observer in observers do
+    let (_, view) ← observerTypes observer
+    let name := observer.getString!
+    let shown ← whnf (← mkAppM ``Reglur.Observer.name #[mkConst observer])
+    let .lit (.strVal shownAs) := shown
+      | throwError "the name of the observer `{observer}` must be written out as text"
+    if shownAs.trimAscii.isEmpty then throwError "an observer needs a nonblank display name"
+    if views.any (·.name == name) then throwError "duplicate observer name `{name}`"
+    if views.any (·.shownAs == shownAs) then throwError "duplicate observer display name {repr shownAs}"
+    let slow ← whnf (← mkAppM ``Reglur.Observer.slow #[mkConst observer])
+    unless slow.isConstOf ``Bool.true || slow.isConstOf ``Bool.false do
+      throwError "the slow flag of `{observer}` must reduce to true or false"
+    let .ref label ← describe view
+      | throwError "what the observer `{observer}` sees must be a structure"
+    let some entry := (← get).find? (·.label == label)
+      | throwError "what the observer `{observer}` sees could not be described"
+    let some (.record _) := entry.definition
+      | throwError "what the observer `{observer}` sees must be a structure"
+    views := views.push { name, shownAs, slow := slow.isConstOf ``Bool.true, view := label }
+  return views
+
 def describeRulebook (title : String) (declared : Declared) (observers : Array Name) :
     MetaM Json := do
-  let (returned, announced) ← outcomeTypes declared
-  let work : DescribeM Json := do
-    let actionLabel := declared.action.getString!
-    discard <| describe (mkConst declared.action)
-    let some (_, _, actionDescription) := (← get).find? (·.1 == actionLabel)
-      | throwError "`{declared.action}` could not be described"
-    modify (·.filter (·.1 != actionLabel))
-    let .ok (.arr actionCases) := actionDescription.getObjVal? "choice"
-      | throwError "`{declared.action}` is not a choice between actions"
-    let actions := actionCases.map fun (entry : Json) =>
-      let name := entry.getObjValD "name"
-      let step := Json.mkObj [("name", name), ("inputs", entry.getObjValD "fields")]
-      if declared.steps.any (fun t => t.isFixture && name == .str t.short.getString!) then
-        step.setObjVal! "fixture" true
-      else step
-    let returnedType ← describe returned
-    let announcedType ← if (← whnfR announced).isConstOf ``Reglur.Silent then pure Json.null
-      else describe announced
-    let mut observerDescriptions := #[]
-    let mut codes := #[]
-    let mut displays := #[]
-    for observer in observers do
-      let (_, view) ← observerTypes observer
-      let shown ← whnf (← mkAppM ``Reglur.Observer.name #[mkConst observer])
-      let .lit (.strVal shownName) := shown
-        | throwError "the name of the observer `{observer}` must be written out as text"
-      if shownName.trimAscii.isEmpty then throwError "an observer needs a nonblank display name"
-      if codes.contains observer.getString! then throwError "duplicate observer name `{observer.getString!}`"
-      if displays.contains shownName then throwError "duplicate observer display name {repr shownName}"
-      codes := codes.push observer.getString!
-      displays := displays.push shownName
-      let slow ← whnf (← mkAppM ``Reglur.Observer.slow #[mkConst observer])
-      unless slow.isConstOf ``Bool.true || slow.isConstOf ``Bool.false do
-        throwError "the slow flag of `{observer}` must reduce to true or false"
-      let viewType ← describe view
-      let .ok viewLabel := viewType.getObjValAs? String "ref"
-        | throwError "what the observer `{observer}` sees must be a structure"
-      let some (_, _, viewDescription) := (← get).find? (·.1 == viewLabel)
-        | throwError "what the observer `{observer}` sees could not be described"
-      if (viewDescription.getObjVal? "record").toOption.isNone then
-        throwError "what the observer `{observer}` sees must be a structure"
-      observerDescriptions := observerDescriptions.push (Json.mkObj [
-        ("name", observer.getString!), ("shownAs", shownName),
-        ("slow", slow.isConstOf ``Bool.true), ("view", viewType)])
-    checkFinite (← get)
-    let types := Json.mkObj ((← get).toList.map fun (label, _, description) => (label, description))
-    return Json.mkObj [
-      ("reglur", (1 : Nat)), ("rulebook", title), ("actions", Json.arr actions),
-      ("returned", returnedType), ("announced", announcedType),
-      ("observers", Json.arr observerDescriptions), ("types", types)]
-  let vocabulary ← work.run' #[]
-  return vocabulary.setObjVal! "fingerprint" (toString (hash vocabulary.compress))
+  let (response, notice) ← outcomeTypes declared
+  let work : DescribeM Vocabulary.Contract := do
+    let actions ← describeActions declared
+    let returned ← describe response
+    let announced ← if (← whnfR notice).isConstOf ``Reglur.Silent then pure none
+      else some <$> describe notice
+    let views ← describeObservers observers
+    let types ← (← get).mapM fun entry => do
+      let some definition := entry.definition | throwError "incomplete driver type `{entry.label}`"
+      return (entry.label, definition)
+    checkFinite types
+    return { rulebook := title, actions, returned, announced, observers := views, types }
+  return toJson (← work.run' #[])
 
 end Reglur.Sugar
