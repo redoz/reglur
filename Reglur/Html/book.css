@@ -155,7 +155,8 @@ section>p,.inputs>p{font-style:italic}
 .occurrences summary{color:var(--teal);cursor:pointer}
 .occurrences ol{list-style:none;padding:0}
 .numbered .occurrences li{display:block;margin:6px 0;font-size:.875rem}
-.occurrences a{margin-right:8px;white-space:nowrap}
+.occurrences .step-links a{display:inline-block;margin-left:.65em;color:var(--soft);font-size:.8125rem;white-space:nowrap;text-underline-offset:.18em}
+.occurrences .step-links a:is(:hover,:focus-visible){color:var(--teal)}
 .illustration [fill="#ffffff"]{fill:var(--paper)}
 .illustration [fill="#e3eee8"]{fill:var(--pale)}
 .illustration figcaption{font-size:.875rem;color:var(--soft);text-align:center}
@@ -227,7 +228,8 @@ summary:hover{color:var(--teal)}
 .claim[open]>summary:has(+ .inside .reading){padding-bottom:10px}
 .claim>.inside{padding-left:42px}
 .evidence{margin:10px 0 0;display:grid;grid-template-columns:max-content 1fr;gap:5px 16px;line-height:1.55}
-.evidence dt{color:var(--soft);font-style:italic}
+.evidence dt,.claim .inside p.unlinked{color:var(--soft);font-style:italic}
+.claim .inside p.unlinked{margin:10px 0 0}
 .evidence dd{margin:0}
 .evidence a{display:flex;gap:9px;color:var(--ink);text-decoration:none}
 .evidence a:hover,.checks a:hover{text-decoration:underline}

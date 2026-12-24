@@ -1,6 +1,7 @@
 import ReglurSpec.Validation
 import ReglurSpec.Vocabulary
 import ReglurSpec.Reading
+import ReglurSpec.Evidence
 
 /-! Read back what Reglur made. The definitions of a book, a recording
 and a publication live in Rulebooks.lean and know nothing about JSON. -/
@@ -74,6 +75,27 @@ private def content : Html → String
   | .seq nodes => String.join (nodes.attach.toList.map fun ⟨node, _⟩ => content node)
   | .element _ _ children => content children
   | _ => ""
+
+private def inspectEvidence (book : Reglur.Reader.Book) : Except String Unit := do
+  let targetsOf := fun kind => (book.items kind).toList.flatMap fun entry =>
+    (Reglur.Reader.entries entry "targets").toList.map (fun t => (Reglur.Reader.str t).toName)
+  let illustrated := targetsOf "scenario"
+  let concluded := targetsOf "proof"
+  let checked := (Reglur.Reader.entries book.data "checkSources").toList.filterMap fun source =>
+    source.getStr?.toOption.map String.toName
+  for item in book.requirements do
+    let id ← item.getObjValAs? String "id"
+    let panel := Reglur.Reader.evidenceFor book id (showMissing := true)
+    let targets := (elements "a" panel).filterMap fun
+      | .element _ attrs _ => attrs.toList.lookup "href"
+      | _ => none
+    let has := fun kind => targets.any (·.startsWith ("#" ++ kind))
+    let links : Evidence.Links := ⟨has "S", has "C", has "P"⟩
+    let sources : Evidence.Sources := ⟨id.toName, illustrated, checked, concluded⟩
+    let notice := (content panel).contains "No linked scenario, check or proof."
+    unless Evidence.rules.permits sources links &&
+        (rules_for% [Evidence.missingLinks]).permits links notice do
+      throw s!"incorrect evidence for {id}"
 
 private def inspectNumbers (data : Json) : Except String Unit := do
   let book := Reglur.Reader.Book.index data
@@ -231,6 +253,7 @@ private def inspectRunDiagram (catalog : Array Json) : Except String Unit := do
 def inspectEdition (actual : Reglur.Rulebook Model Action Response Reglur.Silent) :
     Except String Unit := do
   let data ← actual.reportData
+  inspectEvidence (Reglur.Reader.Book.index data)
   inspectDomainNotes data
   inspectNumbers data
   for file in [none, some "index.pdf"] do

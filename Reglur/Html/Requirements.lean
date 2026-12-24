@@ -104,7 +104,7 @@ private def description (s : String) : Html := Id.run do
     rest := "\n\n" ++ String.intercalate "\n" (lines.drop (code.length + 2))
   return body
 
-def evidenceFor (b : Book) (id : String) : Html :=
+def evidenceFor (b : Book) (id : String) (showMissing := false) : Html :=
   let related := fun kind => (b.items kind).filterMap fun y =>
     if (entries y "targets").contains (.str id) then some (b.link (text y "id")) else none
   let checks := (entries b.data "checkSources").zipIdx.filterMap fun (source, i) =>
@@ -112,13 +112,15 @@ def evidenceFor (b : Book) (id : String) : Html :=
     let n := "C" ++ num (i+1)
     let title := str (entries b.data "checks")[i]!
     some html%{<a href={"#" ++ n}>{serial n}{note title}</a>}
-  evidence "Illustrated by" (related "scenario") ++ evidence "Checked by" checks ++
-    evidence "Proved by" (related "proof")
+  let links := evidence "Illustrated by" (related "scenario") ++ evidence "Checked by" checks ++
+    evidence "Proved in Lean by" (related "proof")
+  if showMissing && links.isEmpty then html%{<p class="unlinked">No linked scenario, check or proof.</p>}
+  else links
 
 private def claim (b : Book) (x : Json) : Html :=
   let id := text x "id"
   let code := b.code x
-  let refs := evidenceFor b id
+  let refs := evidenceFor b id (showMissing := true)
   let tag := match text x "kind" with
     | "invariant" => html%{<span class="tag">At every observation</span>}
     | "transition" => html%{<span class="tag">Before and after</span>}
@@ -140,7 +142,8 @@ private def occurrences (b : Book) (x : Json) : Html := Id.run do
       guard (a == toJson i)
       return html%{<a href={s!"#step-{i}-{j.compress}"}>Step {j.compress}</a>}
     if !links.isEmpty then
-      rows := rows.push html%{<li>{serial ("S" ++ num i)} {note (text ex "title")}<br/>{links}</li>}
+      rows := rows.push html%{<li>{serial ("S" ++ num i)} {note (text ex "title")}
+        <span class="step-links">{links}</span></li>}
   if rows.isEmpty then return checked ++ html%{<p>No written scenario uses this step.</p>}
   return checked ++ html%{<details class="occurrences"><summary>Written scenarios ({toString rows.size})</summary>
     <ol>{rows}</ol></details>}

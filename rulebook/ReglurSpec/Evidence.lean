@@ -3,7 +3,7 @@ import Reglur
 namespace ReglurSpec.Evidence
 
 chapter "Evidence" where
-  description := "Follow a requirement to its scenarios, executable checks and proofs. Authors can select a check before anyone runs it."
+  description := "A requirement states intended behaviour. A scenario illustrates a case. A check can run against the model or the system under test. A proof establishes its conclusion in Lean under the stated assumptions. Only a driver run records what the system under test did."
 
 structure Sources where
   requirement : Lean.Name
@@ -53,6 +53,15 @@ run_meta do
     (include_str "../cleanroom/declarations/Scale.lean").trimAscii.toString ++ "\n```")
 
 def rules := rules_for% [illustration, selection, conclusion]
+
+/-- In the reading edition, distinguish a missing link from a failed check.
+Build checks and compatibility exercises can also supply evidence outside this book. -/
+@[rule "If a requirement has no linked scenario, check or proof, the expanded requirement must say so."]
+def missingLinks (links : Links) (notice : Bool) : Prop :=
+  notice = !(links.illustration || links.check || links.proof)
+
+#guard (rules_for% [missingLinks]).permits ⟨false, false, false⟩ true
+#guard (rules_for% [missingLinks]).permits ⟨false, true, false⟩ false
 
 #guard rules.permits ⟨`A, [`A], [`B], []⟩ ⟨true, false, false⟩
 #guard !rules.permits ⟨`A, [], [`A], []⟩ ⟨true, true, true⟩

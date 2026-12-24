@@ -322,6 +322,8 @@
 Actions (A), events (E), rules (R) and laws (L) are numbered across chapters.
 #if events.len() > 0 { [Actions are requests. Events happen without a requester.] }
 Follow the evidence to scenarios (S), checks (C) and proofs (P).
+An entry without an evidence line has no linked scenario, check or proof.
+Proofs establish statements in Lean. Driver results cover the scenarios executed against the system under test.
 Domain types (T) and definitions (D) explain names in the checked statements.
 Follow a Lean statement or example link to the appendix and use the return link to continue reading.
 #pagebreak(weak: true)
@@ -504,6 +506,7 @@ Follow a Lean statement or example link to the appendix and use the return link 
 }
 #if proofs.len() > 0 {
   appendix("Proofs")
+  [Lean proves these statements about the model. Driver runs check the system under test only for the scenarios executed.]
   for (i, p) in proofs.enumerate() {
     entry(serial("P", i), p.title)
     origin(p)
