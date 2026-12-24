@@ -21,7 +21,12 @@ deriving Repr, BEq
 
 /-- A step of one action. -/
 def Step.one {Action : Type} (action : Action) (thorough : Bool) : Step Action :=
-  { actions := [action], thorough := thorough }
+  { actions := [action], thorough }
+
+def Step.isTogether {Action : Type} (step : Step Action) : Bool :=
+  match step.actions with
+  | _ :: _ :: _ => true
+  | _ => false
 
 structure Script (Action : Type) where
   name  : String

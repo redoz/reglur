@@ -60,66 +60,87 @@ private def interactionData (people : Participants Action Announced) (kind : Ste
   Json.mkObj [("system", people.system), ("kind", kind.label), ("requester", toJson requester),
     ("notifications", toJson (people.notifications notices))]
 
-/-- Only written examples belong in the reading edition. Once a concurrent
-group has several possible histories, don't display one as the prediction. -/
+private def stringListInputs (actions : List Json) (name : String) : List String := Id.run do
+  let some action := actions.find? (·.getObjValD "name" == .str name) | return []
+  let .ok inputs := action.getObjValAs? (List Json) "inputs" | return []
+  return inputs.filterMap fun input => do
+    guard ((input.getObjValD "type").getObjValD "list" == .str "string")
+    (input.getObjValAs? String "name").toOption
+
+private def structuredInputs (actions : List Json) (action : Json) (title : Option String) :
+    Json := Id.run do
+  let .obj cases := action | return Json.mkObj []
+  let [(name, .obj args)] := cases.toList | return Json.mkObj []
+  let inputs := args.toList.filter fun (_, input) =>
+    (input.getArr?.isOk || input.getObj?.isOk) && !title.any (·.contains input.compress)
+  if inputs.isEmpty then return Json.mkObj []
+  let data := Json.mkObj [("inputs", Json.mkObj inputs)]
+  let strings := stringListInputs actions name
+  if strings.isEmpty then return data
+  return data.setObjVal! "stringLists" (toJson strings)
+
+private def Rulebook.exampleEvidence (book : Rulebook Model Action Returned Announced)
+    (thorough : Bool) (before : Model) (action : Action) (outcome : Outcome Model Returned Announced) :
+    Json := Id.run do
+  let mut views := #[]
+  let mut prior := #[]
+  let mut following := #[]
+  for observer in book.observers do
+    let visible := thorough || !observer.slow
+    if !visible && book.laws.isEmpty then continue
+    let old := observer.sees before
+    let new := observer.sees outcome.model
+    prior := prior.push (observer.name, old)
+    following := following.push (observer.name, new)
+    if visible then
+      views := views.push (Json.mkObj [("name", observer.name), ("before", old), ("after", new)])
+  let seen : Seen := {
+    action := some (toJson action)
+    returned := toJson outcome.returned
+    announced := toJson outcome.announced
+    before := prior.toList
+    after := following.toList
+  }
+  return Json.mkObj [("modelChecks", toJson (exampleChecks book.laws seen)), ("views", .arr views)]
+
+private def Rulebook.stepSummary (book : Rulebook Model Action Returned Announced)
+    (step : Step Action) : Json :=
+  let kind := match step.actions with
+    | [action] => (book.stepKind action).label
+    | _ => "together"
+  let sources := step.actions.filterMap fun action => do
+    guard (!book.isFixture action)
+    return (← book.stepSource action).toString
+  Json.mkObj [
+    ("text", book.describeStep step),
+    ("sources", toJson sources.eraseDups),
+    ("kind", kind),
+    ("setup", toJson (step.actions.any book.isFixture))]
+
+/-- After a simultaneous step, the written order no longer determines a single prediction. -/
 def Rulebook.examples (book : Rulebook Model Action Returned Announced) :
     Except String (List Json) := do
-  let vocabulary := (book.vocabulary.bind fun s => (Json.parse s).toOption).getD Json.null
+  let vocabulary := book.vocabularyJson
+  let stringResponse := vocabulary.getObjValD "returned" == .str "string"
   let actions := (vocabulary.getObjValAs? (List Json) "actions").toOption.getD []
   book.recorded.mapM fun (title, result) => do
     let .ok script := result | throw s!"cannot publish a failing scenario: {title}"
     let mut model := some book.start
     let mut steps := #[]
     for step in script.steps do
-      let kind := match step.actions with
-        | [action] => (book.stepKind action).label
-        | _ => "together"
-      let sources := step.actions.filterMap fun a =>
-        if book.isFixture a then none else (book.stepSource a).map Name.toString
-      let mut data := Json.mkObj [("text", book.describeStep step), ("sources", toJson sources.eraseDups),
-        ("kind", kind), ("setup", toJson (step.actions.any book.isFixture))]
+      let mut data := book.stepSummary step
       match model, step.actions with
       | some before, [action] =>
-        let out := book.perform before action
-        model := some out.model
-        data := data.setObjVal! "response" (toJson out.returned)
-        if vocabulary.getObjValD "returned" == .str "string" then
-          data := data.setObjVal! "stringResponse" true
-        if !book.isFixture action then
+        let outcome := book.perform before action
+        model := some outcome.model
+        data := data.setObjVal! "response" (toJson outcome.returned)
+        if stringResponse then data := data.setObjVal! "stringResponse" true
+        unless book.isFixture action do
           if let some people := book.participants then
-            data := data.setObjVal! "interaction" (interactionData people (book.stepKind action) action out.announced)
-          -- Keep structured inputs available even when the action's title
-          -- omits them. Scalar inputs normally appear in the sentence itself.
-          if let .obj cases := toJson action then
-            if let [(name, .obj args)] := cases.toList then
-              let structured := args.toList.filter fun (_, input) =>
-                (input.getArr?.isOk || input.getObj?.isOk) &&
-                  !(book.title action).any (·.contains input.compress)
-              unless structured.isEmpty do
-                data := data.setObjVal! "inputs" (Json.mkObj structured)
-                if let some action := actions.find? (·.getObjValD "name" == .str name) then
-                  let inputs := (action.getObjValAs? (List Json) "inputs").toOption.getD []
-                  let strings := inputs.filterMap fun input => do
-                    guard ((input.getObjValD "type").getObjValD "list" == .str "string")
-                    (input.getObjValAs? String "name").toOption
-                  unless strings.isEmpty do
-                    data := data.setObjVal! "stringLists" (toJson strings)
-          let mut views := #[]
-          let mut prior := #[]
-          let mut following := #[]
-          for observer in book.observers do
-            let visible := !observer.slow || step.thorough
-            if !visible && book.laws.isEmpty then continue
-            let old := observer.sees before
-            let new := observer.sees out.model
-            prior := prior.push (observer.name, old)
-            following := following.push (observer.name, new)
-            if visible then
-              views := views.push (Json.mkObj [("name", observer.name), ("before", old), ("after", new)])
-          let seen := Seen.mk (some (toJson action)) (toJson out.returned) (toJson out.announced)
-            prior.toList following.toList
-          data := data.setObjVal! "modelChecks" (toJson (exampleChecks book.laws seen))
-          data := data.setObjVal! "views" (toJson views)
+            let interaction := interactionData people (book.stepKind action) action outcome.announced
+            data := data.setObjVal! "interaction" interaction
+          data := data.mergeObj (structuredInputs actions (toJson action) (book.title action))
+          data := data.mergeObj (book.exampleEvidence step.thorough before action outcome)
       | _, _ => model := none
       steps := steps.push data
     return Json.mkObj [("title", title), ("steps", .arr steps)]

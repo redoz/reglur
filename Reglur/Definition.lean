@@ -163,7 +163,7 @@ def Rulebook.recorded (book : Rulebook Model Action Returned Announced) :
     (name, do
       let steps ← scenario.record book.perform book.start
       for step in steps, index in [:steps.length] do
-        if step.actions.length > 1 && step.actions.any book.isFixture then
+        if step.isTogether && step.actions.any book.isFixture then
           throw { afterSteps := index, message := "run fixtures separately, outside `together`" }
       return { name, steps })
 

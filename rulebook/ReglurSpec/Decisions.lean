@@ -45,9 +45,13 @@ def Resolve.answer (request : Resolve) : Response :=
 theorem answer_is_forced (request : Resolve) (response : Response) :
     (ambiguous request response ∧ inclusion request response ∧
       omission request response ∧ conflict request response) ↔ response = request.answer := by
-  rcases request with ⟨_ | ⟨_ | _, rest⟩⟩ <;>
-    simp [ambiguous, inclusion, omission, conflict, Resolve.answer]
-  all_goals split <;> simp_all
+  unfold ambiguous inclusion omission conflict Resolve.answer
+  cases request.requirements with
+  | nil => simp
+  | cons first rest =>
+    cases first
+    · by_cases opposed : .omitChapter ∈ rest <;> simp [opposed]
+    · by_cases opposed : .includeChapter ∈ rest <;> simp [opposed]
 
 @[evidence "For every list of requirements, the expected response satisfies all four decision rules."]
 theorem expectedResponse_correct (request : Resolve) :

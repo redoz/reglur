@@ -54,56 +54,54 @@ def Rulebook.holdScript (book : Rulebook Model Action Returned Announced) (drive
     IO (Nat × Option Broken) := do
   let scenarioBy := (← IO.monoMsNow) + limits.scenario
   let ask (request : Json) : IO Json := do
-    let now ← IO.monoMsNow
-    let deadline := limits.deadline now scenarioBy
-    match ← driver.ask (withBudget request (deadline.due - now))
-        { deadline with due := deadline.due + limits.grace } with
-    | .ok answer => pure answer
-    | .error why => throw (IO.userError why)
+    IO.ofExcept (← driver.askWithin limits scenarioBy request)
   let started ← ask (toJson (Request.start script.name run : Request Action))
   unless sameJson started (.str "started") do
     throw (IO.userError s!"expected \"started\" from the driver, got {started.compress}")
   let mut possibility : Possibility Model := { model := book.start, names := [] }
-  -- A scenario starts from nothing, so what the observers show at the start
-  -- is what they show of a fresh model.
   let mut before := book.observers.map fun observer =>
     (observer.name, markOwnNames run (observer.sees book.start))
   let mut count := 0
   for step in script.steps do
     count := count + 1
-    let several := step.actions.length > 1
     let (request, returned, announced, model) :=
       book.foresee possibility step (List.range step.actions.length) run
     let sent := possibility.names.fill Names.neverNamed request
     let answer ← ask sent
-    let key := if several then "performedTogether" else "performed"
-    -- The rules are followed along only to know the SUT's names for things.
-    let sightings := (book.observers.filter fun o => step.thorough || !o.slow).map fun observer =>
-      (observer.name, markOwnNames run (observer.sees model))
+    let sightings := book.expectedSightings step model run
     let setup := step.actions.any book.isFixture
-    let groupSize := if several then some step.actions.length else none
-    let report ← IO.ofExcept (readReport (sightings.map Prod.fst) answer key groupSize)
+    let groupSize := if step.isTogether then some step.actions.length else none
+    let report ← IO.ofExcept (readReport (sightings.map Prod.fst) answer step.reportKey groupSize)
     let after := report.sightings
     let checked := compareReport possibility.names returned announced sightings report
     if setup then checkSetup (book.describeStep step) checked
     let (names, _) ← IO.ofExcept checked
-    possibility := { model := model, names := names }
+    possibility := { model, names }
     if setup then
       before := after
       continue
-    let seen : Seen :=
-      { action := if several then none else (sent.getObjValD "perform").getObjVal? "action" |>.toOption,
-        returned := report.returned,
-        announced := report.announced,
-        before := before, after := after }
-    for ⟨title, law, _⟩ in laws do
-      match law seen with
+    let seen : Seen := {
+      action := if step.isTogether then none else (sent.getObjValD "perform").getObjVal? "action" |>.toOption
+      returned := report.returned
+      announced := report.announced
+      before
+      after
+    }
+    for law in laws do
+      match law.check seen with
       | .error problem =>
-        throw (IO.userError s!"the law \"{title}\" could not read step {count} of \"{script.name}\": {problem}")
+        throw (IO.userError s!"the law \"{law.title}\" could not read step {count} of \"{script.name}\": {problem}")
       | .ok (some false) =>
-        return (count, some { script := script.name, run := run, step := count,
-                              steps := script.steps.length, action := book.describeStep step,
-                              law := title, returned := seen.returned, after := after })
+        return (count, some {
+          script := script.name
+          run
+          step := count
+          steps := script.steps.length
+          action := book.describeStep step
+          law := law.title
+          returned := seen.returned
+          after
+        })
       | .ok _ => pure ()
     before := after
   return (count, none)

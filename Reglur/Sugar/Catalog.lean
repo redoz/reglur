@@ -170,104 +170,134 @@ private def statement (root : Name) (value : Expr) : MetaM (Json × Array Name) 
     ("refs", toJson (printed.refs.map fun (pos, decl) => (pos, decl.toString)))]
   return (data, printed.refs.map Prod.snd)
 
-private def claim (root name : Name) (kind title : String) : MetaM (Json × Array Name × Reading.Clauses) := do
+private def illustratedClause (clause : Reading.Clause) : Json :=
+  let rows := if clause.decisions.isEmpty then
+      clause.meaning.map (·.responseTable) |>.getD []
+    else clause.decisions
+  (toJson clause).setObjVal! "activity" (Reading.activity rows)
+
+private def claim (root name : Name) (kind title : String) :
+    MetaM (Json × Array Name × Reading.Clauses) := do
   let value := (← getConstInfo name).value?.get!
-  let (data, refs) ← statement root value
+  let (source, refs) ← statement root value
   let reading ← Reading.describe kind value
-  let illustrated := reading.map fun clauses => clauses.map fun c =>
-    let rows := if c.decisions.isEmpty then (c.meaning.map (·.responseTable)).getD [] else c.decisions
-    (toJson c).setObjVal! "activity" (Reading.activity rows)
-  return ((((data.setObjVal! "kind" kind).setObjVal! "title" title).setObjVal!
-    "reading" (toJson illustrated)), refs, reading.getD [])
+  let data := Json.mkObj [
+    ("kind", kind),
+    ("title", title),
+    ("reading", toJson (reading.map (·.map illustratedClause)))]
+  return (source.mergeObj data, refs, reading.getD [])
+
+private def catalogEntry (chapters : List Chapter) (name : Name) (data : Json) : MetaM Json := do
+  let owner := Chapter.ownerOf chapters name
+  let doc := (← findDocString? (← getEnv) name).getD ""
+  return data.mergeObj (Json.mkObj [
+    ("id", name.toString),
+    ("name", name.getString!),
+    ("chapter", toJson (owner.map Name.toString)),
+    ("description", doc.trimAscii.toString)])
+
+private def stepEntry (root : Name) (step : TaggedAction) : MetaM (Json × Array Name) := do
+  let handler ← actionHandler step
+  let data := Json.mkObj [
+    ("kind", step.kind.label),
+    ("title", step.short.getString!),
+    ("template", toJson step.title),
+    ("inputs", toJson (step.inputs.map Name.getString!)),
+    ("handler", handler.toString)]
+  let some value := (← getConstInfo handler).value? | return (data, #[])
+  let (source, refs) ← statement root value
+  let reading ← Reading.stepReading value
+  return ((data.mergeObj source).mergeObj reading, refs)
+
+private def linkedEvidence (kind title : String) (targets : Array Name) : Json :=
+  Json.mkObj [("kind", kind), ("title", title), ("targets", toJson (targets.map Name.toString))]
+
+private def declarationSource (root name : Name) : MetaM Json := do
+  let info ← getConstInfo name
+  if let .inductInfo type := info then
+    let [constructor] := type.ctors | return Json.mkObj []
+    let (source, _) ← statement root (← getConstInfo constructor).type
+    return source.setObjVal! "constructorName" constructor.toString
+  let some value := info.value? | return Json.mkObj []
+  let (source, _) ← statement root value
+  return source
+
+private def referencedDefinitions (root : Name) (known : NameSet) (references : Array Name) :
+    MetaM (Array Json) := do
+  let env ← getEnv
+  let mut seen := known
+  let mut pending := references
+  let mut definitions := #[]
+  while let some name := pending.back? do
+    pending := pending.pop
+    if seen.contains name then continue
+    seen := seen.insert name
+    if name.isImplementationDetail || (env.getProjectionFnInfo? name).isSome then continue
+    if (← getMatcherInfo? name).isSome then continue
+    let some (.defnInfo definition) := env.find? name | continue
+    let (source, refs) ← statement root definition.value
+    let label := Json.mkObj [("kind", "definition"), ("id", name.toString)]
+    definitions := definitions.push (source.mergeObj label)
+    pending := pending ++ refs
+  return definitions
 
 /-- Use the same names and scope as chapter discovery. No source parsing or
 second list of requirements. The catalog describes declarations, not coverage. -/
 def catalogFor (root : Name) (chapters : List Chapter) (steps : Array TaggedAction)
     (scenarios : Array (Name × String)) (views : Array (String × Name) := #[]) : MetaM Json := do
   let env ← getEnv
-  let entry := fun (name : Name) (data : Json) => do
-    let owner := (Chapter.ownerOf chapters name).map Name.toString
-    let doc := (← findDocString? env name).getD ""
-    return (((data.setObjVal! "id" name.toString).setObjVal! "name" name.getString!).setObjVal!
-      "chapter" (toJson owner)).setObjVal! "description" doc.trimAscii.toString
+  let entry := catalogEntry chapters
   let mut items := #[]
   let mut readings := #[]
   let mut pending := #[]
-  for step in steps do
-    unless step.isFixture do
-      let mut data := Json.mkObj [
-        ("kind", step.kind.label), ("title", step.short.getString!), ("template", toJson step.title),
-        ("inputs", toJson (step.inputs.map Name.getString!))]
-      let handler ← actionHandler step
-      data := data.setObjVal! "handler" handler.toString
-      if let some value := (← getConstInfo handler).value? then
-        let (source, refs) ← statement root value
-        data := (data.mergeObj source).mergeObj (← Reading.stepReading value)
-        pending := pending ++ refs
-      items := items.push (← entry step.declaration data)
   let mut seen : NameSet := {}
-  for step in steps do seen := seen.insert step.declaration
-  for (name, title) in ruleExt.getState env do
-    if root.isPrefixOf name then
-      let (data, refs, clauses) ← claim root name "rule" title
-      for clause in clauses do readings := readings.push (name, clause)
-      items := items.push (← entry name data)
-      pending := pending ++ refs
-      seen := seen.insert name
-  for (name, law) in lawExt.getState env do
-    if root.isPrefixOf name then
-      let kind := if law.kind == .invariant then "invariant" else "transition"
-      let (data, refs, _) ← claim root name kind law.title
-      items := items.push (← entry name data)
-      pending := pending ++ refs
-      seen := seen.insert name
-  for (name, title) in proofs.getState env do
-    if root.isPrefixOf name then
-      let type := (← getConstInfo name).type
-      let targets := (conclusions env type).filter (root.isPrefixOf ·)
-      if targets.isEmpty then continue
-      let (data, refs) ← statement root type
-      items := items.push (← entry name (((data.setObjVal! "kind" "proof").setObjVal!
-        "title" title).setObjVal! "targets" (toJson (targets.map Name.toString))))
-      pending := pending ++ refs
-  -- Follow only references in the printed terms. Shared and recursive
-  -- definitions need a single entry, even when several rules use them.
-  while let some name := pending.back? do
-    pending := pending.pop
-    if seen.contains name then continue
-    seen := seen.insert name
-    if name.isImplementationDetail || (env.getProjectionFnInfo? name).isSome ||
-       (← getMatcherInfo? name).isSome then continue
-    let some (.defnInfo d) := env.find? name | continue
-    let (data, refs) ← statement root d.value
-    items := items.push ((data.setObjVal! "kind" "definition").setObjVal! "id" name.toString)
+
+  for step in steps do
+    seen := seen.insert step.declaration
+    if step.isFixture then continue
+    let (data, refs) ← stepEntry root step
+    items := items.push (← entry step.declaration data)
     pending := pending ++ refs
+
+  let rules := (ruleExt.getState env).toList.map fun (name, title) => (name, "rule", title)
+  let laws := (lawExt.getState env).toList.map fun (name, law) =>
+    let kind := if law.kind == .invariant then "invariant" else "transition"
+    (name, kind, law.title)
+  for (name, kind, title) in rules ++ laws do
+    unless root.isPrefixOf name do continue
+    let (data, refs, clauses) ← claim root name kind title
+    if kind == "rule" then
+      for clause in clauses do readings := readings.push (name, clause)
+    items := items.push (← entry name data)
+    pending := pending ++ refs
+    seen := seen.insert name
+
+  for (name, title) in proofs.getState env do
+    unless root.isPrefixOf name do continue
+    let type := (← getConstInfo name).type
+    let targets := (conclusions env type).filter (root.isPrefixOf ·)
+    if targets.isEmpty then continue
+    let (source, refs) ← statement root type
+    let proof := linkedEvidence "proof" title targets
+    items := items.push (← entry name (source.mergeObj proof))
+    pending := pending ++ refs
+
+  items := items ++ (← referencedDefinitions root seen pending)
   for (name, title) in scenarios do
     let targets := ((illustrations.getState env).find? name).getD #[]
     for target in targets do
       unless root.isPrefixOf target do throwError "`{name}` illustrates `{target}` outside the book"
-    let source ← match (← getConstInfo name).value? with
-      | some value => Prod.fst <$> statement root value
-      | none => pure (Json.mkObj [])
-    items := items.push (← entry name (source.mergeObj (Json.mkObj [("kind", "scenario"), ("title", title),
-      ("targets", toJson (targets.map Name.toString))])))
+    let source ← declarationSource root name
+    let scenario := linkedEvidence "scenario" title targets
+    items := items.push (← entry name (source.mergeObj scenario))
+
   let mut domain := #[]
   for (name, decl) in Domain.registry.getState env do
-    if root.isPrefixOf name then
-      let data ← domainEntry name decl readings views
-      unless data.isNull do
-        let info ← getConstInfo name
-        -- For a structure, the constructor type gives the checked field types
-        -- without reconstructing a declaration from printed field names.
-        let source ← match info with
-          | .inductInfo ind => do
-            let [ctor] := ind.ctors | pure (Json.mkObj [])
-            let (source, _) ← statement root (← getConstInfo ctor).type
-            pure (source.setObjVal! "constructorName" ctor.toString)
-          | _ => match info.value? with
-            | some value => Prod.fst <$> statement root value
-            | none => pure (Json.mkObj [])
-        domain := domain.push (← entry name (data.mergeObj source))
+    unless root.isPrefixOf name do continue
+    let data ← domainEntry name decl readings views
+    if data.isNull then continue
+    let source ← declarationSource root name
+    domain := domain.push (← entry name (data.mergeObj source))
   return .arr (← attachSourceViews (domain ++ items))
 
 end Reglur.Sugar
