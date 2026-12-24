@@ -1,20 +1,22 @@
-name: Publish rulebook
+name: Verify and publish rulebooks
 
 on:
   push:
     branches: [main]
+  pull_request:
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: pages
+  group: pages-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v7
         with:
@@ -26,30 +28,66 @@ jobs:
           build: true
           build-args: spec subject compatibility tally
           use-github-cache: false
-      - name: Check compatibility
-        working-directory: rulebook
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 11.0.x
+      - name: Lean tests
+        run: lake -d tests build
+      - name: Driver tests
         run: |
-          lake exe compatibility --tally .lake/build/bin/tally
-          lake exe compatibility .lake/build/bin/spec .lake/build/bin/subject
+          dotnet run --project drivers/dotnet/Reglur.Driver.Tests -c Release
+          cargo test --locked --manifest-path drivers/rust/reglur-driver/Cargo.toml
+          cargo test --locked --manifest-path drivers/rust/reglur-driver-macros/Cargo.toml
+      - name: Check example vocabularies
+        run: |
+          for file in examples/*/*.rulebook.json; do
+            name="$(basename "$file" .rulebook.json)"
+            lake -d "$(dirname "$file")" build "$name"
+            "$(dirname "$file")/.lake/build/bin/$name" vocabulary --check "$file"
+          done
+      - name: Vending with both drivers
+        working-directory: examples/vending
+        run: |
+          dotnet build csharp/Vending.Driver
+          cargo build --locked --manifest-path rust/driver/Cargo.toml
+          .lake/build/bin/vending run ./csharp/Vending.Driver/bin/Debug/net11.0/Vending.Driver
+          .lake/build/bin/vending run ./rust/driver/target/debug/vending-driver
+      - name: Bank transfers and negative controls
+        shell: pwsh
+        run: ./examples/banking/run.ps1
+      - name: Appointments against the live API
+        shell: pwsh
+        run: ./examples/appointments/run.ps1
       - name: Install Typst
         run: |
           curl -fsSL --retry 3 https://github.com/typst/typst/releases/download/v0.15.1/typst-x86_64-unknown-linux-musl.tar.xz -o typst.tar.xz
           echo 'a6d077d0a95eed5a2eba715b2dae06be954f624ccbf85758a03f389ded33118c  typst.tar.xz' | sha256sum --check
           tar -xf typst.tar.xz
           echo "$PWD/typst-x86_64-unknown-linux-musl" >> "$GITHUB_PATH"
-      - name: Generate the PDF and HTML rulebook
+      - name: Self-rulebook, driver compatibility and negative controls
+        shell: pwsh
+        run: ./rulebook/run.ps1
+      - name: Generate the PDF and HTML editions
         run: |
           mkdir site
-          rulebook/.lake/build/bin/spec report --typst "$RUNNER_TEMP/reglur.typ"
-          typst compile --ignore-system-fonts "$RUNNER_TEMP/reglur.typ" site/index.pdf
+          cp rulebook/reglur.pdf site/index.pdf
           rulebook/.lake/build/bin/spec report site/index.html
           grep -Fq 'href="./index.pdf"' site/index.html
           grep -Fq "href=\"https://github.com/redoz/reglur/blob/$GITHUB_SHA/rulebook/ReglurSpec/Chapters.lean#L" site/index.html
+          for book in banking appointments; do
+            exe="examples/$book/.lake/build/bin/$book"
+            "$exe" report --typst "$RUNNER_TEMP/$book.typ"
+            typst compile --ignore-system-fonts "$RUNNER_TEMP/$book.typ" "site/$book.pdf"
+            "$exe" report "site/$book.html"
+            grep -Fq "href=\"./$book.pdf\"" "site/$book.html"
+          done
       - uses: actions/upload-pages-artifact@v5
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         with:
           path: site
 
   deploy:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     needs: build
     runs-on: ubuntu-latest
     permissions:

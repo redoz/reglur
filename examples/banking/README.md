@@ -6,8 +6,8 @@ the total alone cannot tell us whether the bank honoured Jane's request.
 
 ## Read the rulebook
 
-Open [Bank transfers](banking.html) in a browser to explore the domain,
-rules, laws and scenarios without a Lean installation. The [PDF](banking.pdf)
+Open [Bank transfers](https://redoz.github.io/reglur/banking.html) in a browser to explore the domain,
+rules, laws and scenarios without a Lean installation. The [PDF](https://redoz.github.io/reglur/banking.pdf)
 includes the Lean appendix. See [how to regenerate both editions](../../docs/writing-a-rulebook.md#sharing-a-rulebook).
 
 1. [Domain and actions](Banking/Domain.lean). Accounts are identified by
@@ -31,7 +31,13 @@ includes the Lean appendix. See [how to regenerate both editions](../../docs/wri
    money, but it cannot send money or close until the hold is released.
 3. [Scenarios](Banking/Scenarios.lean). Start with `payment`. Then try
    `closedAtEitherEnd`: a closed account with no money could be refused
-   for two reasons. Which should the customer hear?
+   for two reasons. Which should the customer hear? `fourPayments` follows
+   four transfers of €2.01 through the balances and transaction history.
+
+The conservation proof covers the **Lean model**. For the **C# bank**,
+Reglur compares actual responses and observations with the model on 11 written
+scenarios and 100 repeatable generated scenarios. To replay a particular
+generated scenario, use `run --only 'random 0' DRIVER` with its seed.
 
 `givenAccount` seeds a fresh account number. Funding the account is setup,
 so it doesn't count as money created by a transfer. The [model](Banking/Model.lean)
@@ -49,6 +55,8 @@ checks the laws against the model and the C# bank. Finally it deliberately
 passes €0.20 to the bank for a €0.30 request and requires the exact-amount
 rule to catch it. A second check omits transactions while reporting correct
 balances and requires the receipt invariant to catch the missing history.
+The generated checks also exercise a one-cent error above €2 and a history
+that stops recording after the third transaction.
 
 ```powershell
 lake exe banking chapters

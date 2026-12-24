@@ -7,3 +7,11 @@ obj/
 
 # Rust build output
 target/
+
+# Offline editions are published by Pages and can be rebuilt locally.
+/rulebook/reglur.html
+/rulebook/reglur.pdf
+/examples/appointments/appointments.html
+/examples/appointments/appointments.pdf
+/examples/banking/banking.html
+/examples/banking/banking.pdf

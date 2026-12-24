@@ -1,13 +1,15 @@
 # Reglur's own rulebook
 
-The [HTML](reglur.html) and [PDF](reglur.pdf) editions publish the checked declarations under
-`ReglurSpec`. Use those statements to settle questions of behaviour. Titles,
-notes and generated English explain them. A driver run is evidence for its
-particular scripts; a theorem covers the cases in its statement.
+The [HTML](https://redoz.github.io/reglur/) and [PDF](https://redoz.github.io/reglur/index.pdf)
+editions publish the requirements under `ReglurSpec`. A declaration states
+intended behaviour. Lean can check that it is well formed without establishing
+that Reglur implements it. Follow the links to see which requirements have a
+proof, a selected check or an example. The [compatibility checks](Compatibility.lean)
+also exercise the command line and protocol against separate executables.
 
 ## Where to start
 
-Start with [A complete example](reglur.html#chapter-ReglurSpec.Authoring.Worked).
+Start with [A complete example](https://redoz.github.io/reglur/#chapter-ReglurSpec.Authoring.Worked).
 It includes the [compiled Tally source](Fixtures/Tally.lean), its generated
 vocabulary and a line-by-line exchange. In the second response try changing
 both totals from 5 to 4. The model comparison must fail but the law must pass:
@@ -15,13 +17,13 @@ the total still increased from 2.
 
 | Topic | Where to read |
 |---|---|
-| Declarations and names | [Writing a rulebook](reglur.html#chapter-ReglurSpec.Authoring), [composition](reglur.html#chapter-ReglurSpec.Composition) |
-| Identity, bounds, histories and derived checks | [Domain validation](reglur.html#chapter-ReglurSpec.Validation) |
-| Requirements, resolution, recording and replay | [Behaviour](reglur.html#chapter-ReglurSpec.Behaviour), [decisions](reglur.html#chapter-ReglurSpec.Decisions), [recording](reglur.html#chapter-ReglurSpec.Recording), [execution](reglur.html#chapter-ReglurSpec.Execution) |
-| Driver integration | [Protocol 2](reglur.html#chapter-ReglurSpec.Protocol), [vocabulary 1](reglur.html#chapter-ReglurSpec.Protocol.Vocabulary) |
-| Repeatable generation and coverage | [Exploration](reglur.html#chapter-ReglurSpec.Exploration) |
-| Reader, checks and proofs | [Publication](reglur.html#chapter-ReglurSpec.Publication), [evidence](reglur.html#chapter-ReglurSpec.Evidence) |
-| CLI options, selection and exit status | [Using a rulebook](reglur.html#chapter-ReglurSpec.Commands) |
+| Declarations and names | [Writing a rulebook](https://redoz.github.io/reglur/#chapter-ReglurSpec.Authoring), [composition](https://redoz.github.io/reglur/#chapter-ReglurSpec.Composition) |
+| Identity, bounds, histories and derived checks | [Domain validation](https://redoz.github.io/reglur/#chapter-ReglurSpec.Validation) |
+| Requirements, resolution, recording and replay | [Behaviour](https://redoz.github.io/reglur/#chapter-ReglurSpec.Behaviour), [decisions](https://redoz.github.io/reglur/#chapter-ReglurSpec.Decisions), [recording](https://redoz.github.io/reglur/#chapter-ReglurSpec.Recording), [execution](https://redoz.github.io/reglur/#chapter-ReglurSpec.Execution) |
+| Driver integration | [Protocol 2](https://redoz.github.io/reglur/#chapter-ReglurSpec.Protocol), [vocabulary 1](https://redoz.github.io/reglur/#chapter-ReglurSpec.Protocol.Vocabulary) |
+| Repeatable generation and coverage | [Exploration](https://redoz.github.io/reglur/#chapter-ReglurSpec.Exploration) |
+| Reader, checks and proofs | [Publication](https://redoz.github.io/reglur/#chapter-ReglurSpec.Publication), [evidence](https://redoz.github.io/reglur/#chapter-ReglurSpec.Evidence) |
+| CLI options, selection and exit status | [Using a rulebook](https://redoz.github.io/reglur/#chapter-ReglurSpec.Commands) |
 
 ## Checking Reglur against the book
 
@@ -34,12 +36,13 @@ lake exe compatibility .lake/build/bin/spec .lake/build/bin/subject
 ```
 
 The [checker](Compatibility.lean) starts a separate process. For Tally it
-acts as a driver, returning totals of 5, 4 and 1 and injecting malformed
-replies. For the full book it compares
+acts as a driver, returning totals of 5, 4 and 1. It also distinguishes
+silence from unknown announcements. For the full book it compares
 listing, chapter membership and vocabulary with the reference declarations,
 checks stale input and invalid options, checks model and driver laws,
 selects two scripts for parallel execution and supplies a faulty resolver
-to both `run` and `laws`. Extra arguments are vocabulary
+to both `run` and `laws`. It checks that a malformed reply or failed shutdown
+preserves earlier failures. Extra arguments are vocabulary
 files to validate. Passing these checks establishes interoperability for
 these cases, not equivalence for every possible Lean program.
 
@@ -64,6 +67,10 @@ the actual response during a run.
 Follow the **Illustrates** link from the conflict example. The rule links
 to its executable check and to the proof for every list of requirements.
 The [evidence rules](ReglurSpec/Evidence.lean) specify what earns each link.
+The [edition checks](ReglurSpec/Edition.lean) inspect those links for every
+published requirement. The 16 checks selected for the driver cover the five
+actions. The other requirements include build checks, compatibility cases
+and statements without linked evidence.
 
 What does it mean for a rulebook to declare an entity? Its identity must
 name one of its fields. That applies to **EntityDefinition itself**: each

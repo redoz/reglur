@@ -2,9 +2,10 @@
 
 A driver never learns a rulebook's rules. It learns the vocabulary, from a
 JSON file, and then answers the runner's requests one line at a time. This
-page describes both. `Reglur/Wire.lean` and `Reglur/Runner.lean` are the
-runner's side of it. The [driver chapter](../rulebook/reglur.html#chapter-ReglurSpec.Protocol)
-defines the contract. [Tally](../rulebook/reglur.html#chapter-ReglurSpec.Authoring.Worked)
+page describes both. [Vocabulary](../Reglur/Vocabulary.lean) defines the driver
+types. [Wire](../Reglur/Wire.lean) and the [runner](../Reglur/Runner/) handle
+the exchange. The [driver chapter](https://redoz.github.io/reglur/#chapter-ReglurSpec.Protocol)
+defines the contract. [Tally](https://redoz.github.io/reglur/#chapter-ReglurSpec.Authoring.Worked)
 shows the compiled source, vocabulary and a complete exchange.
 
 ## Writing the file
@@ -83,12 +84,12 @@ An author-supplied `Lean.ToJson` instance takes precedence over derivation.
 The vocabulary and fingerprint still describe the Lean declarations. Keep
 the same keys and values, including `null` for an absent option. The driver
 can reject a missing key but cannot tell that an encoder substituted another
-valid value. See Parcels in [Generating a driver](../rulebook/reglur.html#chapter-ReglurSpec.Protocol.Vocabulary).
+valid value. See Parcels in [Generating a driver](https://redoz.github.io/reglur/#chapter-ReglurSpec.Protocol.Vocabulary).
 
 Use the original names in the vocabulary and messages. For example, the
 Rust method `r#match` receives an action tagged `match`, and the C# input
 `@class` reads the key `class`. The generator checks for collisions after
-conversion. See [Generating a driver](../rulebook/reglur.html#chapter-ReglurSpec.Protocol.Vocabulary)
+conversion. See [Generating a driver](https://redoz.github.io/reglur/#chapter-ReglurSpec.Protocol.Vocabulary)
 for the keyword lists and reserved names in each scope.
 
 For example, `«港»` in Lean is `港` in both the vocabulary and the message.
@@ -101,7 +102,7 @@ Do not put an option immediately inside another option: `none` and
 An optional list of optional values is valid: `null`, `[]` and `[null]`
 are different. For recursive records and choices refer to the same named
 definition again. Only the data is nested in messages. See
-[Generating a driver](../rulebook/reglur.html#chapter-ReglurSpec.Protocol.Vocabulary)
+[Generating a driver](https://redoz.github.io/reglur/#chapter-ReglurSpec.Protocol.Vocabulary)
 for the native constructors and Rust boxing rules.
 
 Each concrete generic type has its own entry. For example, `Path Nat` and
@@ -118,7 +119,7 @@ An explicitly empty choice supplies no value, even though it may be named.
 In a Lean `mutual` block, include only the concrete types reached from the
 interface. A route can contain a leg that refers back to a route. Each type
 has its own entry; the JSON contains the nested values down to the last leg.
-See Journeys and Loop in [Generating a driver](../rulebook/reglur.html#chapter-ReglurSpec.Protocol.Vocabulary).
+See Journeys and Loop in [Generating a driver](https://redoz.github.io/reglur/#chapter-ReglurSpec.Protocol.Vocabulary).
 
 The same rule applies across separate declarations. In Folders, `Contents Entry`
 is a record named `ContentsOfEntry`. An empty folder contains `{"children":[]}`,
@@ -164,7 +165,8 @@ In the answer to `perform`:
 
 * `returned` is what the action handed back.
 * `announced` is everything announced since the previous action, oldest
-  first. `[]` if nothing was. Omit it or use `null` when the driver cannot tell.
+  first. Send `[]` to confirm silence. A missing field or `null` means unknown
+  and leaves the comparison incomplete.
 * `sightings` has exactly one entry for each requested observer, in any order:
   `{"observer": "the customer display", "view": {...}}`, where `observer` is
   the observer's `shownAs` and `view` is everything it sees. Slow observers
@@ -213,8 +215,9 @@ Details that are easy to miss:
 * **A driver written by hand.** One that was not generated from a vocabulary
   file may send `null` as its fingerprint, and the runner then skips that
   check. It may also send `null` for `announced` if it cannot tell what was
-  announced, and the runner then does not compare announcements. A generated
-  driver sends neither.
+  announced. This interrupts the script. `run` and `laws` return 2 for an
+  incomplete run unless they found a failure, which takes precedence (1).
+  Generated drivers report both the fingerprint and the announcement list.
 * **Entries it does not know.** A driver ignores extra entries in a request.
   The runner does not ignore extra entries in a view: an observer that reports
   something the rulebook does not mention has failed.

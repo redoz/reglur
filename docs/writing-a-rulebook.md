@@ -226,12 +226,12 @@ into play. Expand **Model checks** to see the requirements for that step.
 A tick means the model kept the requirement. Broken or unreadable checks
 open the list automatically. These are model results, not a SUT run.
 
-Expand [Time passes](../examples/appointments/appointments.html#E01) to
+Expand [Time passes](https://redoz.github.io/reglur/appointments.html#E01) to
 see why an hour can pass without a reminder. For a direct `List.map` that
 constructs one announcement per item from a named collection, Reglur shows
 the empty case and the expected announcement. This does not imply delivery.
 
-Expand [Book an appointment](../examples/appointments/appointments.html#A02)
+Expand [Book an appointment](https://redoz.github.io/reglur/appointments.html#A02)
 to follow the activity diagram. Follow the **Yes** or **No** arrow from each
 question. Select a response marked with a circled question mark to see
 which answers lead to it.
@@ -244,7 +244,7 @@ English reading appears in Lean. The diagram summarises response kinds and
 fixed reasons. Open the statement for returned values, notifications and
 state changes. An unrecognised branch structure gets no diagram.
 
-Select an arrow in the [account lifecycle](../examples/banking/banking.html#transition-1-3)
+Select an arrow in the [account lifecycle](https://redoz.github.io/reglur/banking.html#transition-1-3)
 to see which requests change the status. For example, closing an active account
 requires a zero balance. Follow **Decision** to the expected response, **Effect**
 to the state update, or **Scenario** to the step that illustrates the change.
@@ -265,7 +265,7 @@ those in collapsed sections. Generating a report doesn't run the SUT.
 
 ### Who takes part?
 
-In [appointments](../examples/appointments/appointments.html#S25), Omar books
+In [appointments](https://redoz.github.io/reglur/appointments.html#S25), Omar books
 first. Jane's appointment starts earlier, so her reminder goes out first.
 The table lists expected notifications in announcement order.
 The example does not specify their timing relative to the response.
@@ -286,7 +286,7 @@ Only `@[action]` declarations can appear here. `@[event]` and `@[fixture]`
 never acquire a requester, even if a catch-all mapping returns one.
 An action with no known requester remains an action.
 
-Expand a [bank transfer](../examples/banking/banking.html#S01) to see an
+Expand a [bank transfer](https://redoz.github.io/reglur/banking.html#S01) to see an
 **object diagram** of the expected accounts and owners after that step.
 One observer must return a domain snapshot containing both collections.
 Reglur recognises direct equality with the target key, groups up to four
@@ -300,11 +300,12 @@ result. Identity and change detection still use the original integers.
 
 Check `participants.notifications (← announced)` in a scenario to verify
 the recipients and messages. The runner compares the original announcements
-when the driver reports them. An unknown announcement list cannot confirm delivery.
+in order. Send `[]` for silence. Missing or `null` announcements interrupt
+the comparison because the driver cannot confirm what was delivered.
 
 ### Build a scenario
 
-Open [Scenarios → Build a scenario](../examples/appointments/appointments.html#builder).
+Open [Scenarios → Build a scenario](https://redoz.github.io/reglur/appointments.html#builder).
 Choose **What can happen at 09:00?** as the starting point.
 Select **Jane requests 09:00 tomorrow**, **One hour passes**, then
 **Jane asks to cancel booking 1**. Jane receives a reminder and can still
@@ -506,7 +507,7 @@ Use the exact name inside braces, without extra spaces.
 
 #### Events
 
-The [appointment book](../examples/appointments/appointments.html#E01)
+The [appointment book](https://redoz.github.io/reglur/appointments.html#E01)
 models time passing as an event. The model determines which reminders
 fall due. The driver determines how to advance time in the SUT.
 

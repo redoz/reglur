@@ -117,7 +117,7 @@ Related entities stay together in their diagram. A link can cross a chapter
 boundary: the chapter that owns an example need not own the rule it
 illustrates. Item numbers refer to the whole edition in either view.
 
-Try [Running a script](../rulebook/reglur.html#chapter-ReglurSpec.Execution)
+Try [Running a script](https://redoz.github.io/reglur/#chapter-ReglurSpec.Execution)
 in Reglur's own book. The same script can be run many times. The lifecycle
 shows how a run can finish, the rules distinguish the possible verdicts,
 and the proofs state precisely what was established.
@@ -314,7 +314,7 @@ The following work connects those pieces to the living rulebook.
 5. **Readable syntax.** Add shorthand over the annotated definitions once we
    know what they mean. Test whether a reader can challenge a requirement
    without reading its proof.
-6. **Living documentation.** [The reading edition](../examples/banking/banking.html)
+6. **Living documentation.** [The reading edition](https://redoz.github.io/reglur/banking.html)
    shows the domain, lifecycles, rules, laws and model examples. Next,
    link requirements to proofs and observed results. A reader changing a
    cancellation deadline should be able to find which other promises might
