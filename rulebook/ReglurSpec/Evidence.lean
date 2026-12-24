@@ -108,11 +108,20 @@ structure Trace where
 deriving DecidableEq
 
 /-- In the self-rulebook, the driver checks the written scripts in order.
-Keep the model's expected response beside the actual response. A law can
-hold even when these responses differ. -/
+Show “Expected response” on the left and “Actual response” on the right.
+Mark differences independently of the check's outcome. A law can hold even
+when the responses differ. -/
 @[rule "Each driver result must identify its run, scenario, step and selected check. Show both responses and the outcome."]
 def trace (observed : Trace) (published : Trace) : Prop :=
   published = observed
+
+def responseColumns (observed : Trace) : List String × Bool :=
+  (["Expected response", "Actual response"], observed.expected != observed.actual)
+
+#guard responseColumns ⟨"run", "S02", 1, "C14", "passed", "passed", .kept⟩ ==
+  (["Expected response", "Actual response"], false)
+#guard responseColumns ⟨"run", "S07", 1, "C10", "conflict", "included", .kept⟩ ==
+  (["Expected response", "Actual response"], true)
 
 abbrev Coverage := List Lean.Name × List Lean.Name
 
@@ -126,13 +135,21 @@ def lostEvidence (input : Coverage × Coverage) (lost : Coverage) : Prop :=
 #guard (rules_for% [lostEvidence]).permits (([`A], [`B]), ([`B], [`A])) ([`A], [`B])
 #guard !(rules_for% [lostEvidence]).permits (([`A], []), ([`C], [])) ([], [])
 
-/-- Use the same rule and law numbers in the two files. A standalone book
-must remain usable without a separate audit. -/
+/-- Keep the book's layout, chapter navigation, theme and numbering in the audit.
+Use “Illustrated by”, “Checked by” and “Proved by” in both files. Show model checks
+separately from driver results. A standalone book must remain usable without an audit. -/
 @[rule "When an audit accompanies the book, each requirement must link to its audit entry and back."]
 def auditLinks (number : String) (links : String × String) : Prop :=
   links = ("audit.html#" ++ number, "index.html#" ++ number)
 
 #guard (rules_for% [auditLinks]).permits "L02" ("audit.html#L02", "index.html#L02")
 #guard !(rules_for% [auditLinks]).permits "L02" ("audit.html#L02", "index.html#R02")
+
+def headings (links : Links) : List String :=
+  [if links.illustration then some "Illustrated by" else none,
+   if links.check then some "Checked by" else none,
+   if links.proof then some "Proved by" else none].filterMap id
+
+#guard headings ⟨true, false, true⟩ == ["Illustrated by", "Proved by"]
 
 end ReglurSpec.Evidence

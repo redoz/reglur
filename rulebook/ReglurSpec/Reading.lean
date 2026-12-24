@@ -34,7 +34,10 @@ structure ReadingItem where
 /-- Show the diagram or table first. Let readers open the definition beneath it, then
 inspect the checked Lean without replacing the definition. When no diagram applies,
 start with the explanation. Keep Lean behind a separate disclosure even for a statement
-without a generated reading. Each disclosure must work offline without scripts. -/
+without a generated reading. Each disclosure must work offline without scripts.
+
+The scenario table already shows the written steps. Show the author's note, if any,
+above the table. Give readers direct access to the source without repeating the steps. -/
 @[rule "Show the visual first. Keep it visible when readers inspect the definition and the checked Lean."]
 def readingLayers (item : ReadingItem) (shown : List (Layer × String)) : Prop :=
   shown = (if item.diagram then [(.visual, item.declaration)] else []) ++
@@ -48,6 +51,10 @@ def readingLayers (item : ReadingItem) (shown : List (Layer × String)) : Prop :
   [(.visual, "book"), (.definitions, "book"), (.lean, "book")]
 #guard (rules_for% [readingLayers]).permits ⟨"book", false, true, true, .visual⟩ [(.definitions, "book")]
 #guard !(rules_for% [readingLayers]).permits ⟨"book", true, true, true, .lean⟩ [(.lean, "book")]
+#guard (rules_for% [readingLayers]).permits ⟨"S01", true, false, true, .lean⟩
+  [(.visual, "S01"), (.lean, "S01")]
+#guard !(rules_for% [readingLayers]).permits ⟨"S01", true, false, true, .lean⟩
+  [(.visual, "S01"), (.definitions, "S01"), (.lean, "S01")]
 
 inductive DisclosureChange where
   | expand | collapse
@@ -277,7 +284,11 @@ def exampleChecks (input : Bool × List (Except String (Option Bool))) (results 
 
 /-- In an expanded step, list the requirement numbers and titles in aligned rows. A tick means
 kept. Name each problem in words and show the affected rows immediately.
-Do not repeat the declaration's internal name or imply a result from the SUT. -/
+Do not repeat the declaration's internal name or imply a result from the SUT.
+
+In the audit, summarise model checks and driver results separately for each
+requirement. Link each outcome to its scenario step. Count evaluations, including
+those where a conditional rule held because its condition was false. -/
 @[rule "An expanded step must show how many model checks held. If any check broke or was unreadable, open the list."]
 def stepSummary (results : List String) (summary : Option (Nat × Bool)) : Prop :=
   summary = if results.isEmpty then none else

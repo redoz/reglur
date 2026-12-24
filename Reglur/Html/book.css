@@ -41,8 +41,9 @@ nav a.wider:not(:hover,:focus-visible){filter:grayscale(1);opacity:.48}
 nav .chapters a.destination .title{text-decoration:underline dashed 1px #76a998;text-underline-offset:5px}
 #contents{display:none}
 .tools{border-top:1px solid #cad8ce;margin-top:auto;padding-top:10px;display:flex;align-items:center;justify-content:space-between}
-#print{display:flex;align-items:center;gap:10px;padding:10px 6px;color:inherit;font-size:14px;text-decoration:none}
-#print:is(:hover,:focus-visible){color:var(--teal);text-decoration:underline;text-underline-offset:3px}
+.tools a{display:flex;align-items:center;gap:10px;padding:10px 6px;color:inherit;font-size:14px;text-decoration:none}
+.tools a:is(:hover,:focus-visible){color:var(--teal);text-decoration:underline;text-underline-offset:3px}
+article p>a{color:var(--teal);text-underline-offset:3px}
 #theme{padding:10px;margin-left:auto}
 [data-theme=light] .sun,[data-theme=dark] .moon{display:none}
 main{width:100%;max-width:980px;margin-inline:auto;padding:43px clamp(32px,5vw,76px) 96px}
@@ -223,6 +224,7 @@ summary:hover{color:var(--teal)}
 :is(section,.chapter:last-child,#rules .chapter)>.box:last-child>details:last-child>.inside{border-bottom:0}
 .claim[open]>summary,.example[open]>summary{color:var(--teal)}
 .example[open]>summary{padding-bottom:8px}
+.example [data-layer="Visual"]>p{margin:0 0 10px}
 .inside code:not(.inline-code){display:block;color:var(--soft);margin-bottom:6px}
 .inline-code{font:.94em/1.45 Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
 .claim[open]>summary:has(+ .inside .reading){padding-bottom:10px}
@@ -334,9 +336,9 @@ pre .literal{color:#875409}
 pre a{text-decoration:underline #8cb4a6;text-underline-offset:3px}
 pre span[data-tip]{cursor:help}
 pre button{display:inline-block;font:inherit;padding:0;vertical-align:baseline;text-decoration:underline dotted;text-underline-offset:3px}
-pre button:after,.term:after,:is(.formal,.model-checks)>summary:after{content:'';display:inline-block;width:5px;height:5px;margin:0 3px 3px 5px;border:solid currentColor;border-width:0 1px 1px 0;transform:rotate(45deg)}
+pre button:after,.term:after,:is(.formal,.model-checks,.driver-results)>summary:after{content:'';display:inline-block;width:5px;height:5px;margin:0 3px 3px 5px;border:solid currentColor;border-width:0 1px 1px 0;transform:rotate(45deg)}
 .formal>summary:after{margin-left:0}
-pre button[aria-expanded=true]:after,.term[aria-expanded=true]:after,:is(.formal,.model-checks)[open]>summary:after{content:'';transform:rotate(225deg);margin-bottom:0}
+pre button[aria-expanded=true]:after,.term[aria-expanded=true]:after,:is(.formal,.model-checks,.driver-results)[open]>summary:after{content:'';transform:rotate(225deg);margin-bottom:0}
 .definition{margin:12px 0 0 14px}
 .definition pre{border-left-color:#b3cbc2}
 pre [data-tip]:is(:hover,:focus-visible){background:#d6e8df}
@@ -464,22 +466,22 @@ pre [data-tip]:is(:hover,:focus-visible){background:#d6e8df}
 .step-sources{display:inline-flex;flex-wrap:wrap;gap:0 6px;margin-right:10px}
 .step-sources a{line-height:1.45;text-decoration:underline dotted;text-underline-offset:3px}
 .step-sources a:focus-visible{outline:2px solid var(--teal);outline-offset:2px}
-.model-checks>summary{padding:6px 0;gap:9px;font:inherit;font-weight:600;color:var(--ink);overflow:hidden}
-.model-checks>summary span{font-weight:400;color:var(--soft)}
-.model-checks>summary:after{margin:0 2px 3px 0;flex:none;color:var(--teal)}
-.model-checks>summary:hover,.model-checks li a:hover{color:var(--teal)}
+:is(.model-checks,.driver-results)>summary{padding:6px 0;gap:9px;font:inherit;font-weight:600;color:var(--ink);overflow:hidden}
+:is(.model-checks,.driver-results)>summary span{font-weight:400;color:var(--soft)}
+:is(.model-checks,.driver-results)>summary:after{margin:0 2px 3px 0;flex:none;color:var(--teal)}
+:is(.model-checks,.driver-results) :is(summary,li a):hover{color:var(--teal)}
 .step-context :is(summary,a):focus-visible{outline:2px solid var(--teal);outline-offset:2px}
-.model-checks ul{clear:both;list-style:none;padding:0;margin:3px 0 2px}
-.model-checks li{display:flex;align-items:baseline;gap:12px;padding:8px 0;border-top:1px solid var(--line)}
-.model-checks li a{display:grid;grid-template-columns:3em 1fr;gap:6px;flex:1;align-items:baseline;color:var(--ink);text-decoration:none}
-.model-checks .serial{line-height:inherit}
+:is(.model-checks,.driver-results) ul{clear:both;list-style:none;padding:0;margin:3px 0 2px}
+:is(.model-checks,.driver-results) li{display:flex;align-items:baseline;gap:12px;padding:8px 0;border-top:1px solid var(--line)}
+:is(.model-checks,.driver-results) li a{display:grid;grid-template-columns:3em 1fr;gap:6px;flex:1;align-items:baseline;color:var(--ink);text-decoration:none}
+:is(.model-checks,.driver-results) .serial{line-height:inherit}
 .model-checks .kept{color:var(--teal);width:15px;height:15px;align-self:flex-start;margin-top:2px}
 .model-checks strong{color:var(--ink);font-weight:600}
 .step-sources a:hover,.model-checks a:hover [data-note]{text-decoration:underline;text-underline-offset:3px}
 @container (max-width:480px){
   .step-context{padding-inline:10px}
   .model-checks li{flex-wrap:wrap;gap:4px 8px}
-  .model-checks li strong{width:100%;padding-left:calc(3em + 6px)}
+  .model-checks li>strong{width:100%;padding-left:calc(3em + 6px)}
 }
 .expanded .formal>summary{padding-left:12px}
 .view{background:#f4f7f6;border-left:2px solid #8cb4a6;padding:6px 0;font-size:13px}
@@ -574,7 +576,7 @@ article{container-type:inline-size}
  @supports (interpolate-size:allow-keywords){:root{--folded-height:0px}}
  summary{transition:color var(--fade),margin-bottom var(--unfold),padding-bottom var(--unfold)}
  .reference>.chapter{transition:padding-bottom var(--unfold)}
- .formal>summary:after,.model-checks>summary:after,pre button:after,.step button:before{transition:transform var(--fade)}
+  :is(.formal,.model-checks,.driver-results)>summary:after,pre button:after,.step button:before{transition:transform var(--fade)}
  .explanation{transition:grid-template-rows var(--unfold),opacity var(--fade)}
  /* Keep the native disclosure alive through the last frame of closing. */
  details::details-content{
@@ -610,7 +612,7 @@ article{container-type:inline-size}
 }
 @media print{
   .reference-count,.references,.source-button,.source-panel{display:none}
-  .why,.branch ol,.example .inspection,.inspection>summary{display:none}
+  .why,.branch ol,.inspection>summary{display:none}
   #builder{display:none}
   .process-print{display:block}.process-print div{break-inside:avoid}
  .journal{overflow:visible}.journal table,.step button{font-size:9pt}.journal .track,.step td:first-child,.response{min-width:0}

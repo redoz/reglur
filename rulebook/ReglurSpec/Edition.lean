@@ -103,10 +103,23 @@ private def inspectEvidence (book : Reglur.Reader.Book) : Inspection Unit := do
       | _ => none
     let has := fun kind => targets.any (·.startsWith ("#" ++ kind))
     let links : Evidence.Links := ⟨has "S", has "C", has "P"⟩
+    unless (elements "dt" panel).map content == Evidence.headings links do
+      throw s!"incorrect evidence headings for {id}"
     let sources : Evidence.Sources := ⟨id.toName, illustrated, checked, concluded⟩
     let notice := (content panel).contains "No linked scenario, check or proof."
     checkRules Evidence.rules sources links s!"incorrect evidence for {id}"
     checkRules (rules_for% [Evidence.missingLinks]) links notice s!"incorrect evidence notice for {id}"
+
+private def scenarioLayers : Html → List Publication.Layer
+  | .seq nodes => nodes.attach.toList.flatMap fun ⟨node, _⟩ => scenarioLayers node
+  | .element _ attrs children =>
+    let nested := scenarioLayers children
+    match attrs.toList.lookup "data-layer" with
+    | some "Visual" => .visual :: nested
+    | some "Definitions" => .definitions :: nested
+    | some "Lean" => .lean :: nested
+    | _ => nested
+  | _ => []
 
 private def inspectNumbers (data : Json) : Inspection Unit := do
   let book := Reglur.Reader.Book.index data
@@ -118,12 +131,17 @@ private def inspectNumbers (data : Json) : Inspection Unit := do
     let item ← book.declarations[id]?
     guard (item.getObjValD "kind" == .str kind)
     attrs.toList.lookup "id"
-  let ids := (elements "details" scenarios).filterMap fun
-    | .element _ attrs _ => if attrs.toList.lookup "class" == some "example" then attrs.toList.lookup "id" else none
-    | _ => none
+  let mut ids := #[]
+  for node in elements "details" scenarios do
+    let .element _ attrs body := node | continue
+    unless attrs.toList.lookup "class" == some "example" do continue
+    let some id := attrs.toList.lookup "id" | throw "missing scenario number"
+    ids := ids.push id
+    checkRules (rules_for% [Publication.readingLayers]) ⟨id, true, false, true, .lean⟩
+      ((scenarioLayers body).map (·, id)) s!"unexpected scenario disclosures for {id}"
   let written ← data.getObjValAs? (List Json) "examples"
   let counts := ((book.items "action").size, (book.items "event").size, written.length)
-  checkRules (rules_for% [Publication.itemNumbers]) counts (numbers "action", numbers "event", ids)
+  checkRules (rules_for% [Publication.itemNumbers]) counts (numbers "action", numbers "event", ids.toList)
     "incorrect action, event or scenario numbering"
   let rows := (elements "div" scenarios).filterMap fun
     | .element _ attrs children => if attrs.toList.lookup "class" == some "step-heading" then some children else none

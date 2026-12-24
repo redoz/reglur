@@ -6,6 +6,14 @@ open Lean ReglurSpec Reglur.Reader
 
 namespace Audit
 
+structure ModelEvaluation where
+  scenario : String
+  step : Nat
+  action : String
+  check : String
+  result : Reglur.CheckResult
+deriving ToJson
+
 structure Evaluation where
   scenario : String
   action : String
@@ -26,6 +34,7 @@ structure Requirement where
   proofs : Array String
   selections : Array String
   modelChecks : Nat
+  modelResults : Array ModelEvaluation
   inspections : Nat
   evaluations : Array Evaluation
 deriving ToJson
@@ -41,6 +50,9 @@ private def finding : Reglur.CheckResult → Evidence.Finding
   | .broken => .broken
   | .unreadable => .unreadable
   | .incomplete => .incomplete
+
+private def Evaluation.trace (e : Evaluation) : Evidence.Trace :=
+  ⟨e.run, e.scenario, e.step, e.check, e.expected.compress, e.actual.compress, finding e.result⟩
 
 private def evaluation (examples : Array Json) (event : Reglur.DriverEvaluation) :
     Except String Evaluation := do
@@ -73,9 +85,7 @@ private def verifyResults (data report : Json) (events : Array Reglur.DriverEval
       let some step := (entries story "steps")[event.step - 1]? | throw "missing written step"
       let expected : Evidence.Trace := ⟨event.run, s!"S{num event.scenario}", event.step,
         s!"C{num event.selection}", (field step "response").compress, event.returned.compress, finding event.result⟩
-      let published : Evidence.Trace := ⟨result.run, result.scenario, result.step, result.check,
-        result.expected.compress, result.actual.compress, finding result.result⟩
-      unless (rules_for% [Evidence.trace]).permits expected published do
+      unless (rules_for% [Evidence.trace]).permits expected result.trace do
         throw s!"incorrect driver result for {id} in {event.run}"
   unless remaining.isEmpty do throw "the audit omitted a driver result"
 
@@ -94,14 +104,17 @@ def inventory (book : Book) (inspections : Inspections) (events : Array Reglur.D
     let id := str source
     let result ← evaluation examples event
     observed := observed.insert id ((observed.getD id #[]).push result)
-  let mut model : Std.HashMap String Nat := {}
-  for story in examples do
-    for step in entries story "steps" do
+  let mut model : Std.HashMap String (Array ModelEvaluation) := {}
+  for (story, i) in examples.zipIdx 1 do
+    for (step, j) in (entries story "steps").zipIdx 1 do
       for check in entries step "modelChecks" do
         let index ← check.getObjValAs? Nat "index"
         let some source := selections[index]? | throw "unknown model check"
         let id := str source
-        model := model.insert id (model.getD id 0 + 1)
+        let result : ModelEvaluation := {
+          scenario := "S" ++ num i, step := j, action := ← step.getObjValAs? String "text"
+          check := "C" ++ num (index + 1), result := ← check.getObjValAs? _ "status" }
+        model := model.insert id ((model.getD id #[]).push result)
   let related := fun kind id => (book.items kind).filterMap fun entry => do
     guard ((entries entry "targets").contains (.str id))
     return book.code entry
@@ -110,6 +123,7 @@ def inventory (book : Book) (inspections : Inspections) (events : Array Reglur.D
     let id ← requirement.getObjValAs? String "id"
     let owner := field requirement "chapter"
     let some sectionInfo := book.chapters.find? (field · "id" == owner) | throw s!"unknown chapter: {id}"
+    let modelResults := model.getD id #[]
     let row : Requirement := {
       id
       code := book.code requirement
@@ -119,7 +133,8 @@ def inventory (book : Book) (inspections : Inspections) (events : Array Reglur.D
       proofs := related "proof" id
       selections := selections.zipIdx.filterMap fun (source, i) =>
         if source == .str id then some ("C" ++ num (i + 1)) else none
-      modelChecks := model.getD id 0
+      modelChecks := modelResults.size
+      modelResults
       inspections := inspections.getD id.toName 0
       evaluations := observed.getD id #[]
     }
@@ -146,7 +161,7 @@ private def baseline : Evidence.Coverage := (
   [``Authoring.knownRequirements, ``Authoring.knownChapters, ``Authoring.namedInputs,
    ``Composition.ownership, ``Evidence.conclusion, ``Evidence.illustration,
    ``Evidence.selection, ``Evidence.missingLinks,
-   ``Publication.actionMap, ``Publication.capabilities, ``Publication.sourceLink,
+   ``Publication.readingLayers, ``Publication.actionMap, ``Publication.capabilities, ``Publication.sourceLink,
    ``Publication.printEdition, ``Publication.leanSource, ``Publication.itemNumbers,
    ``Publication.sourceLines, ``Publication.domainSource, ``Publication.examples,
    ``Publication.stepNumbers, ``Publication.vocabulary, ``Publication.visibleNote,
@@ -177,73 +192,82 @@ def summary (rows : Array Requirement) : String :=
   s!"{rows.size} requirements: {inspected.length} inspected, {evaluated.length} checked on driver replies, " ++
   s!"{(rows.filter (·.gap)).size} without recorded implementation evidence"
 
-private def links (label : String) (codes : Array String) : Html :=
-  let items := codes.map fun code => html%{<a href={"index.html#" ++ code}>{code}</a>}
-  if codes.isEmpty then .empty else
-    html%{<span>{label}: {Html.ofList (items.toList.intersperse (.text ", "))}</span>}
+private def stepLink (scenario : String) (step : Nat) (action : String) : Html :=
+  let number := ((scenario.drop 1).dropWhile (· == '0')).toString
+  html%{<a href={s!"index.html#step-{number}-{step}"}>{serial scenario}<span>Step {toString step}: {action}</span></a>}
 
-private def resultView (e : Evaluation) : Html :=
-  let destination := "index.html#step-" ++ ((e.scenario.drop 1).dropWhile (· == '0')).toString ++
-    "-" ++ toString e.step
-  let outcome := match e.result with
+private def outcome (check : String) (result : Reglur.CheckResult) : Html :=
+  let status := match result with
     | .kept => html%{Kept}
     | .broken => html%{<strong>Broken</strong>}
     | .unreadable => html%{<strong>Unreadable</strong>}
     | .incomplete => html%{<strong>Incomplete</strong>}
-  let response := fun value => if (fromJson? (α := Response) value).isOk then label (str value) else value.compress
-  html%{<li><a href={destination}>{e.scenario} · Step {toString e.step}: {e.action}</a> · {e.check} · {outcome}
-    <small>Run <code>{e.run}</code></small>
-    <div>Expected response: <code>{response e.expected}</code></div>
-    <div>Actual response: <code>{response e.actual}</code></div></li>}
+  html%{<span>{check} · {status}</span>}
 
-private def requirementView (row : Requirement) : Html :=
-  let model := if row.modelChecks == 0 then Html.empty else
-    html%{<span>Model evaluations: {toString row.modelChecks}</span>}
+private def modelView (e : ModelEvaluation) : Html :=
+  html%{<li>{stepLink e.scenario e.step e.action}{outcome e.check e.result}</li>}
+
+private def responseText (value : Json) : String :=
+  if (fromJson? (α := Response) value).isOk then label (str value) else value.compress
+
+private def resultView (e : Evaluation) : Html :=
+  let difference := if e.expected == e.actual then Html.empty else html%{<caption>Responses differ</caption>}
+  html%{<li>{stepLink e.scenario e.step e.action}{outcome e.check e.result}
+    <table class="responses">{difference}
+      <thead><tr><th scope="col">Expected response</th><th scope="col">Actual response</th></tr></thead>
+      <tbody><tr><td>{responseText e.expected}</td><td>{responseText e.actual}</td></tr></tbody></table>
+    <small>Run <code class="inline-code">{e.run}</code></small></li>}
+
+private def requirementView (book : Book) (row : Requirement) : Html :=
   let inspected := if row.inspections == 0 then Html.empty else
-    html%{<span>Output inspections: {toString row.inspections}</span>}
-  let gap := if row.gap then html%{<span>No recorded implementation evidence</span>} else Html.empty
-  let details := if row.evaluations.isEmpty then Html.empty else
-    let attrs := if row.evaluations.all (·.result == .kept) then #[] else #[("open", "")]
-    html%{<details {...attrs}><summary>Driver results ({toString row.evaluations.size})</summary>
-      <ul>{row.evaluations.map resultView}</ul></details>}
-  html%{<section id={row.code} data-gap={toString row.gap} data-driver={toString row.evaluated}>
-    <a href={"index.html#" ++ row.code}><code>{row.code}</code><span>{row.title}</span></a>
-    <div class="meta">{gap}{inspected}{links "Illustrations" row.illustrations}
-      {links "Proofs" row.proofs}{links "Selected checks" row.selections}{model}</div>{details}</section>}
+    evidence "Output inspections" #[.text (toString row.inspections)]
+  let gap := if row.gap then html%{<p>No recorded implementation evidence.</p>} else Html.empty
+  let model := checkList "model-checks" "Model checks" row.modelResults (·.result == .kept) modelView
+  let driver := checkList "driver-results" "Driver results" row.evaluations (·.result == .kept) resultView
+  html%{<div class="audit-entry" id={row.code} data-gap={toString row.gap} data-driver={toString row.evaluated}>
+    {book.linkTo "index.html" row.id}
+    <div class="audit-evidence">{gap}{evidenceFor book row.id (file := "index.html")}
+      {inspected}{model}{driver}</div></div>}
 
-private def page (version : String) (rows : Array Requirement) (status : UInt32) : String := Id.run do
-  let mut groups : Array Html := #[]
-  let mut heading := ""
-  let mut body : Array Html := #[]
-  for row in rows do
-    let title := row.chapterTitle ++ (if row.code.startsWith "R" then " · Rules" else " · Laws")
-    if title != heading then
-      if !body.isEmpty then groups := groups.push html%{<article><h2>{heading}</h2>{body}</article>}
-      heading := title
-      body := #[]
-    body := body.push (requirementView row)
-  groups := groups.push html%{<article><h2>{heading}</h2>{body}</article>}
+private def page (book : Book) (rows : Array Requirement) (status : UInt32) : String := Id.run do
+  let mut nav := Html.empty
+  let mut sections := Html.empty
+  for (id, number, title, prefixCode) in [("rules", "01", "Rules", "R"), ("laws", "02", "Laws", "L")] do
+    let mut groups := Html.empty
+    for (owner, i) in book.chapters.zipIdx do
+      let items := rows.filter fun row => row.code.startsWith prefixCode &&
+        book.declarations[row.id]?.any (field · "chapter" == field owner "id")
+      if items.isEmpty then continue
+      groups := groups ++ html%{<div class="chapter" data-owner={toString i}>
+        <h3>{note (text owner "title")}</h3><div class="box">{items.map (requirementView book)}</div></div>}
+    if groups.isEmpty then continue
+    nav := nav ++ sectionLink id number title
+    sections := sections ++ html%{<section id={id}><div class="section-title">{sectionTitle number title}</div>
+      {groups}<p class="audit-empty">No matching requirements in this view.</p></section>}
   let result := if status == 0 then html%{The driver run kept every selected law.}
     else if status == 1 then html%{<strong>The driver run broke a law.</strong>}
     else html%{<strong>The driver run was incomplete.</strong>}
-  let html := html%{<html lang="en"><head><meta charset="utf-8"/>
-    <meta name="viewport" content="width=device-width, initial-scale=1"/>
-    <title>Conformance audit · Reglur</title><style>{Html.raw (include_str "Audit.css")}</style></head>
-    <body><nav><a href="index.html">← Reglur</a><a href="audit.json">Download JSON</a><small>{version}</small></nav>
-    <h1>Conformance audit</h1><p>{summary rows}. {result}</p>
-    <p>Inspections check generated output. Driver results show which laws Reglur evaluated on actual replies.
-      A conditional law can hold even when its condition was false.</p>
-    <p>A gap means this audit recorded neither kind of evidence. Other tests may exercise the requirement.</p>
+  let article := html%{<h1>Conformance audit</h1>
+    <div class="audit-intro"><p><a href="index.html">← Back to the rulebook</a></p>
+    <p>{summary rows}. {result}</p>
+    <p>Model checks use the responses predicted by Lean. Driver results use the actual replies.
+      Expand either list to see the scenario steps. A conditional law can hold even when its condition was false.</p>
+    <p>A gap means the audit recorded no output inspection or readable driver result for a requirement.
+      Other tests may exercise it.</p>
+    <div class="audit-filters" role="radiogroup" aria-label="Show requirements">
     <label><input type="radio" name="view" checked/> All requirements</label>
     <label><input type="radio" name="view" id="observed"/> Implementation evidence</label>
     <label><input type="radio" name="view" id="driver"/> Driver replies</label>
     <label><input type="radio" name="view" id="gaps"/> Gaps</label>
-    {groups}</body></html>}
-  return "<!doctype html>\n" ++ html.render
+    </div></div>{sections}{credits book.data}}
+  let tools := html%{<a href="audit.json" download>Download JSON</a>}
+  let data := Json.mkObj (["chapters", "inlineCodePattern", "generatorVersion"].map fun key =>
+    (key, field book.data key))
+  return renderPage data "Conformance audit · Reglur" nav article tools (styles := include_str "Audit.css")
 
 private def inspectLinks (book audit : String) (rows : Array Requirement) : Except String Unit := do
   let forward := (book.splitOn "href=\"audit.html#").drop 1
-  let sections := (audit.splitOn "<section id=\"").drop 1
+  let sections := (audit.splitOn "<div class=\"audit-entry\" id=\"").drop 1
   unless forward.length == rows.size && sections.length == rows.size do
     throw "the audit and the rulebook must link every requirement"
   for row in rows, link in forward, entry in sections do
@@ -252,6 +276,19 @@ private def inspectLinks (book audit : String) (rows : Array Requirement) : Exce
     let urls := ("audit.html#" ++ (link.splitOn "\"").headD "", (back.splitOn "\"").headD "")
     unless row.code == number && (rules_for% [Evidence.auditLinks]).permits number urls do
       throw s!"incorrect audit links for {row.code}"
+    let links : Evidence.Links := ⟨!row.illustrations.isEmpty, !row.selections.isEmpty, !row.proofs.isEmpty⟩
+    let headings := Evidence.headings links ++ (if row.inspections > 0 then ["Output inspections"] else [])
+    let shown := ((entry.splitOn "<dt>").drop 1).map fun part => (part.splitOn "</dt>").headD ""
+    unless shown == headings do throw s!"incorrect audit headings for {row.code}"
+    let tables := (entry.splitOn "<table class=\"responses\">").drop 1
+    unless tables.length == row.evaluations.size do throw s!"missing response comparison for {row.code}"
+    for table in tables, e in row.evaluations do
+      let body := (table.splitOn "</table>").headD ""
+      let cells := fun tag => ((body.splitOn tag).drop 1).map fun part => (part.splitOn "<").headD ""
+      let columns := (cells "<th scope=\"col\">", body.contains "<caption>")
+      let values := [e.expected, e.actual].map fun v => (Html.text (responseText v)).render
+      unless columns == Evidence.responseColumns e.trace && cells "<td>" == values do
+        throw s!"incorrect response comparison for {row.code} in {e.run}"
 
 def run (directory : System.FilePath) (driver : String) (args : List String) : IO UInt32 := do
   let data ← IO.ofExcept rulebook.reportData
@@ -260,7 +297,8 @@ def run (directory : System.FilePath) (driver : String) (args : List String) : I
   let status ← rulebook.holdToLaws driver args.toArray (← Reglur.randomWord)
     (onEvaluation := some fun event => events.modify (·.push event))
   let observations ← events.get
-  let rows ← IO.ofExcept (inventory (Book.index data) inspections observations)
+  let index := Book.index data
+  let rows ← IO.ofExcept (inventory index inspections observations)
   let report := Json.mkObj [
     ("generatorVersion", field data "generatorVersion"), ("revision", toJson Reglur.generatorRevision),
     ("driverStatus", toJson status.toNat), ("requirements", toJson rows)]
@@ -270,7 +308,7 @@ def run (directory : System.FilePath) (driver : String) (args : List String) : I
     pure (if (← (directory / "index.pdf").metadata).type == .file then some "index.pdf" else none)
   catch _ => pure none
   let book := Reglur.Reader.render data companion (hasAudit := true)
-  let audit := page (text data "generatorVersion") rows status
+  let audit := page index rows status
   IO.ofExcept (inspectLinks book audit rows)
   IO.FS.createDirAll directory
   IO.FS.writeFile (directory / "audit.json") json

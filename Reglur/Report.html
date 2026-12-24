@@ -44,7 +44,7 @@ document.addEventListener('DOMContentLoaded',()=>{
 <button id="contents" aria-controls="toc" aria-expanded="false">Contents <svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></button>
 <nav id="toc" aria-label="Contents"><!--TOC--></nav>
 <div class="tools">
-  <!--PDF-->
+  <!--TOOLS-->
 <button id="theme" aria-label="Dark mode">
   <svg class="moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 14.5A9 9 0 0 1 9.5 3.5a9 9 0 1 0 11 11Z"/></svg>
   <svg class="sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></svg>
@@ -55,7 +55,7 @@ document.addEventListener('DOMContentLoaded',()=>{
 <div id="resize" role="separator" aria-orientation="vertical" aria-label="Reading pane width"
   aria-controls="reading" tabindex="0" title="Drag or use arrow keys to resize. Double-click to reset."></div>
 <div id="lean-tip" role="tooltip" hidden></div>
-<noscript><style>#theme,#contents,#resize,.tools:not(:has(#print)){display:none}aside{position:static}nav{display:block!important}.tools:has(#print){display:flex}</style></noscript>
+<noscript><style>#theme,#contents,#resize,.tools:not(:has(a)){display:none}aside{position:static}nav{display:block!important}.tools:has(a){display:flex}</style></noscript>
 <script type="application/json" id="book"><!--RULEBOOK--></script>
 <script type="module">
 <!--SCRIPT--></script>

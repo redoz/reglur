@@ -90,7 +90,7 @@ private def clause (b : Book) (c : Json) (visual : Bool) : Html :=
   if body.isEmpty then .empty else
     html%{<div class="clause">{heading}<div class={if condition.isEmpty then "" else "scope"}>{body}</div></div>}
 
-private def description (s : String) : Html := Id.run do
+def description (s : String) : Html := Id.run do
   let mut rest := s
   let mut body := Html.empty
   repeat
@@ -104,16 +104,16 @@ private def description (s : String) : Html := Id.run do
     rest := "\n\n" ++ String.intercalate "\n" (lines.drop (code.length + 2))
   return body
 
-def evidenceFor (b : Book) (id : String) (showMissing := false) : Html :=
+def evidenceFor (b : Book) (id : String) (showMissing := false) (file := "") : Html :=
   let related := fun kind => (b.items kind).filterMap fun y =>
-    if (entries y "targets").contains (.str id) then some (b.link (text y "id")) else none
+    if (entries y "targets").contains (.str id) then some (b.linkTo file (text y "id")) else none
   let checks := (entries b.data "checkSources").zipIdx.filterMap fun (source, i) =>
     if str source != id then none else
     let n := "C" ++ num (i+1)
     let title := str (entries b.data "checks")[i]!
-    some html%{<a href={"#" ++ n}>{serial n}{note title}</a>}
+    some html%{<a href={file ++ "#" ++ n}>{serial n}{note title}</a>}
   let links := evidence "Illustrated by" (related "scenario") ++ evidence "Checked by" checks ++
-    evidence "Proved in Lean by" (related "proof")
+    evidence "Proved by" (related "proof")
   if showMissing && links.isEmpty then html%{<p class="unlinked">No linked scenario, check or proof.</p>}
   else links
 

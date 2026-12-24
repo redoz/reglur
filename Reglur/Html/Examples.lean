@@ -28,15 +28,18 @@ private def modelCheck (b : Book) (check : Json) : Html :=
     else html%{<strong>{status.capitalize}</strong>}
   html%{<li><a href={"#" ++ code}>{serial code}{note title}</a>{result}</li>}
 
-private def stepContext (b : Book) (s : Json) : Html :=
-  let checks := entries s "modelChecks"
+def checkList (kind title : String) (checks : Array α) (held : α → Bool) (row : α → Html) : Html :=
   if checks.isEmpty then .empty else
-  let kept := (checks.filter (text · "status" == "kept")).size
+  let kept := (checks.filter held).size
   let attrs := if kept == checks.size then #[] else #[("open", "")]
   let count := if kept == checks.size then s!"{kept} kept" else s!"{kept} of {checks.size} kept"
-  html%{<div class="step-context"><details class="model-checks" {...attrs}>
-    <summary>Model checks <span>{count}</span></summary>
-    <ul>{checks.map (modelCheck b)}</ul></details></div>}
+  html%{<details class={kind} {...attrs}><summary>{title} <span>{count}</span></summary>
+    <ul>{checks.map row}</ul></details>}
+
+private def stepContext (b : Book) (s : Json) : Html :=
+  let list := checkList "model-checks" "Model checks" (entries s "modelChecks")
+    (text · "status" == "kept") (modelCheck b)
+  if list.isEmpty then .empty else html%{<div class="step-context">{list}</div>}
 
 private def row (b : Book) (i j : Nat) (s : Json) (tracks : Array Column) (opening : Option Json) : Html :=
   let id := s!"step-{i}-{j}"
@@ -83,12 +86,10 @@ def examples (b : Book) : Html :=
       <thead><tr><th class="label">Step</th><th class="label">Expected response</th>{tracks.map Column.heading}</tr></thead>
       <tbody>{rows}</tbody></table></div>}
     let refs := evidence "Illustrates" ((entries x "targets").map (b.link ∘ str))
-    let more := (entries ex "steps").map fun s =>
-      html%{<li>{stepSources b s}{text s "text"}</li>}
-    let definitions := html%{<p>{note (text x "description")}</p><ol>{more}</ol>}
+    let visual := description (text x "description") ++ table
     let attrs := if i == 0 then #[("open", "")] else #[]
     html%{<details id={code} class="example" {...attrs}><summary>{serial code}{note (text ex "title")}</summary>
-      <div class="inside">{layers table definitions (statement x) "View scenario definition"}{refs}</div></details>}
+      <div class="inside">{layers visual .empty (statement x)}{refs}</div></details>}
   if written.isEmpty then builder else builder ++ html%{<div class="box">{written}</div>}
 
 end Reglur.Reader

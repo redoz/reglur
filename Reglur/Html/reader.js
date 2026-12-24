@@ -15,9 +15,9 @@ const exactJson = (value,indent)=>JSON.stringify(value,(_,v)=>
   typeof v==='bigint'?JSON.rawJSON(String(v)):v,indent);
 const book = readBook(document.getElementById('book').textContent);
 const number = n => String(n).padStart(2,'0');
-const items = kind => book.catalog.filter(x => x.kind === kind);
+const items = kind => (book.catalog ?? []).filter(x => x.kind === kind);
 const entities = items('entity'), relations = items('relationship'), lives = items('lifecycle');
-for (const reading of book.fieldReadings) {
+for (const reading of book.fieldReadings ?? []) {
   const field=entities.find(e=>e.id===reading.entity)?.fields.find(f=>f.name===reading.field);
   if (field) field.formatted=reading.values;
 }

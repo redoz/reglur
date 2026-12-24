@@ -48,15 +48,17 @@
   }
 }
 #let evidence(x) = {
-  let links = ()
-  for (prefix, entries) in (("S", scenarios), ("C", book.checkSources), ("P", proofs)) {
+  let groups = ()
+  for (prefix, title, entries) in (("S", "Illustrated by", scenarios), ("C", "Checked by", book.checkSources), ("P", "Proved by", proofs)) {
+    let links = ()
     for (i, entry) in entries.enumerate() {
       if (if prefix == "C" { entry == x.id } else { x.id in entry.targets }) {
         links.push(reference(serial(prefix, i)))
       }
     }
+    if links.len() > 0 { groups.push([#title #links.join([ · ])]) }
   }
-  if links.len() > 0 { block(text(size: 9pt)[Evidence  #links.join([ · ])]) }
+  if groups.len() > 0 { block(text(size: 9pt, groups.join(h(1em)))) }
 }
 #let section(title) = block(sticky: true, above: 1.3em, caption(upper(title)))
 #let sheet(head, widths, cells) = {

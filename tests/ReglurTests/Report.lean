@@ -201,6 +201,17 @@ private def internalLink (s : Reglur.SourceLocation) : Option String := do
 
 #guard !{ Fixtures.rulebook with scenarios := [("mixed", Fixtures.concurrentSetup)] }.report.isOk
 
+#guard Id.run do
+  let story := Json.mkObj [("id", "Story"), ("kind", "scenario"), ("title", "An example"),
+    ("description", "A short note."), ("statement", "def story := do ...")]
+  let step := Json.mkObj [("text", "withdraw once")]
+  let exampleData := Json.mkObj [("title", "An example"), ("steps", toJson [step])]
+  let data := Json.mkObj [("catalog", toJson [story]), ("examples", toJson [exampleData])]
+  let html := (Reglur.Reader.examples (Reglur.Reader.Book.index data)).render
+  let [intro, rest] := html.splitOn "class=\"step-table\"" | return false
+  return intro.contains "A short note." && (rest.splitOn "Withdraw once").length == 2 &&
+    !rest.contains "withdraw once" && !html.contains "data-layer=\"Definitions\"" && rest.contains "View source"
+
 -- A problem must not disappear behind a closed disclosure, even for an
 -- unnamed check. Keep its selection number and distinguish unreadable results.
 #guard Id.run do

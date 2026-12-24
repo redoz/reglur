@@ -59,10 +59,12 @@ def Book.index (data : Json) : Book := Id.run do
       codes := codes.insert (text x "id") (tag ++ num i)
   return { b with codes, requirements }
 
-def Book.link (b : Book) (id : String) : Html :=
+def Book.linkTo (b : Book) (file id : String) : Html :=
   match b.codes[id]?, b.declarations[id]? with
-  | some code, some x => html%{<a href={"#" ++ code}>{serial code}{note (text x "title")}</a>}
+  | some code, some x => html%{<a href={file ++ "#" ++ code}>{serial code}{note (text x "title")}</a>}
   | _, _ => .empty
+
+def Book.link (b : Book) := b.linkTo ""
 
 def evidence (title : String) (links : Array Html) : Html :=
   if links.all Html.isEmpty then .empty else

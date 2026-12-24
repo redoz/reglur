@@ -1,34 +1,37 @@
-:root{color-scheme:light dark;--paper:#fcfcf8;--ink:#172e35;--soft:#51676d;--teal:#086e61;--line:#d6e0de;--focus:#e1f3eb;--alert:#993d21}
-@media(prefers-color-scheme:dark){
-  :root{--paper:#151e22;--ink:#e7eeed;--soft:#afbfbe;--teal:#88d9c6;--line:#384849;--focus:#23423e;--alert:#ffb19a}
+.audit-intro p+p{margin-top:10px}
+.audit-filters{display:flex;flex-wrap:wrap;gap:6px 18px;margin-top:18px;font-size:.9rem}
+.audit-filters label{cursor:pointer;color:var(--soft)}
+.audit-filters label:has(:checked){color:var(--teal)}
+.audit-filters input{margin:0 4px 0 0;vertical-align:middle;accent-color:var(--teal)}
+.audit-entry{padding:10px 0;border-top:1px solid var(--line);scroll-margin-top:12vh}
+.audit-entry>a{display:flex;gap:16px;color:var(--ink);text-decoration:none}
+.audit-entry>a:is(:hover,:focus-visible){color:var(--teal);text-decoration:underline;text-underline-offset:3px}
+.audit-entry .serial{min-width:3em}
+.audit-evidence{margin-left:52px;font-size:.875rem}
+.audit-evidence p{font-style:italic}
+.audit-evidence .evidence{grid-template-columns:9em 1fr;margin-top:6px}
+.audit-evidence li{display:grid;grid-template-columns:1fr auto;gap:6px 12px}
+.driver-results li :is(table,small){grid-column:1/-1}
+.driver-results small{color:var(--soft)}
+.responses{width:100%;table-layout:fixed;border-spacing:0;border:1px solid var(--line);border-radius:3px;
+  background:color-mix(in srgb,var(--ink) 4%,transparent);text-align:left}
+.responses th{padding:5px 10px;color:var(--soft);font-size:.8125rem;font-weight:500;vertical-align:bottom}
+.responses td{padding:7px 10px;border-top:1px solid var(--line);vertical-align:top;
+  white-space:pre-wrap;overflow-wrap:anywhere;font:1em/1.45 Consolas,monospace}
+.responses :is(th,td)+:is(th,td){border-left:1px solid var(--line)}
+.responses caption{text-align:left;font-weight:600;padding-bottom:4px}
+.responses:has(caption) td:first-child{background:color-mix(in srgb,#d26148 15%,transparent)}
+.responses:has(caption) td:last-child{background:color-mix(in srgb,#39aa81 16%,transparent)}
+@container (max-width:500px){
+  .audit-evidence{margin:8px 0 0}
+  .audit-evidence .evidence:has(a){display:block}
+  .audit-evidence li{grid-template-columns:1fr}
+  .audit-evidence li>span{padding-left:calc(3em + 6px)}
 }
-body{margin:0 auto;padding:2rem clamp(1rem,5vw,4rem) 6rem;max-width:60rem;font:1rem/1.55 system-ui,sans-serif;background:var(--paper);color:var(--ink);overflow-wrap:anywhere}
-a{color:var(--teal);text-underline-offset:.2em}
-a:not(:hover,:focus-visible){text-decoration:none}
-h1,h2{font:normal 2.45rem Georgia,serif;margin:1.75rem 0 .75rem}
-h2{font-size:1.45rem}
-p{max-width:74ch;margin:.5rem 0}
-nav,small,.meta,label{color:var(--soft);font-size:.875rem}
-nav,.meta{display:flex;flex-wrap:wrap;gap:.28rem 1rem}
-nav small{margin-left:auto}
-label,summary{cursor:pointer}
-label{display:inline-block;margin:.75rem 1rem 0 0}
-input{accent-color:var(--teal);vertical-align:middle}
-section{padding:.95rem 0;border-top:1px solid var(--line);scroll-margin-top:1rem}
-section:target{background:var(--focus);box-shadow:0 0 0 .55rem var(--focus)}
-section>a{display:flex;gap:.65rem}
-section>a span{color:var(--ink)}
-section>a:hover span{text-decoration:underline}
-.meta,details{margin:.35rem 0 0 3.5rem}
-code{font: .875rem/1.6 ui-monospace,monospace}
-section>a code{min-width:2.85rem}
-summary{color:var(--teal);font-size:.9rem}
-strong{color:var(--alert);font-weight:600}
-ul{padding:0;margin:0;list-style:none}
-li{border-left:2px solid var(--line);margin:.65rem 0;padding-left:.9rem;font-size:.925rem}
-li small{display:block}
-body:has(#gaps:checked) section[data-gap="false"],body:has(#observed:checked) section[data-gap="true"],
-body:has(#driver:checked) section[data-driver="false"],article:not(:has(section)){display:none}
-body:has(#gaps:checked) article:not(:has([data-gap="true"])),body:has(#observed:checked) article:not(:has([data-gap="false"])),
-body:has(#driver:checked) article:not(:has([data-driver="true"])){display:none}
-@media(max-width:36rem){.meta,details{margin-left:0}nav small{margin-left:0}h1{font-size:2rem}}
+article:has(#gaps:checked) :is([data-gap="false"],.chapter:not(:has([data-gap="true"]))),
+article:has(#observed:checked) :is([data-gap="true"],.chapter:not(:has([data-gap="false"]))),
+article:has(#driver:checked) :is([data-driver="false"],.chapter:not(:has([data-driver="true"]))),
+.audit-empty{display:none}
+article:has(#gaps:checked) section:not(:has(.chapter:not([hidden]) [data-gap="true"])) .audit-empty,
+article:has(#observed:checked) section:not(:has(.chapter:not([hidden]) [data-gap="false"])) .audit-empty,
+article:has(#driver:checked) section:not(:has(.chapter:not([hidden]) [data-driver="true"])) .audit-empty{display:block}

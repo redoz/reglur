@@ -34,6 +34,15 @@ try {
     Check-Book "$bin/spec$ext" "$bin/subject$ext"
     & "$bin/audit$ext" $site "$bin/subject$ext"
     if ($LASTEXITCODE) { throw 'Conformance audit failed.' }
+    $report = Get-Content -Raw "$site/audit.json" | ConvertFrom-Json
+    $total = $report.requirements | Where-Object id -eq 'ReglurSpec.Commands.differsFromTotal'
+    $matched = @($total.evaluations | Where-Object expected -eq 'scenarioPassed')
+    $predicted = @($total.modelResults | Where-Object {
+        $_.scenario -in $matched.scenario -and $_.result -eq 'kept'
+    })
+    if (!$matched.Count -or $predicted.Count -ne $matched.Count -or $total.modelChecks -ne $total.modelResults.Count) {
+        throw 'The audit must include the model check where the final total was 5.'
+    }
     $fault = Join-Path $PSScriptRoot '.lake/build/fault'
     Remove-Item "$fault/audit.json" -ErrorAction SilentlyContinue
     $null = & "$bin/audit$ext" $fault "$bin/subject$ext" --first-only
@@ -44,6 +53,12 @@ try {
     if ($report.driverStatus -ne 1 -or $broken.Count -ne 1 -or
         $broken[0].step -ne 1 -or $broken[0].expected -ne 'conflict' -or $broken[0].actual -ne 'includeChapter') {
         throw 'The audit lost the conflicting requirements or the actual response.'
+    }
+    $model = @($conflicts.modelResults | Where-Object {
+        $_.scenario -eq $broken[0].scenario -and $_.step -eq $broken[0].step -and $_.check -eq $broken[0].check
+    })
+    if ($model.Count -ne 1 -or $model[0].result -ne 'kept') {
+        throw 'The faulty resolver must not change the result of the corresponding model check.'
     }
     Write-Host 'Negative check passed: audit traced the faulty resolver to its requirement and responses.'
     $interrupted = Join-Path $PSScriptRoot '.lake/build/interrupted'
