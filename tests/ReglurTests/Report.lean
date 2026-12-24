@@ -221,8 +221,8 @@ private def internalLink (s : Reglur.SourceLocation) : Option String := do
   let data := Json.mkObj [("checks", toJson ["First", "Second", "Third"]),
     ("examples", toJson [Json.mkObj [("steps", toJson [step])]])]
   let html := (Reglur.Reader.examples (Reglur.Reader.Book.index data)).render
-  return html.contains "class=\"model-checks\" open" && html.contains "1 of 3 kept" &&
-    html.contains "href=\"#C02\"" && html.contains "Unreadable" && html.contains "Broken"
+  return html.contains "class=\"model-checks\" open" && html.contains "1 of 3 passed" &&
+    html.contains "href=\"#C02\"" && html.contains "Unreadable" && html.contains "Check failed"
 
 -- A type and two projections used by one rule still give one reference.
 -- Another entity with the same field names must not acquire a button.

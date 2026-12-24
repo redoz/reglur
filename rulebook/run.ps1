@@ -36,12 +36,10 @@ try {
     if ($LASTEXITCODE) { throw 'Conformance audit failed.' }
     $report = Get-Content -Raw "$site/audit.json" | ConvertFrom-Json
     $total = $report.requirements | Where-Object id -eq 'ReglurSpec.Commands.differsFromTotal'
-    $matched = @($total.evaluations | Where-Object expected -eq 'scenarioPassed')
-    $predicted = @($total.modelResults | Where-Object {
-        $_.scenario -in $matched.scenario -and $_.result -eq 'kept'
-    })
-    if (!$matched.Count -or $predicted.Count -ne $matched.Count -or $total.modelChecks -ne $total.modelResults.Count) {
-        throw 'The audit must include the model check where the final total was 5.'
+    if ($total.modelChecks -ne 2 -or $total.evaluations.Count -ne 2 -or
+        ($total.evaluations.expected -ne 'scenarioFailed') -or
+        ($total.modelResults.scenario -join ',') -ne ($total.evaluations.scenario -join ',')) {
+        throw 'Only the two incorrect totals should test the rule for an incorrect total.'
     }
     $fault = Join-Path $PSScriptRoot '.lake/build/fault'
     Remove-Item "$fault/audit.json" -ErrorAction SilentlyContinue

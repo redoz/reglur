@@ -79,12 +79,12 @@ private def commands (program driver : String) : IO Unit := do
   unless decide (lawSummary expected.length observed) do
     throw (IO.userError s!"incorrect driver law counts: {observed}")
   let fault ← invoke program #["laws","--only","report a conflict",driver,"--first-only"] 1
-  let decisions := rulebook.scripts.countP fun script =>
+  let conflicts := rulebook.scripts.countP fun script =>
     script.steps.any fun step => step.actions.any fun
-      | .resolve _ => true
+      | .resolve requests => requests.contains .includeChapter && requests.contains .omitChapter
       | _ => false
-  unless decide (lawSummary (decisions - 1) fault) &&
-      fault.contains s!"{expected.length - decisions} with no applicable law" do
+  unless decide (lawSummary (conflicts - 1) fault) &&
+      fault.contains s!"{expected.length - conflicts} with no applicable law" do
     throw (IO.userError s!"incorrect conflict count: {fault}")
   let filter : Selection := ⟨expected.map (·.name),some "Reversing"⟩
   let chosen := ["Reversing the requirements does not resolve a conflict.",

@@ -198,8 +198,8 @@ private def stepLink (scenario : String) (step : Nat) (action : String) : Html :
 
 private def outcome (check : String) (result : Reglur.CheckResult) : Html :=
   let status := match result with
-    | .kept => html%{Kept}
-    | .broken => html%{<strong>Broken</strong>}
+    | .kept => html%{Requirement met}
+    | .broken => html%{<strong>Requirement violated</strong>}
     | .unreadable => html%{<strong>Unreadable</strong>}
     | .incomplete => html%{<strong>Incomplete</strong>}
   html%{<span>{check} · {status}</span>}
@@ -223,11 +223,11 @@ private def requirementView (book : Book) (row : Requirement) : Html :=
     evidence "Output inspections" #[.text (toString row.inspections)]
   let gap := if row.gap then html%{<p>No recorded implementation evidence.</p>} else Html.empty
   let model := checkList "model-checks" "Model checks" row.modelResults (·.result == .kept) modelView
-  let driver := checkList "driver-results" "Driver results" row.evaluations (·.result == .kept) resultView
+  let driver := checkList "driver-results" "SUT checks" row.evaluations (·.result == .kept) resultView
   html%{<div class="audit-entry" id={row.code} data-gap={toString row.gap} data-driver={toString row.evaluated}>
     {book.linkTo "index.html" row.id}
-    <div class="audit-evidence">{gap}{evidenceFor book row.id (file := "index.html")}
-      {inspected}{model}{driver}</div></div>}
+    <div class="audit-evidence">{gap}{driver}{inspected}{model}
+      {evidenceFor book row.id (file := "index.html")}</div></div>}
 
 private def page (book : Book) (rows : Array Requirement) (status : UInt32) : String := Id.run do
   let mut nav := Html.empty
@@ -244,20 +244,21 @@ private def page (book : Book) (rows : Array Requirement) (status : UInt32) : St
     nav := nav ++ sectionLink id number title
     sections := sections ++ html%{<section id={id}><div class="section-title">{sectionTitle number title}</div>
       {groups}<p class="audit-empty">No matching requirements in this view.</p></section>}
-  let result := if status == 0 then html%{The driver run kept every selected law.}
-    else if status == 1 then html%{<strong>The driver run broke a law.</strong>}
-    else html%{<strong>The driver run was incomplete.</strong>}
+  let result := if status == 0 then html%{All {toString (rows.map (·.evaluations.size)).sum} SUT checks passed.}
+    else if status == 1 then html%{<strong>The SUT violated a requirement.</strong>}
+    else html%{<strong>The SUT checks were incomplete.</strong>}
   let article := html%{<h1>Conformance audit</h1>
     <div class="audit-intro"><p><a href="index.html">← Back to the rulebook</a></p>
-    <p>{summary rows}. {result}</p>
-    <p>Model checks use the responses predicted by Lean. Driver results use the actual replies.
-      Expand either list to see the scenario steps. A conditional law can hold even when its condition was false.</p>
+    <p>Reglur is the system under test (SUT). {result}</p>
+    <p>{summary rows}.</p>
+    <p>Expand SUT checks to compare Reglur's actual replies with Lean's predictions.
+      Model checks test the predictions alone. Each list shows only the steps where the rule applies.</p>
     <p>A gap means the audit recorded no output inspection or readable driver result for a requirement.
       Other tests may exercise it.</p>
     <div class="audit-filters" role="radiogroup" aria-label="Show requirements">
     <label><input type="radio" name="view" checked/> All requirements</label>
     <label><input type="radio" name="view" id="observed"/> Implementation evidence</label>
-    <label><input type="radio" name="view" id="driver"/> Driver replies</label>
+    <label><input type="radio" name="view" id="driver"/> SUT checks</label>
     <label><input type="radio" name="view" id="gaps"/> Gaps</label>
     </div></div>{sections}{credits book.data}}
   let tools := html%{<a href="audit.json" download>Download JSON</a>}
@@ -277,7 +278,7 @@ private def inspectLinks (book audit : String) (rows : Array Requirement) : Exce
     unless row.code == number && (rules_for% [Evidence.auditLinks]).permits number urls do
       throw s!"incorrect audit links for {row.code}"
     let links : Evidence.Links := ⟨!row.illustrations.isEmpty, !row.selections.isEmpty, !row.proofs.isEmpty⟩
-    let headings := Evidence.headings links ++ (if row.inspections > 0 then ["Output inspections"] else [])
+    let headings := (if row.inspections > 0 then ["Output inspections"] else []) ++ Evidence.headings links
     let shown := ((entry.splitOn "<dt>").drop 1).map fun part => (part.splitOn "</dt>").headD ""
     unless shown == headings do throw s!"incorrect audit headings for {row.code}"
     let tables := (entry.splitOn "<table class=\"responses\">").drop 1

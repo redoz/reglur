@@ -23,16 +23,16 @@ private def modelCheck (b : Book) (check : Json) : Html :=
   let title := str ((entries b.data "checks")[i]?.getD .null)
   let status := text check "status"
   let result := if status == "kept" then
-      html%{<svg class="kept" viewBox="0 0 16 16" role="img" aria-label="Kept">
-        <title>Kept</title><path d="M2.5 8.5 6 12 13.5 4"></path></svg>}
-    else html%{<strong>{status.capitalize}</strong>}
+      html%{<svg class="kept" viewBox="0 0 16 16" role="img" aria-label="Check passed">
+        <title>Check passed</title><path d="M2.5 8.5 6 12 13.5 4"></path></svg>}
+    else html%{<strong>{if status == "broken" then "Check failed" else status.capitalize}</strong>}
   html%{<li><a href={"#" ++ code}>{serial code}{note title}</a>{result}</li>}
 
 def checkList (kind title : String) (checks : Array α) (held : α → Bool) (row : α → Html) : Html :=
   if checks.isEmpty then .empty else
   let kept := (checks.filter held).size
   let attrs := if kept == checks.size then #[] else #[("open", "")]
-  let count := if kept == checks.size then s!"{kept} kept" else s!"{kept} of {checks.size} kept"
+  let count := s!"{kept} of {checks.size} passed"
   html%{<details class={kind} {...attrs}><summary>{title} <span>{count}</span></summary>
     <ul>{checks.map row}</ul></details>}
 

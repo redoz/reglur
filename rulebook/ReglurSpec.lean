@@ -20,30 +20,33 @@ open Lean
 
 deriving instance Lean.FromJson for Action
 
-def validationChecks := Validation.rules.laws fun seen => do
-  let some json := seen.action | return none
-  let Action.validate book ← fromJson? json | return none
-  return some (book, ← fromJson? seen.returned)
+private def responseChecks (rules : Reglur.Rules Input Response) (select : Action → Option Input) :=
+  rules.requirements.flatMap fun rule =>
+    (Reglur.Rules.mk [rule]).laws fun seen => do
+      let some json := seen.action | return none
+      let some input := select (← fromJson? json) | return none
+      unless Evidence.constrainsResponse (rule.permits input) do return none
+      return some (input, ← fromJson? seen.returned)
 
-def decisionChecks := Decisions.rules.laws fun seen => do
-  let some json := seen.action | return none
-  let Action.resolve requirements ← fromJson? json | return none
-  return some (⟨requirements⟩, ← fromJson? seen.returned)
+def validationChecks := responseChecks Validation.rules fun
+  | .validate book => some book
+  | _ => none
 
-def publicationChecks := Commands.publicationRules.laws fun seen => do
-  let some json := seen.action | return none
-  let Action.publish format ← fromJson? json | return none
-  return some (⟨format⟩, ← fromJson? seen.returned)
+def decisionChecks := responseChecks Decisions.rules fun
+  | .resolve requirements => some ⟨requirements⟩
+  | _ => none
 
-def scenarioChecks := Commands.scenarioRules.laws fun seen => do
-  let some json := seen.action | return none
-  let Action.runScenario total ← fromJson? json | return none
-  return some (⟨total⟩, ← fromJson? seen.returned)
+def publicationChecks := responseChecks Commands.publicationRules fun
+  | .publish format => some ⟨format⟩
+  | _ => none
 
-def lawChecks := Commands.lawRules.laws fun seen => do
-  let some json := seen.action | return none
-  let Action.checkLaw total ← fromJson? json | return none
-  return some (⟨total⟩, ← fromJson? seen.returned)
+def scenarioChecks := responseChecks Commands.scenarioRules fun
+  | .runScenario total => some ⟨total⟩
+  | _ => none
+
+def lawChecks := responseChecks Commands.lawRules fun
+  | .checkLaw total => some ⟨total⟩
+  | _ => none
 
 namespace Validation.Relationships.Endpoints
 
@@ -64,6 +67,15 @@ def assembly : Composition.Assembly :=
 declare_rulebook "Reglur" where
   sourceLink := fun s => Reglur.generatorRevision.map fun rev => s.github "redoz/reglur" rev "rulebook"
   laws := validationChecks ++ decisionChecks ++ publicationChecks ++ scenarioChecks ++ lawChecks
+
+private def totalChecks (total : Nat) (response : Response) :=
+  scenarioChecks.mapM fun law => law.check {
+    action := some (toJson (Action.runScenario total)), returned := toJson response
+    before := [], after := [], announced := .arr #[] }
+
+#guard (totalChecks 5 .scenarioPassed).toOption == some [some true, none]
+#guard (totalChecks 2 .scenarioFailed).toOption == some [none, some true]
+#guard (totalChecks 2 .scenarioPassed).toOption == some [none, some false]
 
 #eval rulebook.check
 run_meta Publication.English.checkPreview rulebook.catalog

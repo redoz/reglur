@@ -9,12 +9,12 @@ also exercise the command line and protocol against separate executables.
 
 The [conformance audit](https://redoz.github.io/reglur/audit.html) lists every
 requirement in reading order. Choose a chapter in the contents to focus on
-its rules and laws. Use **Driver replies** to see the cases run
+its rules and laws. Use **SUT checks** to see the cases run
 against the system under test, or **Gaps** to see where the audit recorded
-neither a readable driver result nor an output inspection. Expand **Model checks**
-to see which steps used the predicted responses. Expand **Driver results** to
-compare those predictions with actual replies. Each result links to the step
-in the book. [Download the observations as JSON](https://redoz.github.io/reglur/audit.json).
+neither a readable driver result nor an output inspection. Expand **SUT checks**
+to compare actual replies with predictions. **Model checks** test the predictions
+alone. Each result links to the step in the book.
+[Download the observations as JSON](https://redoz.github.io/reglur/audit.json).
 
 ## Where to start
 

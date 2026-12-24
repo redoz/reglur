@@ -283,12 +283,13 @@ def exampleChecks (input : Bool × List (Except String (Option Bool))) (results 
   (true, [.ok none, .ok (some false), .ok (some true), .error "view"]) [(1, "broken"), (2, "kept"), (3, "unreadable")]
 
 /-- In an expanded step, list the requirement numbers and titles in aligned rows. A tick means
-kept. Name each problem in words and show the affected rows immediately.
+the check passed. Name each problem in words and show the affected rows immediately.
 Do not repeat the declaration's internal name or imply a result from the SUT.
 
-In the audit, summarise model checks and driver results separately for each
-requirement. Link each outcome to its scenario step. Count evaluations, including
-those where a conditional rule held because its condition was false. -/
+In the audit, show results from the system under test first. Summarise the model's
+predictions separately. Indicate whether each response met the requirement.
+Link each result to its scenario step. A failed scenario is the correct response
+when the rule requires Reglur to detect an error. -/
 @[rule "An expanded step must show how many model checks held. If any check broke or was unreadable, open the list."]
 def stepSummary (results : List String) (summary : Option (Nat × Bool)) : Prop :=
   summary = if results.isEmpty then none else

@@ -223,8 +223,8 @@ Follow the action or event number before the step title to return.
 **Checked in scenarios** lists named requirements that applied in those
 scenarios. Different inputs or earlier steps may bring other requirements
 into play. Expand **Model checks** to see the requirements for that step.
-A tick means the model kept the requirement. Broken or unreadable checks
-open the list automatically. These are model results, not a SUT run.
+A tick means the prediction passed the check. Failed or unreadable checks
+open the list automatically. Model checks run without the SUT.
 
 Expand [Time passes](https://redoz.github.io/reglur/appointments.html#E01) to
 see why an hour can pass without a reminder. For a direct `List.map` that

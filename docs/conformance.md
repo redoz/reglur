@@ -47,8 +47,15 @@ requirements, so the inventory grows as the book changes.
 An inspection checks an actual artefact produced by Reglur. A driver
 evaluation checks a reported observation. A broken requirement still tells
 us which case exercised it. An unreadable observation cannot establish an
-answer. A conditional requirement can hold because its premise is false;
-evaluation counts alone say nothing about branch coverage.
+answer.
+
+Reglur’s own book has a finite set of responses. For each input, Lean checks
+whether a rule excludes any response. If every response is permitted, the
+step supplies no evidence for that rule. For example, the rule for an incorrect
+total has two cases: 2 and 1. Both must produce **Scenario failed**. The total
+of 5 tests the rule for a correct total instead. This selection applies to
+both model and SUT checks in Reglur’s book. Other books define their own
+selection criteria.
 
 The audit only credits checks it records. A gap means that no such result
 was captured. A source reference, a successful build or an illustration

@@ -1,4 +1,4 @@
-import Reglur
+import ReglurSpec.Domain
 
 namespace ReglurSpec.Evidence
 
@@ -74,9 +74,28 @@ structure Observations where
   inspections : Nat
   driver : List Finding
 
+private def responses : List Response :=
+  [.accepted, .rejected, .includeChapter, .omitChapter, .conflict, .ambiguous,
+   .htmlReport, .typstSource, .scenarioPassed, .scenarioFailed, .lawKept, .lawBroken]
+
+def constrainsResponse (permits : Response → Bool) : Bool :=
+  responses.any fun response => !permits response
+
+theorem constrainsResponse_iff (permits : Response → Bool) :
+    constrainsResponse permits ↔ ∃ response, permits response = false := by
+  have complete (response : Response) : response ∈ responses := by cases response <;> decide
+  simp [constrainsResponse, complete]
+
+#guard !constrainsResponse (fun _ => true)
+#guard constrainsResponse (· == .scenarioFailed)
+
 /-- Count each requirement once per kind of evidence. A failed comparison
 still identifies an exercised requirement. An unused selection, an illustration,
-a model calculation and a proof supply no observation of the system under test. -/
+a model calculation and a proof supply no observation of the system under test.
+
+For each input in Reglur's own book, skip a rule if it permits every possible
+response. For example, when the total is 5, only the rule for the correct total
+constrains the response. A total of 2 tests the rule for an incorrect total. -/
 @[rule "The audit must distinguish checks on generated output from readable checks on actual driver replies."]
 def implementationEvidence (observed : Observations) (checked : Bool × Bool) : Prop :=
   checked = (decide (observed.inspections > 0),

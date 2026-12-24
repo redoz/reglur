@@ -391,7 +391,7 @@ Each Law has a title, a check of type Seen → Except String (Option Bool) and a
 
 Rules.laws takes a reader Seen → Except String (Option (Input × Answer)). Produce one check per requirement, with its title and source. If the reader returns an error or none, propagate that result. Otherwise, test just this requirement on the pair.
 
-For example, Reglur selects validationChecks ++ decisionChecks. On a validation step, the six validation checks read the domain and returned decision. The four chapter checks return none.
+For example, Reglur selects validationChecks ++ decisionChecks. On a validation step, the six validation checks read the domain. Only those that restrict the possible responses read the returned decision. The four chapter checks return none.
 
 An applicable law returns some true or some false. If the law does not apply, it returns none. If it cannot read the step, it returns an error.
 
