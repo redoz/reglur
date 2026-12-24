@@ -353,6 +353,40 @@ For each ticket with status “Open ticket”:
 #guard_msgs in
 #eval Reglur.preview ``openPriority
 
+def zeroPriority (ticket : Ticket) : Prop := 0 = ticket.priority
+def reversedPriority (queue : Queue) : Prop :=
+  ∀ t ∈ queue.tickets, .openTicket = t.status → 12 = t.priority
+def extraTest (ticket : Ticket) : Prop := 0 = ticket.priority ∧ ticket.code < 12
+
+structure Workload where
+  pending : List Ticket
+  limit : Nat
+  paused : Bool
+  stopped : Bool
+
+def fits (work : Workload) : Prop := work.pending.length ≤ work.limit
+def staysPaused (before after : Workload) : Prop :=
+  (before.paused → after.paused) ∧ (before.stopped → after.stopped)
+def differentFlag (before after : Workload) : Prop :=
+  (before.paused → after.paused) ∧ (before.stopped → after.paused)
+
+run_meta do
+  let read := fun kind name => do
+    Reglur.Reading.describe kind (← getConstInfo name).value?.get!
+  let some [zero] ← read "invariant" ``zeroPriority | throwError "missing field equality"
+  unless zero.requirements == ["The priority must be 0."] do throwError "incorrect equality"
+  let original ← read "invariant" ``openPriority
+  let reversed ← read "invariant" ``reversedPriority
+  unless toJson original == toJson reversed do throwError "reversed field equality changed the reading"
+  let some [bound] ← read "invariant" ``fits | throwError "missing list limit"
+  unless bound.requirements == ["The number of entries in the pending list must not exceed the limit."] do
+    throwError "incorrect list limit"
+  let some [paused, stopped] ← read "transition" ``staysPaused | throwError "missing persistent flags"
+  unless paused.when == "If the paused field was true" && stopped.requirements == ["The stopped field must stay true."] do
+    throwError "incorrect persistence conditions"
+  unless (← read "invariant" ``extraTest).isNone && (← read "transition" ``differentFlag).isNone do
+    throwError "a partial reading concealed an obligation"
+
 @[invariant "Allocated tickets cannot have zero priority"]
 def allocatedPriority (queue : Queue) : Prop :=
   requirement% queue "For each ticket with status Allocated, the priority must not be 0."

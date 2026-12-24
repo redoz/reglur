@@ -30,7 +30,7 @@ private def relatedRecords (env : Environment) (book : Expr) (outer : Domain.Col
     (body : Expr) : Option Clauses := do
   let_expr And existence agreement := body | none
   let_expr Iff test witness := existence | none
-  let_expr Eq _ property value := test | none
+  let (property, value) ← equality env test
   let condition := words (← fieldOf env (mkBVar 0) property)
   let label ← enumValue env value
   let_expr Exists _ predicate := witness | none
@@ -78,14 +78,13 @@ def EntityRequirement.obligation (r : EntityRequirement) (pending := false) : St
 def EntityRequirement.sentence (r : EntityRequirement) (pending := false) : String :=
   r.condition ++ ", " ++ (r.obligation pending).decapitalize
 
-def Recognize.conditional (env : Environment) (item test claim : Expr) (entity : Option Name)
-    (response : Option Expr := none) :
-    Option Clauses := do
-  let_expr Eq _ property value := test | none
-  let (field, amount, prohibited) ← match_expr (meta := false) claim with
+private def fieldRequirement (env : Environment) (item claim : Expr) (response : Option Expr) :
+    Option EntityRequirement := do
+  let (left, right, prohibited) ← match_expr (meta := false) claim with
     | Eq _ field amount => some (field, amount, false)
     | Ne _ field amount => some (field, amount, true)
     | _ => none
+  let (field, amount) := fieldFirst env left right
   let (label, expected) ← if let some answer := response then
       guard (field == answer)
       pure ("response", ← enumValue env amount)
@@ -97,16 +96,45 @@ def Recognize.conditional (env : Environment) (item test claim : Expr) (entity :
         let_expr OfNat.ofNat _ n inst := amount | none
         guard (inst.isAppOf ``instOfNatNat)
         pure (label, toString (← n.rawNatLit?))
-  let r : EntityRequirement := {
+  return { field := label, expected, prohibited }
+
+def Recognize.conditional (env : Environment) (item test claim : Expr) (entity : Option Name)
+    (response : Option Expr := none) : Option Clauses := do
+  let (property, value) ← equality env test
+  let requirement ← fieldRequirement env item claim response
+  let r := { requirement with
     entity := entity.map words |>.getD "", property := words (← fieldOf env item property)
-    value := ← enumValue env value, field := label
-    expected, prohibited }
-  let outcome := if response.isSome && !prohibited then
-      some (ResponseCondition.mk [s!"The {r.property} is {r.value}"] false expected)
+    value := ← enumValue env value }
+  let outcome := if response.isSome && !r.prohibited then
+      some (ResponseCondition.mk [s!"The {r.property} is {r.value}"] false r.expected)
     else none
   return [{ when := r.condition, requirements := [r.obligation], meaning := entity.map eachEntity, outcome }]
 
+private def listBound (env : Environment) (book body : Expr) : Option Clauses := do
+  let_expr LE.le _ inst count limit := body | none
+  guard (inst.isConstOf ``instLENat)
+  let_expr List.length _ items := count | none
+  let field ← fieldOf env book items
+  let bound ← fieldOf env book limit
+  let line := s!"The number of entries in the {words field} list must not exceed the {words bound}."
+  return [{ when := "", requirements := [line] }]
+
+private def namedPredicate (env : Environment) (book body : Expr) : Option Clauses := do
+  let (test, truth) ← equality env body
+  guard (truth.isConstOf ``Bool.true)
+  let .app (.const predicate _) argument := test | none
+  let some (.defnInfo _) := env.find? predicate | none
+  let field ← fieldOf env book argument
+  let subject := s!"The {words field} field must satisfy the predicate "
+  let .str _ term := predicate | none
+  return [{ when := "", requirements := [s!"{subject}“{term}”."],
+            meaning := some { term, declaration := predicate, preceding := subject } }]
+
 def Recognize.invariant (env : Environment) (book body : Expr) : Option Clauses := do
+  if let some requirement := fieldRequirement env book body none then
+    return [{ when := "", requirements := [requirement.obligation] }]
+  if let some reading := listBound env book body <|> namedPredicate env book body then
+    return reading
   if let some (test, claim) := implication body then
     return ← conditional env book test claim none
   if let some (field, rows) := uniqueField env body then
@@ -116,6 +144,9 @@ def Recognize.invariant (env : Environment) (book body : Expr) : Option Clauses 
   let (mem, rest) ← implication p
   let a := mkBVar 0
   let col ← collection env book (← memberOf mem a)
+  if let some requirement := fieldRequirement env a rest none then
+    return [{ when := s!"For each {words col.entity}", requirements := [requirement.obligation],
+              meaning := some (eachEntity col.entity) }]
   if rest.isAppOf ``And then return ← relatedRecords env book col rest
   let (test, claim) ← implication rest
   conditional env a test claim (some col.entity)
@@ -172,7 +203,25 @@ def Change.sentence (change : Change) (name : Name) : String :=
     | .nonDecreasing => "not decrease"
   s!"The {words name} must {verb}."
 
+private def trueField (env : Environment) (base test : Expr) : Option Name := do
+  let (field, value) ← equality env test
+  guard (value.isConstOf ``Bool.true)
+  fieldOf env base field
+
+private partial def persistentFlags (env : Environment) (before after body : Expr) : Option Clauses := do
+  if body.isAppOf ``And then
+    let_expr And left right := body | none
+    return (← persistentFlags env before after left) ++ (← persistentFlags env before after right)
+  let (premise, conclusion) ← implication body
+  let field ← trueField env before premise
+  guard (trueField env after conclusion == some field)
+  return [{
+    when := s!"If the {words field} field was true"
+    requirements := [s!"The {words field} field must stay true."]
+  }]
+
 def Recognize.transition (env : Environment) (before after body : Expr) : Option Clauses := do
+  if let some reading := persistentFlags env before after body then return reading
   if let some fields := preservedFields env before after body then
     return [{ when := "For each original entry",
               requirements := [s!"The new list must contain an entry with the same {fields}."] }]

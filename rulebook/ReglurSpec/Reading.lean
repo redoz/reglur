@@ -202,6 +202,7 @@ deriving DecidableEq
 /-- Open an action from its use case or an event from the events list.
 Show the description, inputs, known requester role for an action and the checked handler.
 Link both ways between the declaration and each written occurrence, including concurrent groups.
+In HTML, put subdued step links directly after the scenario title and let them wrap as needed.
 List a group once per declaration. Keep occurrences after a group even when no prediction is available.
 Never use a display title, shared handler name or matching response to identify the declaration.
 Fixtures remain setup. Scenarios illustrate behaviour; they do not establish all possible outcomes. -/
@@ -692,10 +693,27 @@ def expectedResponse (rows : List (Bool × String)) (response : Option String) :
 structure Translation where
   recognised : List (Option String)
 
-/-- For lists, recognise unique field values, inclusion, membership tests, retained fields and appended records. For records, recognise conditional field values, related records and optional limits. For changes, recognise unchanged views, updates and paired transfers. Preserve the direction of each implication and the scope of each quantifier. A requirement for at least one match does not require exactly one match. -/
+/-- For lists, recognise length limits, unique field values, inclusion, membership tests, retained fields and appended records. For records, recognise conditional field values, related records and optional limits. For changes, recognise persistent flags, unchanged views, updates and paired transfers. Preserve the direction of each implication and the scope of each quantifier. Name a checked predicate on a field without guessing its definition. -/
 @[rule "If Reglur cannot express every obligation in English, it must show the Lean statement without a partial reading."]
 def complete (statement : Translation) (reading : Option (List String)) : Prop :=
   reading = statement.recognised.mapM id
+
+@[rule "Swapping a field and a literal in an equality must preserve the reading."]
+def symmetricEquality (original : Option String) (reversed : Option String) : Prop :=
+  reversed = original
+
+private def reversedUnstarted (run : Execution.Run) : Prop :=
+  .notRun = run.status → 0 = run.completedStepCount
+
+run_meta do
+  let read := fun name => do
+    let some value := (← Lean.getConstInfo name).value? | failure
+    let reading ← Reglur.Reading.describe "invariant" value
+    return reading.map fun clauses => (Lean.toJson clauses).compress
+  let original ← read ``Execution.unstarted
+  let reversed ← read ``reversedUnstarted
+  unless original.isSome && (rules_for% [symmetricEquality]).permits original reversed do
+    throwError "swapping equality operands changed the reading"
 
 /-- For a transition of the form ∀ x ∈ before.plots, x ∈ after.plots, require the same List field on both sides. A reversed implication is not preservation. This permits additions, reordering and duplicates. It says nothing about the identity or uniqueness of individual entries. -/
 @[rule "If each original entry must occur in the new list, the reading must not require equal lists."]

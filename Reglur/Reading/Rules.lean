@@ -12,7 +12,7 @@ open Recognize
 -- negative membership tests; a missing choice is not an empty list.
 private def choiceCondition (env : Environment) (request test : Expr) : Option String := do
   if test.isAppOf ``Eq then
-    let_expr Eq _ field empty := test | none
+    let (field, empty) ← equality env test
     guard (empty.isAppOf ``List.nil)
     return s!"the list of {words (← fieldOf env request field)} is empty"
   let_expr And first second := test | none
@@ -85,8 +85,12 @@ private def domainClause (groups : List ConditionGroup) (fails : Bool) (label : 
 
 private def numericCondition (env : Environment) (request test : Expr) : Option String := do
   let (field, relation, value) ← match_expr (meta := false) test with
-    | Eq _ a b => some (a, "is", b)
-    | Ne _ a b => some (a, "differs from", b)
+    | Eq _ a b =>
+      let (field, value) := fieldFirst env a b
+      some (field, "is", value)
+    | Ne _ a b =>
+      let (field, value) := fieldFirst env a b
+      some (field, "differs from", value)
     | LT.lt _ inst a b => do
       guard (inst.isConstOf ``instLTNat)
       pure (a, "is less than", b)
@@ -105,7 +109,7 @@ private def stateless (env : Environment) (request response body : Expr) : Optio
   if test.isAppOf ``Ne && test.getAppArgs[1]? == some response then
     let_expr Ne _ _ value := test | none
     return [domainClause (← domainConditions env request claim) true (← enumValue env value)]
-  let_expr Eq _ answer value := claim | none
+  let (answer, value) ← equality env claim
   guard (answer == response)
   let label ← enumValue env value
   if let some condition := choiceCondition env request test <|> numericCondition env request test then
@@ -153,7 +157,7 @@ private def computedUpdate (env : Environment) (request effect body : Expr) : Op
 private def responseEffect (env : Environment) (request effect body : Expr) : Option Clauses := do
   let (test, claim) ← implication body
   if test.isAppOf ``Eq then
-    let_expr Eq _ response value := test | none
+    let (response, value) ← equality env test
     let_expr Reglur.Effect.returned _ _ arg := response | none
     guard (arg == effect)
     let lines ← paired env request effect claim <|> appendRecord env request effect claim

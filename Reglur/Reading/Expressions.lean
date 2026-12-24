@@ -34,6 +34,17 @@ def enumName (env : Environment) (e : Expr) : Option Name := do
 def enumValue (env : Environment) (e : Expr) : Option String := do
   return "“" ++ (words (← enumName env e)).capitalize ++ "”"
 
+private def isLiteral (env : Environment) (value : Expr) : Bool :=
+  value.isAppOf ``OfNat.ofNat || value.isAppOf ``List.nil ||
+    value.isLit || (enumName env value).isSome
+
+def fieldFirst (env : Environment) (left right : Expr) : Expr × Expr :=
+  if isLiteral env left && !isLiteral env right then (right, left) else (left, right)
+
+def equality (env : Environment) (test : Expr) : Option (Expr × Expr) := do
+  let_expr Eq _ left right := test | none
+  return fieldFirst env left right
+
 def collection (env : Environment) (base e : Expr) : Option Domain.Collection := do
   let field ← fieldOf env base e
   let .domain fields ← Domain.lookup env field.getPrefix | none

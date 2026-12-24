@@ -33,13 +33,15 @@ private def compareTerm (env : Environment) (request : Expr) (objects : List (Ex
   guard (inst.isAppOf ``instOfNatNat)
   return toString (← n.rawNatLit?)
 
-private partial def condition (term : Expr → Option String) (test : Expr) : Option String := do
+private partial def condition (env : Environment) (term : Expr → Option String) (test : Expr) : Option String := do
   match_expr (meta := false) test with
-  | Eq _ a b => return s!"{← term a} is {← term b}"
+  | Eq _ a b =>
+    let (field, value) := fieldFirst env a b
+    return s!"{← term field} is {← term value}"
   | LT.lt _ inst a b =>
     guard (inst.isConstOf ``instLTNat)
     return s!"{← term a} is less than {← term b}"
-  | Or a b => return s!"{← condition term a} or {← condition term b}"
+  | Or a b => return s!"{← condition env term a} or {← condition env term b}"
   | _ => none
 
 private def responseName (env : Environment) (fallback : Option Expr) (e : Expr) : Option String := do
@@ -49,12 +51,12 @@ private def responseName (env : Environment) (fallback : Option Expr) (e : Expr)
     return ← enumValue env answer
   enumValue env e
 
-private partial def branches (term response : Expr → Option String) (e : Expr)
+private partial def branches (env : Environment) (term response : Expr → Option String) (e : Expr)
     (stateCase : Expr → String → Option StateCase := fun _ _ => none) : Option (List Decision) := do
   if e.isAppOf ``ite then
     let_expr ite _ test _ yes no := e | none
-    let text := (← condition term test).capitalize
-    return ⟨text, ← response yes, stateCase yes text⟩ :: (← branches term response no stateCase)
+    let text := (← condition env term test).capitalize
+    return ⟨text, ← response yes, stateCase yes text⟩ :: (← branches env term response no stateCase)
   return [⟨"Otherwise", ← response e, stateCase e "Otherwise"⟩]
 
 private def table (heading : String) (rows : List Decision) : Clauses :=
@@ -63,10 +65,11 @@ private def table (heading : String) (rows : List Decision) : Clauses :=
 private def requestedValues (env : Environment) (property : String) (values : List Name)
     (wanted test : Expr) : ReadM (String × List Name) := do
   if test.isConstOf ``True then return ("", values)
-  let (target, value, equal) ← match_expr (meta := false) test with
+  let (left, right, equal) ← match_expr (meta := false) test with
     | Eq _ target value => pure (target, value, true)
     | Ne _ target value => pure (target, value, false)
     | _ => failure
+  let (target, value) := fieldFirst env left right
   guard (wanted == target && values.contains (← requireSome value.constName?))
   let relation := if equal then "is" else "is not"
   let label ← requireSome (enumValue env value)
@@ -112,7 +115,7 @@ private def statusTable (env : Environment) (helper : Name) (request test : Expr
       let result ← specialise inner #[mkConst previous, mkConst requested]
       let stateCase := fun answer condition => do
         return StateCase.mk (← update) previous requested (← enumName env answer) condition
-      let cases ← requireSome (branches term label result stateCase)
+      let cases ← requireSome (branches env term label result stateCase)
       for row in cases do
         rows := rows.push (underCondition condition row)
   return table heading rows.toList
@@ -129,7 +132,7 @@ private def pairTable (env : Environment) (request fallback : Expr) (outer : Mat
   let item := words col.entity
   let response := responseName env (some fallback)
   let term := compareTerm env request [(a, left ++ " " ++ item), (b, right ++ " " ++ item)]
-  let rows ← requireSome (branches term response result)
+  let rows ← requireSome (branches env term response result)
   let reason := s!"The {left} {item} or the {right} {item} does not exist"
   return table "" (⟨reason, ← requireSome (response missing), none⟩ :: rows)
 
@@ -137,7 +140,7 @@ def Recognize.decisionTable (env : Environment) (request effect body : Expr) : R
   let (test, claim) := (implication body).getD (mkConst ``True, body)
   let_expr Eq _ actual expected := claim | failure
   if actual == effect && test.isConstOf ``True && expected.isAppOf ``ite then
-    return table "" (← requireSome (branches (compareTerm env request []) (literalValue env) expected))
+    return table "" (← requireSome (branches env (compareTerm env request []) (literalValue env) expected))
   let_expr Reglur.Effect.returned _ _ arg := actual | failure
   guard (arg == effect)
   let (helper, fallback) := match_expr expected with
