@@ -10,7 +10,7 @@
       <ItemGroup>
         <ProjectReference Include="..\Vending\Vending.csproj" ReglurSut="true" />
       </ItemGroup>
-      <Import Project="..\..\dotnet\Reglur.Driver.Probes\Reglur.Probes.targets" />
+      <Import Project="..\..\..\..\drivers\dotnet\Reglur.Driver.Probes\Reglur.Probes.targets" />
 
     Nothing happens unless the build is asked for probes:
 

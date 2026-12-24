@@ -691,8 +691,8 @@ The project references the runtime, the generator and the vocabulary file:
 ```xml
 <ItemGroup>
   <ProjectReference Include="..\Vending\Vending.csproj" />
-  <ProjectReference Include="..\..\..\..\dotnet\Reglur.Driver\Reglur.Driver.csproj" />
-  <ProjectReference Include="..\..\..\..\dotnet\Reglur.Driver.Generator\Reglur.Driver.Generator.csproj"
+  <ProjectReference Include="..\..\..\..\drivers\dotnet\Reglur.Driver\Reglur.Driver.csproj" />
+  <ProjectReference Include="..\..\..\..\drivers\dotnet\Reglur.Driver.Generator\Reglur.Driver.Generator.csproj"
                     OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
   <AdditionalFiles Include="..\..\vending.rulebook.json" />
 </ItemGroup>
@@ -734,7 +734,7 @@ which needs nothing else:
 
 ```toml
 [dependencies]
-reglur-driver = { path = "../../../../rust/reglur-driver" }
+reglur-driver = { path = "../../../../drivers/rust/reglur-driver" }
 vending = { path = "../vending" }
 ```
 
@@ -946,7 +946,7 @@ which project it refers to is the SUT, and the SUT's project needs no change:
 
 ```xml
 <ProjectReference Include="..\Vending\Vending.csproj" ReglurSut="true" />
-<Import Project="..\..\..\..\dotnet\Reglur.Driver.Probes\Reglur.Probes.targets" />
+<Import Project="..\..\..\..\drivers\dotnet\Reglur.Driver.Probes\Reglur.Probes.targets" />
 ```
 
 A plain `dotnet build` gives a driver without probes again. Code that a

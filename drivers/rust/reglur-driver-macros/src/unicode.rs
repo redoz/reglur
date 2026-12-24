@@ -14,7 +14,7 @@ struct Span {
 fn lookup(c: char) -> Option<&'static Span> {
     static TABLE: OnceLock<Vec<Span>> = OnceLock::new();
     let rows = TABLE.get_or_init(|| {
-        include_str!("../../../unicode/identifiers.txt")
+        include_str!("../../../../unicode/identifiers.txt")
             .lines()
             .map(|line| {
                 let mut fields = line.split_ascii_whitespace();
@@ -67,7 +67,7 @@ fn composes(a: u32, b: u32) -> bool {
     PAIRS
         .get_or_init(|| {
             let mut pairs = HashSet::new();
-            for line in include_str!("../../../unicode/compositions.txt").lines() {
+            for line in include_str!("../../../../unicode/compositions.txt").lines() {
                 let mut numbers = line
                     .split_ascii_whitespace()
                     .map(|v| v.parse::<u32>().unwrap());

@@ -6,5 +6,5 @@ description = "Lets the vending machine rulebook check the real vending machine.
 publish = false
 
 [dependencies]
-reglur-driver = { path = "../../../../rust/reglur-driver" }
+reglur-driver = { path = "../../../../drivers/rust/reglur-driver" }
 vending = { path = "../vending" }

@@ -10,8 +10,8 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Vending\Vending.csproj" ReglurSut="true" />
-    <ProjectReference Include="..\..\..\..\dotnet\Reglur.Driver\Reglur.Driver.csproj" />
-    <ProjectReference Include="..\..\..\..\dotnet\Reglur.Driver.Generator\Reglur.Driver.Generator.csproj"
+    <ProjectReference Include="..\..\..\..\drivers\dotnet\Reglur.Driver\Reglur.Driver.csproj" />
+    <ProjectReference Include="..\..\..\..\drivers\dotnet\Reglur.Driver.Generator\Reglur.Driver.Generator.csproj"
                       OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
   </ItemGroup>
 
@@ -26,6 +26,6 @@
     the runner which places in the machine's code each step reached for the first time. A build
     without the property gives a driver with the plain machine again.
   -->
-  <Import Project="..\..\..\..\dotnet\Reglur.Driver.Probes\Reglur.Probes.targets" />
+  <Import Project="..\..\..\..\drivers\dotnet\Reglur.Driver.Probes\Reglur.Probes.targets" />
 
 </Project>

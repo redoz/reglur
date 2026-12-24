@@ -28,8 +28,8 @@ Run time
 | The sugar over the core | `Reglur/` | us |
 | A rulebook | `examples/vending/Vending/` | the author |
 | The vocabulary file | `examples/vending/vending.rulebook.json` | written by `lake exe vending vocabulary` |
-| The C# runtime and source generator | `dotnet/` | us |
-| The Rust runtime and macro | `rust/` | us |
+| The C# runtime and source generator | `drivers/dotnet/` | us |
+| The Rust runtime and macro | `drivers/rust/` | us |
 | A driver | `examples/vending/csharp/Vending.Driver/`, `examples/vending/rust/driver/` | the implementer |
 
 ## Decisions
@@ -88,12 +88,12 @@ Each phase ends in something that builds and runs.
    a wrong expectation, on that scenario.
 2. **Vocabulary.** `lake exe vending vocabulary`, the fingerprint, the greeting
    between runner and driver.
-3. **C#.** `dotnet/Reglur.Driver` (runtime), `dotnet/Reglur.Driver.Generator`
+3. **C#.** `drivers/dotnet/Reglur.Driver` (runtime), `drivers/dotnet/Reglur.Driver.Generator`
    (source generator), `examples/vending/csharp/Vending.Driver`. Check: every
    scenario passes against the real machine, and a planted "largest coin
    first" bug is caught.
-4. **Rust.** The vending machine in Rust, `rust/reglur-driver`,
-   `rust/reglur-driver-macros`, `examples/vending/rust/driver`. Same check.
+4. **Rust.** The vending machine in Rust, `drivers/rust/reglur-driver`,
+   `drivers/rust/reglur-driver-macros`, `examples/vending/rust/driver`. Same check.
 5. **Tidy.** README, this file, the edit history example.
 
 ## Status
@@ -123,7 +123,7 @@ All five phases are done. What was checked, and how:
 ### Not done
 
 * **The edit history's driver.** It lives in SMIRA and was written by hand for
-  the earlier conversation. It has to be rebuilt on `rust/reglur-driver`.
+  the earlier conversation. It has to be rebuilt on `drivers/rust/reglur-driver`.
 * **The contention gate.** Its rulebook and driver live in Raun and predate
   this version of the core.
 * **TypeScript.**

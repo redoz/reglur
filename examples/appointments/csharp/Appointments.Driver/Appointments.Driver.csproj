@@ -9,8 +9,8 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\..\..\..\dotnet\Reglur.Driver\Reglur.Driver.csproj" />
-    <ProjectReference Include="..\..\..\..\dotnet\Reglur.Driver.Generator\Reglur.Driver.Generator.csproj"
+    <ProjectReference Include="..\..\..\..\drivers\dotnet\Reglur.Driver\Reglur.Driver.csproj" />
+    <ProjectReference Include="..\..\..\..\drivers\dotnet\Reglur.Driver.Generator\Reglur.Driver.Generator.csproj"
                       OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
   </ItemGroup>
 
