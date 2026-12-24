@@ -53,7 +53,7 @@ flowchart LR
 | **Expectation** | A statement of what the rules should give at that point | `expect result = vended noCoins` |
 | **Setup** | Steps that several scenarios share: an ordinary definition | `sixDimesInTheTubes` |
 | **Picker** | How to choose the next action of a random scenario, given the model | `pickNextAction` |
-| **Law** | A statement about every value the model can have and every action, with a proof | `stays_sound` |
+| **Law** | A requirement on an observation or a change between observations. A proof can establish it for the model. | `stays_sound` |
 | **Handle** | A name the SUT chooses, which the rules cannot know in advance. The rules count them: 1, 2, 3 | none here. In appointments: a booking's number |
 | **Own name** | A name the scenario chooses, which has to belong to its run alone. The runner adds the run's text to it on the way to the driver | none here. In appointments: a customer's name |
 | **Sound** | What a model that makes sense looks like. Laws say actions keep it so | `Model.Sound`: the money adds up |
@@ -119,14 +119,15 @@ Laws and expectations are about the rules. Only a run is about the SUT.
 
 | What went wrong | Who is told | How |
 | --- | --- | --- |
-| A law does not hold | The author | The build fails at the proof |
+| A law breaks during a check | Whoever runs it | A counterexample, exit 1 |
+| A selected law never applies | Whoever runs it | The command names the law, exit 2 unless another law broke |
 | The rules do not meet a scenario | The author | The build fails at the scenario, showing both values |
 | The vocabulary file is out of date | The build server | `vocabulary --check` exits with 1 |
 | The rulebook gained an action or an observer | The implementer | The driver stops compiling |
 | The driver was built from another vocabulary | Whoever runs it | The run is refused, exit 2 |
 | The SUT disagrees with the rules | Whoever runs it | `FAIL`, with the step and both values, exit 1 |
-| A step does not answer in time, or the driver stops | Whoever runs it | `CUT SHORT`, with the step and why, exit 2. Not a failure of the rules |
-| The driver crashed or answered nonsense | Whoever runs it | The run is cut short, exit 2 |
+| A step times out or announcements are unknown | Whoever runs it | `CUT SHORT`, with the step and reason, exit 2 unless a failure was found |
+| A driver returns a malformed reply | Whoever runs it | That worker stops. Earlier failures still give exit 1. Otherwise exit 2. |
 
 ### Kinds of scenario
 
@@ -208,14 +209,15 @@ stateDiagram-v2
     AskDriver --> CompareReturned: the driver answers
     AskDriver --> CutShort: no answer, or not what an answer looks like
     CompareReturned --> CompareAnnounced: same
-    CompareAnnounced --> CompareSightings: same
-    CompareSightings --> NextStep: every observer saw what the rules say
+    CompareAnnounced --> CompareSightings: same or unknown
+    CompareSightings --> NextStep: observations agree and announcements are known
+    CompareSightings --> CutShort: observations agree but announcements are unknown
     CompareReturned --> Mismatch: different
     CompareAnnounced --> Mismatch: different
     CompareSightings --> Mismatch: different, or an observer is missing a value
     NextStep --> [*]
     Mismatch --> [*]: this scenario has failed, the next one begins
-    CutShort --> [*]: the whole run stops, exit 2
+    CutShort --> [*]: this comparison is incomplete
 ```
 
 ### A booking number, in the appointments rulebook

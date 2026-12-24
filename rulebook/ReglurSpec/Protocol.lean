@@ -9,7 +9,11 @@ chapter "Talking to a driver" where
 inductive Exchange where
   | hello | start | perform | together
 
-/-- Allow one step limit for the greeting. No scenario has started yet. An overdue greeting ends the run with status 2. For start, perform and together, send only the remaining budget in within. This rule takes the absolute due time in milliseconds. Even if within reaches zero, send the next request of an admitted script. Measure grace from the earliest deadline, not from the time of that request. If no reply arrives by the end of the grace period, terminate the driver. Interrupt the current script. Before the next script, greet a new driver process. If the outcome of a step is unknown, never retry it. -/
+/-- Allow one step limit for the greeting. An overdue greeting stops that worker.
+For start, perform and together, send the remaining budget in within, even if it is zero.
+Measure grace from the earliest deadline. If no reply arrives by the end of the
+grace period, terminate the driver and interrupt the script. Greet a new driver
+before the next script. Never retry a step whose outcome is unknown. -/
 @[rule "The runner must apply the 1500 ms grace period only to budgeted requests. The greeting has no grace period."]
 def waitLimit (input : Exchange × Nat) (milliseconds : Nat) : Prop :=
   milliseconds = input.2 + match input.1 with
@@ -89,7 +93,8 @@ def stop (request : Json) (reply : Option Json) : Prop :=
 /-- In run, laws and reach with a driver, allow 1500 milliseconds from sending stop.
 Keep supervising the driver while sending the request and waiting for exit.
 Terminate a driver that exceeds this allowance. Bound cleanup after termination as well.
-Report a failed send, an overdue exit or a nonzero exit as a driver error, with command status 2.
+Report a failed send, an overdue exit or a nonzero exit as a driver error.
+Return 2 unless the run already established a failure.
 Let all workers finish before returning. Release a failed driver on exceptional exits. -/
 @[rule "Shutdown must finish within the allowance. The runner must report an unsuccessful shutdown."]
 def shutdown (sent : Bool × Option (Nat × Nat)) (success : Bool) : Prop :=

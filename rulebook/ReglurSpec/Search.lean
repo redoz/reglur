@@ -314,10 +314,13 @@ Start a fresh stream with seed 7919i + 1. Draw a number below 8. Add one to the 
 def finished (attempts : Attempts) (stop : Bool) : Prop :=
   stop = (attempts.tried ≥ attempts.limit || attempts.failures ≥ 3 || attempts.interruptions ≥ 3)
 
-@[rule "If the search discovers no probes, it must return 2. With discoveries, any disagreement must give status 1. Otherwise, an interruption must give status 2. Success must give status 0."]
+@[rule "A disagreement must give status 1. Otherwise, an interruption or no probes must give status 2. A successful search must give status 0."]
 def probeStatus (input : Attempts × List String) (status : Nat) : Prop :=
-  status = if input.2.isEmpty then 2 else if input.1.failures > 0 then 1
-    else if input.1.interruptions > 0 then 2 else 0
+  status = if input.1.failures > 0 then 1
+    else if input.2.isEmpty || input.1.interruptions > 0 then 2 else 0
+
+#guard (rules_for% [probeStatus]).permits (⟨1, 3, 1, 1⟩, []) 1
+#guard (rules_for% [probeStatus]).permits (⟨1, 3, 0, 0⟩, []) 2
 
 @[rule "If the prefix through the last new probe has at most 60 actions including setup, Reglur must retain it. Otherwise, Reglur must discard it."]
 def retained (input : List String × List Nat) (path : Option (List String)) : Prop :=

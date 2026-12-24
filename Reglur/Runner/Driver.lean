@@ -42,9 +42,15 @@ def Driver.watch (driver : Driver) : IO Unit := do
       return
     IO.sleep 20
 
+def driverCommand (command : String) : IO String := do
+  if System.Platform.isWindows && (command.contains '/' || command.contains '\\') then
+    let path := System.FilePath.mk command
+    return ((← IO.currentDir) / path).normalize.toString
+  return command
+
 def Driver.launch (command : String) (arguments : Array String) : IO Driver := do
   let child ← IO.Process.spawn {
-    cmd := command
+    cmd := ← driverCommand command
     args := arguments
     stdin := .piped
     stdout := .piped

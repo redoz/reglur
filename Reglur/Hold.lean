@@ -47,10 +47,40 @@ private def checkSetup (description : String) (checked : Except String (Names ×
   | .error problem => throw (IO.userError s!"{description}: {problem}")
   | .ok (_, none) => pure ()
 
+private structure LawChecks where
+  applied : List Nat := []
+  broken : Option String := none
+  unreadable : Option (String × String) := none
+
+private def evaluateLaws (laws : List Law) (seen : Seen) : LawChecks := Id.run do
+  let mut applied := []
+  for law in laws, index in [0:laws.length] do
+    match law.check seen with
+    | .ok none => continue
+    | .ok (some true) => applied := index :: applied
+    | .ok (some false) =>
+      return { applied := (index :: applied).reverse, broken := some law.title }
+    | .error problem =>
+      return { applied := applied.reverse, unreadable := some (law.title, problem) }
+  return { applied := applied.reverse }
+
+private abbrev Applied := Std.HashSet Nat
+
+private def reportUnused (laws : List Law) (applied : Applied) : IO Unit := do
+  for law in laws, index in [0:laws.length] do
+    unless applied.contains index do
+      IO.println s!"  never applied: {law.title} (selection {index + 1})"
+
+def lawExitCode (selected applied broken interruptions : Nat) : UInt32 :=
+  if broken > 0 then 1
+  else if selected == 0 || applied < selected || interruptions > 0 then 2
+  else 0
+
 /-- Carry out one script and hold every action to the laws. Returns how many
 steps were carried out, and the first law broken, if any. -/
 def Rulebook.holdScript (book : Rulebook Model Action Returned Announced) (driver : Driver)
-    (laws : List Law) (script : Script Action) (run : String) (limits : Limits := {}) :
+    (laws : List Law) (script : Script Action) (run : String) (limits : Limits := {})
+    (onChecks : List Nat → IO Unit := fun _ => pure ()) :
     IO (Nat × Option Broken) := do
   let scenarioBy := (← IO.monoMsNow) + limits.scenario
   let ask (request : Json) : IO Json := do
@@ -78,6 +108,8 @@ def Rulebook.holdScript (book : Rulebook Model Action Returned Announced) (drive
     let (names, _) ← IO.ofExcept checked
     possibility := { model, names }
     if setup then
+      if report.announced.isNull then
+        throw (IO.userError s!"step {count}: announcements unknown: setup comparison incomplete")
       before := after
       continue
     let seen : Seen := {
@@ -87,45 +119,47 @@ def Rulebook.holdScript (book : Rulebook Model Action Returned Announced) (drive
       before
       after
     }
-    for law in laws do
-      match law.check seen with
-      | .error problem =>
-        throw (IO.userError s!"the law \"{law.title}\" could not read step {count} of \"{script.name}\": {problem}")
-      | .ok (some false) =>
-        return (count, some {
-          script := script.name
-          run
-          step := count
-          steps := script.steps.length
-          action := book.describeStep step
-          law := law.title
-          returned := seen.returned
-          after
-        })
-      | .ok _ => pure ()
+    let checks := evaluateLaws laws seen
+    onChecks checks.applied
+    if let some (title, problem) := checks.unreadable then
+      throw (IO.userError s!"the law \"{title}\" could not read step {count} of \"{script.name}\": {problem}")
+    if let some law := checks.broken then
+      return (count, some {
+        script := script.name
+        run
+        step := count
+        steps := script.steps.length
+        action := book.describeStep step
+        law
+        returned := seen.returned
+        after
+      })
+    if report.announced.isNull then
+      throw (IO.userError s!"step {count}: announcements unknown: observations incomplete")
     before := after
   return (count, none)
 
+private def LawChecks.modelResult (checks : LawChecks) (context action : String) :
+    Except String (List Nat) := do
+  if let some title := checks.broken then
+    throw s!"{context} ({action}): the rules break the law \"{title}\""
+  if let some (title, problem) := checks.unreadable then
+    throw s!"{context}: the law \"{title}\" could not read the step: {problem}"
+  return checks.applied
+
 /-- Indices of the checks that apply, in declaration order. -/
 def Rulebook.checkModelStep (book : Rulebook Model Action Returned Announced)
-    (context action : String) (seen : Seen) : Except String (List Nat) := do
-  let mut applied := []
-  for law in book.laws, i in [0:book.laws.length] do
-    match law.check seen with
-    | .ok (some false) =>
-      throw s!"{context} ({action}): the rules break the law \"{law.title}\""
-    | .error problem =>
-      throw s!"{context}: the law \"{law.title}\" could not read the step: {problem}"
-    | .ok (some true) => applied := i :: applied
-    | .ok none => pure ()
-  return applied.reverse
+    (context action : String) (seen : Seen) : Except String (List Nat) :=
+  (evaluateLaws book.laws seen).modelResult context action
 
-/-- Hold the rules themselves to the laws: every script, with what the rules
-give at each step in place of what a SUT shows. A law the rules break is
-either a mistake in the rules or a law that says too much. Returns one line
-for each script that breaks a law. -/
-def Rulebook.rulesBreakLaws (book : Rulebook Model Action Returned Announced) : List String :=
-  book.scripts.filterMap fun script => Id.run do
+private structure ModelChecks where
+  applied : Applied := {}
+  problem : Option String := none
+  broken : Bool := false
+
+private def Rulebook.modelChecks (book : Rulebook Model Action Returned Announced) : List ModelChecks :=
+  book.scripts.map fun script => Id.run do
+    let mut applied : Applied := {}
     let mut model := book.start
     let mut before := book.observers.map fun observer => (observer.name, observer.sees model)
     let mut count := 0
@@ -149,22 +183,36 @@ def Rulebook.rulesBreakLaws (book : Rulebook Model Action Returned Announced) : 
           returned := if let #[single] := responses then single else Json.arr responses,
           announced := Json.arr announced.toArray,
           before := before, after := after }
-      if let .error problem := book.checkModelStep s!"\"{script.name}\", step {count}" (book.describeStep step) seen then
-        return some problem
+      let checks := evaluateLaws book.laws seen
+      applied := checks.applied.foldl (·.insert ·) applied
+      let context := s!"\"{script.name}\", step {count}"
+      if let .error problem := checks.modelResult context (book.describeStep step) then
+        return { applied, problem := some problem, broken := checks.broken.isSome }
       before := after
-    return none
+    return { applied }
+
+def Rulebook.rulesBreakLaws (book : Rulebook Model Action Returned Announced) : List String :=
+  book.modelChecks.filterMap (·.problem)
 
 /-- The `laws` command with no driver: hold the rules to the laws. -/
 def Rulebook.holdRulesToLaws (book : Rulebook Model Action Returned Announced) : IO UInt32 := do
   if book.laws.isEmpty then
     IO.eprintln "this rulebook states no laws over what can be seen from outside"
     return 2
-  let broken := book.rulesBreakLaws
-  for line in broken.take 10 do
+  let results := book.modelChecks
+  let problems := results.filterMap (·.problem)
+  let broken := results.countP (·.broken)
+  let interrupted := problems.length - broken
+  let skipped := results.countP fun result => result.problem.isNone && result.applied.isEmpty
+  let kept := results.length - problems.length - skipped
+  let applied := results.foldl (fun all result => result.applied.fold (·.insert ·) all) ({} : Applied)
+  for line in problems.take 10 do
     IO.println line
-  IO.println (s!"rulebook \"{book.name}\": {book.laws.length} laws, {book.scripts.length} scenarios, " ++
-    s!"the rules keep every law in {book.scripts.length - broken.length}, and break one in {broken.length}")
-  return if broken.isEmpty then 0 else 1
+  reportUnused book.laws applied
+  IO.println (s!"rulebook \"{book.name}\": {book.laws.length} laws, {results.length} scenarios, " ++
+    s!"the rules keep every applicable law in {kept}, and break one in {broken}, " ++
+    s!"{skipped} with no applicable law, {interrupted} interrupted")
+  return lawExitCode book.laws.length applied.size broken interrupted
 
 /-- The `laws` command: every script, held to the laws alone. `only` keeps the
 laws whose title contains the text. -/
@@ -179,6 +227,8 @@ def Rulebook.holdToLaws (book : Rulebook Model Action Returned Announced)
     return 2
   let mut current : Option Driver := none
   let mut kept := 0
+  let mut skipped := 0
+  let mut applied : Applied := {}
   let mut steps := 0
   let mut broken : Array Broken := #[]
   -- Scenarios that could not be finished: the driver stopped, or did not answer in time.
@@ -186,18 +236,28 @@ def Rulebook.holdToLaws (book : Rulebook Model Action Returned Announced)
   let mut number := 0
   for script in book.scripts do
     number := number + 1
-    let driver ← match current with
-      | some driver => pure driver
-      | none => Driver.connect command arguments book.fingerprint limits
+    let driver ← try
+        match current with
+        | some driver => pure driver
+        | none => Driver.connect command arguments book.fingerprint limits
+      catch problem =>
+        IO.eprintln (toString problem)
+        cutShort := cutShort.push s!"CUT SHORT  {script.name}\n      could not start the driver"
+        break
     current := some driver
+    let checked ← IO.mkRef ({} : Applied)
+    let record := fun indices : List Nat => checked.modify fun used => indices.foldl (·.insert ·) used
     let attempt ← try
-        pure (Except.ok (← book.holdScript driver laws script s!"{word}-L{number}" limits))
+        pure (Except.ok (← book.holdScript driver laws script s!"{word}-L{number}" limits record))
       catch problem => pure (Except.error (toString problem))
+    let selected ← checked.get
+    applied := selected.fold (·.insert ·) applied
     match attempt with
     | .ok (carriedOut, found) =>
       steps := steps + carriedOut
       match found with
-      | none => kept := kept + 1
+      | none =>
+        if selected.isEmpty then skipped := skipped + 1 else kept := kept + 1
       | some one => broken := broken.push one
     | .error why =>
       -- The driver cannot be asked anything more. The next scenario gets a
@@ -206,7 +266,12 @@ def Rulebook.holdToLaws (book : Rulebook Model Action Returned Announced)
       driver.dismiss
       current := none
       if cutShort.size ≥ 3 then break
-  if let some driver := current then driver.shutdown
+  let mut interruptions := cutShort.size
+  if let some driver := current then
+    try driver.shutdown
+    catch problem =>
+      IO.eprintln (toString problem)
+      interruptions := interruptions + 1
   for one in broken.toList.take 5 do
     IO.println one.describe
     IO.println ""
@@ -214,12 +279,15 @@ def Rulebook.holdToLaws (book : Rulebook Model Action Returned Announced)
     IO.println one
     IO.println ""
   let which := (broken.toList.map (·.law)).eraseDups
-  let unfinished := if cutShort.isEmpty then "" else s!"{cutShort.size} cut short, "
+  reportUnused laws applied
+  let unstarted := book.scripts.length - number
+  let unfinished := (if cutShort.isEmpty then "" else s!"{cutShort.size} cut short, ") ++
+    (if unstarted == 0 then "" else s!"{unstarted} not run, ")
   IO.println (s!"rulebook \"{book.name}\": {laws.length} laws, {book.scripts.length} scenarios, " ++
-    s!"{kept} kept every law, {broken.size} broke one, {unfinished}{steps} steps carried out")
+    s!"{kept} kept every applicable law, {broken.size} broke one, {skipped} with no applicable law, " ++
+    s!"{unfinished}{steps} steps carried out")
   for law in which do
     IO.println s!"  broken: {law}"
-  -- A broken law is a verdict. A scenario that could not be finished is not one.
-  return if !broken.isEmpty then 1 else if !cutShort.isEmpty then 2 else 0
+  return lawExitCode laws.length applied.size broken.size interruptions
 
 end Reglur

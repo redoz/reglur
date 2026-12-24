@@ -10,7 +10,7 @@ open Lean
 variable {Model Action Returned Announced : Type}
 variable [BEq Model] [ToJson Action] [ToJson Returned] [ToJson Announced]
 
-/-- The driver stopped or timed out before the runner could reach a verdict. -/
+/-- The runner could not finish comparing the script. -/
 structure CutShort where
   script : String
   run    : String
@@ -18,6 +18,7 @@ structure CutShort where
   steps  : Nat
   action : String
   why    : String
+  stopWorker : Bool := false
 
 def CutShort.describe (cut : CutShort) : String :=
   let place := if cut.step == 0 then "      at the start"
@@ -80,8 +81,8 @@ def Rulebook.runScript (book : Rulebook Model Action Returned Announced) (driver
     (script : Script Action) (run : String) (limits : Limits := {})
     (reached : Option (IO.Ref (Array (Nat × String))) := none) : IO (Nat × Ending) := do
   let scenarioBy := (← IO.monoMsNow) + limits.scenario
-  let cut (step : Nat) (action why : String) : Ending :=
-    .cutShort { script := script.name, run, step, steps := script.steps.length, action, why }
+  let cut (step : Nat) (action why : String) (stopWorker := false) : Ending :=
+    .cutShort { script := script.name, run, step, steps := script.steps.length, action, why, stopWorker }
   let ask := driver.askWithin limits scenarioBy
   let started ← match ← ask (toJson (Request.start script.name run : Request Action)) with
     | .ok started => pure started
@@ -93,7 +94,9 @@ def Rulebook.runScript (book : Rulebook Model Action Returned Announced) (driver
   for step in script.steps do
     count := count + 1
     let request ← step.requestFor possibilities run script.name count
-    let answer ← match ← ask request with
+    let reply ← try ask request catch problem =>
+      return (count, cut count (book.describeStep step) (toString problem) true)
+    let answer ← match reply with
       | .ok answer => pure answer
       | .error why => return (count, cut count (book.describeStep step) why)
     if let some log := reached then
@@ -103,7 +106,8 @@ def Rulebook.runScript (book : Rulebook Model Action Returned Announced) (driver
     let (standing, firstMismatch) ← match book.matchStep possibilities step run answer with
       | .ok result => pure result
       | .error problem =>
-        throw (IO.userError s!"the driver's answer has the wrong shape ({problem}): {answer.compress}")
+        let why := s!"the driver's answer has the wrong shape ({problem}): {answer.compress}"
+        return (count, cut count (book.describeStep step) why true)
     if standing.isEmpty then
       let some mismatch := firstMismatch
         | throw (IO.userError "there is nothing the rules allow at this step")
@@ -116,6 +120,8 @@ def Rulebook.runScript (book : Rulebook Model Action Returned Announced) (driver
         mismatch
         together := step.isTogether
       })
+    if ((answer.getObjValD step.reportKey).getObjValD "announced").isNull then
+      return (count, cut count (book.describeStep step) "announcements unknown: comparison incomplete")
     if standing.length > maxPossibilities then
       throw (IO.userError (
         s!"\"{script.name}\", step {count}: more than {maxPossibilities} ways things may stand now, each as " ++
@@ -129,14 +135,23 @@ structure Results where
   steps    : Nat := 0             -- steps actually carried out
   failures : Array Failure := #[]
   cutShort : Array CutShort := #[]
+  problems : Array String := #[]
   /-- Scenarios that were never started, because the run was out of time or
   the driver kept stopping. -/
   notRun   : Nat := 0
 
 def Results.merge (a b : Results) : Results :=
-  { passed := a.passed + b.passed, steps := a.steps + b.steps,
-    failures := a.failures ++ b.failures, cutShort := a.cutShort ++ b.cutShort,
+  { passed := a.passed + b.passed
+    steps := a.steps + b.steps
+    failures := a.failures ++ b.failures
+    cutShort := a.cutShort ++ b.cutShort
+    problems := a.problems ++ b.problems
     notRun := a.notRun + b.notRun }
+
+def Results.exitCode (results : Results) : UInt32 :=
+  if results.failures.size > 0 then 1
+  else if results.cutShort.size + results.problems.size + results.notRun > 0 then 2
+  else 0
 
 /-- Run the given scripts with one driver at a time, one after another. Each
 script comes with the text that sets its run apart.
@@ -150,20 +165,28 @@ def Rulebook.runAll (book : Rulebook Model Action Returned Announced)
   let mut results : Results := {}
   let mut current : Option Driver := none
   let mut cutInARow := 0
-  for (script, run) in scripts do
+  let total := scripts.length
+  for (script, run) in scripts, index in [0:total] do
     let now ← IO.monoMsNow
     let outOfTime := limits.runBy.any (· < now)
     if outOfTime || cutInARow >= 3 then
-      results := { results with notRun := results.notRun + 1 }
-      continue
+      results := { results with notRun := total - index }
+      break
     let driver ← match current with
       | some driver => pure driver
-      | none => Driver.connect command arguments book.fingerprint limits
+      | none =>
+        try Driver.connect command arguments book.fingerprint limits
+        catch problem =>
+          return { results with notRun := total - index, problems := #[toString problem] }
     current := some driver
     let (steps, ending) ← try runScript book driver script run limits
       catch problem =>
         driver.dismiss
-        throw problem
+        let cut : CutShort := {
+          script := script.name, run, step := 0, steps := script.steps.length
+          action := "", why := toString problem, stopWorker := true
+        }
+        return { results with notRun := total - index - 1, cutShort := results.cutShort.push cut }
     results := { results with steps := results.steps + steps }
     match ending with
     | .passed =>
@@ -177,7 +200,10 @@ def Rulebook.runAll (book : Rulebook Model Action Returned Announced)
       cutInARow := cutInARow + 1
       driver.dismiss
       current := none
-  if let some driver := current then driver.shutdown
+      if cut.stopWorker then return { results with notRun := total - index - 1 }
+  if let some driver := current then
+    try driver.shutdown
+    catch problem => return { results with problems := #[toString problem] }
   return results
 
 end Reglur

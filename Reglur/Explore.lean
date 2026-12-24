@@ -75,7 +75,7 @@ def Rulebook.explore (book : Rulebook Model Action Returned Announced)
     fun (actions, index) => scriptOf s!"from the rules {index + 1}" actions
   let scripted := written ++ random ++ suggested
   let mut state : Explored Action := {}
-  let mut driver ← Driver.connect command arguments book.fingerprint limits
+  let mut current : Option Driver := none
   -- Run one list of actions, and note what it reached that was new.
   let mut afterWritten := 0
   let mut afterRandom := 0
@@ -99,11 +99,23 @@ def Rulebook.explore (book : Rulebook Model Action Returned Announced)
         pure (scriptOf s!"search {seed + 1}" (base ++ more))
     let actions := script.steps.flatMap (·.actions)
     let reached ← IO.mkRef (#[] : Array (Nat × String))
+    let driver ← try
+        match current with
+        | some driver => pure driver
+        | none => Driver.connect command arguments book.fingerprint limits
+      catch problem =>
+        IO.eprintln (toString problem)
+        state := { state with cutShort := state.cutShort + 1 }
+        break
+    current := some driver
     let (steps, ending) ← try
         book.runScript driver script s!"{word}-x{round + 1}" limits (some reached)
       catch problem =>
         driver.dismiss
-        throw problem
+        current := none
+        IO.eprintln (toString problem)
+        state := { state with cutShort := state.cutShort + 1 }
+        break
     state := { state with steps := state.steps + steps }
     -- The places that are new, and the last step that reached one.
     let mut fresh : List String := []
@@ -117,12 +129,13 @@ def Rulebook.explore (book : Rulebook Model Action Returned Announced)
     | .passed => pure ()
     | .failed failure =>
       state := { state with failures := state.failures.push (failure, actions.take failure.step) }
-    | .cutShort _ =>
+    | .cutShort cut =>
       -- The driver has been stopped. A new one starts counting places afresh,
       -- which is harmless: the ones already seen are not new.
       state := { state with cutShort := state.cutShort + 1 }
+      IO.eprintln cut.describe
       driver.dismiss
-      driver ← Driver.connect command arguments book.fingerprint limits
+      current := none
     if !fresh.isEmpty then
       -- Keep the list up to the last step that reached something, without
       -- steps taken together, which the search does not build on.
@@ -134,12 +147,16 @@ def Rulebook.explore (book : Rulebook Model Action Returned Announced)
     if round == written.length + random.length then afterRandom := state.places.size
     if round == scripted.length then afterSuggested := state.places.size
     if state.failures.size >= 3 || state.cutShort >= 3 then break
-  driver.shutdown
+  if let some driver := current then
+    try driver.shutdown
+    catch problem =>
+      IO.eprintln (toString problem)
+      state := { state with cutShort := state.cutShort + 1 }
 
   if state.places.isEmpty then
     IO.eprintln ("the driver named no places in the SUT's code: it has to be built with probes. " ++
       "For a C# driver that is `dotnet build -p:ReglurProbes=true`")
-    return 2
+    if state.failures.isEmpty then return 2
   IO.println s!"rulebook \"{book.name}\": places reached in the SUT's code"
   IO.println s!"  {afterWritten} by the {written.length} written scenarios"
   IO.println s!"  {afterRandom - afterWritten} more by the {random.length} random scenarios"
@@ -150,7 +167,7 @@ def Rulebook.explore (book : Rulebook Model Action Returned Announced)
   IO.println s!"  {state.steps} steps carried out"
   -- Every place reached, one to a line, to set beside the list of all places
   -- that the probes tool wrote.
-  if let some file := placesFile then
+  if let some file := placesFile.filter (fun _ => !state.places.isEmpty) then
     IO.FS.writeFile file ("\n".intercalate (state.places.toList.mergeSort (· ≤ ·)) ++ "\n")
   for (failure, actions) in state.failures do
     IO.println ""

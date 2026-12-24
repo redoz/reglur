@@ -15,7 +15,7 @@ local instance (counts : Nat × Nat) (text : String) : Decidable (modelSummary c
   unfold modelSummary; infer_instance
 
 private def invoke (program : String) (args : Array String) (expected : Nat) : IO String := do
-  let result ← IO.Process.output { cmd := program, args }
+  let result ← IO.Process.output { cmd := ← Reglur.driverCommand program, args }
   unless result.exitCode.toNat == expected do
     throw (IO.userError s!"{args}: expected exit {expected}, got {result.exitCode}\n{result.stderr}\n{result.stdout}")
   return result.stdout.replace "\r\n" "\n"
@@ -79,7 +79,12 @@ private def commands (program driver : String) : IO Unit := do
   unless decide (lawSummary expected.length observed) do
     throw (IO.userError s!"incorrect driver law counts: {observed}")
   let fault ← invoke program #["laws","--only","report a conflict",driver,"--first-only"] 1
-  unless decide (lawSummary (expected.length - 1) fault) do
+  let decisions := rulebook.scripts.countP fun script =>
+    script.steps.any fun step => step.actions.any fun
+      | .resolve _ => true
+      | _ => false
+  unless decide (lawSummary (decisions - 1) fault) &&
+      fault.contains s!"{expected.length - decisions} with no applicable law" do
     throw (IO.userError s!"incorrect conflict count: {fault}")
   let filter : Selection := ⟨expected.map (·.name),some "Reversing"⟩
   let chosen := ["Reversing the requirements does not resolve a conflict.",
@@ -91,6 +96,17 @@ private def commands (program driver : String) : IO Unit := do
   unless decide (runSummary counts summary) do
     throw (IO.userError s!"incorrect selection: {summary}")
   discard <| invoke program #["run","--only","Reversing the requirements",driver,"--first-only"] 1
+  for workers in [1, 2] do
+    let pending := expected.length - 2 * workers
+    let outcome := Results.mk workers workers pending
+    let code := (1 : Nat)
+    unless (rules_for% [exitStatus]).permits outcome code do throw (IO.userError "unexpected status")
+    let mixed ← invoke program #["run", "--jobs", toString workers, (← IO.appPath).toString, "--mixed"] code
+    unless mixed.contains "FAIL  " && mixed.contains "CUT SHORT  " &&
+        mixed.contains s!"{workers} failed, {workers} cut short, {pending} not run" do
+      throw (IO.userError s!"a malformed reply lost an earlier result: {mixed}")
+  for command in ["run", "laws"] do
+    discard <| invoke program #[command,driver,"--first-only","--fail-on-stop"] 1
   IO.println s!"Command checks passed: {expected.length} scripts, {names.length} chapters, vocabulary, model and driver laws, selection, parallel replay and exit codes 0/1/2"
 
 -- Play the other end of the published exchange. Do not call Tally.perform:
@@ -118,12 +134,19 @@ private def serveTally (mode : String) : IO Unit := do
     let add := (request.getObjValD "action").getObjValD "add"
     unless add.getObjValD "amount" == toJson amount && request.getObjValD "thorough" == .bool true &&
         (request.getObjValAs? Nat "within").isOk do throw (IO.userError "expected thorough addition")
-    let total := if amount == 2 then 2 else mode.toNat?.getD 5
+    let total := if mode == "wrong-unknown" then 9 else if amount == 2 then 2 else mode.toNat?.getD 5
     let view := Json.mkObj [("observer","display"),("view",Json.mkObj [("total",toJson total)])]
     let sightings := if mode == "duplicate" then [view,view] else [view]
-    let notices := if mode == "bad-notices" then Json.str "added" else toJson ["added"]
-    send (Json.mkObj [("performed",Json.mkObj [("announced",notices),
-      ("returned",toJson total),("sightings",toJson sightings)])])
+    let notices := match mode with
+      | "bad-notices" => Json.str "added"
+      | "null-notices" | "wrong-unknown" => Json.null
+      | "silent" => Json.arr #[]
+      | _ => toJson ["added"]
+    let body := Json.mkObj [("returned",toJson total),("sightings",toJson sightings)]
+    let reported := if mode == "no-notices" then body else body.setObjVal! "announced" notices
+    send (Json.mkObj [("performed", reported)])
+    if ["no-notices", "null-notices", "bad-notices", "duplicate"].contains mode then return
+    if mode == "silent" || mode == "wrong-unknown" then break
   unless (← read) == .str "stop" do throw (IO.userError "expected stop")
 
 private def tally (program : String) : IO Unit := do
@@ -139,12 +162,38 @@ private def tally (program : String) : IO Unit := do
     letI : Decidable (Authoring.Worked.verdicts total passes) := by unfold Authoring.Worked.verdicts; infer_instance
     unless decide (Authoring.Worked.verdicts total passes) do throw (IO.userError s!"{run}\n{laws}")
     IO.println s!"Tally final total {total}: model agrees = {passes.1}, law holds = {passes.2}"
-  for mode in ["duplicate","bad-start","bad-notices"] do
+  discard <| invoke program #["run", driver, "--reply", "silent"] 1
+  discard <| invoke program #["run", driver, "--reply", "wrong-unknown"] 1
+  for mode in ["duplicate","bad-start","bad-notices","no-notices","null-notices"] do
     for command in ["run","laws"] do
-      discard <| invoke program #[command,driver,"--reply",mode] 2
-  IO.println "Both commands rejected duplicate sightings, invalid start acknowledgements and malformed announcements."
+      let output ← invoke program #[command,driver,"--reply",mode] 2
+      if ["no-notices", "null-notices"].contains mode && !output.contains "announcements unknown" then
+        throw (IO.userError s!"missing announcement diagnostic: {output}")
+  IO.println "Both commands distinguished incomplete reports from disagreements."
+  let [law] := Tally.rulebook.laws | throw (IO.userError "expected one Tally law")
+  let unused := { law with check := fun _ => .ok none }
+  let incomplete := { Tally.rulebook with laws := [law, unused] }
+  let model ← incomplete.holdRulesToLaws
+  let actual ← incomplete.holdToLaws driver #["--reply", "5"] "unused"
+  let broken ← incomplete.holdToLaws driver #["--reply", "1"] "broken"
+  unless model == 2 && actual == 2 && broken == 1 do
+    throw (IO.userError "unused checks were hidden by a law with the same title, or masked a violation")
+
+private def mixedReplies : IO Unit := do
+  let input ← IO.getStdin
+  let output ← IO.getStdout
+  let respond := fun reply => do
+    discard input.getLine
+    output.putStrLn reply
+    output.flush
+  respond "{\"hello\":{\"protocol\":2,\"fingerprint\":null}}"
+  respond "\"started\""
+  respond "{\"performed\":{\"returned\":\"wrong\",\"announced\":[],\"sightings\":[]}}"
+  respond "\"started\""
+  respond "malformed"
 
 def main (args : List String) : IO Unit := do
+  if args == ["--mixed"] then return ← mixedReplies
   if let ["--reply", mode] := args then return ← serveTally mode
   if let ["--tally", program] := args then return ← tally program
   let program :: driver :: files := args |

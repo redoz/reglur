@@ -22,6 +22,11 @@ def requestsPersist (before after : Loop) : Prop :=
 Both definitions are ordinary Lean propositions. The annotation records
 what kind of law it is and how to name it in a report.
 
+`laws` checks the model. `laws DRIVER` checks observations from the system
+under test. Both commands report scripts with no applicable law separately.
+If any selected law never applies, the command names it and returns 2.
+A violation takes precedence and returns 1, even if a driver later stops.
+
 ## What did we prove?
 
 The admission book defines `InEveryRun` to mean after **any** sequence of

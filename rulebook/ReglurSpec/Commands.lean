@@ -5,7 +5,7 @@ import Fixtures.Tickets
 namespace ReglurSpec.Commands
 
 chapter "Using a rulebook" where
-  description := "Invoke the rulebook executable with one command. Put options before the driver executable. Reglur forwards all arguments after that executable unchanged. Numeric arguments are nonnegative decimal integers.\n\nIf a command is missing or incomplete, Reglur prints usage and returns 2. Invalid numbers and unsupported options have the same effect. If Reglur cannot launch or greet a driver, it returns 2.\n\nWhere Reglur expects a driver or vocabulary output file, it treats a word starting with -- as an option. For a name starting with --, use a relative or absolute path."
+  description := "Put options before the driver executable. Reglur forwards later arguments unchanged. Use nonnegative decimal integers for numeric options. Use a relative or absolute path for a file name that starts with --.\n\nStatus 0 means success. Status 1 reports a failure. Status 2 means Reglur could not finish the check. A failure takes precedence over an interruption. For missing commands, invalid numbers and unsupported options, Reglur prints usage and returns 2."
 
 structure Script where
   name : String
@@ -149,26 +149,70 @@ structure Results where
 
 /-- Add the counts from all workers. Count each attempted step, including a step that ended in disagreement or interruption. Start is not a step. A concurrent group counts once.
 
-An invalid greeting or malformed response stops the affected worker. Let the other workers finish. Even if another worker found a disagreement, return 2 without a run summary. -/
-@[rule "For a run with a summary, any failure must give status 1. Otherwise, incomplete work must give status 2. A complete run without failures must give status 0."]
+An invalid greeting or malformed response stops the affected worker. Preserve every
+earlier verdict, including those from that worker. Let the others finish.
+Count a missing announcement comparison as incomplete. A disagreement takes
+precedence over an incomplete comparison or a driver error, including at shutdown. -/
+@[rule "Any failure must give status 1. Otherwise, incomplete work must give status 2. A complete run without failures must give status 0."]
 def exitStatus (results : Results) (code : Nat) : Prop :=
   code = if results.failed > 0 then 1
     else if results.interrupted + results.unstarted > 0 then 2 else 0
+
+#guard (rules_for% [exitStatus]).permits ⟨1, 1, 2⟩ 1
+#guard (rules_for% [exitStatus]).permits ⟨0, 1, 0⟩ 2
+#guard (rules_for% [exitStatus]).permits ⟨0, 0, 0⟩ 0
+
+@[evidence "The runner assigns the required status to every combination of worker results."]
+theorem runnerStatus (results : Reglur.Results) :
+    exitStatus ⟨results.failures.size, results.cutShort.size + results.problems.size, results.notRun⟩
+      results.exitCode.toNat := by
+  unfold exitStatus Reglur.Results.exitCode
+  split <;> first | rfl | (split <;> rfl)
 
 /-- After all workers finish, print a summary on standard output. Count selected scripts, including interrupted and unstarted scripts. Use the same words for one or many. For example: 2 scenarios, 2 passed, 0 failed, 3 steps carried out. The book name and elapsed time can surround these counts. -/
 @[rule "Even for one script, the run summary must show the selected and passed counts together."]
 def runSummary (counts : Nat × Nat) (text : String) : Prop :=
   text.contains s!"{counts.1} scenarios, {counts.2} passed" = true
 
-/-- Only a script that completes without a violation keeps every law. Regardless of the number of selected laws, count each script once. The driver reports what the system under test did. Model-only checks use expected outcomes. -/
-@[rule "For checks with a driver, the summary must show how many scripts kept every selected law."]
+/-- Count each completed script once. Report scripts with no applicable law separately. -/
+@[rule "For checks with a driver, the summary must show how many scripts kept every applicable law."]
 def lawSummary (kept : Nat) (text : String) : Prop :=
-  text.contains s!"{kept} kept every law" = true
+  text.contains s!"{kept} kept every applicable law" = true
 
-/-- Without a driver, the laws command returns 2 if no laws were selected. For selected laws, a violation gives status 1. If all scripts keep every selected law, the status is 0. Show at most the first ten counterexamples. Count all scripts in the summary. -/
-@[rule "The model summary must show how many scripts keep every law and how many break at least one."]
+/-- Show at most the first ten counterexamples. Count all scripts in the summary. -/
+@[rule "The model summary must show how many scripts keep every applicable law and how many break at least one."]
 def modelSummary (counts : Nat × Nat) (text : String) : Prop :=
-  text.contains s!"the rules keep every law in {counts.1}, and break one in {counts.2}" = true
+  text.contains s!"the rules keep every applicable law in {counts.1}, and break one in {counts.2}" = true
+
+structure LawCoverage where
+  applications : List Nat
+  broken : Nat := 0
+  interruptions : Nat := 0
+
+/-- In both law modes, identify each selection by position, even for equal
+titles. Report every unused selection by name. A violation takes precedence. -/
+@[rule "If any selected law never applies and no law breaks, the laws command must return 2."]
+def lawStatus (coverage : LawCoverage) (code : Nat) : Prop :=
+  code = if coverage.broken > 0 then 1
+    else if (coverage.applications = [] ∨ 0 ∈ coverage.applications) ∨ coverage.interruptions > 0 then 2
+    else 0
+
+#guard (rules_for% [lawStatus]).permits { applications := [2, 0] } 2
+#guard (rules_for% [lawStatus]).permits { applications := [], interruptions := 1 } 2
+#guard (rules_for% [lawStatus]).permits { applications := [1, 2] } 0
+#guard (rules_for% [lawStatus]).permits { applications := [1, 0], broken := 1 } 1
+
+@[evidence "Given the application counts, both law commands assign the required status."]
+theorem checkedStatus (coverage : LawCoverage) :
+    lawStatus coverage (Reglur.lawExitCode coverage.applications.length
+      (coverage.applications.countP (· != 0)) coverage.broken coverage.interruptions).toNat := by
+  have unused : coverage.applications.countP (· != 0) < coverage.applications.length ↔
+      0 ∈ coverage.applications := by
+    rw [Nat.lt_iff_le_and_ne]
+    simp [List.countP_le_length, ne_eq]
+  unfold lawStatus Reglur.lawExitCode
+  simp only [Bool.or_eq_true, beq_iff_eq, List.length_eq_zero_iff, decide_eq_true_eq, unused]
+  split <;> first | rfl | (split <;> rfl)
 
 /-- laws checks expected outcomes in the model. laws [--only TEXT] [--step-seconds N] DRIVER [ARGS] checks actual observations for every script. Compare setup with the model. Then evaluate the selected laws on business steps. These steps need not agree with the model.
 

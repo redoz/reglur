@@ -114,6 +114,15 @@ def responses (expected : ExpectedOutcome) (report : Report) : Prop :=
 def announcements (expected : ExpectedOutcome) (report : Report) : Prop :=
   ∀ supplied ∈ report.announcements.toList, supplied = expected.announcements
 
+/-- Missing and null both mean unknown. An empty list confirms silence.
+Still report a disagreement in a response or observation when announcements are unknown. -/
+@[rule "If announcements are unknown, the runner must report an incomplete comparison."]
+def announcementComparison (reported : Option (List String)) (complete : Bool) : Prop :=
+  complete = reported.isSome
+
+#guard (rules_for% [announcementComparison]).permits none false
+#guard (rules_for% [announcementComparison]).permits (some []) true
+
 @[rule "For each requested observer, the driver must report the expected value exactly once. It must not report other observers."]
 def observations (expected : ExpectedOutcome) (report : Report) : Prop :=
   (report.observations.map (·.observer)).Nodup ∧

@@ -108,13 +108,10 @@ def Rulebook.run (book : Rulebook Model Action Returned Announced) (options : Ru
   let running ← hands.mapM fun hand =>
     IO.asTask (prio := .dedicated) (runAll book command arguments hand limits)
   let mut results : Results := {}
-  let mut interrupted := false
   for task in running do
     match ← IO.wait task with
     | .ok finished => results := results.merge finished
-    | .error problem =>
-      IO.eprintln s!"the run was cut short: {problem}"
-      interrupted := true
+    | .error problem => results := { results with problems := results.problems.push (toString problem) }
   let seconds := ((← IO.monoMsNow) - began) / 1000
   for failure in results.failures do
     IO.println failure.describe
@@ -122,7 +119,8 @@ def Rulebook.run (book : Rulebook Model Action Returned Announced) (options : Ru
   for cut in results.cutShort do
     IO.println cut.describe
     IO.println ""
-  if interrupted then return 2
+  for problem in results.problems do
+    IO.eprintln s!"the run was cut short: {problem}"
   -- Scenarios that could not be finished are only mentioned when there are some.
   let unfinished :=
     (if results.cutShort.isEmpty then "" else s!"{results.cutShort.size} cut short, ") ++
@@ -130,10 +128,7 @@ def Rulebook.run (book : Rulebook Model Action Returned Announced) (options : Ru
   IO.println (s!"rulebook \"{book.name}\": {scripts.length} scenarios, " ++
     s!"{results.passed} passed, {results.failures.size} failed, {unfinished}" ++
     s!"{results.steps} steps carried out ({seconds}s)")
-  -- A failure is a verdict. A scenario that could not be finished is not one.
-  return if !results.failures.isEmpty then 1
-    else if !results.cutShort.isEmpty || results.notRun > 0 then 2
-    else 0
+  return results.exitCode
 
 /-- Write out the rulebook's vocabulary, for the tools that write drivers. -/
 def Rulebook.writeVocabulary (book : Rulebook Model Action Returned Announced)
