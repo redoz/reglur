@@ -329,6 +329,35 @@ public sealed class GeneratorTests
     }
 
     [Theory]
+    [InlineData("""{"name":1,"n\u0061me":2}""", "not JSON")]
+    [InlineData("""{"\uD800":true}""", "not JSON")]
+    [InlineData("""["\uDC00"]""", "not JSON")]
+    [InlineData("01", "not JSON")]
+    [InlineData("1.0", "signed 64-bit integer")]
+    [InlineData("1e0", "signed 64-bit integer")]
+    [InlineData("9223372036854775808", "signed 64-bit integer")]
+    [InlineData("-9223372036854775809", "signed 64-bit integer")]
+    public void Invalid_values_in_ignored_fields_take_precedence_over_the_version(string value, string why) =>
+        AssertRejected($$"""{"reglur":2,"ignored":{{value}}}""", why);
+
+    [Fact]
+    public void The_depth_limit_includes_the_vocabulary_object()
+    {
+        static string Nested(int arrays) =>
+            "{\"ignored\":" + new string('[', arrays) + "0" + new string(']', arrays) + "," + Small[1..];
+
+        Assert.Equal(Generated(Small), Generated(Nested(127)));
+        AssertRejected(Nested(128), "not JSON");
+    }
+
+    [Fact]
+    public void Valid_extra_fields_leave_the_generated_code_unchanged()
+    {
+        const string extra = """{"ignored":[-9223372036854775808,9223372036854775807,"\uD83D\uDE80"],""";
+        Assert.Equal(Generated(Small), Generated(extra + Small[1..]));
+    }
+
+    [Theory]
     [InlineData("{ not json", "not JSON")]
     [InlineData("""{ "reglur": 2 }""", "\"reglur\"")]
     [InlineData("""{ "reglur": 1, "types": {} }""", "\"rulebook\"")]
@@ -341,7 +370,10 @@ public sealed class GeneratorTests
     [InlineData(
         """{ "reglur": 1, "rulebook": "r", "fingerprint": "f", "actions": [], "returned": { "handle": 7 }, "observers": [], "types": {} }""",
         "the kind of a handle is not text")]
-    public void A_file_it_cannot_use_is_an_error_that_says_why(string text, string why)
+    public void A_file_it_cannot_use_is_an_error_that_says_why(string text, string why) =>
+        AssertRejected(text, why);
+
+    private static void AssertRejected(string text, string why)
     {
         var result = Run(text, "Demo.Driver");
 

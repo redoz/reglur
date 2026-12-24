@@ -1,10 +1,13 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text.Json;
 
 namespace Reglur.Driver.Generator;
 
 // A rulebook's vocabulary, as read from a *.rulebook.json file. docs/vocabulary.md describes the file.
+
+internal sealed class VocabularyException(string message) : Exception(message);
 
 internal abstract class TypeRef;
 
@@ -118,28 +121,30 @@ internal sealed class Vocabulary
 
     public static Vocabulary Parse(string text)
     {
-        var file = Entries(MiniJson.Parse(text), "the file");
-        if (!(file.TryGetValue("reglur", out var version) && version is long and 1))
+        var file = Entries(ReadJson(text), "the file");
+        if (!file.TryGetProperty("reglur", out var version) ||
+            version.ValueKind != JsonValueKind.Number || version.GetInt64() != 1)
         {
             throw new VocabularyException("its \"reglur\" entry is not 1, the only shape this generator reads");
         }
 
         var types = new SortedDictionary<string, TypeDef>(StringComparer.Ordinal);
-        foreach (var entry in Entries(Get(file, "types"), "\"types\""))
+        foreach (var entry in Entries(Get(file, "types"), "\"types\"").EnumerateObject())
         {
-            var definition = Entries(entry.Value, $"the type \"{entry.Key}\"");
-            if (definition.Count == 1 && definition.TryGetValue("record", out var fields))
+            var name = entry.Name;
+            var definition = Entries(entry.Value, $"the type \"{name}\"");
+            if (definition.GetPropertyCount() == 1 && definition.TryGetProperty("record", out var fields))
             {
-                types[entry.Key] = new RecordDef(Fields(fields));
+                types[name] = new RecordDef(Fields(fields));
             }
-            else if (definition.Count == 1 && definition.TryGetValue("choice", out var cases))
+            else if (definition.GetPropertyCount() == 1 && definition.TryGetProperty("choice", out var cases))
             {
-                types[entry.Key] = new ChoiceDef(
+                types[name] = new ChoiceDef(
                     [.. Items(cases, "a choice").Select(one => ReadCase(one, "fields"))]);
             }
             else
             {
-                throw new VocabularyException($"the type \"{entry.Key}\" needs exactly one of \"record\" or \"choice\"");
+                throw new VocabularyException($"the type \"{name}\" needs exactly one of \"record\" or \"choice\"");
             }
         }
 
@@ -148,7 +153,8 @@ internal sealed class Vocabulary
             Text(Get(file, "fingerprint"), "\"fingerprint\""),
             [.. Items(Get(file, "actions"), "\"actions\"").Select(action => ReadCase(action, "inputs"))],
             ReadType(Get(file, "returned"), "returned"),
-            file.TryGetValue("announced", out var announced) && announced is not null ? ReadType(announced, "announced") : null,
+            file.TryGetProperty("announced", out var announced) && announced.ValueKind != JsonValueKind.Null
+                ? ReadType(announced, "announced") : null,
             [.. Items(Get(file, "observers"), "\"observers\"").Select(ReadObserver)],
             types);
         vocabulary.CheckNames();
@@ -270,25 +276,63 @@ internal sealed class Vocabulary
         }
     }
 
-    private static ObserverDef ReadObserver(object? value)
+    private static JsonElement ReadJson(string text)
+    {
+        try
+        {
+            var root = JsonElement.Parse(text, new JsonDocumentOptions { AllowDuplicateProperties = false, MaxDepth = 128 });
+            ValidateJson(root);
+            return root;
+        }
+        catch (Exception problem) when (problem is JsonException or ArgumentException or InvalidOperationException)
+        {
+            throw new VocabularyException($"it is not JSON: {problem.Message}");
+        }
+    }
+
+    // System.Text.Json decodes strings and numbers on demand. Check even the fields we ignore.
+    private static void ValidateJson(JsonElement value)
+    {
+        switch (value.ValueKind)
+        {
+            case JsonValueKind.Object:
+                foreach (var property in value.EnumerateObject())
+                {
+                    _ = property.Name;
+                    ValidateJson(property.Value);
+                }
+                break;
+            case JsonValueKind.Array:
+                foreach (var item in value.EnumerateArray()) ValidateJson(item);
+                break;
+            case JsonValueKind.String:
+                _ = value.GetString();
+                break;
+            case JsonValueKind.Number when !value.TryGetInt64(out _):
+                throw new VocabularyException($"expected a signed 64-bit integer, found {value.GetRawText()}");
+        }
+    }
+
+    private static ObserverDef ReadObserver(JsonElement value)
     {
         var observer = Entries(value, "an observer");
         var name = Text(Get(observer, "name"), "an observer's name");
         if (ReadType(Get(observer, "view"), "view") is not Named view)
             throw new VocabularyException($"what the observer \"{name}\" sees is not a record");
         var display = Text(Get(observer, "shownAs"), "\"shownAs\"");
-        if (Get(observer, "slow") is not bool slow)
+        var slow = Get(observer, "slow");
+        if (slow.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
             throw new VocabularyException($"\"slow\" for observer \"{name}\" is not a Boolean");
-        return new ObserverDef(name, display, slow, view);
+        return new ObserverDef(name, display, slow.GetBoolean(), view);
     }
 
-    private static Case ReadCase(object? value, string fieldsKey)
+    private static Case ReadCase(JsonElement value, string fieldsKey)
     {
         var entries = Entries(value, "a case or an action");
         return new Case(Text(Get(entries, "name"), "a name"), Fields(Get(entries, fieldsKey)));
     }
 
-    private static IReadOnlyList<Field> Fields(object? value) =>
+    private static IReadOnlyList<Field> Fields(JsonElement value) =>
         [.. Items(value, "a list of fields").Select(field =>
         {
             var entries = Entries(field, "a field");
@@ -296,37 +340,43 @@ internal sealed class Vocabulary
             return new Field(name, ReadType(Get(entries, "type"), $"field \"{name}\""));
         })];
 
-    private static TypeRef ReadType(object? value, string where)
+    private static TypeRef ReadType(JsonElement value, string where)
     {
-        switch (value)
+        if (value.ValueKind == JsonValueKind.String)
         {
-            case "nat" or "int" or "string" or "bool":
-                return new Simple((string)value);
-            case Dictionary<string, object?> { Count: 1 } shape when shape.TryGetValue("list", out var item):
-                return new ListOf(ReadType(item, where));
-            case Dictionary<string, object?> { Count: 1 } shape when shape.TryGetValue("option", out var item):
-                var inner = ReadType(item, where);
-                return inner is OptionOf
-                    ? throw new VocabularyException($"{where}: adjacent options both encode absence as null; use a named choice")
-                    : new OptionOf(inner);
-            case Dictionary<string, object?> { Count: 1 } shape when shape.TryGetValue("ref", out var name):
-                return new Named(Text(name, "the name of a type"));
-            case Dictionary<string, object?> { Count: 1 } shape when shape.TryGetValue("handle", out var kind):
-                return new Handle(Text(kind, "the kind of a handle"));
-            default:
-                throw new VocabularyException($"{where}: it uses a kind of type this generator does not know");
+            var name = value.GetString();
+            if (name is "nat" or "int" or "string" or "bool") return new Simple(name);
         }
+        if (value.ValueKind == JsonValueKind.Object && value.GetPropertyCount() == 1)
+        {
+            var shape = value.EnumerateObject().Single();
+            switch (shape.Name)
+            {
+                case "list":
+                    return new ListOf(ReadType(shape.Value, where));
+                case "option":
+                    var inner = ReadType(shape.Value, where);
+                    return inner is OptionOf
+                        ? throw new VocabularyException($"{where}: adjacent options both encode absence as null; use a named choice")
+                        : new OptionOf(inner);
+                case "ref":
+                    return new Named(Text(shape.Value, "the name of a type"));
+                case "handle":
+                    return new Handle(Text(shape.Value, "the kind of a handle"));
+            }
+        }
+        throw new VocabularyException($"{where}: it uses a kind of type this generator does not know");
     }
 
-    private static object? Get(Dictionary<string, object?> entries, string name) =>
-        entries.TryGetValue(name, out var value) ? value : throw new VocabularyException($"it has no \"{name}\" entry where one is needed");
+    private static JsonElement Get(JsonElement entries, string name) =>
+        entries.TryGetProperty(name, out var value) ? value : throw new VocabularyException($"it has no \"{name}\" entry where one is needed");
 
-    private static Dictionary<string, object?> Entries(object? value, string what) =>
-        value as Dictionary<string, object?> ?? throw new VocabularyException($"{what} is not an object");
+    private static JsonElement Entries(JsonElement value, string what) =>
+        value.ValueKind == JsonValueKind.Object ? value : throw new VocabularyException($"{what} is not an object");
 
-    private static List<object?> Items(object? value, string what) =>
-        value as List<object?> ?? throw new VocabularyException($"{what} is not a list");
+    private static JsonElement.ArrayEnumerator Items(JsonElement value, string what) =>
+        value.ValueKind == JsonValueKind.Array ? value.EnumerateArray() : throw new VocabularyException($"{what} is not a list");
 
-    private static string Text(object? value, string what) =>
-        value as string ?? throw new VocabularyException($"{what} is not text");
+    private static string Text(JsonElement value, string what) =>
+        value.ValueKind == JsonValueKind.String ? value.GetString()! : throw new VocabularyException($"{what} is not text");
 }

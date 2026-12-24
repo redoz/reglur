@@ -12,6 +12,8 @@
 
   <ItemGroup>
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="5.0.0" PrivateAssets="all" />
+    <!-- Roslyn can run on .NET 10 even when the driver targets .NET 11. -->
+    <PackageReference Include="System.Text.Json" Version="10.0.16" PrivateAssets="all" />
   </ItemGroup>
 
   <ItemGroup>
