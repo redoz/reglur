@@ -20,8 +20,8 @@
   white-space:pre-wrap;overflow-wrap:anywhere;font:1em/1.45 Consolas,monospace}
 .responses :is(th,td)+:is(th,td){border-left:1px solid var(--line)}
 .responses caption{text-align:left;font-weight:600;padding-bottom:4px}
-.responses:has(caption) td:first-child{background:color-mix(in srgb,#d26148 15%,transparent)}
-.responses:has(caption) td:last-child{background:color-mix(in srgb,#39aa81 16%,transparent)}
+.responses:has(caption) td:first-child{background:color-mix(in srgb,#39aa81 16%,transparent)}
+.responses:has(caption) td:last-child{background:color-mix(in srgb,#d26148 15%,transparent)}
 @container (max-width:500px){
   .audit-evidence{margin:8px 0 0}
   .audit-evidence .evidence:has(a){display:block}

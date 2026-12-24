@@ -42,9 +42,15 @@ root = "Main"
 name = "compatibility"
 root = "Compatibility"
 
+[[input_file]]
+name = "auditStyles"
+path = "Audit.css"
+text = true
+
 [[lean_exe]]
 name = "audit"
 root = "Audit"
+needs = ["auditStyles"]
 
 [[lean_exe]]
 name = "tally"
