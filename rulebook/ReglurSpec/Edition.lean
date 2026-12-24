@@ -11,6 +11,18 @@ open Lean Authoring
 
 variable [ToJson Action]
 
+abbrev Inspections := Std.HashMap Name Nat
+
+private abbrev Inspection := StateT Inspections (Except String)
+
+private def recordInspection (name : Name) : Inspection Unit :=
+  modify fun counts => counts.insert name (counts.getD name 0 + 1)
+
+private def checkRules (rules : Reglur.Rules α β) (input : α) (output : β) (problem : String) :
+    Inspection Unit := do
+  unless rules.permits input output do throw problem
+  for rule in rules.requirements do recordInspection rule.name
+
 private def request (action : Action) : Except String Recording.Request := do
   if let .str name := toJson action then return ⟨name, []⟩
   let [(name, fields)] := (← (toJson action).getObj?).toList | throw "expected one request"
@@ -51,7 +63,7 @@ private def readEdition (catalog : Array Json) (vocabulary : Json) (examples : L
 
 -- Each of our actions has a response condition for every named check. A
 -- missing branch would otherwise leave the full rule in the reference only.
-private def inspectActionMaps (data : Json) : Except String Unit := do
+private def inspectActionMaps (data : Json) : Inspection Unit := do
   let index := Reglur.Reader.Book.index data
   for action in index.items "action" do
     let id ← action.getObjValAs? String "id"
@@ -60,8 +72,8 @@ private def inspectActionMaps (data : Json) : Except String Unit := do
     let branches := (Reglur.Reader.actionMap index action).render.splitOn "data-rule=\""
     let shown := (branches.drop 1).map fun branch => (branch.splitOn "\"").headD ""
     let expected := checked.map fun name => (index.codes.getD name "", true)
-    unless !checked.isEmpty && (rules_for% [Publication.actionMap]).permits expected shown do
-      throw s!"incomplete action map for {id}"
+    if checked.isEmpty then throw s!"missing action checks for {id}"
+    checkRules (rules_for% [Publication.actionMap]) expected shown s!"incomplete action map for {id}"
 
 -- Inspect the semantic nodes before escaping text or adding browser behaviour.
 private def elements (tag : String) : Html → List Html
@@ -76,7 +88,7 @@ private def content : Html → String
   | .element _ _ children => content children
   | _ => ""
 
-private def inspectEvidence (book : Reglur.Reader.Book) : Except String Unit := do
+private def inspectEvidence (book : Reglur.Reader.Book) : Inspection Unit := do
   let targetsOf := fun kind => (book.items kind).toList.flatMap fun entry =>
     (Reglur.Reader.entries entry "targets").toList.map (fun t => (Reglur.Reader.str t).toName)
   let illustrated := targetsOf "scenario"
@@ -93,11 +105,10 @@ private def inspectEvidence (book : Reglur.Reader.Book) : Except String Unit := 
     let links : Evidence.Links := ⟨has "S", has "C", has "P"⟩
     let sources : Evidence.Sources := ⟨id.toName, illustrated, checked, concluded⟩
     let notice := (content panel).contains "No linked scenario, check or proof."
-    unless Evidence.rules.permits sources links &&
-        (rules_for% [Evidence.missingLinks]).permits links notice do
-      throw s!"incorrect evidence for {id}"
+    checkRules Evidence.rules sources links s!"incorrect evidence for {id}"
+    checkRules (rules_for% [Evidence.missingLinks]) links notice s!"incorrect evidence notice for {id}"
 
-private def inspectNumbers (data : Json) : Except String Unit := do
+private def inspectNumbers (data : Json) : Inspection Unit := do
   let book := Reglur.Reader.Book.index data
   let scenarios := Reglur.Reader.examples book
   let declarations := elements "details" (Reglur.Reader.grouped book "actions")
@@ -112,8 +123,8 @@ private def inspectNumbers (data : Json) : Except String Unit := do
     | _ => none
   let written ← data.getObjValAs? (List Json) "examples"
   let counts := ((book.items "action").size, (book.items "event").size, written.length)
-  unless (rules_for% [Publication.itemNumbers]).permits counts (numbers "action", numbers "event", ids) do
-    throw "incorrect action, event or scenario numbering"
+  checkRules (rules_for% [Publication.itemNumbers]) counts (numbers "action", numbers "event", ids)
+    "incorrect action, event or scenario numbering"
   let rows := (elements "div" scenarios).filterMap fun
     | .element _ attrs children => if attrs.toList.lookup "class" == some "step-heading" then some children else none
     | _ => none
@@ -127,8 +138,7 @@ private def inspectNumbers (data : Json) : Except String Unit := do
       | _ => none
     let sources ← step.getObjValAs? (List String) "sources"
     let codes := sources.map fun id => book.codes.getD id ""
-    unless (rules_for% [Publication.stepNumbers]).permits codes shown do
-      throw s!"incorrect step links for {sources}"
+    checkRules (rules_for% [Publication.stepNumbers]) codes shown s!"incorrect step links for {sources}"
 
 private def statements : Html → List Name
   | .seq nodes => nodes.attach.toList.flatMap fun ⟨node, _⟩ => statements node
@@ -158,18 +168,22 @@ private def sourcePopover? (subject note : Html) : Option Publication.DomainSour
   let [decl] := statements panel | none
   return .popover decl
 
-private def noteConnection? (children : Html) : Option (Name × Name × Option String) := do
+private structure Note where
+  subject : Name
+  declaration : Name
+  visible : Option String
+  source : Option Publication.DomainSource
+
+private def noteConnection? (children : Html) : Option Note := do
   let .seq #[.element _ subject body, .element "div" attrs note] := children | none
   guard (attrs.toList.lookup "class" == some "domain-note")
   let id ← subject.toList.lookup "data-domain"
   let visible := visibleDescription note
-  let [decl] := statements note | return (id.toName, .anonymous, visible)
-  unless (rules_for% [Publication.domainSource]).permits (false, some decl) (sourcePopover? body note) do
-    return (id.toName, .anonymous, visible)
-  return (id.toName, decl, visible)
+  let [decl] := statements note | return ⟨id.toName, .anonymous, visible, none⟩
+  return ⟨id.toName, decl, visible, sourcePopover? body note⟩
 
 -- Check each appearance separately: the same entity can occur in several diagrams.
-private def noteConnections : Html → List (Name × Name × Option String)
+private def noteConnections : Html → List Note
   | .seq nodes => nodes.attach.toList.flatMap fun ⟨node, _⟩ => noteConnections node
   | .element _ _ children =>
     match noteConnection? children with
@@ -177,23 +191,25 @@ private def noteConnections : Html → List (Name × Name × Option String)
     | none => noteConnections children
   | _ => []
 
-private def inspectDomainNotes (data : Json) : Except String Unit := do
+private def inspectDomainNotes (data : Json) : Inspection Unit := do
   let index := Reglur.Reader.Book.index data
   let shown := noteConnections (Reglur.Reader.domain index)
-  let subjects := shown.map Prod.fst
+  let subjects := shown.map (·.subject)
   for item in index.items "entity" ++ index.items "relationship" do
     let id ← item.getObjValAs? String "id"
     unless subjects.contains id.toName do throw s!"missing domain note for {id}"
-  unless (rules_for% [Publication.domainNotes]).permits subjects (shown.map fun (id, decl, _) => (id, decl)) do
-    throw "a domain note or source icon is attached to the wrong declaration"
-  for (id, _, visible) in shown do
+  checkRules (rules_for% [Publication.domainNotes]) subjects (shown.map fun n => (n.subject, n.declaration))
+    "a domain note or source icon is attached to the wrong declaration"
+  for ⟨id, decl, visible, source⟩ in shown do
+    checkRules (rules_for% [Publication.domainSource]) (false, some decl) source
+      s!"incorrect domain source for {id}"
     let some item := index.declarations[id.toString]? | throw s!"missing declaration for {id}"
-    unless (rules_for% [Publication.visibleNote]).permits (← item.getObjValAs? String "description") visible do
-      throw s!"missing visible explanation for {id}"
+    checkRules (rules_for% [Publication.visibleNote]) (← item.getObjValAs? String "description") visible
+      s!"missing visible explanation for {id}"
 
 -- Compare the published window with the actual protocol declaration. A moved
 -- declaration must update the gutter without changing the check.
-private def inspectSource (catalog : Array Json) : Except String Unit := do
+private def inspectSource (catalog : Array Json) : Inspection Unit := do
   let some item := catalog.find? (·.getObjValD "id" == .str (``Protocol.readable).toString)
     | throw "missing readable reply rule"
   let view := item.getObjValD "sourceView"
@@ -203,8 +219,9 @@ private def inspectSource (catalog : Array Json) : Except String Unit := do
   let file := (include_str "Protocol.lean").crlfToLf.splitOn "\n"
   let source := some ("ReglurSpec/Protocol.lean", first, (file.drop (first - 1)).take lines.length)
   let shown := (lines.zipIdx first).map fun (line, i) => (path, i, line)
-  unless lines.any (·.startsWith "def readable ") && (rules_for% [Publication.sourceLines]).permits source shown do
-    throw "the readable reply rule lost its original source lines"
+  unless lines.any (·.startsWith "def readable ") do throw "missing readable declaration"
+  checkRules (rules_for% [Publication.sourceLines]) source shown
+    "the readable reply rule lost its original source lines"
   let window := Reglur.Reader.inspectLean (Reglur.Reader.statement item)
   let last := first + lines.length - 1
   let expected := Reglur.generatorRevision.map fun rev =>
@@ -212,13 +229,14 @@ private def inspectSource (catalog : Array Json) : Except String Unit := do
   let links := (elements "a" window).filterMap fun a => do
     let .element _ attrs _ := a | none
     return (content a, first, last, ← attrs.toList.lookup "href")
-  unless (rules_for% [Publication.sourceLink]).permits (source, expected) links do
-    throw "the readable reply file link lost its source range"
+  checkRules (rules_for% [Publication.sourceLink]) (source, expected) links
+    "the readable reply file link lost its source range"
   let original ← view.getObjValAs? String "statement"
   let checked ← item.getObjValAs? String "statement"
-  unless (elements "summary" window).map content == ["View source"] &&
-      (rules_for% [Publication.leanSource]).permits (some original, checked) ((elements "pre" window).map content) do
+  unless (elements "summary" window).map content == ["View source"] do
     throw "expected a single source window"
+  checkRules (rules_for% [Publication.leanSource]) (some original, checked)
+    ((elements "pre" window).map content) "expected the original declaration"
   let hovers ← view.getObjValAs? (Array Json) "hovers"
   for (before, word, type) in [("(", "reply", "Json"), ("let ", "body", "Json"),
       ("let ", "views", "Option (List Json)"), ("(", "notices.isNull", "Bool")] do
@@ -237,7 +255,7 @@ private def inspectSource (catalog : Array Json) : Except String Unit := do
 
 deriving instance FromJson for Execution.Status
 
-private def inspectRunDiagram (catalog : Array Json) : Except String Unit := do
+private def inspectRunDiagram (catalog : Array Json) : Inspection Unit := do
   let some item := catalog.find? (·.getObjValD "id" == .str (``Execution.progress).toString)
     | throw "missing run lifecycle"
   let svg ← item.getObjValAs? String "svg"
@@ -245,13 +263,14 @@ private def inspectRunDiagram (catalog : Array Json) : Except String Unit := do
     initial := ← item.getObjValAs? _ "initial"
     transitions := ← item.getObjValAs? _ "edges"
     terminal := ← item.getObjValAs? _ "terminal" }
-  unless (rules_for% [Publication.runDiagram]).permits Execution.progress (some shown) &&
-      (svg.splitOn "data-edge=\"").length == shown.transitions.length + 1 &&
+  checkRules (rules_for% [Publication.runDiagram]) Execution.progress (some shown)
+    "the run status diagram differs from its lifecycle"
+  unless (svg.splitOn "data-edge=\"").length == shown.transitions.length + 1 &&
       (svg.splitOn "class=\"terminal\"").length == shown.terminal.length + 1 do
     throw "the run status diagram lost a transition or terminal state"
 
-def inspectEdition (actual : Reglur.Rulebook Model Action Response Reglur.Silent) :
-    Except String Unit := do
+private def checkEdition (actual : Reglur.Rulebook Model Action Response Reglur.Silent) :
+    Inspection Unit := do
   let data ← actual.reportData
   inspectEvidence (Reglur.Reader.Book.index data)
   inspectDomainNotes data
@@ -260,21 +279,24 @@ def inspectEdition (actual : Reglur.Rulebook Model Action Response Reglur.Silent
     let links := (elements "a" (Reglur.Reader.pdfLink file)).filterMap fun
       | .element _ attrs _ => (attrs.toList.lookup "href").map fun href => (href.dropPrefix "./").toString
       | _ => none
-    unless (rules_for% [Publication.pdfLink]).permits file links do
-      throw "incorrect link to the print edition"
+    checkRules (rules_for% [Publication.pdfLink]) file links "incorrect link to the print edition"
   inspectActionMaps data
-  let printRules := rules_for% [Publication.printEdition]
-  unless printRules.permits (toJson data.compress).compress [← actual.typstReport] do
-    throw "the print edition lost publication data"
+  checkRules (rules_for% [Publication.printEdition]) (toJson data.compress).compress [← actual.typstReport]
+    "the print edition lost publication data"
   let catalog ← (data.getObjValD "catalog").getArr?
   inspectSource catalog
   inspectRunDiagram catalog
   Publication.English.verify catalog
+  recordInspection ``Publication.English.concise
+  recordInspection ``Publication.English.priority
   let book ← readBook actual.chapters catalog
   unless decide (domain_valid% book []) do throw "duplicate declaration"
   unless decide (namedInputs book) do throw "invalid input name"
+  recordInspection ``namedInputs
   unless decide (knownRequirements book) do throw "unknown requirement"
+  recordInspection ``knownRequirements
   unless decide (knownChapters book) do throw "unknown chapter"
+  recordInspection ``knownChapters
   for requirement in book.requirements do
     let input := (book.chapters, requirement.name.toName)
     letI : Decidable (Composition.ownership input requirement.owner) := by
@@ -282,29 +304,36 @@ def inspectEdition (actual : Reglur.Rulebook Model Action Response Reglur.Silent
       cases requirement.owner <;> infer_instance
     unless decide (Composition.ownership input requirement.owner) do
       throw s!"incorrect owner for {requirement.name}"
+    recordInspection ``Composition.ownership
   let some vocabulary := actual.vocabulary | throw "no vocabulary"
   let file ← Json.parse vocabulary
   let edition ← readEdition catalog file (← actual.examples)
-  unless Publication.rules.permits book edition do throw "publication disagrees with declarations"
+  checkRules Publication.rules book edition "publication disagrees with declarations"
   Protocol.Vocabulary.validate file
+  recordInspection ``Protocol.Vocabulary.header
+  recordInspection ``Protocol.Vocabulary.definitions
+  recordInspection ``Protocol.Vocabulary.interfaceShape
   unless actual.scenarios.length == book.scenarios.length do throw "scenario count differs"
   let titles := actual.scripts.map (·.name)
-  letI : Decidable (Recording.scriptTitles book.scenarios titles) := by
-    unfold Recording.scriptTitles; infer_instance
-  unless decide (Recording.scriptTitles book.scenarios titles) do throw "script titles differ"
+  checkRules (rules_for% [Recording.scriptTitles]) book.scenarios titles "script titles differ"
   let mut scripts := []
   for scenario in book.scenarios, (title, body) in actual.scenarios, (_, result) in actual.recorded do
     let .ok script := result | throw s!"could not record {title}"
     unless title == scenario.title && title == script.name do throw "scenario order differs"
     let recorded : Recording.Script := ⟨scenario.name, ← steps script.steps⟩
-    unless Recording.scriptRules.permits book recorded do throw s!"invalid requests in {title}"
+    checkRules Recording.scriptRules book recorded s!"invalid requests in {title}"
     let .ok paths := body actual.perform { model := actual.start } | throw s!"failed expectation in {title}"
     let paths ← paths.mapM fun (_, path) => do
       return Recording.Path.mk (← steps path.steps.toList) true
-    unless !paths.isEmpty && Recording.recordingRules.permits paths recorded do
-      throw s!"no common script for {title}"
+    if paths.isEmpty then throw s!"no common script for {title}"
+    checkRules Recording.recordingRules paths recorded s!"no common script for {title}"
     scripts := recorded :: scripts
   let published : Recording.Edition := ⟨book.scenarios, scripts⟩
   unless decide (Recording.correspondence published) do throw "script correspondence failed"
+  recordInspection ``Recording.correspondence
+
+def inspectEdition (actual : Reglur.Rulebook Model Action Response Reglur.Silent) :
+    Except String Inspections := do
+  return (← (checkEdition actual).run {}).2
 
 end ReglurSpec

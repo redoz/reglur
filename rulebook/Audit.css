@@ -1,0 +1,34 @@
+:root{color-scheme:light dark;--paper:#fcfcf8;--ink:#172e35;--soft:#51676d;--teal:#086e61;--line:#d6e0de;--focus:#e1f3eb;--alert:#993d21}
+@media(prefers-color-scheme:dark){
+  :root{--paper:#151e22;--ink:#e7eeed;--soft:#afbfbe;--teal:#88d9c6;--line:#384849;--focus:#23423e;--alert:#ffb19a}
+}
+body{margin:0 auto;padding:2rem clamp(1rem,5vw,4rem) 6rem;max-width:60rem;font:1rem/1.55 system-ui,sans-serif;background:var(--paper);color:var(--ink);overflow-wrap:anywhere}
+a{color:var(--teal);text-underline-offset:.2em}
+a:not(:hover,:focus-visible){text-decoration:none}
+h1,h2{font:normal 2.45rem Georgia,serif;margin:1.75rem 0 .75rem}
+h2{font-size:1.45rem}
+p{max-width:74ch;margin:.5rem 0}
+nav,small,.meta,label{color:var(--soft);font-size:.875rem}
+nav,.meta{display:flex;flex-wrap:wrap;gap:.28rem 1rem}
+nav small{margin-left:auto}
+label,summary{cursor:pointer}
+label{display:inline-block;margin:.75rem 1rem 0 0}
+input{accent-color:var(--teal);vertical-align:middle}
+section{padding:.95rem 0;border-top:1px solid var(--line);scroll-margin-top:1rem}
+section:target{background:var(--focus);box-shadow:0 0 0 .55rem var(--focus)}
+section>a{display:flex;gap:.65rem}
+section>a span{color:var(--ink)}
+section>a:hover span{text-decoration:underline}
+.meta,details{margin:.35rem 0 0 3.5rem}
+code{font: .875rem/1.6 ui-monospace,monospace}
+section>a code{min-width:2.85rem}
+summary{color:var(--teal);font-size:.9rem}
+strong{color:var(--alert);font-weight:600}
+ul{padding:0;margin:0;list-style:none}
+li{border-left:2px solid var(--line);margin:.65rem 0;padding-left:.9rem;font-size:.925rem}
+li small{display:block}
+body:has(#gaps:checked) section[data-gap="false"],body:has(#observed:checked) section[data-gap="true"],
+body:has(#driver:checked) section[data-driver="false"],article:not(:has(section)){display:none}
+body:has(#gaps:checked) article:not(:has([data-gap="true"])),body:has(#observed:checked) article:not(:has([data-gap="false"])),
+body:has(#driver:checked) article:not(:has([data-driver="true"])){display:none}
+@media(max-width:36rem){.meta,details{margin-left:0}nav small{margin-left:0}h1{font-size:2rem}}

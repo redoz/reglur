@@ -70,8 +70,9 @@ jobs:
       - name: Generate the PDF and HTML editions
         run: |
           mkdir site
-          cp rulebook/reglur.pdf site/index.pdf
-          rulebook/.lake/build/bin/spec report site/index.html
+          cp rulebook/.lake/build/site/{index.html,index.pdf,audit.html,audit.json} site/
+          jq -e --arg sha "$GITHUB_SHA" '.revision == $sha and .driverStatus == 0' site/audit.json
+          grep -Fq 'href="audit.html"' site/index.html
           grep -Fq 'href="./index.pdf"' site/index.html
           grep -Fq "href=\"https://github.com/redoz/reglur/blob/$GITHUB_SHA/rulebook/ReglurSpec/Chapters.lean#L" site/index.html
           for book in banking appointments; do

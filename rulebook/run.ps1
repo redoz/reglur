@@ -17,17 +17,43 @@ try {
 
     $bin = Join-Path $PSScriptRoot '.lake/build/bin'
     $ext = if ($IsWindows) { '.exe' } else { '' }
+    $site = Join-Path $PSScriptRoot '.lake/build/site'
+    New-Item -ItemType Directory -Force $site | Out-Null
     if (Get-Command typst -ErrorAction SilentlyContinue) {
         & "$bin/spec$ext" report --typst .lake/build/reglur.typ
         if ($LASTEXITCODE) { throw 'Could not generate the Typst rulebook.' }
         typst compile --ignore-system-fonts .lake/build/reglur.typ reglur.pdf
         if ($LASTEXITCODE) { throw 'Could not publish the PDF rulebook.' }
+        Copy-Item reglur.pdf "$site/index.pdf"
     } else {
+        Remove-Item "$site/index.pdf" -ErrorAction SilentlyContinue
         Write-Warning 'Typst is unavailable. The PDF will not be refreshed.'
     }
     & "$bin/spec$ext" report reglur.html
     if ($LASTEXITCODE) { throw 'Could not publish the HTML rulebook.' }
     Check-Book "$bin/spec$ext" "$bin/subject$ext"
+    & "$bin/audit$ext" $site "$bin/subject$ext"
+    if ($LASTEXITCODE) { throw 'Conformance audit failed.' }
+    $fault = Join-Path $PSScriptRoot '.lake/build/fault'
+    Remove-Item "$fault/audit.json" -ErrorAction SilentlyContinue
+    $null = & "$bin/audit$ext" $fault "$bin/subject$ext" --first-only
+    if ($LASTEXITCODE -ne 1) { throw 'Expected the audit to catch the faulty resolver.' }
+    $report = Get-Content -Raw "$fault/audit.json" | ConvertFrom-Json
+    $conflicts = $report.requirements | Where-Object id -eq 'ReglurSpec.Decisions.conflict'
+    $broken = @($conflicts.evaluations | Where-Object result -eq 'broken')
+    if ($report.driverStatus -ne 1 -or $broken.Count -ne 1 -or
+        $broken[0].step -ne 1 -or $broken[0].expected -ne 'conflict' -or $broken[0].actual -ne 'includeChapter') {
+        throw 'The audit lost the conflicting requirements or the actual response.'
+    }
+    Write-Host 'Negative check passed: audit traced the faulty resolver to its requirement and responses.'
+    $interrupted = Join-Path $PSScriptRoot '.lake/build/interrupted'
+    $null = & "$bin/audit$ext" $interrupted "$bin/compatibility$ext" --mixed
+    if ($LASTEXITCODE -ne 2) { throw 'Expected an incomplete audit for unreadable replies.' }
+    $report = Get-Content -Raw "$interrupted/audit.json" | ConvertFrom-Json
+    $results = @($report.requirements.evaluations | Where-Object { $_ })
+    if ($report.driverStatus -ne 2 -or $results.Count -ne 3 -or ($results.result -ne 'unreadable')) {
+        throw 'The audit must distinguish unreadable replies from completed checks.'
+    }
     # Keep an independent deadline so a regression cannot hang this check.
     foreach ($case in @(
         @('run', '--stall-on-stop', 'did not exit within 1500 ms'),

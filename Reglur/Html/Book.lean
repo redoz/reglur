@@ -27,6 +27,7 @@ structure Book where
   codes : Std.HashMap String String
   declarations : Std.HashMap String Json
   requirements : Array Json := #[]
+  hasAudit : Bool := false
 
 def Book.items (b : Book) (kind : String) :=
   (entries b.data "catalog").filter (text · "kind" == kind)

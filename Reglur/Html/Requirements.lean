@@ -121,6 +121,9 @@ private def claim (b : Book) (x : Json) : Html :=
   let id := text x "id"
   let code := b.code x
   let refs := evidenceFor b id (showMissing := true)
+  let audit := if b.hasAudit then
+    html%{<p><a href={"audit.html#" ++ code}>View implementation evidence</a></p>}
+    else Html.empty
   let tag := match text x "kind" with
     | "invariant" => html%{<span class="tag">At every observation</span>}
     | "transition" => html%{<span class="tag">Before and after</span>}
@@ -130,7 +133,7 @@ private def claim (b : Book) (x : Json) : Html :=
     if body.isEmpty then Html.empty else html%{<div class="reading">{body}</div>}
   let definitions := description (text x "description") ++ reading false
   html%{<details id={code} class="claim" data-source={id}><summary>{tag}{serial code}{note (text x "title")}</summary>
-    <div class="inside">{layers (reading true) definitions (statement x)}{refs}</div></details>}
+    <div class="inside">{layers (reading true) definitions (statement x)}{refs}{audit}</div></details>}
 
 private def occurrences (b : Book) (x : Json) : Html := Id.run do
   let occ := field (field b.data "occurrences") (text x "id")

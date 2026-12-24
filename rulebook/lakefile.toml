@@ -1,5 +1,5 @@
 name = "reglur-spec"
-defaultTargets = ["spec", "subject", "shop", "shopDriver", "compatibility", "tally"]
+defaultTargets = ["spec", "subject", "shop", "shopDriver", "compatibility", "tally", "audit"]
 
 [[require]]
 name = "reglur"
@@ -41,6 +41,10 @@ root = "Main"
 [[lean_exe]]
 name = "compatibility"
 root = "Compatibility"
+
+[[lean_exe]]
+name = "audit"
+root = "Audit"
 
 [[lean_exe]]
 name = "tally"

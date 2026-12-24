@@ -174,10 +174,23 @@ private def tally (program : String) : IO Unit := do
   let unused := { law with check := fun _ => .ok none }
   let incomplete := { Tally.rulebook with laws := [law, unused] }
   let model ← incomplete.holdRulesToLaws
-  let actual ← incomplete.holdToLaws driver #["--reply", "5"] "unused"
-  let broken ← incomplete.holdToLaws driver #["--reply", "1"] "broken"
-  unless model == 2 && actual == 2 && broken == 1 do
-    throw (IO.userError "unused checks were hidden by a law with the same title, or masked a violation")
+  unless model == 2 do throw (IO.userError "a duplicate title hid an unused model check")
+  let checkResults := fun (laws : List Reglur.Law) (reply : String) (status : UInt32)
+      (expected : List (Nat × Nat × Reglur.CheckResult)) => do
+    let events ← IO.mkRef #[]
+    let book := { Tally.rulebook with laws }
+    let code ← book.holdToLaws driver #["--reply", reply] "audit"
+      (onEvaluation := some fun event => events.modify (·.push event))
+    let results ← events.get
+    unless code == status && results.all (fun e => e.scenario == 1 && e.run == "audit-L1") &&
+        results.toList.map (fun e => (e.step, e.selection, e.result)) == expected do
+      throw (IO.userError s!"incorrect driver evidence for {reply}: status {code}, {toJson results}")
+  checkResults [law, unused] "5" 2 [(1, 1, .kept), (2, 1, .kept)]
+  checkResults [unused, law] "1" 1 [(1, 2, .kept), (2, 2, .broken)]
+  checkResults [law] "null-notices" 2 [(1, 1, .incomplete)]
+  let unreadable := { law with check := fun _ => .error "unreadable observation" }
+  checkResults [law, unreadable] "5" 2 [(1, 1, .kept), (1, 2, .unreadable)]
+  IO.println "Driver evidence distinguished skipped, kept, broken, incomplete and unreadable checks."
 
 private def mixedReplies : IO Unit := do
   let input ← IO.getStdin

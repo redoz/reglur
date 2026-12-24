@@ -6,6 +6,8 @@ namespace Reglur.Reader
 open Lean
 
 private def checks (b : Book) : Html :=
+  let audit := if b.hasAudit then
+    html%{<p><a href="audit.html">View the conformance audit</a></p>} else Html.empty
   let rows := (entries b.data "checks").zipIdx.map fun (title,i) =>
     let code := "C" ++ num (i+1)
     let source := str ((entries b.data "checkSources")[i]?.getD .null)
@@ -13,7 +15,7 @@ private def checks (b : Book) : Html :=
       | some dest => html%{<a href={"#" ++ dest}>{note (str title)} {serial dest}</a>}
       | none => note (str title)
     html%{<li id={code}>{serial code}<span>{body}</span></li>}
-  if rows.isEmpty then .empty else html%{<ol class="box numbered checks">{rows}</ol>}
+  if rows.isEmpty then audit else html%{{audit}<ol class="box numbered checks">{rows}</ol>}
 
 private def proofs (b : Book) : Html :=
   let rows := (b.items "proof").map fun x =>
@@ -71,8 +73,8 @@ def pdfLink (companion : Option String) : Html :=
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9V3h12v6M6 18H3V9h18v9h-3M6 14h12v7H6zM17 11.5h1"></path></svg>
       Print / PDF</a>}
 
-def render (data : Json) (companion : Option String := none) : String :=
-  let (nav, article) := contents (Book.index data)
+def render (data : Json) (companion : Option String := none) (hasAudit := false) : String :=
+  let (nav, article) := contents { Book.index data with hasAudit }
   let title := text data "name"
   let title := if title == "Reglur" then title else title ++ " · Reglur"
   let shell := include_str "Report.html"

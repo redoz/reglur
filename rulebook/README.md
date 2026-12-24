@@ -7,6 +7,12 @@ that Reglur implements it. Follow the links to see which requirements have a
 proof, a selected check or an example. The [compatibility checks](Compatibility.lean)
 also exercise the command line and protocol against separate executables.
 
+The [conformance audit](https://redoz.github.io/reglur/audit.html) lists every
+requirement in reading order. Use **Driver replies** to see the cases run
+against the system under test, or **Gaps** to see where the audit recorded
+neither a driver result nor an output inspection. Each result links to the
+step in the book. [Download the observations as JSON](https://redoz.github.io/reglur/audit.json).
+
 ## Where to start
 
 Start with [A complete example](https://redoz.github.io/reglur/#chapter-ReglurSpec.Authoring.Worked).
@@ -26,6 +32,10 @@ the total still increased from 2.
 | CLI options, selection and exit status | [Using a rulebook](https://redoz.github.io/reglur/#chapter-ReglurSpec.Commands) |
 
 ## Checking Reglur against the book
+
+`./run.ps1` builds the [audit](Audit.lean) and the linked edition under
+`.lake/build/site/`. It also runs the audit against a faulty resolver and
+checks the resulting counterexample. See the [conformance plan](../docs/conformance.md).
 
 From `rulebook/`, run the command-line checks for Tally and Reglur:
 

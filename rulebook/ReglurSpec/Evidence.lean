@@ -66,4 +66,73 @@ def missingLinks (links : Links) (notice : Bool) : Prop :=
 #guard rules.permits ⟨`A, [`A], [`B], []⟩ ⟨true, false, false⟩
 #guard !rules.permits ⟨`A, [], [`A], []⟩ ⟨true, true, true⟩
 
+inductive Finding where
+  | kept | broken | unreadable | incomplete
+deriving DecidableEq, Lean.ToJson
+
+structure Observations where
+  inspections : Nat
+  driver : List Finding
+
+/-- Count each requirement once per kind of evidence. A failed comparison
+still identifies an exercised requirement. An unused selection, an illustration,
+a model calculation and a proof supply no observation of the system under test. -/
+@[rule "The audit must distinguish checks on generated output from readable checks on actual driver replies."]
+def implementationEvidence (observed : Observations) (checked : Bool × Bool) : Prop :=
+  checked = (decide (observed.inspections > 0),
+    observed.driver.any fun result => result == .kept || result == .broken)
+
+#guard (rules_for% [implementationEvidence]).permits ⟨0, []⟩ (false, false)
+#guard (rules_for% [implementationEvidence]).permits ⟨2, [.incomplete, .unreadable]⟩ (true, false)
+#guard (rules_for% [implementationEvidence]).permits ⟨0, [.broken]⟩ (false, true)
+#guard (rules_for% [implementationEvidence]).permits ⟨1, [.kept, .kept]⟩ (true, true)
+
+/-- Use the qualified declaration, even when two requirements have the same title.
+Retain requirements without evidence and include each new requirement in this audit. -/
+@[rule "The audit must list every published requirement exactly once in reading order."]
+def inventory (published : List Lean.Name) (listed : List Lean.Name) : Prop :=
+  listed = published ∧ listed.Nodup
+
+#guard (rules_for% [inventory]).permits [`A.rule, `B.rule] [`A.rule, `B.rule]
+#guard !(rules_for% [inventory]).permits [`A.rule, `B.rule] [`A.rule]
+#guard !(rules_for% [inventory]).permits [`A.rule, `A.rule] [`A.rule, `A.rule]
+
+structure Trace where
+  run : String
+  scenario : String
+  step : Nat
+  check : String
+  expected : String
+  actual : String
+  result : Finding
+deriving DecidableEq
+
+/-- In the self-rulebook, the driver checks the written scripts in order.
+Keep the model's expected response beside the actual response. A law can
+hold even when these responses differ. -/
+@[rule "Each driver result must identify its run, scenario, step and selected check. Show both responses and the outcome."]
+def trace (observed : Trace) (published : Trace) : Prop :=
+  published = observed
+
+abbrev Coverage := List Lean.Name × List Lean.Name
+
+/-- A new check on a different requirement cannot replace a lost check.
+Track output inspections and driver evaluations independently. -/
+@[rule "The audit must report each requirement that lost a previously recorded kind of implementation evidence."]
+def lostEvidence (input : Coverage × Coverage) (lost : Coverage) : Prop :=
+  let (previous, current) := input
+  lost = (previous.1.filter (!current.1.contains ·), previous.2.filter (!current.2.contains ·))
+
+#guard (rules_for% [lostEvidence]).permits (([`A], [`B]), ([`B], [`A])) ([`A], [`B])
+#guard !(rules_for% [lostEvidence]).permits (([`A], []), ([`C], [])) ([], [])
+
+/-- Use the same rule and law numbers in the two files. A standalone book
+must remain usable without a separate audit. -/
+@[rule "When an audit accompanies the book, each requirement must link to its audit entry and back."]
+def auditLinks (number : String) (links : String × String) : Prop :=
+  links = ("audit.html#" ++ number, "index.html#" ++ number)
+
+#guard (rules_for% [auditLinks]).permits "L02" ("audit.html#L02", "index.html#L02")
+#guard !(rules_for% [auditLinks]).permits "L02" ("audit.html#L02", "index.html#R02")
+
 end ReglurSpec.Evidence

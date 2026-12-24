@@ -47,10 +47,24 @@ private def checkSetup (description : String) (checked : Except String (Names ×
   | .error problem => throw (IO.userError s!"{description}: {problem}")
   | .ok (_, none) => pure ()
 
+inductive CheckResult where
+  | kept | broken | unreadable | incomplete
+deriving DecidableEq, ToJson, FromJson
+
+/-- A check on an actual reply. Positions are one-based within this run. -/
+structure DriverEvaluation where
+  scenario : Nat
+  run : String
+  step : Nat
+  selection : Nat
+  result : CheckResult
+  returned : Json
+deriving ToJson
+
 private structure LawChecks where
   applied : List Nat := []
-  broken : Option String := none
-  unreadable : Option (String × String) := none
+  broken : Option (Nat × String) := none
+  unreadable : Option (Nat × String × String) := none
 
 private def evaluateLaws (laws : List Law) (seen : Seen) : LawChecks := Id.run do
   let mut applied := []
@@ -59,10 +73,20 @@ private def evaluateLaws (laws : List Law) (seen : Seen) : LawChecks := Id.run d
     | .ok none => continue
     | .ok (some true) => applied := index :: applied
     | .ok (some false) =>
-      return { applied := (index :: applied).reverse, broken := some law.title }
+      return { applied := (index :: applied).reverse, broken := some (index, law.title) }
     | .error problem =>
-      return { applied := applied.reverse, unreadable := some (law.title, problem) }
+      return { applied := applied.reverse, unreadable := some (index, law.title, problem) }
   return { applied := applied.reverse }
+
+private def LawChecks.results (checks : LawChecks) (complete : Bool) : List (Nat × CheckResult) :=
+  let applied := checks.applied.map fun index =>
+    let result : CheckResult :=
+      if checks.broken.any (·.1 == index) then .broken
+      else if complete then .kept else .incomplete
+    (index, result)
+  match checks.unreadable with
+  | none => applied
+  | some (index, _, _) => applied ++ [(index, .unreadable)]
 
 private abbrev Applied := Std.HashSet Nat
 
@@ -80,7 +104,8 @@ def lawExitCode (selected applied broken interruptions : Nat) : UInt32 :=
 steps were carried out, and the first law broken, if any. -/
 def Rulebook.holdScript (book : Rulebook Model Action Returned Announced) (driver : Driver)
     (laws : List Law) (script : Script Action) (run : String) (limits : Limits := {})
-    (onChecks : List Nat → IO Unit := fun _ => pure ()) :
+    (onChecks : List Nat → IO Unit := fun _ => pure ())
+    (onResult : Option (Nat → Nat → CheckResult → Json → IO Unit) := none) :
     IO (Nat × Option Broken) := do
   let scenarioBy := (← IO.monoMsNow) + limits.scenario
   let ask (request : Json) : IO Json := do
@@ -121,9 +146,12 @@ def Rulebook.holdScript (book : Rulebook Model Action Returned Announced) (drive
     }
     let checks := evaluateLaws laws seen
     onChecks checks.applied
-    if let some (title, problem) := checks.unreadable then
+    if let some record := onResult then
+      for (index, result) in checks.results (!report.announced.isNull) do
+        record count (index + 1) result report.returned
+    if let some (_, title, problem) := checks.unreadable then
       throw (IO.userError s!"the law \"{title}\" could not read step {count} of \"{script.name}\": {problem}")
-    if let some law := checks.broken then
+    if let some (_, law) := checks.broken then
       return (count, some {
         script := script.name
         run
@@ -141,9 +169,9 @@ def Rulebook.holdScript (book : Rulebook Model Action Returned Announced) (drive
 
 private def LawChecks.modelResult (checks : LawChecks) (context action : String) :
     Except String (List Nat) := do
-  if let some title := checks.broken then
+  if let some (_, title) := checks.broken then
     throw s!"{context} ({action}): the rules break the law \"{title}\""
-  if let some (title, problem) := checks.unreadable then
+  if let some (_, title, problem) := checks.unreadable then
     throw s!"{context}: the law \"{title}\" could not read the step: {problem}"
   return checks.applied
 
@@ -218,7 +246,7 @@ def Rulebook.holdRulesToLaws (book : Rulebook Model Action Returned Announced) :
 laws whose title contains the text. -/
 def Rulebook.holdToLaws (book : Rulebook Model Action Returned Announced)
     (command : String) (arguments : Array String) (word : String) (only : Option String := none)
-    (limits : Limits := {}) : IO UInt32 := do
+    (limits : Limits := {}) (onEvaluation : Option (DriverEvaluation → IO Unit) := none) : IO UInt32 := do
   let laws := match only with
     | some text => book.laws.filter fun law => law.title.contains text
     | none => book.laws
@@ -247,8 +275,11 @@ def Rulebook.holdToLaws (book : Rulebook Model Action Returned Announced)
     current := some driver
     let checked ← IO.mkRef ({} : Applied)
     let record := fun indices : List Nat => checked.modify fun used => indices.foldl (·.insert ·) used
+    let run := s!"{word}-L{number}"
+    let observe := onEvaluation.map fun emit => fun step selection result returned =>
+      emit { scenario := number, run, step, selection, result, returned }
     let attempt ← try
-        pure (Except.ok (← book.holdScript driver laws script s!"{word}-L{number}" limits record))
+        pure (Except.ok (← book.holdScript driver laws script run limits record observe))
       catch problem => pure (Except.error (toString problem))
     let selected ← checked.get
     applied := selected.fold (·.insert ·) applied
