@@ -31,7 +31,7 @@ private theorem change_in_total (accounts : List Account) (accountNumber : Accou
       specialize ih found
       simpa [sum, adjust, h, Nat.add_assoc] using congrArg (first.balance + ·) ih
 
-@[evidence "A transfer preserves the total balance, whatever the response"]
+@[evidence "In the Lean model, a transfer preserves the total balance, whatever the response"]
 theorem transfer_conserves_money (book : Ledger) (request : Transfers.Transfer) :
     conservesMoney book (book.send request).model := by
   unfold Ledger.send
@@ -69,7 +69,7 @@ theorem transfer_idempotent (book : Ledger) (request : Transfers.Transfer) :
   | some original => simp [answer, h]
   | none => simp [answer, Ledger.receipt]
 
-@[evidence "Refusing a transfer leaves customers, accounts and transactions unchanged"]
+@[evidence "In the Lean model, refusing a transfer leaves customers, accounts and transactions unchanged"]
 theorem refusal_preserves_finances (book : Ledger) (request : Transfers.Transfer) :
     let result := book.send request
     Transfers.refusalIsHarmless ⟨request, book⟩ ⟨result.returned, result.model⟩ := by
@@ -108,7 +108,7 @@ theorem status_preserves_history (request : Accounts.Request) :
   simp only [Accounts.Request.outcome, answer, Accounts.Request.result]
   split <;> rfl
 
-@[evidence "Holding, releasing or closing an account preserves the total balance"]
+@[evidence "In the Lean model, holding, releasing or closing an account preserves the total balance"]
 theorem status_change_conserves_money (request : Accounts.Request) :
     conservesMoney request.before request.outcome.model := by
   simp only [Accounts.Request.outcome, answer, Accounts.Request.result]

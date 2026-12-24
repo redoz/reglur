@@ -160,4 +160,33 @@ def emptyFirst : Scenario Unit := do
   expect missing = .unknownAccount
 
 end Accounts
+
+namespace Transfers
+
+@[scenario "Four payments of €2.01 each move €8.04 and leave four transactions",
+  illustrates [exactAmount, recordTransfer, conservesMoney]]
+def fourPayments : Scenario Unit := do
+  givenAccount (accountNumber := jane) (owner := "Jane") (balance := 1000)
+  givenAccount (accountNumber := john) (owner := "John") (balance := 0)
+  for reference in [1, 2, 3, 4] do
+    let response ← transfer (source := jane) (destination := john) (amount := 201) (reference := reference)
+    expect response = .transferred
+  let book ← see ledger
+  expect (book.account jane).map (·.balance) = some 196
+  expect (book.account john).map (·.balance) = some 804
+  expect book.transactions.map (·.transactionNumber) = [1, 2, 3, 4]
+
+end Transfers
+
+open Reglur (Gen)
+
+def pickTransfer (book : Ledger) : Gen Action := do
+  if book.accounts.isEmpty then return .givenAccount jane "Jane" 5000
+  if book.accounts.length == 1 then return .givenAccount john "John" 5000
+  let (payer, recipient) := if ← Gen.chance 50 then (jane, john) else (john, jane)
+  let amount ← Gen.oneOf [1, 199, 200, 201, 202, 500, ← Gen.below 1001]
+  let fresh := book.receipts.length + 1
+  let reference := if ← Gen.chance 15 then 1 else fresh
+  return .transfer payer recipient amount reference
+
 end Banking

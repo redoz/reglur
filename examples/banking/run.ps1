@@ -1,17 +1,18 @@
 $ErrorActionPreference = 'Stop'
 Push-Location $PSScriptRoot
 try {
-    $lake = if (Get-Command lake -ErrorAction SilentlyContinue) { 'lake' } else { "$env:USERPROFILE\.elan\bin\lake.exe" }
+    $lake = if (Get-Command lake -ErrorAction SilentlyContinue) { 'lake' } else { "$HOME/.elan/bin/lake" }
     & $lake build banking
     if ($LASTEXITCODE) { exit 2 }
-    $book = '.\.lake\build\bin\banking.exe'
+    $ext = if ($IsWindows) { '.exe' } else { '' }
+    $book = "./.lake/build/bin/banking$ext"
     & $book vocabulary --check banking.rulebook.json
     if ($LASTEXITCODE) { exit 2 }
     & $book report banking.html
     if ($LASTEXITCODE) { exit 2 }
-    dotnet build csharp\Banking.Driver --nologo -v quiet
+    dotnet build csharp/Banking.Driver --nologo -v quiet
     if ($LASTEXITCODE) { exit 2 }
-    $driver = '.\csharp\Banking.Driver\bin\Debug\net11.0\Banking.Driver.exe'
+    $driver = "./csharp/Banking.Driver/bin/Debug/net11.0/Banking.Driver$ext"
     & $book laws
     if ($LASTEXITCODE) { exit $LASTEXITCODE }
     & $book run $driver
@@ -37,6 +38,20 @@ try {
         throw "Unexpected result for a duplicate payment: $report"
     }
     Write-Host 'Negative check passed: Reglur caught a retry treated as a new payment.'
+    foreach ($fault in @('--lose-cent', '--truncate-history')) {
+        foreach ($scenario in @('Four payments', 'random 0')) {
+            $report = & $book run --only $scenario $driver $fault
+            if ($LASTEXITCODE -ne 1 -or !($report -match "^FAIL  $scenario ")) {
+                throw "$scenario missed $fault`: $report"
+            }
+        }
+        $law = if ($fault -eq '--lose-cent') { 'Debit and credit exactly' } else { 'ledger: A receipt has a matching transaction' }
+        $report = & $book laws $driver $fault
+        if ($LASTEXITCODE -ne 1 -or !($report -match "the law: $law")) {
+            throw "Expected $fault to break '$law': $report"
+        }
+        Write-Host "Negative check passed: written and generated transfers and law checks caught $fault."
+    }
     exit 0
 }
 finally {

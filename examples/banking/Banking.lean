@@ -30,6 +30,9 @@ private def euros (cents : EuroCents) : String :=
   s!"€{cents / 100}.{cents / 10 % 10}{cents % 10}"
 
 declare_rulebook "Bank transfers" where
+  pickAction := pickTransfer
+  randomScenarios := 100
+  shortest := 12
   sourceLink := fun s => Reglur.generatorRevision.map fun rev => s.github "redoz/reglur" rev "examples/banking"
   fieldFormats := [(``Account.balance, euros), (``Transaction.amount, euros), (``Receipt.amount, euros)]
   laws := domain_laws% ledger [ownership, debit, credit, source, destination, payment, accountLife] ++
