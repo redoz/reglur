@@ -16,6 +16,7 @@ import ReglurTests.Chapters
 import ReglurTests.Rules
 import ReglurTests.Laws
 import ReglurTests.Fixtures
+import ReglurTests.Formatting
 import ReglurTests.Events
 import ReglurTests.Evidence
 import ReglurTests.Report

@@ -41,7 +41,8 @@ def retryPayment : Scenario Unit := do
   expect late = paid
   expect (← see ledger) = held
 
-@[scenario "A used reference cannot pay a different amount or name a different account", illustrates [replay]]
+@[scenario "A used reference cannot pay a different amount or name a different account",
+  illustrates [replay]]
 def conflict : Scenario Unit := do
   twoAccounts
   transfer (source := jane) (destination := john) (amount := 10) (reference := 7)
@@ -80,7 +81,8 @@ def boundary : Scenario Unit := do
   let back ← transfer (source := john) (destination := jane) (amount := 150) (reference := 3)
   expect back = .transferred
 
-@[scenario "A transfer needs two distinct existing accounts and a positive amount", illustrates [decision]]
+@[scenario "A transfer needs two distinct existing accounts and a positive amount",
+  illustrates [decision]]
 def invalidRequests : Scenario Unit := do
   twoAccounts
   let missing ← transfer (source := jane) (destination := 999) (amount := 1) (reference := 1)
@@ -128,7 +130,8 @@ def incomingDuringHold : Scenario Unit := do
   let sent ← transfer (source := jane) (destination := john) (amount := 120) (reference := 3)
   expect sent = .transferred
 
-@[scenario "Even an empty account must be released before it can close", illustrates [holds, decision]]
+@[scenario "Even an empty account must be released before it can close",
+  illustrates [holds, decision]]
 def releaseBeforeClosing : Scenario Unit := do
   givenAccount (accountNumber := jane) (owner := "Jane") (balance := 0)
   let early ← releaseHold jane
@@ -146,7 +149,8 @@ def releaseBeforeClosing : Scenario Unit := do
   let reopen ← releaseHold jane
   expect reopen = .accountClosed
 
-@[scenario "An account can be closed once its last cent has gone", illustrates [decision, closedAccountsAreEmpty]]
+@[scenario "An account can be closed once its last cent has gone",
+  illustrates [decision, closedAccountsAreEmpty]]
 def emptyFirst : Scenario Unit := do
   twoAccounts
   let refused ← closeAccount jane
@@ -169,7 +173,8 @@ def fourPayments : Scenario Unit := do
   givenAccount (accountNumber := jane) (owner := "Jane") (balance := 1000)
   givenAccount (accountNumber := john) (owner := "John") (balance := 0)
   for reference in [1, 2, 3, 4] do
-    let response ← transfer (source := jane) (destination := john) (amount := 201) (reference := reference)
+    let response ←
+      transfer (source := jane) (destination := john) (amount := 201) (reference := reference)
     expect response = .transferred
   let book ← see ledger
   expect (book.account jane).map (·.balance) = some 196

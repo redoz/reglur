@@ -11,7 +11,7 @@ def functionSummary (name : Name) : MetaM String := do
   if !line.isEmpty then
     let first := (line.splitOn ". ").headD ""
     return if first == line then line else first ++ "."
-  -- Lean 4.36 does not document these JSON accessors.
+  -- Supply summaries for JSON accessors without docstrings.
   match name with
   | ``Json.getObjValD => return "Returns the named JSON field, or null if lookup fails."
   | ``Json.getObjVal? => return "Returns the named JSON field, or an error if lookup fails."

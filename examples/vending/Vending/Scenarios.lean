@@ -28,8 +28,10 @@ open Coin Refusal Returned Notice
 
 /-! ## 1. Setups that several scenarios share -/
 
-/-- The machine holds six dimes and nothing else: someone bought the 60-cent
-item with dimes. -/
+/--
+The machine holds six dimes and nothing else: someone bought the 60-cent
+item with dimes.
+-/
 def sixDimesInTheTubes : Scenario Unit := do
   restock (slot := 1) (count := 1)
   times 6 (insert dime)
@@ -65,8 +67,10 @@ def tooLittleCredit : Scenario Unit := do
   expect (← announced) = []
   expect (← see display).credit = 10
 
-/-- Four quarters for a 60-cent item means 40 in change. A quarter and a dime
-would leave 5 that cannot be paid, so the machine gives four dimes. -/
+/--
+Four quarters for a 60-cent item means 40 in change. A quarter and a dime
+would leave 5 that cannot be paid, so the machine gives four dimes.
+-/
 @[scenario "change that largest coin first cannot find"]
 def largestCoinFirstFails : Scenario Unit := do
   sixDimesInTheTubes
@@ -151,27 +155,28 @@ def collectingTurnsTheLightOn : Scenario Unit := do
   expect result = collected { nickels := 2, dimes := 0, quarters := 1 }
   expect (← announced) = [exactChangeLight true]
 
-/-! ## 3. Picked at random
+/-!
+## 3. Picked at random
 
 How to choose the next action, given where the machine is. The numbers are
-weights: of two things, the one with twice the weight is picked twice as often. -/
+weights: of two things, the one with twice the weight is picked twice as often.
+-/
 
 open Reglur (Gen)
 
-def pickCoin : Gen Coin :=
-  Gen.weighted [(2, pure nickel), (3, pure dime), (4, pure quarter)]
+def pickCoin : Gen Coin := Gen.weighted [(2, pure nickel), (3, pure dime), (4, pure quarter)]
 
 /-- Mostly a slot that exists, sometimes one that does not. -/
-def pickSlot : Gen Nat :=
-  Gen.weighted [(9, Gen.below slotCount), (1, pure slotCount)]
+def pickSlot : Gen Nat := Gen.weighted [(9, Gen.below slotCount), (1, pure slotCount)]
 
 /-- A customer with enough credit for the cheapest item is more likely to buy. -/
 def pickNextAction (model : Model) : Gen Action :=
-  Gen.weighted
-    [ (40, do return .insert (← pickCoin)),
-      (if model.credit ≥ 35 then 40 else 8, do return .select (← pickSlot)),
-      (8, pure .cancel),
-      (15, do return .restock (slot := ← pickSlot) (count := ← Gen.below 4)),
-      (4, pure .collectCoins) ]
+  Gen.weighted [
+    (40, do return .insert (← pickCoin)),
+    (if model.credit ≥ 35 then 40 else 8, do return .select (← pickSlot)),
+    (8, pure .cancel),
+    (15, do return .restock (slot := ← pickSlot) (count := ← Gen.below 4)),
+    (4, pure .collectCoins)
+  ]
 
 end Vending

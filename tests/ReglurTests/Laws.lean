@@ -38,23 +38,27 @@ def sameTitle (n : Nat) : Prop := n < 10
 @[rule "A positive count requires confirmation."]
 def confirmation (count : Nat) (answer : Bool) : Prop := count > 0 → answer = true
 
-#fails_with "must conclude a rule or law"
-  @[evidence "Only positive counts"]
-  theorem positiveOnly (n : Nat) (answer : Bool) (h : n > 0) :
-      confirmation n answer ↔ answer = true := by simp [confirmation, h]
-#end
+-- The proofs must succeed. Only publishing them as evidence should fail.
+theorem positiveOnly (n : Nat) (answer : Bool) (h : n > 0) :
+    confirmation n answer ↔ answer = true := by simp [confirmation, h]
 
 #fails_with "must conclude a rule or law"
-  @[evidence "The answer depends on the proposed response"]
-  theorem circular (n : Nat) (answer : Bool) :
-      confirmation n answer ↔ answer = (if n > 0 then true else answer) := by
-    by_cases h : n > 0 <;> simp [confirmation, h]
+  attribute [evidence "Only positive counts"] positiveOnly
 #end
 
+theorem circular (n : Nat) (answer : Bool) :
+    confirmation n answer ↔ answer = (if n > 0 then true else answer) := by
+  by_cases h : n > 0 <;> simp [confirmation, h]
+
 #fails_with "must conclude a rule or law"
-  @[evidence "Only successor inputs"]
-  theorem successorOnly (n : Nat) (answer : Bool) :
-      confirmation (n + 1) answer ↔ answer = true := by simp [confirmation]
+  attribute [evidence "The answer depends on the proposed response"] circular
+#end
+
+theorem successorOnly (n : Nat) (answer : Bool) :
+    confirmation (n + 1) answer ↔ answer = true := by simp [confirmation]
+
+#fails_with "must conclude a rule or law"
+  attribute [evidence "Only successor inputs"] successorOnly
 #end
 
 def seen (before after : Nat) : Reglur.Seen :=

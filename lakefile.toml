@@ -26,3 +26,9 @@ text = true
 [[lean_lib]]
 name = "Reglur"
 needs = ["reportTemplate", "readerAssets", "printTemplate", "packageMetadata"]
+
+[[lean_exe]]
+name = "fmt"
+srcDir = "tools"
+root = "Format"
+supportInterpreter = true

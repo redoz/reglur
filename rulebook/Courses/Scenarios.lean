@@ -5,7 +5,9 @@ open Reglur.Scenario
 
 namespace Orders
 
-/-- The first request opens the order. The second gives the team the group rate on all five seats. -/
+/--
+The first request opens the order. The second gives the team the group rate on all five seats.
+-/
 @[scenario "Add twice", illustrates [decision, total, monotone, pricing]]
 def twice : Scenario Unit := do
   expect (← add 2) = .added 2 false
@@ -35,7 +37,9 @@ end Orders
 
 namespace Enrolment
 
-/-- Jo cannot join until payment is confirmed. After enrolment the invitation cannot claim another seat. -/
+/--
+Jo cannot join until payment is confirmed. After enrolment the invitation cannot claim another seat.
+-/
 @[scenario "Invite a learner after payment", illustrates [Orders.Payment.permitted, exclusive]]
 def enrol : Scenario Unit := do
   add 2
@@ -47,7 +51,8 @@ def enrol : Scenario Unit := do
   expect (← claim (seat := 1) (code := 1)) = .enrolled 1
   expect (← claim (seat := 2) (code := 1)) = .alreadyEnrolled
 
-@[scenario "A repeated payment confirmation sends no second notice", illustrates [Orders.Payment.decision, Orders.Payment.statusOnly]]
+@[scenario "A repeated payment confirmation sends no second notice",
+  illustrates [Orders.Payment.decision, Orders.Payment.statusOnly]]
 def duplicate : Scenario Unit := do
   add 1
   expect (← paymentReceived 1) = .notSubmitted
@@ -94,7 +99,8 @@ end Enrolment
 
 namespace Orders
 
-@[scenario "Two valid requests can fill the order together", illustrates [capacity, assigned, pricing]]
+@[scenario "Two valid requests can fill the order together",
+  illustrates [capacity, assigned, pricing]]
 def twoBatches : Scenario Unit := do
   together do
     add 10

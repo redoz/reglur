@@ -102,8 +102,10 @@ def savedThenUndoAndRedo : Scenario Unit := do
   expect (← announced) = []
   expect !(← see inMemory).unsaved
 
-/-- Fill the history to its limit, go one past it, and carry on. Saving and
-reopening after each of the first thousand steps would be too slow. -/
+/--
+Fill the history to its limit, go one past it, and carry on. Saving and
+reopening after each of the first thousand steps would be too slow.
+-/
 @[scenario "the history fills up and restarts"]
 def historyFillsUp : Scenario Unit := do
   quickly do
@@ -120,29 +122,36 @@ def historyFillsUp : Scenario Unit := do
   redo
   jumpTo 0
 
-/-! ## Picked at random
+/-!
+## Picked at random
 
 How to choose the next action, given the session so far. The numbers are
-weights: an action with weight 25 is picked 25 times in 100. -/
+weights: an action with weight 25 is picked 25 times in 100.
+-/
 
 def partNames : List String := ["cube", "gear", "bracket", "lid", "Untitled"]
 def usualCoordinates : List Int := [-20, -10, 0, 5, 10, 25]
 def edgeCoordinates : List Int := [1000000, -1000000, 1000001, -1000001, 999995]
 
-/-- Mostly ordinary values, sometimes the value it already has (so the move
-changes nothing), sometimes a value at or past the limit. -/
+/--
+Mostly ordinary values, sometimes the value it already has (so the move
+changes nothing), sometimes a value at or past the limit.
+-/
 def pickCoordinate (currentValue : Int) : Gen Int :=
-  Gen.weighted
-    [ (84, Gen.oneOf usualCoordinates),
-      (10, pure currentValue),
-      (6, Gen.oneOf edgeCoordinates) ]
+  Gen.weighted [
+    (84, Gen.oneOf usualCoordinates),
+    (10, pure currentValue),
+    (6, Gen.oneOf edgeCoordinates)
+  ]
 
 /-- Mostly a part that exists, sometimes one that was removed or never made. -/
 def pickPart (s : Session) : Gen Nat := do
   let present := s.current.parts.map (·.id)
   let anyNumber ← Gen.chance 15
-  if present.isEmpty || anyNumber then Gen.below (s.nextPartId + 2)
-  else Gen.oneOf present
+  if present.isEmpty || anyNumber then
+    Gen.below (s.nextPartId + 2)
+  else
+    Gen.oneOf present
 
 def pickMove (s : Session) : Gen Action := do
   let part ← pickPart s
@@ -151,14 +160,15 @@ def pickMove (s : Session) : Gen Action := do
     (z := ← pickCoordinate here.z)
 
 def pickNextAction (s : Session) : Gen Action :=
-  Gen.weighted
-    [ (15, do return .importPart (← Gen.oneOf partNames)),
-      (25, pickMove s),
-      (10, do return .duplicatePart (← pickPart s)),
-      (8, do return .removePart (← pickPart s)),
-      (15, pure .undo),
-      (10, pure .redo),
-      (10, do return .jumpTo (← Gen.below (s.edits.length + 2))),
-      (7, pure .markSaved) ]
+  Gen.weighted [
+    (15, do return .importPart (← Gen.oneOf partNames)),
+    (25, pickMove s),
+    (10, do return .duplicatePart (← pickPart s)),
+    (8, do return .removePart (← pickPart s)),
+    (15, pure .undo),
+    (10, pure .redo),
+    (10, do return .jumpTo (← Gen.below (s.edits.length + 2))),
+    (7, pure .markSaved)
+  ]
 
 end EditHistory

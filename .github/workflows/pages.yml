@@ -26,13 +26,15 @@ jobs:
           lake-package-directory: rulebook
           auto-config: false
           build: true
-          build-args: spec subject compatibility courses exchange
+          build-args: --wfail
           use-github-cache: false
+      - name: Build Reglur and run Lean tests
+        run: |
+          lake --wfail build Reglur fmt
+          lake -d tests --wfail build
       - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: 11.0.x
-      - name: Lean tests
-        run: lake -d tests build
       - name: Driver tests
         run: |
           dotnet run --project drivers/dotnet/Reglur.Driver.Tests -c Release
@@ -45,6 +47,8 @@ jobs:
             lake -d "$(dirname "$file")" build "$name"
             "$(dirname "$file")/.lake/build/bin/$name" vocabulary --check "$file"
           done
+      - name: Check scenario formatting
+        run: lake exe fmt --check examples/*/*/Scenarios.lean rulebook/Courses/Scenarios.lean
       - name: Vending with both drivers
         working-directory: examples/vending
         run: |
@@ -84,6 +88,12 @@ jobs:
             "$exe" report "site/$book.html"
             grep -Fq "href=\"./$book.pdf\"" "site/$book.html"
           done
+      - name: Run extra Lean linters
+        run: |
+          # Lint the shared library last so its rebuild doesn't invalidate downstream builds.
+          lake -d tests --wfail lint --linters=.extra
+          lake -d rulebook --wfail lint --linters=.extra
+          lake --wfail lint --linters=.extra
       - uses: actions/upload-pages-artifact@v5
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         with:

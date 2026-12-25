@@ -25,3 +25,4 @@ import Reglur.Sugar.Actions
 import Reglur.Sugar.Scenarios
 import Reglur.Sugar.Vocabulary
 import Reglur.Sugar.Rulebook
+import Reglur.Sugar.Formatting

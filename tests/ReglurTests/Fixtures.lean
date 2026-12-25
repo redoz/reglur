@@ -63,7 +63,7 @@ theorem withdrawal_follows_rules (before : Model) (amount : Nat) :
     let outcome := perform before (.withdraw amount)
     withdrawals.permits { balance := before.balance, amount } ⟨outcome.returned, outcome.model⟩ = true := by
   simp [withdrawals, Reglur.Rules.permits, perform, Model.pay]
-  split <;> simp_all <;> omega
+  split <;> simp_all
 
 def withdrawalChecks := withdrawals.onAction account fun (action : Action) before =>
   match action with

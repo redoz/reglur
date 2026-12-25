@@ -59,8 +59,8 @@ theorem exact (e : ReminderEvidence) : lastWriters e (candidates e) := by
   refine ⟨(by decide : ([4,7] : List Nat).Nodup).filter _, ?_⟩
   intro d
   obtain ⟨notices,display,reads⟩ := e
-  cases notices <;> cases display <;>
-    simp [candidates, Option.all, List.all_eq_true] <;> grind
+  cases notices <;> cases display <;> simp [candidates, Option.all, List.all_eq_true]
+  grind
 
 private def writeOrder (reverse : Bool) : List Completion :=
   let write := fun i n => Completion.mk i (toJson (Courses.Response.reminder n)).compress

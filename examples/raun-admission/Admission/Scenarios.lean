@@ -53,8 +53,10 @@ def theLimit : Scenario Unit := do
   finish "a"
   expect (← announced) = [finished "a", started "c"]
 
-/-- Nothing but stopping or cancelling keeps a candidate from running, so
-this run has no one to name when it ends. -/
+/--
+Nothing but stopping or cancelling keeps a candidate from running, so
+this run has no one to name when it ends.
+-/
 @[scenario "the run ends when the last candidate finishes"]
 def theEnd : Scenario Unit := do
   run (limit := 2) (candidates := [candidate "a", candidate "b"])
@@ -69,8 +71,8 @@ def theEnd : Scenario Unit := do
 
 @[scenario "two that want the database to themselves take turns"]
 def takingTurns : Scenario Unit := do
-  run (limit := 2) (candidates :=
-    [candidate "a" [exclusive database], candidate "b" [exclusive database]])
+  run (limit := 2)
+    (candidates := [candidate "a" [exclusive database], candidate "b" [exclusive database]])
   expect (← announced) = [started "a"]
   finish "a"
   expect (← announced) = [finished "a", started "b"]
@@ -78,19 +80,23 @@ def takingTurns : Scenario Unit := do
 /-- The database has room for one. Sharing it still takes that room. -/
 @[scenario "sharing a resource with room for one still takes the room"]
 def roomForOne : Scenario Unit := do
-  run (limit := 2) (candidates := [candidate "a" [shared database], candidate "b" [shared database]])
+  run (limit := 2)
+    (candidates := [candidate "a" [shared database], candidate "b" [shared database]])
   expect (← announced) = [started "a"]
 
 @[scenario "any number share the catalog"]
 def manySharers : Scenario Unit := do
-  run (limit := 3) (candidates :=
-    [candidate "a" [shared catalog], candidate "b" [shared catalog], candidate "c" [shared catalog]])
+  run (limit := 3)
+    (candidates := [
+      candidate "a" [shared catalog], candidate "b" [shared catalog], candidate "c" [shared catalog]
+    ])
   expect names (← see loop).running = ["a", "b", "c"]
 
 @[scenario "the mail has room for two"]
 def roomForTwo : Scenario Unit := do
-  run (limit := 3) (candidates :=
-    [candidate "a" [shared mail], candidate "b" [shared mail], candidate "c" [shared mail]])
+  run (limit := 3)
+    (candidates :=
+      [candidate "a" [shared mail], candidate "b" [shared mail], candidate "c" [shared mail]])
   expect (← announced) = [started "a", started "b"]
   finish "a"
   expect (← announced) = [finished "a", started "c"]
@@ -104,8 +110,11 @@ def poolOfOne : Scenario Unit := do
 
 @[scenario "one that wants a resource to itself waits for everyone sharing it"]
 def waitsForEverySharer : Scenario Unit := do
-  run (limit := 3) (candidates :=
-    [candidate "a" [shared catalog], candidate "b" [shared catalog], candidate "w" [exclusive catalog]])
+  run (limit := 3)
+    (candidates := [
+      candidate "a" [shared catalog], candidate "b" [shared catalog],
+      candidate "w" [exclusive catalog]
+    ])
   expect (← announced) = [started "a", started "b"]
   finish "a"
   expect (← announced) = [finished "a"]
@@ -114,42 +123,55 @@ def waitsForEverySharer : Scenario Unit := do
 
 @[scenario "while one has a resource to itself, nobody else uses it"]
 def keptOut : Scenario Unit := do
-  run (limit := 3) (candidates :=
-    [candidate "w" [exclusive mail], candidate "a" [shared mail], candidate "b" [exclusive mail]])
+  run (limit := 3)
+    (candidates :=
+      [candidate "w" [exclusive mail], candidate "a" [shared mail], candidate "b" [exclusive mail]])
   expect (← announced) = [started "w"]
   finish "w"
   expect (← announced) = [finished "w", started "a"]
 
-/-- "a" asks for the mail three times over, once to itself. That is one need,
-and to itself. -/
+/--
+"a" asks for the mail three times over, once to itself. That is one need,
+and to itself.
+-/
 @[scenario "asking for a resource twice is asking once, and to itself wins"]
 def askingTwice : Scenario Unit := do
-  run (limit := 2) (candidates :=
-    [candidate "a" [shared mail, exclusive mail, shared mail], candidate "b" [shared mail]])
+  run (limit := 2)
+    (candidates :=
+      [candidate "a" [shared mail, exclusive mail, shared mail], candidate "b" [shared mail]])
   expect (← announced) = [started "a"]
 
 /-! ## 4. The line -/
 
-/-- "w" is second in line and does not fit while "a" shares the catalog. "r"
-is third, fits, and is let in ahead of it. Nothing holds a place for "w". -/
+/--
+"w" is second in line and does not fit while "a" shares the catalog. "r"
+is third, fits, and is let in ahead of it. Nothing holds a place for "w".
+-/
 @[scenario "a candidate further back is let in ahead of one that does not fit"]
 def lettingPast : Scenario Unit := do
-  run (limit := 3) (candidates :=
-    [candidate "a" [shared catalog], candidate "w" [exclusive catalog], candidate "r" [shared catalog]])
+  run (limit := 3)
+    (candidates := [
+      candidate "a" [shared catalog], candidate "w" [exclusive catalog],
+      candidate "r" [shared catalog]
+    ])
   expect (← announced) = [started "a", started "r"]
   finish "a"
   expect (← announced) = [finished "a"]
   finish "r"
   expect (← announced) = [finished "r", started "w"]
 
-/-- "b" needs the mail and the database. The mail is free and the database is
+/--
+"b" needs the mail and the database. The mail is free and the database is
 not, so "b" does not fit, and it takes up none of the mail while it waits:
-both places go to "c" and "d". -/
+both places go to "c" and "d".
+-/
 @[scenario "a candidate that does not fit takes up no room while it waits"]
 def noRoomTaken : Scenario Unit := do
-  run (limit := 4) (candidates :=
-    [candidate "a" [exclusive database], candidate "b" [shared mail, exclusive database],
-     candidate "c" [shared mail], candidate "d" [shared mail]])
+  run (limit := 4)
+    (candidates := [
+      candidate "a" [exclusive database], candidate "b" [shared mail, exclusive database],
+      candidate "c" [shared mail], candidate "d" [shared mail]
+    ])
   expect (← announced) = [started "a", started "c", started "d"]
   finish "a"
   expect (← announced) = [finished "a"]
@@ -165,12 +187,14 @@ def nearerTheFront : Scenario Unit := do
 
 /-! ## 5. Candidates that are lost -/
 
-/-- A candidate that faults has no "finished". The room it took is free at
-once, and the run names it when it ends. -/
+/--
+A candidate that faults has no "finished". The room it took is free at
+once, and the run names it when it ends.
+-/
 @[scenario "a candidate that faults takes up no room any more"]
 def faulting : Scenario Unit := do
-  run (limit := 2) (candidates :=
-    [candidate "a" [exclusive database], candidate "b" [exclusive database]])
+  run (limit := 2)
+    (candidates := [candidate "a" [exclusive database], candidate "b" [exclusive database]])
   fault "a"
   expect (← announced) = [started "b"]
   finish "b"
@@ -178,8 +202,9 @@ def faulting : Scenario Unit := do
 
 @[scenario "a candidate that ends cancelled is lost like one that faults"]
 def endingCancelled : Scenario Unit := do
-  run (limit := 3) (candidates :=
-    [candidate "a" [exclusive database], candidate "b", candidate "c" [exclusive database]])
+  run (limit := 3)
+    (candidates :=
+      [candidate "a" [exclusive database], candidate "b", candidate "c" [exclusive database]])
   fault "a"
   expect (← announced) = [started "c"]
   endsCancelled "b"
@@ -197,8 +222,7 @@ def cancelling : Scenario Unit := do
   expect (← announced) = []
   expect names (← see loop).running = ["a"]
   finish "a"
-  expect (← announced) =
-    [finished "a", notRun "b" cancelled, notRun "c" cancelled, runFinished []]
+  expect (← announced) = [finished "a", notRun "b" cancelled, notRun "c" cancelled, runFinished []]
 
 @[scenario "a run cancelled before it begins still lets one candidate in"]
 def cancelledBeforehand : Scenario Unit := do
@@ -206,8 +230,7 @@ def cancelledBeforehand : Scenario Unit := do
   run (limit := 3) (candidates := [candidate "a", candidate "b", candidate "c"])
   expect (← announced) = [started "a"]
   finish "a"
-  expect (← announced) =
-    [finished "a", notRun "b" cancelled, notRun "c" cancelled, runFinished []]
+  expect (← announced) = [finished "a", notRun "b" cancelled, notRun "c" cancelled, runFinished []]
 
 @[scenario "a stopped run lets no one new in and lets the running finish"]
 def stopping : Scenario Unit := do
@@ -243,16 +266,18 @@ def ignored : Scenario Unit := do
   expect waiting = .ignored
   expect names (← see loop).running = ["a"]
 
-/-! ## 7. Picked at random
+/-!
+## 7. Picked at random
 
 How to choose the next action, given where the run has got to. The numbers
-are weights. -/
+are weights.
+-/
 
 open Reglur (Gen)
 
 def pickUse : Gen Use := do
-  let resource ← Gen.weighted
-    [(4, pure database), (4, pure catalog), (4, pure mail), (3, pure desk)]
+  let resource ←
+    Gen.weighted [(4, pure database), (4, pure catalog), (4, pure mail), (3, pure desk)]
   let mode ← Gen.oneOf [Mode.shared, Mode.shared, Mode.exclusive]
   return { resource := resource, mode := mode }
 
@@ -274,13 +299,14 @@ def pickNextAction (model : Model) : Gen Action :=
   | .notBegun => Gen.weighted [(18, pickRun), (1, pure .cancel), (1, pure .stop)]
   | .underWay =>
     let running := model.running.map (·.name)
-    Gen.weighted
-      [ (14, do return .finish (← Gen.oneOf running)),
-        (2, do return .fault (← Gen.oneOf running)),
-        (1, do return .endsCancelled (← Gen.oneOf running)),
-        (1, pure .cancel),
-        (1, pure .stop),
-        (1, pure (.finish "nobody")) ]
+    Gen.weighted [
+      (14, do return .finish (← Gen.oneOf running)),
+      (2, do return .fault (← Gen.oneOf running)),
+      (1, do return .endsCancelled (← Gen.oneOf running)),
+      (1, pure .cancel),
+      (1, pure .stop),
+      (1, pure (.finish "nobody"))
+    ]
   | .ended => Gen.oneOf [.finish "a", .cancel, .stop]
 
 end Admission
