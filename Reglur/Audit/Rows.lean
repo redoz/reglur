@@ -74,6 +74,12 @@ def Rows.writeJson (rows : Rows) (path : FilePath) (manifest : Json) (report : R
     rows.writeEntries file report.requirements (·.selections) (·.evaluations)
     file.putStr ",\"problems\":"
     rows.writeArray file #["problems"] report.problems
+    if let some evidence := report.external then
+      writeFields file
+        (Json.mkObj [
+          ("external", toJson evidence),
+          ("externalStatus", toJson evidence.status.toNat)
+        ])
     let header :=
       manifest.mergeObj (Json.mkObj
         [("driverStatus", toJson report.status.toNat), ("complete", true)])

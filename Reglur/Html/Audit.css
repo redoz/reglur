@@ -22,6 +22,11 @@
 .attempt table{margin:10px 0}
 .attempt details{margin-top:8px;color:var(--soft)}
 .audit-entry small{overflow-wrap:anywhere}
+.outside{padding:18px 0;border-top:1px solid var(--line);overflow-wrap:anywhere}
+.outside :is(h3,details){margin:8px 0}
+.outside summary{display:block;cursor:pointer;color:var(--teal)}
+.outside li{font-size:.875rem;padding:4px 0}
+.outside li small{margin-left:8px;color:var(--soft)}
 .responses{width:100%;table-layout:fixed;border-spacing:0;border:1px solid var(--line);border-radius:3px;
   background:color-mix(in srgb,var(--ink) 4%,transparent);text-align:left}
 .responses th{padding:5px 10px;color:var(--soft);font-size:.8125rem;font-weight:500;vertical-align:bottom}

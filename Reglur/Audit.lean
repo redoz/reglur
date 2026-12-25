@@ -1,5 +1,6 @@
 import Reglur.Replay
 import Reglur.Report
+import Reglur.Audit.External
 
 namespace Reglur.Audit
 open Lean Reader
@@ -7,6 +8,8 @@ open Lean Reader
 structure Policy where
   requireSpecific : Bool := false
   requireGroup : Bool := false
+  requireDriver : List String := []
+  requireEvidence : List String := []
   privateFields : List String := []
 deriving ToJson
 
@@ -71,6 +74,18 @@ def Requirement.evaluated (item : Requirement) : Bool := item.evaluations.readab
 
 def Requirement.gap (item : Requirement) : Bool := item.inspections == 0 && !item.evaluated
 
+def Policy.validate (policy : Policy) (book : Book) : Except String Unit := do
+  for name in policy.requireDriver ++ policy.requireEvidence do
+    unless name == "*" || book.requirements.any (text · "id" == name) do
+      throw s!"unknown requirement: {name}"
+
+def Policy.missing (policy : Policy) (item : Requirement) : Option String := do
+  let includes := fun (names : List String) => names.contains "*" || names.contains item.id
+  if includes policy.requireDriver && !item.evaluated then
+    return s!"{item.id}: no readable driver result"
+  guard (includes policy.requireEvidence && item.gap)
+  return s!"{item.id}: no output inspection or readable driver result"
+
 def coverage (rows : Array Requirement) : List Name × List Name :=
   let names := fun (test : Requirement → Bool) => (rows.toList.filter test).map (·.id.toName)
   (names (·.inspections > 0), names (·.evaluated))
@@ -114,7 +129,25 @@ structure Report where
   checks : Array CheckScope
   attempts : Nat
   problems : Nat
-  status : UInt32
+  failed : Bool
+  external : Option External := none
+
+def Report.status (report : Report) : UInt32 :=
+  if report.failed then
+    1
+  else if report.problems > 0 then
+    2
+  else
+    0
+
+def Report.exitCode (report : Report) : UInt32 :=
+  let statuses := [report.status, (report.external.map External.status).getD 0]
+  if statuses.contains 1 then
+    1
+  else if statuses.contains 2 then
+    2
+  else
+    0
 
 private def inventory (book : Book) (inspections : Std.HashMap Name Nat) (checks : Array CheckScope)
     : Except String (Array Requirement) := do
@@ -328,17 +361,6 @@ def report
     (attempts problems : Nat) (failed : Bool)
     : Except String Report := do
   let rows ← inventory index inspections checks
-  return ⟨
-    rows,
-    checks,
-    attempts,
-    problems,
-    if failed then
-      1
-    else if problems == 0 then
-      0
-    else
-      2
-  ⟩
+  return { requirements := rows, checks, attempts, problems, failed }
 
 end Reglur.Audit

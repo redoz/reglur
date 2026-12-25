@@ -15,6 +15,7 @@ structure Options where
   policy : Policy := {}
   limits : Limits := {}
   inspections : Std.HashMap Name Nat := {}
+  external : Option External := none
   observe : Nat → StepObservation → IO Unit := fun _ _ => pure ()
   verify : Publication → IO Unit := fun _ => pure ()
 
@@ -160,6 +161,9 @@ def run
   if (options.policy.requireSpecific || options.policy.requireGroup) && plan.mode == .compare then
     throw (IO.userError "specific coverage requires laws")
   let index := Book.index (← IO.ofExcept book.reportData)
+  IO.ofExcept (options.policy.validate index)
+  if let some evidence := options.external then
+    IO.ofExcept (evidence.validate index)
   let edition ← Edition.current book.fingerprint command options.implementation
   let scope := describePlan plan
   let manifest :=
@@ -207,6 +211,9 @@ def run
     let result ←
       IO.ofExcept (report index options.inspections checks attempts (← p.problems.get)
         (← p.failed.get))
+    for requirement in result.requirements do
+      if let some reason := options.policy.missing requirement then p.problem reason
+    let result := { result with problems := ← p.problems.get, external := options.external }
     let (cursor, ranges) ← journal.verify path (← p.runs.get)
     write (path / "index.json") (toJson ranges).compress
     let checksum ←
@@ -228,16 +235,17 @@ def run
         reportDigest (staging / "audit.json")
     write (path / "complete.json")
       (Json.mkObj [
-        ("events", toJson cursor), ("status", toJson result.status.toNat),
+        ("events", toJson cursor), ("status", toJson result.exitCode.toNat),
         ("indexDigest", digest (toJson ranges)),
         ("reportDigest", checksum), ("reportDigestAlgorithm", "lean-mixHash-65536")
       ]).compress
     IO.println (summary result.requirements)
     IO.println s!"Audit: {directory / "audit.html"} · Private records: {path}"
-    return result.status
+    if let some evidence := result.external then IO.println evidence.summary
+    return result.exitCode
   catch problem =>
     IO.eprintln s!"Audit incomplete: {problem}"
-    return if ← p.failed.get then 1 else 2
+    return if (← p.failed.get) || options.external.any (·.status == 1) then 1 else 2
   finally
     IO.FS.removeDirAll rows.directory
 

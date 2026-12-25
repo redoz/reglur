@@ -134,6 +134,36 @@ private def scopeView (book : Book) (scope : CheckScope) : Html :=
   html%{<div class="audit-entry"><a href={"index.html#" ++ scope.code}>{serial scope.code}{note scope.title}</a>
     <small>{origin} · {scope.description}</small>{extra}</div>}
 
+private def testView (test : TestResult) : Html :=
+  let outcome :=
+    match test.outcome with
+    | .passed => html%{Passed}
+    | .skipped => html%{<strong>Skipped</strong>}
+    | .failed => html%{<strong>Failed</strong>}
+  let identity := test.id?.map (fun id => html%{<small>{id}</small>})
+  html%{<li><a href={test.source} rel="noopener noreferrer">{test.name}</a>
+    {identity.getD .empty} · {outcome}</li>}
+
+private def externalView (book : Book) (evidence : External) : Html :=
+  let groups := evidence.groups
+  let clauses :=
+    evidence.clauses.map fun clause =>
+      let owner :=
+        match book.chapters.find? (text · "id" == clause.target) with
+        | some entry => html%{<small>{text entry "title"}</small>}
+        | none => book.linkTo "index.html" clause.target
+      let results :=
+        clause.groups.map fun group =>
+          let tests := groups.getD (clause.suite, group) #[]
+          let issues := tests.countP (·.outcome != .passed)
+          let note := if issues == 0 then "" else s!" · {issues} failed or skipped"
+          html%{<details><summary>{clause.suite} / {group} · {toString tests.size}{note}</summary>
+        <ol>{tests.map testView}</ol></details>}
+      html%{<div class="outside">{owner}<h3>{clause.title}</h3><p>{clause.statement}</p>{results}</div>}
+  html%{<section id="external"><div class="section-title">{sectionTitle "05" "External tests"}</div>
+    <p>{evidence.summary}. These suites check the clauses below independently.
+      They do not count as driver results or output inspections.</p>{clauses}</section>}
+
 private def template
     (book : Book) (report : Report) (redacted : Bool) (implementation : Implementation)
     : String := Id.run do
@@ -181,13 +211,15 @@ private def template
     | none => Html.empty
     | some id => html%{<p>{title}: <code>{id}</code></p>}
   nav := nav ++ sectionLink "scope" "03" "Check coverage" ++ sectionLink "runs" "04" "Runs"
+  if report.external.isSome then nav := nav ++ sectionLink "external" "05" "External tests"
+  let outside := report.external.map fun e => html%{<p><a href="#external">{e.summary}</a></p>}
   let article :=
     html%{<h1>Conformance audit</h1>
     <div class="audit-intro"><p><a href="index.html">← Back to the rulebook</a></p>
     <p>{name} · System under test (SUT). {result}</p><ul>{slot "problems"}</ul>{omissions}
     {identity "SUT revision" implementation.revision?}
     {identity "Driver dependency digest" implementation.dependencyDigest?}
-    <p>{summary rows}.</p>
+    <p>{summary rows}.</p>{outside.getD .empty}
     <p>Expand SUT checks to compare actual replies with Lean's predictions.
       Model checks test the predictions alone. A gap means there is no recorded output inspection
       or readable driver result for a requirement.</p>
@@ -203,7 +235,7 @@ private def template
       <p>Comparison and law runs start independently. The initial view comes from the model.
         Later steps use the preceding SUT report. A simultaneous group has one final view.
         Compatible futures describe model states, not observed schedules.</p>
-      {slot "attempts"}</section>{credits book.data}}
+      {slot "attempts"}</section>{(report.external.map (externalView book)).getD .empty}{credits book.data}}
   let tools := html%{<a href="audit.json" download>Download JSON</a>}
   let data :=
     Json.mkObj (["chapters", "inlineCodePattern", "generatorVersion"].map fun key =>

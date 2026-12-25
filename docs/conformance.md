@@ -133,6 +133,52 @@ discover new paths. Model search starts with written cases unless you select
 seeds. Driver search includes random cases by default. `--everything` omits
 written cases and cannot be combined with selectors.
 
+### Require evidence
+
+Use `audit --require-driver NAME` to require a readable check on a driver
+reply for one requirement. `--require-evidence NAME` also accepts an output
+inspection. Use the full Lean declaration name, repeat the flag to require
+several declarations, or quote `'*'` for the whole inventory. These checks
+include requirements with no law binding. Missing evidence gives status 2
+unless a failure takes precedence.
+
+### Attach results from other suites
+
+Pass `--external FILE` to `audit`, or set `Audit.Options.external` in Lean.
+The file contains clauses and test results. A clause targets a chapter or
+requirement by declaration name. For example:
+
+```json
+{
+  "clauses": [{
+    "target": "Admission.oneWinner",
+    "title": "Competing claims",
+    "statement": "Only the successful claimant receives a ticket.",
+    "suite": "UI",
+    "groups": ["claims"]
+  }],
+  "results": [{
+    "suite": "UI",
+    "group": "claims",
+    "name": "Two windows claim the last ticket",
+    "source": "https://example.org/tests/claims.cs#L23",
+    "outcome": "passed"
+  }]
+}
+```
+
+Every cited suite and group must have results. Every result needs a
+clause. Within a group, use an optional string `id` for tests that share
+a display name. Otherwise the name identifies the test. All fields are
+public, even when driver data is redacted. Supply HTTPS links to the
+tested revision. The audit records the supplied results without running
+the suite or fetching its sources.
+
+The JSON report keeps `external` and `externalStatus` separate from
+`driverStatus`. A `failed` test gives status 1. A `skipped` test gives
+status 2 when no tests failed. Across both sources a failure takes
+precedence. External tests leave driver coverage and inspections unchanged.
+
 ### Run a finite table of scenarios
 
 Use a `Reglur.Family` for cases worth running individually without listing

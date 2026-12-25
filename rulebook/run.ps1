@@ -187,6 +187,45 @@ try {
         if ($LASTEXITCODE -ne 0 -or ($log -match 'steps retained')) { throw 'Reduced an absent disagreement.' }
     }
     Write-Host 'Family selection, semantic goals and reduction of both kinds of race failure passed.'
+    $outside = '.lake/build/outside.json'
+    $clause = @{ target='Admission.oneWinner'; title='One ticket'; statement='Only one grant.'; suite='UI'; groups=@('claims') }
+    $test = @{ suite='UI'; group='claims'; name='A < B'; outcome='passed'; source='https://example.org/claims#L1' }
+    function Write-Outside($results) {
+        @{ clauses=@($clause); results=@($results) } | ConvertTo-Json -Depth 6 | Set-Content $outside
+    }
+    $attached = $race + @('--external',$outside)
+    foreach ($case in @(@('passed',0), @('skipped',2), @('failed',1))) {
+        $test.outcome = $case[0]
+        Write-Outside @($test)
+        $report = Audit-Control $case[1] first $attached
+        $html = Get-Content -Raw "$output/audit.html"
+        if ($report.driverStatus -ne 0 -or $report.externalStatus -ne $case[1] -or
+            $report.external.results[0].name -ne $test.name -or !$html.Contains('A &lt; B') -or
+            !$html.Contains($test.source) -or ($report.requirements | Where-Object { $_.evaluations -or $_.inspections })) {
+            throw 'External results must be published separately from SUT checks and output inspections.'
+        }
+    }
+    $test.outcome = 'passed'
+    Write-Outside @(($test + @{id='left'}), ($test + @{id='right'}))
+    $gap = Audit-Control 2 first ($attached + @('--require-evidence','Admission.oneWinner'))
+    if ($gap.external.results.Count -ne 2 -or !($gap.problems -match 'Admission.oneWinner')) {
+        throw 'Parameterised tests lost their identities or concealed a gap.'
+    }
+    $null = Audit-Control 1 double ($attached + @('--require-driver','*'))
+    $null = Audit-Control 0 first @('--tag','race','--law','Admission.oneWinner','--require-driver','Admission.oneWinner')
+    $digest = (Get-FileHash "$output/audit.json").Hash
+    $unsafe = $test.Clone()
+    $unsafe.source = 'javascript:void(0)'
+    $unmapped = $test.Clone()
+    $unmapped.group = 'other'
+    foreach ($invalid in @(@(), @($test,$test), @($test + @{id=''}), @($unsafe), @($unmapped))) {
+        Write-Outside $invalid
+        $log = & $controls audit $output @attached $controlDriver --control first 2>&1
+        if ($LASTEXITCODE -ne 2 -or (Get-FileHash "$output/audit.json").Hash -ne $digest) {
+            throw "Accepted an invalid attachment: $log"
+        }
+    }
+    Write-Host 'External test identities, source links, outcomes and evidence obligations passed.'
     $first = Audit-Control 0 first $race
     $attempt = $first.attempts[0]
     if ($attempt.observations.Count -ne 2 -or $attempt.observations[0].request.Count -ne 2 -or

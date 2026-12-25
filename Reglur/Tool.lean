@@ -216,6 +216,7 @@ def usage : String :=
     ++ "      --scenario DECLARATION | --seed N        select a written or generated case\n"
     ++ "      --family NAME [--param KEY=VALUE]        select rows from a finite table\n"
     ++ "      --tag TAG | --exclude-tag TAG            include or exclude tagged scenarios\n"
+    ++ "  Audit evidence: --require-driver NAME | --require-evidence NAME | --external FILE\n"
     ++ "  Audit and replay identity, before DRIVER:\n"
     ++ "      --implementation-revision REVISION       identify the SUT build\n"
     ++ "      --dependency-digest DIGEST               identify the driver and its dependencies\n"
@@ -306,6 +307,7 @@ private def Rulebook.auditCommand
   let mut selection : Selection := {}
   let mut implementation : Implementation := {}
   let mut policy : Audit.Policy := {}
+  let mut external : Option Audit.External := none
   let mut limits : Limits := {}
   let mut planOnly := false
   let mut rest := args
@@ -330,6 +332,13 @@ private def Rulebook.auditCommand
       selection := { selection with mode := some (← IO.ofExcept (fromJson? (.str value))) }
     | "--redact" =>
       policy := { policy with privateFields := value :: policy.privateFields }
+    | "--require-driver" =>
+      policy := { policy with requireDriver := value :: policy.requireDriver }
+    | "--require-evidence" =>
+      policy := { policy with requireEvidence := value :: policy.requireEvidence }
+    | "--external" =>
+      if external.isSome then throw (IO.userError "expected one external results file")
+      external := some (← IO.ofExcept (Json.parse (← IO.FS.readFile value) >>= fromJson?))
     | "--step-seconds" =>
       limits := { limits with step := (← countOption flag value) * 1000 }
     | "--scenario-seconds" =>
@@ -343,6 +352,8 @@ private def Rulebook.auditCommand
         | throw (IO.userError s!"invalid option or value: {flag}")
       selection := next
   if planOnly then
+    if external.isSome || !policy.requireDriver.isEmpty || !policy.requireEvidence.isEmpty then
+      throw (IO.userError "evidence options require an audit run")
     unless rest.isEmpty do
       throw (IO.userError "--plan takes no driver")
     IO.println (Audit.describePlan (← IO.ofExcept (book.plan selection))).pretty
@@ -353,6 +364,7 @@ private def Rulebook.auditCommand
     selection,
     implementation,
     policy,
+    external,
     limits
   }
 

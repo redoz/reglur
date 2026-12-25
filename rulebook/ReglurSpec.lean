@@ -8,6 +8,7 @@ import ReglurSpec.Vocabulary
 import ReglurSpec.Snapshots
 import ReglurSpec.Commands
 import ReglurSpec.Families
+import ReglurSpec.Attachments
 import ReglurSpec.Search
 import ReglurSpec.Language
 import ReglurSpec.Concurrency
@@ -99,7 +100,8 @@ def verify : Reglur.UseCase where
   behaviour := [
     ``Commands.RunScenario, ``Commands.CheckLaw, ``Commands.auditPasses,
     ``Commands.casePositions, ``Evidence.implementationIdentity, ``Execution.Observations.responses,
-    ``Behaviour.groupAnswer, ``Evidence.groupCoverage, ``Commands.familyRows
+    ``Behaviour.groupAnswer, ``Evidence.groupCoverage, ``Commands.familyRows,
+    ``Evidence.obligation, ``Evidence.outsideGroups
   ]
   extensionPoints := ["the comparison result"]
 

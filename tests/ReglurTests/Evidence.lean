@@ -49,4 +49,16 @@ private def test (answer : Except String (Option Bool)) :=
     | return false
   return (policy.publish raw).compress == "{\"people\":[{\"id\":1}]}"
 
+#guard Id.run do
+  let row : Audit.Requirement := ⟨"Book.limit", "R01", "", "", #[], #[], #[], 0, #[], 1, {}⟩
+  let needs : Audit.Policy := { requireEvidence := ["Book.limit"] }
+  let driver := { needs with requireDriver := ["*"] }
+  return (needs.missing row).isNone && (driver.missing row).isSome
+    && (driver.missing { row with evaluations := row.evaluations.record .broken }).isNone
+    && (needs.missing {
+      row with
+      inspections := 0
+      evaluations := row.evaluations.record .incomplete
+    }).isSome
+
 end ReglurTests.Evidence
