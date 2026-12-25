@@ -127,7 +127,7 @@ private def domainDiagram (b : Book) : Html := Id.run do
   if groups.isEmpty && overview.isEmpty then return .empty
   return html%{<div id="concept-map">
     <header hidden="hidden">
-      <button type="button" class="map-fields" aria-controls="domain-fields" aria-expanded="false">Show fields</button>
+      <button type="button" class="map-fields" aria-controls="domain-fields" aria-expanded="false">Show properties</button>
       <button type="button" class="map-open" title="Expand domain model" aria-label="Expand domain model"
           aria-haspopup="dialog">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10V4h6m4 0h6v6m0 4v6h-6m-4 0H4v-6"></path></svg>

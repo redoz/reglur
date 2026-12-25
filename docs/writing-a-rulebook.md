@@ -32,12 +32,17 @@ The first command writes a standalone source file. Only the second needs
 [Typst](https://typst.app/) (tested with 0.15.1). It works offline with
 the compiler's bundled fonts. The HTML command links to a PDF with the same
 base name in the same folder if one exists. Regenerate both editions after
-changes and share the two files together. Use the same rule and law numbers in either
-edition. In the PDF, follow evidence numbers to written scenarios, selected
-checks and proofs. The example tables show the model's expected response.
+changes and share the two files together. Both editions use the same numbers.
+In the PDF, follow evidence links to written scenarios, selected checks, and
+proofs. Scenarios appear under their chapter headings and keep their original
+numbers. For example, **S01.2** links to the second step of **S01**. The tables
+show each step’s expected response and flag broken or unreadable checks.
+The **Checks** appendix lists passing model checks and links to the steps
+where they passed.
 The **Lean reference** appendix contains the checked statements, theorem
-types, definitions and fenced Lean samples. Follow a **Source**, **Lean statement**
-or **Lean example** link to the code. Each entry links back to the main text.
+types, definitions, and fenced Lean samples. Follow the page number beside
+a domain or scenario heading, **Lean statement**, or **Lean example** to
+the code. Each entry links back to the main text.
 The source embeds the full publication data, including observations.
 Both editions recognise qualified names, mixed-case identifiers, names
 with underscores, annotations, command options and literals in prose.
@@ -185,14 +190,15 @@ The [domain model](https://redoz.github.io/reglur/#concept-map) shows each
 entity once, even when several relationships share it. The compact view shows
 the names and labelled arrows. Follow each arrow from the first entity in
 the relationship to the second. A shaded boundary groups the entities of a
-`@[domain]` snapshot when they fit together.
+`@[domain]` snapshot when they fit together. The boundary stays visible
+when you show properties, as long as all members are in view.
 
-Select **Show fields** to see fields, types, identity and the bounds in each
-direction. Read the label in the middle of the line as the relationship name.
+Select **Show properties** to see each entity’s fields, their types, and which
+field identifies the entity. The label in the middle of a line names the relationship.
 The count beside each entity tells you how many of those entities can relate
 to one at the other end. For example, “1 to 20” beside Seat and “Exactly 1”
 beside Order mean that one order has one to twenty seats and each seat
-belongs to one order. The entities stay in the same rows and columns. **Hide fields**
+belongs to one order. The entities stay in the same rows and columns. **Hide properties**
 returns to the compact view. Both previews show the entire model at any
 screen size.
 Without JavaScript the book opens with the fields visible.
@@ -223,7 +229,7 @@ reference count on the entity to open its rules and laws in a popover.
 
 An action map shows independent conditions on responses from rules checked
 in written scenarios. Several rows can apply together. There is no implicit
-“else”. Select the circled question mark beside a response to see the rule,
+“else”. Select a response with a chevron to see the rule,
 its evidence, and its checked statement.
 
 **Proved exhaustive** links to a Lean proof that the displayed rules permit
@@ -282,7 +288,7 @@ the empty case and the expected announcement. This does not imply delivery.
 
 Expand [Book an appointment](https://redoz.github.io/reglur/appointments.html#A02)
 to follow the activity diagram. Follow the **Yes** or **No** arrow from each
-question. Select a response marked with a circled question mark to see
+question. Select a response with a chevron to see
 which answers lead to it.
 Open the definition beneath the diagram to compare the decision
 with its table. The enclosing conditions still apply.

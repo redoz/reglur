@@ -58,6 +58,15 @@ inductive DisclosureChange where
   | expand | collapse
   deriving DecidableEq
 
+/-- Use the same chevron for sections, explanations, steps, and inline
+definitions in the rulebook and audit. -/
+@[rule "A disclosure chevron must point down when the content is hidden and up when it is visible."]
+def disclosureChevron (expanded : Bool) (direction : String) : Prop :=
+  direction = if expanded then "up" else "down"
+
+#guard (rules_for% [disclosureChevron]).permits false "down"
+#guard (rules_for% [disclosureChevron]).permits true "up"
+
 /-- Apply the same short transition to opening and closing, including nested
 definitions, source windows, scenario rows and the contents menu. A second
 selection can reverse the transition. Follow the reader's reduced motion
@@ -142,12 +151,13 @@ def associationEnds (relationship : RelationshipDefinition) (labels : String × 
 
 /-- Use one diagram for the whole domain. Keep entities without relationships.
 Keep the same rows and columns when expanding the diagram. Preserve
-side-by-side entities, parallel arrows and arrows that skip a row.
-Show fields expands the diagram to include identity, field types, relationship
-bounds, definitions, references and source controls. Hide fields leaves names
-and labelled arrows. A link to a declaration or field expands the diagram
-at that item. Print the compact drawing with the complete definitions. -/
-@[rule "Both views must show each entity once. The expanded view must show all fields in declaration order. The compact view must hide them."]
+side-by-side entities, parallel arrows, and arrows that skip a row.
+“Show properties” reveals each entity’s identity and the types of its properties,
+along with relationship bounds, definitions, references, and source controls.
+“Hide properties” leaves names and labelled arrows. A link to a declaration
+or field expands the diagram at that item. Print the compact drawing with
+the complete definitions. -/
+@[rule "Both views must show each entity once. The expanded view must show all properties in declaration order. The compact view must hide them."]
 def domainViews (declared : List (String × List String))
     (views : List (String × List String) × List (String × List String)) : Prop :=
   views.1.length = declared.length ∧ views.2.length = declared.length ∧
@@ -161,6 +171,17 @@ def domainViews (declared : List (String × List String))
     !permits (names, entities ++ entities) && !permits (names.take 1, entities) &&
     !permits (names, [("Booking", ["duration", "number"]), ("Calendar", ["day"])])
 
+/-- Refit each boundary to the visible cards and their notes when the layout
+changes. Omit a group when a chapter hides any of its members. -/
+@[rule "Showing properties must preserve each snapshot’s name and enclose the same entities as the compact diagram."]
+def diagramGroups (compact expanded : List (String × List String)) : Prop :=
+  expanded = compact
+
+#guard Id.run do
+  let groups := [("Bookings", ["Booking", "Calendar"])]
+  let permits := (rules_for% [diagramGroups]).permits groups
+  return permits groups && !permits [] && !permits [("Bookings", ["Booking"])]
+
 structure EntityHeading where
   typeface : String
   ink : String
@@ -170,12 +191,13 @@ structure EntityHeading where
   cornerRadius : Nat
   deriving DecidableEq
 
-/-- In each theme, use the same bold serif names, tinted headers, square
-corners, fine borders and stronger top lines on the same dotted background.
-Allow extra room for fields and source controls in the expanded view. -/
-@[rule "Hiding the fields must preserve the appearance of each entity heading."]
-def entityHeading (expanded compact : EntityHeading) : Prop :=
-  compact = expanded
+/-- Use the domain model’s bold serif names, tinted headers, square corners,
+fine borders, and stronger top lines for objects, states, participants, systems,
+and outcomes. Use the same dotted background on screen. Keep the shapes
+that distinguish use cases, decisions, and start and end markers. -/
+@[rule "In each theme, diagram cards must use the same heading style as the domain model in both views."]
+def entityHeading (domain other : EntityHeading) : Prop :=
+  other = domain
 
 #guard Id.run do
   let heading : EntityHeading := ⟨"Georgia", "pine", "mint", "sage", "teal", 0⟩
@@ -185,18 +207,20 @@ def entityHeading (expanded compact : EntityHeading) : Prop :=
 
 structure AssociationLabel where
   typeface : String
+  italic : Bool
   ink : String
   outline : String
   boxed : Bool
 
-@[rule "Relationship names must use the entity’s serif typeface. A contrasting outline must follow the letters and leave the background visible."]
+@[rule "Use italic serif labels for relationships, transitions, and branches. A contrasting outline must follow the letters and leave the background visible."]
 def associationLabel (heading : EntityHeading) (label : AssociationLabel) : Prop :=
-  label.typeface = heading.typeface ∧ label.ink ≠ label.outline ∧ label.boxed = false
+  label.typeface = heading.typeface ∧ label.italic = true ∧ label.ink ≠ label.outline ∧ label.boxed = false
 
 #guard Id.run do
   let permits := (rules_for% [associationLabel]).permits ⟨"Georgia", "pine", "mint", "sage", "teal", 0⟩
-  return permits ⟨"Georgia", "teal", "white", false⟩ && !permits ⟨"Georgia", "teal", "white", true⟩ &&
-    !permits ⟨"Georgia", "teal", "teal", false⟩
+  let label : AssociationLabel := ⟨"Georgia", true, "teal", "white", false⟩
+  return permits label && !permits { label with italic := false } &&
+    !permits { label with boxed := true } && !permits { label with outline := label.ink }
 
 /-- Fit the complete diagram in the space available for it. Keep the same
 proportions and layout at every screen size. Apply this to both levels of
@@ -242,7 +266,8 @@ inductive DomainSource where
 /-- In the HTML diagram, put a source icon at the right of each entity heading
 and beside each relationship name. Keep the name plain. Open the declaration
 in a popover without expanding the diagram. Provide a close button and support
-Escape. In print, link to the declaration in the Lean appendix and back.
+Escape. In print, show only the linked appendix page beside each domain
+or scenario heading. Provide a return link from the declaration.
 Omit the control when there is no declaration to show. -/
 @[rule "Each domain source icon must open its own declaration in HTML. In print, link to that declaration in the appendix."]
 def domainSource (input : Bool × Option Lean.Name) (target : Option DomainSource) : Prop :=
@@ -252,6 +277,13 @@ def domainSource (input : Bool × Option Lean.Name) (target : Option DomainSourc
 #guard !(rules_for% [domainSource]).permits (false, some `Payments.Account) (some (.popover `Orders.Account))
 #guard (rules_for% [domainSource]).permits (true, some `Orders.source) (some (.appendix `Orders.source))
 #guard (rules_for% [domainSource]).permits (false, none) none
+
+@[rule "In print, a domain or scenario heading must link to its Lean declaration with a plain page reference."]
+def appendixReference (page : Nat) (reference : String) : Prop :=
+  reference = s!"Page {page}"
+
+#guard (rules_for% [appendixReference]).permits 129 "Page 129"
+#guard !(rules_for% [appendixReference]).permits 129 "Source · Page 129"
 
 /-- Publish the Typst PDF beside the HTML file with the same base name.
 Make Print / PDF a direct relative link that works offline without JavaScript.
@@ -286,7 +318,7 @@ def referenceCount (links : List String) (shown : Option Nat) : Prop :=
 #guard (rules_for% [referenceCount]).permits [] none
 #guard !(rules_for% [referenceCount]).permits [] (some 0)
 
-@[rule "Join two field names with “and”. For three or more names, use commas, including a comma before “and”."]
+@[rule "In lists of fields, requests, or references, join two items with “and”. For three or more items, use commas, including a comma before “and”."]
 def fieldList (names : List String) (shown : String) : Prop :=
   shown = match names with
     | [] => ""
@@ -296,8 +328,41 @@ def fieldList (names : List String) (shown : String) : Prop :=
 
 #guard (rules_for% [fieldList]).permits ["name", "title"] "name and title"
 #guard (rules_for% [fieldList]).permits ["number", "scenario", "status"] "number, scenario, and status"
+#guard (rules_for% [fieldList]).permits ["R35", "R52"] "R35 and R52"
+#guard (rules_for% [fieldList]).permits ["R35", "R52", "R54"] "R35, R52, and R54"
 #guard [[], ["one"], ["one", "two"], ["one", "two", "three", "four"]].all fun fields =>
   (rules_for% [fieldList]).permits fields (Reglur.Reading.enumerate fields)
+
+/-- Keep the original scenario numbers. Follow the chapter order in the book,
+then list shared scenarios under “Across the book”. If no scenario belongs
+to a chapter, omit the extra heading. -/
+@[rule "In print, show each chapter’s scenarios under one heading, in declaration order. Omit empty chapters."]
+def scenarioSections (input : List String × List (Option String))
+    (sections : List (Option String × List Nat)) : Prop :=
+  let (chapters, owners) := input
+  sections = (chapters.map some ++ [none]).filterMap fun ownerId =>
+    let numbers := (owners.zipIdx 1).filterMap fun ((owner, i) : Option String × Nat) =>
+      if owner == ownerId then some i else none
+    if numbers.isEmpty then none else some (ownerId, numbers)
+
+#guard Id.run do
+  let permits := (rules_for% [scenarioSections]).permits
+    (["Orders", "Returns", "Payments"], [some "Orders", none, some "Payments", some "Orders"])
+  return permits [(some "Orders", [1, 4]), (some "Payments", [3]), (none, [2])] &&
+    !permits [(some "Orders", [1]), (none, [2]), (some "Payments", [3]), (some "Orders", [4])]
+
+/-- Let a long line wrap. Omit empty groups of references. -/
+@[rule "In print, group the references for each entry in one paragraph."]
+def referenceLine (parts : List (Option String)) (paragraphs : List (List String)) : Prop :=
+  let items := parts.filterMap id
+  paragraphs = if items.isEmpty then [] else [items]
+
+#guard Id.run do
+  let permits := (rules_for% [referenceLine]).permits [some "Illustrated by S03", none, some "Proved by P04"]
+  return permits [["Illustrated by S03", "Proved by P04"]] &&
+    !permits [["Illustrated by S03"], ["Proved by P04"]]
+
+#guard (rules_for% [referenceLine]).permits [none, none] []
 
 structure Rectangle where
   left : Nat
@@ -374,7 +439,7 @@ structure ExplanationIcon where
   separateLine : Bool
 deriving DecidableEq
 
-/-- In HTML, use a small question mark beside the response in an activity
+/-- In HTML, use the disclosure chevron beside the response in an activity
 diagram or action map. Keep the whole row selectable by pointer or keyboard.
 Give the icon an accessible name. Omit it when there is no explanation. -/
 @[rule "An explanation icon must share the response's space without adding a separate line."]
@@ -453,7 +518,8 @@ def responseSummary (derived : Option (List String)) (summary : List String × B
 
 /-- A response selected inside an outcome can depend on a condition or on a choice
 between constructors. Read the alternatives from the handler, not the written scenarios.
-If any branch is unknown, do not claim a complete list. -/
+If any branch is unknown, do not claim a complete list. Put a colon between
+a response and its details, as in “Refused: Taken”. -/
 @[rule "For a conditional response, Reglur must read both alternatives before listing the possible responses."]
 def responseAlternatives (branches : List (Option String)) (summary : Option (List String)) : Prop :=
   summary = (branches.mapM id).map List.eraseDups
@@ -461,10 +527,10 @@ def responseAlternatives (branches : List (Option String)) (summary : Option (Li
 #guard (rules_for% [responseAlternatives]).permits [some "Passed", none] none
 #guard (rules_for% [responseAlternatives]).permits [some "Passed", some "Failed"] (some ["Passed", "Failed"])
 
-/-- For each predicted action or event, use the model's response, announcements and observations
+/-- For each predicted action or event, use the model's response, announcements, and observations
 before and after the step. Link to the declarations behind the selected checks that apply.
 Distinguish a broken check from a check that cannot read the step. Neither is evidence about the SUT.
-Keep this evidence local to the example. A check may depend on the input or the preceding state.
+Keep this evidence linked to the exact step. A check may depend on the input or the preceding state.
 At the declaration, list the distinct named requirements checked in its examples.
 Do not present this list as exhaustive or attribute a group check to an individual request. -/
 @[rule "Scenario steps must identify applicable checks in selection order. Setup and steps without a prediction must omit these links."]
@@ -479,6 +545,17 @@ def exampleChecks (input : Bool × List (Except String (Option Bool))) (results 
 
 #guard (rules_for% [exampleChecks]).permits
   (true, [.ok none, .ok (some false), .ok (some true), .error "view"]) [(1, "broken"), (2, "kept"), (3, "unreadable")]
+
+/-- In the Checks appendix, list each distinct sequence of passing checks once.
+Link it to all the scenario steps where that sequence passed. -/
+@[rule "In printed scenarios, show only broken or unreadable checks beside the step. List passing checks in the appendix."]
+def printedChecks (results : List (Nat × String)) (shown : List (Nat × String) × List Nat) : Prop :=
+  shown.1 = results.filter (·.2 != "kept") ∧
+  shown.2 = (results.filter (·.2 == "kept")).map Prod.fst
+
+#guard (rules_for% [printedChecks]).permits [(1, "kept"), (2, "kept")] ([], [1, 2])
+#guard (rules_for% [printedChecks]).permits [(1, "broken"), (2, "kept"), (3, "unreadable")]
+  ([(1, "broken"), (3, "unreadable")], [2])
 
 /-- In an expanded step, list the requirement numbers and titles in aligned rows. A tick means
 the check passed. Name each problem in words and show the affected rows immediately.
@@ -578,7 +655,8 @@ structure Capability where
 Apply the requester declaration to each action constructor with symbolic inputs.
 Use a role only when it reduces to a fixed name. Omit setup, all events
 and cases where the role depends on a particular input. Group requests by role.
-Use the system name as the boundary. A request can still be refused. -/
+Use the system name as the boundary. Keep the connecting lines clear of the
+role name. A request can still be refused. -/
 @[rule "A use case diagram must derive the requester role from the declaration. It must not infer the role from examples."]
 def useCases (actions : List Capability) (links : List (String × String)) : Prop :=
   links = actions.filterMap fun a => if a.purpose == .action then a.role.map (·, a.action) else none
@@ -751,7 +829,7 @@ def follow (input : Option String × Bool × List String) (destination : Option 
 
 /-- Read the JSON object in the script element with id book. Each catalog item has a qualified id and a kind. Declarations have name, description and chapter. A null chapter indicates a shared declaration.
 
-Group rules and laws by chapter. Show shared items first. Show each parent before its children. Sort siblings in Lean name order. Within each chapter, use Lean NameMap iteration order separately for rules, invariants and transitions. Keep actions, scenarios and proofs in declaration order. Keep checks in selection order.
+Group rules and laws by chapter. Show shared items first. Show each parent before its children. Sort siblings in Lean name order. Within each chapter, use Lean NameMap iteration order separately for rules, invariants, and transitions. Keep actions, scenarios, and proofs in declaration order in the catalog. Keep checks in selection order.
 
 Use the same index for checks and checkSources. Match each example to the scenario at the same position. Do not match by title. -/
 @[rule "Each check must link to the source at the same position, even if titles repeat."]

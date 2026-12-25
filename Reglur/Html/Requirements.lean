@@ -1,13 +1,12 @@
 import Reglur.Html.Book
+import Reglur.Reading.Model
 import Reglur.Reading.Occurrences
 
 namespace Reglur.Reader
 open Lean
 
 private def why : Html :=
-  html%{<svg class="why" viewBox="0 0 24 24" role="img" aria-label="Why this response?">
-    <title>Why this response?</title><circle cx="12" cy="12" r="10"></circle>
-    <path d="M9 9a3 3 0 1 1 4.5 2.6C12.5 12.2 12 12.6 12 14M12 17h.01"></path></svg>}
+  html%{<span class="why" role="img" aria-label="Why this response?" title="Why this response?"></span>}
 
 private def branch (down question : Html) (x : Json) (path : Array Html) : Html :=
   let outcome := html%{<small>Expected response</small>{prose (text x "response")}}
@@ -255,9 +254,9 @@ def useCases (b : Book) : Html :=
     let links := (entries group "requests").map fun r =>
       let code := b.codes.getD (text r "declaration") ""
       html%{<a href={"#" ++ code}>{text r "action"}</a>}
-    let names := String.intercalate ", " ((entries group "requests").toList.map (text · "action"))
+    let names := Reading.enumerate ((entries group "requests").toList.map (text · "action"))
     illustration group (s!"{text group "role"} → {text group "system"}: {names}")
-      (.ofList (links.toList.intersperse (.text " · ")))
+      (.ofList (Reading.series links.toList .text))
   if pictures.isEmpty then .empty else
     html%{<h3>Use cases</h3><p>These requests can still be refused.</p>{pictures}}
 

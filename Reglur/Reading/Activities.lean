@@ -23,10 +23,11 @@ private def responseLabel (answer : Expr) : ReadM String := do
   let env ← getEnv
   let some name := answer.getAppFn.constName? | failure
   let some (.ctorInfo ctor) := env.find? name | failure
-  let mut parts := [s!"“{(words name).capitalize}”"]
+  let title := s!"“{(words name).capitalize}”"
+  let mut details := []
   for field in answer.getAppArgs.extract ctor.numParams do
-    if let some label := enumValue env field then parts := parts ++ [label]
-  return String.intercalate " · " parts
+    if let some label := enumValue env field then details := details ++ [label]
+  return if details.isEmpty then title else title ++ ": " ++ enumerate details
 
 private def actionResponse (e : Expr) : ReadM String := do
   let_expr Reglur.Outcome.mk _ _ _ answer _ _ := ← whnf e | failure

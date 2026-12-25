@@ -8,14 +8,13 @@ namespace Reglur.Diagram
 
 open Lean
 
-private def stateNode (initial : Bool) (name : Name) (p : Point) : Option String := do
+private def stateNode (name : Name) (p : Point) : Option String := do
   let label := (Reading.words name).capitalize
   guard (label.length ≤ 12)
-  let fill := if initial then "#e3eee8" else "#ffffff"
   let x := p.x - stateWidth/2
   let y := p.y - stateHeight/2
-  return s!"<rect x=\"{x}\" y=\"{y}\" width=\"{stateWidth}\" height=\"{stateHeight}\" rx=\"5\" fill=\"{fill}\"/>" ++
-    text p.x (p.y+6) label "state-label" (if label.length > 10 then 15 else 18)
+  return "<g class=\"state\">" ++
+    heading x y stateWidth stateHeight label (if label.length > 10 then 15 else 18) ++ "</g>"
 
 private def arrow (i : Nat) (r : Route) (label : Reading.TransitionLabel) : String :=
   let ⟨x,y⟩ := r.left
@@ -27,7 +26,7 @@ private def arrow (i : Nat) (r : Route) (label : Reading.TransitionLabel) : Stri
   let mid := endX - space/2
   let baseline := if r.labelAbove then rail-13 else rail+26
   let caption := if label.caption.isEmpty || label.caption.length*9+10 > space then ""
-    else text mid baseline label.caption "edge-label" 16
+    else lineLabel mid baseline label.caption
   let condition := if label.condition.isEmpty || label.condition.length*7+18 > space then ""
     else text mid (if r.labelAbove then baseline-22 else baseline+22) s!"[{label.condition}]" "guard" 14
   s!"<g data-edge=\"{i}\"><path class=\"route-line\" d=\"{line} {tip}\"/>" ++
@@ -46,7 +45,7 @@ private def endMarker (p : Point) : String :=
 def lifecycleSvg (life : Lifecycle Name) (labels : List Reading.TransitionLabel) : Option String := do
   let layout ← layered life (labels.all fun l => l.caption.isEmpty && l.condition.isEmpty)
   guard (layout.routes.length == labels.length)
-  let nodes ← layout.states.mapM fun (name, p) => stateNode (name == life.initial) name p
+  let nodes ← layout.states.mapM fun (name, p) => stateNode name p
   let edges := (layout.routes.zip labels).zipIdx.map fun ((r, label), i) => arrow i r label
   let drawing :=
     startMarker (layout.height/2) ++ String.join edges ++ String.join nodes ++

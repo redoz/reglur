@@ -41,11 +41,19 @@
   for (i, entry) in entries.enumerate() { codes.insert(entry.id, serial(prefix, i)) }
 }
 #let reference(code) = link(label(code), caption(code))
-#let refs(title, ids, sticky: false) = {
+#let step-id(i, j) = "step-" + str(i) + "-" + str(j)
+#let step-link(i, j) = link(label(step-id(i, j)), caption(serial("S", i - 1) + "." + str(j)))
+#let series(items, conjunction: "and") = {
+  let last = if items.len() == 2 { " " } else { ", " }
+  items.join(", ", last: last + conjunction + " ")
+}
+#let reference-line(..parts, sticky: false) = {
+  let groups = parts.pos().filter(part => part != none)
+  if groups.len() > 0 { block(sticky: sticky, text(size: 9pt, groups.join(h(1em)))) }
+}
+#let refs(title, ids) = {
   let found = ids.filter(id => id != none and id in codes).dedup()
-  if found.len() > 0 {
-    block(sticky: sticky, text(size: 9pt)[#title  #found.map(id => reference(codes.at(id))).join([ · ])])
-  }
+  if found.len() > 0 [#title~#series(found.map(id => reference(codes.at(id))))]
 }
 #let evidence(x) = {
   let groups = ()
@@ -56,9 +64,9 @@
         links.push(reference(serial(prefix, i)))
       }
     }
-    if links.len() > 0 { groups.push([#title #links.join([ · ])]) }
+    if links.len() > 0 { groups.push([#title~#series(links)]) }
   }
-  if groups.len() > 0 { block(text(size: 9pt, groups.join(h(1em)))) }
+  groups
 }
 #let section(title) = block(sticky: true, above: 1.3em, caption(upper(title)))
 #let sheet(head, widths, cells) = {
@@ -158,9 +166,8 @@
     #grid(columns: (3.4em, 1fr, auto), caption(code), strong(prose(title)), extra)
   ]#label(code)
 ]
-#let page-link(target, title) = link(label(target))[
-  #caption(title) #text(size: 9pt, fill: muted)[· Page #context counter(page).at(label(target)).first()]
-]
+#let page-link(target, title) = link(label(target), text(size: 9pt, fill: muted)[#if title != none [#caption(title),~]Page~#context counter(page).at(label(target)).first()])
+#let statement-link(code) = box(page-link("lean-" + code, "Lean statement"))
 #let fences = regex("(?ms)^```(\\w*)\\r?\\n(.*?)\\r?\\n```\\r?$")
 // Index samples by their owner and source position, not their text or title.
 #let sample-id(item, fence) = item.at("kind", default: "chapter") + ":" + item.id + ":" + str(fence.start)
@@ -201,7 +208,7 @@
     #if back == none { text(fill: muted, code + "  ") }
     #verbatim(name)
   ], if back != none {
-    let ref = if code == none { "← Page " } else { "← " + code + " · Page " }
+    let ref = if code == none { "← Page " } else { "← " + code + ", Page " }
     link(label(back), text(fill: muted)[#ref#context counter(page).at(label(back)).first()])
   })
   #if view != none {
@@ -211,7 +218,7 @@
 ]
 #let formal(x) = {
   codeblock(x.statement)
-  refs("See also", x.refs.map(r => r.last()).filter(id => id != x.id))
+  reference-line(refs("See also", x.refs.map(r => r.last()).filter(id => id != x.id)))
 }
 #let literal(s) = {
   set text(font: ("DejaVu Sans Mono", "New Computer Modern Math"), size: 0.84em,
@@ -262,30 +269,29 @@
         let term = [#caption(m.term) #if m.declaration in codes { reference(codes.at(m.declaration)) }]
         if m.explanation != none { block[#term — #reading(m.explanation)] }
         if m.responses != none {
-          block[#term — The expected response must be one of: #m.responses.map(reading).join(", ").]
+          block[#term — The expected response must be one of: #series(m.responses.map(reading), conjunction: "or").]
           if m.responseTable.len() > 0 { block(sticky: true, emph[Use the first condition that applies.]) }
           decisions(m.responseTable)
         }
-        if m.explanation == none and m.responses == none { refs(m.term, (m.declaration,)) }
+        if m.explanation == none and m.responses == none { reference-line(refs(m.term, (m.declaration,))) }
       }
     }
   }
-  evidence(x)
-  block(page-link("lean-" + codes.at(x.id), "Lean statement"))
+  reference-line(..evidence(x), statement-link(codes.at(x.id)))
 }
 #let short(id) = id.split(".").last()
 #let words(s) = s.replace(regex("[a-z][A-Z]"), m => m.text.first() + " " + lower(m.text.last())).replace("_", " ")
 #let bounds(b) = str(b.min) + "–" + if b.max == none { "many" } else { str(b.max) }
 #let domain-link(x) = {
   if x.at("statement", default: "") != "" {
-    page-link("source-" + x.id, [</> Source])
+    page-link("source-" + x.id, none)
   }
 }
 #let domain(c) = {
   for e in owned(entities, c) {
     entry(codes.at(e.id), words(e.name), extra: domain-link(e))
     note(e)
-    sheet(("Field", "Type"), (1fr, 1fr), e.fields.map(f => (
+    sheet(("Property", "Type"), (1fr, 1fr), e.fields.map(f => (
       if f.name == e.key { [#words(e.keyLabel)  #caption[ID]] } else { words(f.name) }, literal(f.type))).flatten())
   }
   let relations = owned(items("relationship"), c)
@@ -299,13 +305,13 @@
   }
   for life in owned(items("lifecycle"), c) {
     [#block(sticky: true, above: 1.3em)[
-      #caption(upper(short(life.entity) + " · " + life.field)) #h(1fr) #domain-link(life)
+      #caption(upper(short(life.entity) + " " + life.field)) #h(1fr) #domain-link(life)
     ]#label("domain-" + life.id)]
     note(life)
     if life.svg != none {
       block(breakable: false, image(bytes(life.svg), format: "svg", width: 100%))
     } else {
-      [Start: #literal(life.initial). Terminal states: #if life.terminal.len() == 0 { "none" } else { life.terminal.map(literal).join(", ") }.]
+      [Start: #literal(life.initial). Terminal states: #if life.terminal.len() == 0 { "none" } else { series(life.terminal.map(literal)) }.]
       if life.edges.len() > 0 {
         sheet(("From", "To"), (1fr, 1fr), life.edges.flatten().map(literal))
       }
@@ -317,8 +323,8 @@
         let (before, after) = life.edges.at(i)
         let shared = life.edges.filter(edge => edge.last() == after).len() > 1
         let target = if shared { words(before) + " → " + words(after) } else { words(after) }
-        [#upper(target.first())#target.slice(1) #ids.map(id => reference(codes.at(id))).join([, ])]
-      }).join([ · ])])
+        [#upper(target.first())#target.slice(1) #series(ids.map(id => reference(codes.at(id))))]
+      }).join([; ])])
     }
   }
 }
@@ -332,13 +338,13 @@
 #v(6mm)
 #caption[Reading the references]
 
-Actions (A), events (E), rules (R) and laws (L) are numbered across chapters.
+Actions (A), events (E), rules (R), and laws (L) are numbered across chapters.
 #if events.len() > 0 { [Actions are requests. Events happen without a requester.] }
-Follow the evidence to scenarios (S), checks (C) and proofs (P).
-An entry without an evidence line has no linked scenario, check or proof.
+Follow the evidence to scenarios (S), checks (C), and proofs (P). S01.2 means step 2 of scenario S01.
+An entry without evidence has no linked scenario, check, or proof.
 Proofs establish statements in Lean. Driver results cover the scenarios executed against the system under test.
 Domain types (T) and definitions (D) explain names in the checked statements.
-Follow a Lean statement or example link to the appendix and use the return link to continue reading.
+Page numbers beside domain and scenario headings link to their Lean declarations. Use the return link to continue reading.
 #pagebreak(weak: true)
 
 #if entities.len() > 0 or items("relationship").len() > 0 or items("lifecycle").len() > 0 {
@@ -359,11 +365,11 @@ Follow a Lean statement or example link to the appendix and use the return link 
   section("Use cases")
   [These requests can still be refused.]
   for group in book.useCases {
-    let description = group.role + " → " + group.system + ": " + group.requests.map(r => r.action).join(", ")
+    let description = group.role + " → " + group.system + ": " + series(group.requests.map(r => r.action))
     if group.svg == none { par(description) } else {
       image(bytes(group.svg), format: "svg", width: 100%, alt: description)
     }
-    block(group.requests.map(r => page-link(codes.at(r.declaration), r.action)).join([ · ]))
+    block(series(group.requests.map(r => page-link(codes.at(r.declaration), r.action))))
   }
 }
 #for c in chapters {
@@ -378,11 +384,11 @@ Follow a Lean statement or example link to the appendix and use the return link 
     for a in steps {
       let phrase = if a.template == none { a.title } else { a.template }
       let extra = a.inputs.filter(name => not phrase.contains("{" + name + "}"))
-      entry(codes.at(a.id), phrase + if extra.len() > 0 { ": " + extra.join(", ") } else { "" })
+      entry(codes.at(a.id), phrase + if extra.len() > 0 { ": " + series(extra) } else { "" })
       note(a)
       if "requesterRole" in a { block[Requested by: #a.requesterRole] }
       if "responses" in a {
-        block[Expected response#(if a.responses.len() > 1 { "s" }): #a.responses.map(reading).join([; ])]
+        block[Expected response#(if a.responses.len() > 1 { "s" }): #series(a.responses.map(reading), conjunction: "or")]
       } else {
         block[Reglur could not derive the response from #literal(a.handler).]
       }
@@ -396,16 +402,13 @@ Follow a Lean statement or example link to the appendix and use the return link 
         block(prose(a.reaction.description))
       }
       let occurrences = book.occurrences.at(a.id, default: (positions: (), requirements: ()))
-      refs("Requirements checked", occurrences.requirements)
-      refs("Response conditions proved exhaustive", occurrences.at("exhaustive", default: ()))
-      let positions = occurrences.positions
-      if positions.len() > 0 {
-        block(text(size: 9pt)[Scenarios  #positions.map(pair => {
-          let (i, j) = pair
-          link(label("step-" + str(i) + "-" + str(j)), caption(serial("S", i - 1) + " · " + str(j)))
-        }).join([, ])])
-      } else { block[No written scenario uses this step.] }
-      if "statement" in a { block(page-link("lean-" + codes.at(a.id), "Lean statement")) }
+      let links = occurrences.positions.map(((i, j)) => step-link(i, j))
+      reference-line(
+        refs("Requirements checked", occurrences.requirements),
+        refs("Response conditions proved exhaustive", occurrences.at("exhaustive", default: ())),
+        if links.len() > 0 [Scenarios~#series(links)] else [No written scenario uses this step.],
+        if "statement" in a { statement-link(codes.at(a.id)) },
+      )
     }
   }
   for (title, entries) in (("Rules", rules), ("Laws", laws)) {
@@ -436,16 +439,12 @@ Follow a Lean statement or example link to the appendix and use the return link 
   }
   let sources = step.at("sources", default: (step.at("source", default: none),))
   let back = sources.filter(id => id != none and id in codes).map(id => reference(codes.at(id)))
-  let action = [#sender#if back.len() > 0 { back.join([ · ]) + h(.6em) }#step.text]
+  let action = [#sender#if back.len() > 0 { series(back) + h(.6em) }#step.text]
   let cells = ([#block(action)#if anchor != none { label(anchor) }], response)
-  let checks = step.at("modelChecks", default: ())
-  if checks.len() > 0 {
+  let problems = step.at("modelChecks", default: ()).filter(c => c.status != "kept")
+  if problems.len() > 0 {
     cells.push(table.cell(colspan: 2)[
-      #caption("Model checks") #checks.map(c => {
-        let id = book.checkSources.at(c.index)
-        let code = if id != none and id in codes { codes.at(id) } else { serial("C", c.index) }
-        reference(code) + if c.status == "kept" { [] } else { [ #c.status] }
-      }).join([ · ])
+      #caption("Model check problems:") #series(problems.map(c => [#reference(serial("C", c.index)) #c.status]))
     ])
   }
   if route != none and route.notifications.len() > 0 {
@@ -460,11 +459,6 @@ Follow a Lean statement or example link to the appendix and use the return link 
   if nested { cells.push(payload("Expected response", step.response)) }
   cells
 }
-#let origin(x) = {
-  let owner = chapters.find(c => c.id == x.chapter)
-  if owner != none and owner.id != none { block(sticky: true, caption(owner.title)) }
-  note(x)
-}
 #let process-rows(choices, path: ()) = {
   let cells = ()
   for (i, branch) in choices.enumerate() {
@@ -472,40 +466,50 @@ Follow a Lean statement or example link to the appendix and use the return link 
     let examples = branch.examples.map(n => serial("S", n - 1)).map(code => page-link(code, code))
     let step = branch + (text: branch.label, setup: false, kind: branch.interaction.kind)
     cells.push(table.cell(colspan: 2)[
-      #caption(here.join(".")) · #if examples.len() > 0 { examples.join([ · ]) } else { [No scenario] }
-      #if branch.cutoff { [ · Further steps not shown] }
-      #if not branch.canEnd { [ · Another step required] }
+      #caption(here.join(".")) #if examples.len() > 0 { series(examples) } else { [No scenario] }
+      #if branch.cutoff { [Further steps not shown.] }
+      #if not branch.canEnd { [Another step required.] }
     ])
     cells += step-cells(step)
     cells += process-rows(branch.choices, path: here)
   }
   cells
 }
-#let scenario-sources = (:)
-#for (i, x) in scenarios.enumerate() {
-  if i < book.examples.len() and x.title == book.examples.at(i).title and "sourceView" in x {
-    scenario-sources.insert(serial("S", i), x)
+// Assign numbers before grouping, so links still use the recorded step positions.
+#let written = book.examples.enumerate().map(((i, ex)) => {
+  let x = scenarios.at(i, default: none)
+  if x != none and x.title != ex.title { x = none }
+  (number: i + 1, code: serial("S", i), example: ex, declaration: x,
+    chapter: if x != none { x.chapter })
+})
+#let scenario-sources = written.filter(s => s.declaration != none and "sourceView" in s.declaration)
+#let scenario(s) = {
+  let ex = s.example
+  let x = s.declaration
+  entry(s.code, ex.title, extra: if x != none and "sourceView" in x { page-link("lean-" + s.code, none) })
+  if x != none {
+    reference-line(refs("Illustrates", x.targets), sticky: true)
+    note(x)
+  }
+  if ex.steps.len() == 0 { return }
+  sheet(("Step", "Expected response"), (3fr, 2fr), ex.steps.enumerate().map(((j, step)) =>
+    step-cells(step, anchor: step-id(s.number, j+1))).flatten())
+  for obj in book.objects.filter(o => o.example == s.number) {
+    block(breakable: false, width: 100%)[
+      #caption("Expected " + obj.relationship + " after step " + str(obj.step) + " (" + obj.observer + ")")
+      #image(bytes(obj.svg), format: "svg", width: 100%, alt: obj.description)
+    ]
   }
 }
 #if book.examples.len() + book.processes.len() > 0 { appendix("Scenarios") }
 #if book.examples.len() > 0 {
   [Each scenario starts fresh. A dash marks setup or a step without a single predicted response.]
-  for (i, ex) in book.examples.enumerate() {
-    let code = serial("S", i)
-    entry(code, ex.title, extra: if code in scenario-sources { page-link("lean-" + code, [</> Source]) })
-    if i < scenarios.len() {
-      origin(scenarios.at(i))
-      refs("Illustrates", scenarios.at(i).targets, sticky: true)
-    }
-    if ex.steps.len() > 0 {
-      sheet(("Step", "Expected response"), (3fr, 2fr), ex.steps.enumerate().map(((j, step)) =>
-        step-cells(step, anchor: "step-" + str(i+1) + "-" + str(j+1))).flatten())
-      for obj in book.objects.filter(o => o.example == i + 1) {
-        block(breakable: false, width: 100%)[
-          #caption("Expected " + obj.relationship + " after step " + str(obj.step) + " · " + obj.observer)
-          #image(bytes(obj.svg), format: "svg", width: 100%, alt: obj.description)
-        ]
-      }
+  let grouped = written.any(s => s.chapter != none)
+  for c in chapters.slice(1) + (chapters.first(),) {
+    let entries = owned(written, c)
+    if entries.len() > 0 {
+      if grouped { heading(level: 2, outlined: false, bookmarked: true, prose(c.title)) }
+      for s in entries { scenario(s) }
     }
   }
 }
@@ -523,7 +527,23 @@ Follow a Lean statement or example link to the appendix and use the return link 
   [Each check states what must be true. The results of a run show whether those requirements were met.]
   for (i, title) in book.checks.enumerate() {
     entry(serial("C", i), title)
-    refs("Checks", (book.checkSources.at(i),))
+    reference-line(refs("Checks", (book.checkSources.at(i),)))
+  }
+  let passed = (:)
+  for s in written {
+    for (j, step) in s.example.steps.enumerate() {
+      let checks = step.at("modelChecks", default: ()).filter(c => c.status == "kept")
+      if checks.len() == 0 { continue }
+      let key = checks.map(c => serial("C", c.index)).join(",")
+      if key not in passed { passed.insert(key, ()) }
+      passed.at(key).push(step-link(s.number, j+1))
+    }
+  }
+  if passed.len() > 0 {
+    heading(level: 2, "Checks passed by the model")
+    [These checks apply to the model’s predictions. Driver results are recorded separately.]
+    sheet(("Checks", "Scenario steps"), (1fr, 1fr), passed.pairs().map(((key, steps)) =>
+      (series(key.split(",").map(reference)), series(steps))).flatten())
   }
 }
 #if proofs.len() > 0 {
@@ -531,9 +551,10 @@ Follow a Lean statement or example link to the appendix and use the return link 
   [Lean proves these statements about the model. Driver runs check the system under test only for the scenarios executed.]
   for (i, p) in proofs.enumerate() {
     entry(serial("P", i), p.title)
-    origin(p)
-    refs("Proves", p.targets)
-    block(page-link("lean-" + serial("P", i), "Lean statement"))
+    let owner = chapters.find(c => c.id == p.chapter)
+    reference-line(if owner != none and owner.id != none { caption(owner.title) },
+      refs("Proves", p.targets), statement-link(serial("P", i)))
+    note(p)
   }
 }
 #let handlers = (actions + events).filter(a => "statement" in a)
@@ -552,7 +573,8 @@ Follow a Lean statement or example link to the appendix and use the return link 
 }
 #if scenario-sources.len() > 0 {
   heading(level: 2, "Scenario declarations")
-  for (code, x) in scenario-sources {
+  for s in scenario-sources {
+    let (code, x) = (s.code, s.declaration)
     [#source-heading(x.id, view: x.sourceView, back: code, code: code)#label("lean-" + code)]
     codeblock(x.sourceView.statement)
   }

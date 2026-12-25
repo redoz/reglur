@@ -6,12 +6,14 @@ namespace Reglur.Reading
 
 open Lean
 
-def enumerate (labels : List String) : String :=
+def series (labels : List α) (separator : String → α) : List α :=
   match labels.reverse with
-  | [] => ""
-  | [only] => only
-  | [second, first] => first ++ " and " ++ second
-  | last :: rest => String.intercalate ", " rest.reverse ++ ", and " ++ last
+  | [] | [_] => labels
+  | [second, first] => [first, separator " and ", second]
+  | last :: rest => rest.reverse.intersperse (separator ", ") ++ [separator ", and ", last]
+
+def enumerate (labels : List String) : String :=
+  String.join (series labels id)
 
 structure StateUpdate where
   response : Name

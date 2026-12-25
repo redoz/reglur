@@ -27,6 +27,15 @@ private def subject (id : String) : Json :=
     ("fields", toJson [Json.mkObj [("name", "key"), ("type", "Nat")]])]
 
 #guard Id.run do
+  let member := fun id => (subject id).setObjVal! "snapshots" (toJson ["Bookings"])
+  let catalog := #[member "Booking", member "Calendar", relation "Booking" "uses" "Calendar"]
+  let map := Reglur.Diagram.Concepts.overview catalog
+  let .ok svg := map.getObjValAs? String "svg" | return false
+  let group := Json.mkObj [("title", "Bookings"), ("members", toJson ["Booking", "Calendar"]), ("above", true)]
+  return svg.contains ">Bookings</text>" && map.getObjValD "groups" == toJson [group] &&
+    map == Reglur.Diagram.Concepts.overview catalog.reverse
+
+#guard Id.run do
   let entities := #[(subject "One.Account").setObjVal! "description" "The original account.",
     (subject "Two.Account").setObjVal! "description" "A replacement keeps the balance."]
   let data := Json.mkObj [("catalog", toJson entities), ("conceptMap", Reglur.Diagram.Concepts.overview entities)]
@@ -62,7 +71,7 @@ private def subject (id : String) : Json :=
   let html := (Reglur.Reader.domain (Reglur.Reader.Book.index data)).render
   return map == Reglur.Diagram.Concepts.overview links.reverse &&
     html.contains svg && html.contains "aria-label=" && !html.contains "figcaption" &&
-    (html.splitOn "aria-controls=\"domain-fields\"").length == 2 && html.contains "Show fields" &&
+    (html.splitOn "aria-controls=\"domain-fields\"").length == 2 && html.contains "Show properties" &&
     (html.splitOn "class=\"graph\"").length == 2 &&
     (html.splitOn "data-domain=\"One.Account\"").length == 2 &&
     (html.splitOn "data-domain=\"One.Account.key\"").length == 2 &&

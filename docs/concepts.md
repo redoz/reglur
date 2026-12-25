@@ -11,10 +11,11 @@ The examples are from `examples/vending/` and `examples/appointments/`.
 ## The parts
 
 The [domain model in the rulebook](https://redoz.github.io/reglur/#concept-map)
-shows the entities and relationships declared in Lean. Select **Show fields**
-to read the fields, bounds and definitions in the same diagram. Select
-**Hide fields** to return to the overview. The diagram below also shows the tools
-that connect a rulebook to the system under test.
+shows the entities and relationships declared in Lean. Select **Show properties**
+to see what each entity records, how many instances can be related, and how
+each term is defined. Select **Hide properties** to return to the overview.
+The diagram below also shows the tools that connect a rulebook to the
+system under test.
 
 ```mermaid
 flowchart LR

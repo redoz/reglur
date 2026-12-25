@@ -55,11 +55,12 @@ private def groups (p : ObjectProjection) (formats : List FieldReading) (snapsho
   return result.reverse
 
 private def drawResource (item : Resource) (y center : Nat) : String :=
-  let lines := item.attributes.zipIdx.map fun (s,i) => text 131 (y+9+21*i) s "attribute" 15
+  let lines := item.attributes.zipIdx.map fun (s,i) => text 131 (y+11+21*i) s "attribute" 15
+  let card := if lines.isEmpty then heading 12 (y-25) 238 50 item.title else
+    cardBody 12 (y-10) 238 55 ++
+    heading 12 (y-45) 238 35 item.title ++ String.join lines
   s!"<path d=\"M250 {y} C336 {y} 336 {center} 422 {center}\"/>" ++
-    s!"<rect x=\"12\" y=\"{y-45}\" width=\"238\" height=\"90\" rx=\"3\" fill=\"#ffffff\"/>" ++
-    text 131 (y-21) item.title "identity" 17 ++
-    s!"<path d=\"M12 {y-10}h238\"/>" ++ String.join lines
+    card
 
 private def draw (items : List Group) : String := Id.run do
   let mut offset := 0
@@ -69,8 +70,7 @@ private def draw (items : List Group) : String := Id.run do
     let center := offset + height/2
     for item in group.resources, i in [:group.resources.length] do
       body := body ++ drawResource item (offset+58+i*116) center
-    body := body ++ s!"<rect x=\"422\" y=\"{center-25}\" width=\"238\" height=\"50\" rx=\"3\" fill=\"#e3eee8\"/>" ++
-      text 541 (center+6) group.target "identity" 17
+    body := body ++ heading 422 (center-25) 238 50 group.target
     offset := offset + height
   return canvas 672 offset body
 

@@ -5,6 +5,21 @@ function connectDomain(graph) {
   const bands = [...graph.querySelectorAll('.domain-band')];
   const edges = [...graph.querySelectorAll('.association')];
   const nodes = new Map([...graph.querySelectorAll('.node')].map(el=>[el.dataset.domain,el]));
+  const groups = (book.conceptMap?.groups ?? []).map(({title,members,above})=>{
+    const cards = members.map(id=>nodes.get(id)?.closest('.subject'));
+    const links = edges.filter(e=>members.includes(e.dataset.from) && members.includes(e.dataset.to));
+    return {title,above,cards,links};
+  });
+  function boundary({title,above,cards,links}) {
+    if (cards.some(card=>!card?.offsetWidth)) return '';
+    const parts = cards.concat(links.filter(edge=>edge.offsetWidth));
+    const left = Math.min(...parts.map(el=>el.offsetLeft))-16;
+    const right = Math.max(...parts.map(el=>el.offsetLeft+el.offsetWidth))+16;
+    const top = Math.min(...parts.map(el=>el.offsetTop))-(above ? 36 : 26);
+    const bottom = Math.max(...parts.map(el=>el.offsetTop+el.offsetHeight))+(above ? 26 : 36);
+    return `<rect class="snapshot" x="${left}" y="${top}" width="${right-left}" height="${bottom-top}"/>
+      <text class="snapshot-title" x="${(left+right)/2}" y="${above ? top+23 : bottom-11}">${escapeText(title)}</text>`;
+  }
   function draw() {
     if (!graph.offsetWidth) return;
     const rows = bands.filter(el=>el.offsetWidth);
@@ -12,7 +27,7 @@ function connectDomain(graph) {
     const middle = el=>el.offsetTop+el.offsetHeight/2;
     const visible = edges.filter(el=>el.offsetWidth);
     const width = graph.clientWidth;
-    let paths = '';
+    let paths = groups.map(boundary).join('');
     function count(edge,end,x,y,left,above) {
       const el = edge.querySelector(`[data-end="${end}"]`);
       el.style.left = (left ? x-el.offsetWidth-8 : x+8)+'px';
@@ -139,7 +154,7 @@ function installConceptMap(map) {
       if (compact && !fixed) link.href = prefix+heading.parentElement.id;
       else link.removeAttribute('href');
     }
-    fields.textContent = compact ? 'Show fields' : 'Hide fields';
+    fields.textContent = compact ? 'Show properties' : 'Hide properties';
     fields.setAttribute('aria-expanded',String(!compact));
     map.dataset.mode = mode;
     reset();

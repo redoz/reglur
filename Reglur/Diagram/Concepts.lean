@@ -80,22 +80,25 @@ private def layout (rows : List (List String)) (links : List Link) : Option (Lis
           { last with x := 480, y := previous.y, halfWidth := 102 }]
   return nodes
 
-private def box (x y w h : Nat) (kind fill stroke : String) :=
-  s!"<rect class=\"{kind}\" x=\"{x}\" y=\"{y}\" width=\"{w}\" height=\"{h}\" fill=\"{fill}\" stroke=\"{stroke}\"/>"
+private structure Group where
+  title : String
+  members : List String
+  above : Bool
+deriving ToJson
 
 -- A boundary encloses exactly the collections of one declared snapshot.
 -- Prefer the larger snapshot if two share a collection.
-private def boundaries (nodes : List Node) (entities : List Json) : String := Id.run do
+private def boundaries (nodes : List Node) (entities : List Json) : String × Array Group := Id.run do
   let snapshots := entities.map fun e =>
     ((e.getObjValAs? String "id").toOption.getD "",
      (e.getObjValAs? (List String) "snapshots").toOption.getD [])
   let names := (snapshots.flatMap Prod.snd).eraseDups.mergeSort
   let members := fun name => nodes.filter fun n => ((snapshots.lookup n.id).getD []).contains name
-  let mut taken := []
+  let mut groups : Array Group := #[]
   let mut result := ""
   for name in names.mergeSort (fun a b => (members a).length ≥ (members b).length) do
     let group := members name
-    if group.length < 2 || group.any (fun n => taken.contains n.id) then continue
+    if group.length < 2 || group.any (fun n => groups.any (·.members.contains n.id)) then continue
     if group.length != snapshots.countP (fun e => e.2.contains name) then continue
     let left := group.foldl (fun x n => min x n.x) 640
     let right := group.foldl (fun x n => max x n.x) 0
@@ -105,12 +108,12 @@ private def boundaries (nodes : List Node) (entities : List Json) : String := Id
         !(group.any (·.id == n.id))) then continue
     let title := label names name
     if title.length > 26 then continue
-    taken := taken ++ group.map (·.id)
     let above := top == 60
+    groups := groups.push ⟨title, group.map (·.id), above⟩
     result := result ++ box (left-152) (top - if above then 58 else 38)
       (right-left+304) (bottom-top+96) "snapshot" "#f5f2fb" "#c8bde3" ++
       text ((left+right)/2) (if above then top-34 else bottom+46) title "snapshot-title" 16
-  return result
+  return (result, groups)
 
 -- The HTML cards use the same positions as the drawing, with room for
 -- fields and notes. Parallel arrows share the column of their target.
@@ -124,11 +127,17 @@ private structure Placement where
 private def Node.column (n : Node) : String :=
   if n.x < 320 then "left" else if n.x > 320 then "right" else "center"
 
+private structure Drawing where
+  svg : String
+  places : List Placement
+  groups : Array Group
+
 private def draw (rows : List (List String)) (ids : List String) (links : List Link)
-    (names : List String) (entities : List Json) : Option (String × List Placement) := do
+    (names : List String) (entities : List Json) : Option Drawing := do
   let nodes ← layout rows links
   let mut places := nodes.map fun n => Placement.mk n.id n.x n.y n.column ""
-  let mut drawing := boundaries nodes entities
+  let (frames, groups) := boundaries nodes entities
+  let mut drawing := frames
   let mut lanes := []
   let mut bypasses := 0
   let mut branches := []
@@ -172,17 +181,13 @@ private def draw (rows : List (List String)) (ids : List String) (links : List L
     let width := name.length*9 + 12
     drawing := drawing ++ s!"<g data-link=\"{i}\"><path d=\"{path}\"/>" ++
       box (cx-width/2) (cy-12) width 24 "link-target" "transparent" "none" ++
-      text cx (cy+5) name "verb" 16 ++ "</g>"
+      lineLabel cx (cy+5) name ++ "</g>"
   for n in nodes do
     let title := label ids n.id
     guard (title.length ≤ 28)
-    let left := n.x - n.halfWidth
-    let top := n.y - 22
-    drawing := drawing ++ s!"<g data-concept=\"{ids.idxOf n.id}\" font-weight=\"bold\">" ++
-      box left top (2*n.halfWidth) 44 "concept" "#e5f0e9" "#b6d2c8" ++
-      s!"<line x1=\"{left}\" x2=\"{n.x+n.halfWidth}\" y1=\"{top}\" y2=\"{top}\" stroke=\"#437e71\"/>" ++
-      text n.x (n.y+6) title "identity" (if title.length > 22 then 16 else 18) ++ "</g>"
-  return (canvas 640 (nodes.foldl (fun h n => max h (n.y+72)) 0) drawing, places)
+    drawing := drawing ++ s!"<g data-concept=\"{ids.idxOf n.id}\">" ++
+      heading (n.x-n.halfWidth) (n.y-22) (2*n.halfWidth) 44 title (if title.length > 22 then 16 else 18) ++ "</g>"
+  return ⟨canvas 640 (nodes.foldl (fun h n => max h (n.y+72)) 0) drawing, places, groups⟩
 
 def overview (catalog : Array Json) : Json := Id.run do
   let entities := catalog.toList.filter (·.getObjValD "kind" == .str "entity")
@@ -202,13 +207,14 @@ def overview (catalog : Array Json) : Json := Id.run do
   let descriptions := isolated.map (label ids) ++ links.zipWith (fun l name =>
     s!"{label ids l.source} → {name} → {label ids l.target}") names
   let drawing := draw rows ids links names entities
-  let places := (drawing.map Prod.snd).getD []
-  let groups := if places.isEmpty then bands rows links else
+  let places := (drawing.map (·.places)).getD []
+  let rows := if places.isEmpty then bands rows links else
     (places.map (·.row)).eraseDups.mergeSort.map fun y =>
       ((places.filter (·.row == y)).mergeSort (·.x ≤ ·.x)).map (·.id)
   let positions := Json.mkObj (places.map fun p =>
     (p.id, Json.mkObj [("column", p.column), ("parallel", p.parallel)]))
   return Json.mkObj [("entities", toJson ids), ("links", toJson links), ("description", String.intercalate "\n" descriptions),
-    ("bands", toJson groups), ("positions", positions), ("svg", toJson (drawing.map Prod.fst))]
+    ("bands", toJson rows), ("positions", positions), ("groups", toJson ((drawing.map (·.groups)).getD #[])),
+    ("svg", toJson (drawing.map (·.svg)))]
 
 end Reglur.Diagram.Concepts

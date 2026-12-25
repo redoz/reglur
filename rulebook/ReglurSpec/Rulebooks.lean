@@ -214,7 +214,7 @@ def vocabulary (book : Rulebook) (edition : Edition) : Prop :=
   edition.vocabulary = book.steps.map fun step =>
     if step.purpose == .event then { step with purpose := .action } else step
 
-@[rule "The reading edition must list only the written scenarios under their own titles in declaration order."]
+@[rule "The reading edition must number the written scenarios in declaration order and retain their titles."]
 def examples (book : Rulebook) (edition : Edition) : Prop :=
   edition.examples = book.scenarios.map (·.title)
 
