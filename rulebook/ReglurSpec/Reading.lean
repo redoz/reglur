@@ -186,10 +186,9 @@ def associationEnds (relationship : RelationshipDefinition) (labels : String × 
 
 /--
 Use one diagram for the whole domain. Keep entities without relationships.
-When the drawing needs more space, group the outgoing arrows beside each
-entity. End each arrow at a reference to its target. A reference can point
-back to the same entity. Keep the target accessible without duplicating
-its definition. In print, divide the drawing between rows.
+Draw each arrow between the cards it relates. When both ends belong to
+the same entity, loop back to its card. Keep the groups together in a
+single overview, including in print.
 Keep the same rows and columns when expanding the diagram. Preserve
 side-by-side entities, parallel arrows, and arrows that skip a row.
 “Show properties” reveals each entity’s identity and the types of its properties,

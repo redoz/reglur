@@ -422,10 +422,9 @@ private def inspectDomainViews (index : Reglur.Reader.Book) (domain : Html) : In
     ourDomain.relationships.map fun r => Publication.ConceptLink.mk r.source r.name r.target
   let links ← map.getObjValAs? (List Publication.ConceptLink) "links"
   checkRules (rules_for% [Publication.conceptMap]) declared links "incorrect concept map"
-  let pages ← map.getObjValAs? (List Json) "sheets"
-  let svg := Reglur.Reader.text map "svg" ++ String.join (pages.map (Reglur.Reader.text · "svg"))
-  unless !svg.isEmpty && domain.render.contains svg do
-    throw "missing concept drawing for Reglur"
+  let svg ← map.getObjValAs? String "svg"
+  unless (svg.splitOn "<svg ").length == 2 && domain.render.contains svg do
+    throw "expected a single domain overview"
   let ids ← map.getObjValAs? (Array String) "entities"
   let mut drawn := []
   for part in (svg.splitOn "data-link=\"").drop 1 do
@@ -433,11 +432,9 @@ private def inspectDomainViews (index : Reglur.Reader.Book) (domain : Html) : In
       | throw "missing relationship index"
     let some link := links[i]?
       | throw "unknown relationship index"
-    unless pages.isEmpty do
-      let some target := (part.splitOn "data-target=\"")[1]?
-        | throw s!"missing arrow target for {link.relationship}"
-      unless (target.takeWhile Char.isDigit).toString.toNat?.bind (ids[·]?) == some link.target do
-        throw s!"incorrect arrow target for {link.relationship}"
+    let ends := s!"data-from=\"{ids.idxOf link.source}\" data-to=\"{ids.idxOf link.target}\""
+    unless (part.takeWhile (· != '>')).toString.contains ends do
+      throw s!"incorrect endpoints for {link.relationship}"
     drawn := link :: drawn
   checkRules (rules_for% [Publication.conceptMap]) declared drawn "incorrect compact arrows"
   let compact ←

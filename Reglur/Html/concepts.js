@@ -5,30 +5,94 @@ function connectDomain(graph) {
   const bands = [...graph.querySelectorAll('.domain-band')];
   const edges = [...graph.querySelectorAll('.association')];
   const nodes = new Map([...graph.querySelectorAll('.node')].map(el=>[el.dataset.domain,el]));
-  const groups = (book.conceptMap?.groups ?? []).map(({title,members,above})=>{
+  const {width:networkWidth,positions} = book.conceptMap;
+  const position = el=>positions[el.firstElementChild.dataset.domain];
+  if (networkWidth) graph.classList.add('network');
+  const scale = 2;
+  const groups = (book.conceptMap?.groups ?? []).map(({title,members,above,titleX})=>{
     const cards = members.map(id=>nodes.get(id)?.closest('.subject'));
-    if (cards[0]?.closest('.domain-sheet')) {
-      return {title,above,cards:cards.map(card=>card.closest('.domain-band')),links:[]};
-    }
-    const links = edges.filter(e=>members.includes(e.dataset.from) && members.includes(e.dataset.to));
-    return {title,above,cards,links};
+    const links = networkWidth ? [] : edges.filter(e=>members.includes(e.dataset.from) && members.includes(e.dataset.to));
+    return {title,above,cards,links,titleX};
   });
-  function boundary({title,above,cards,links}) {
+  function boundary({title,above,cards,links,titleX}) {
     if (cards.some(card=>!card?.offsetWidth)) return '';
     const parts = cards.concat(links.filter(edge=>edge.offsetWidth));
     const left = Math.min(...parts.map(el=>el.offsetLeft))-16;
     const right = Math.max(...parts.map(el=>el.offsetLeft+el.offsetWidth))+16;
-    const top = Math.min(...parts.map(el=>el.offsetTop))-(above ? 36 : 26);
-    const bottom = Math.max(...parts.map(el=>el.offsetTop+el.offsetHeight))+(above ? 26 : 36);
+    const top = Math.min(...parts.map(el=>el.offsetTop))-(networkWidth ? 78 : above ? 36 : 26);
+    const bottom = Math.max(...parts.map(el=>el.offsetTop+el.offsetHeight))+(networkWidth ? 58 : above ? 26 : 36);
+    const x = titleX ? titleX*scale : (left+right)/2;
     return `<rect class="snapshot" x="${left}" y="${top}" width="${right-left}" height="${bottom-top}"/>
-      <text class="snapshot-title" x="${(left+right)/2}" y="${above ? top+23 : bottom-11}">${escapeText(title)}</text>`;
+      <text class="snapshot-title" x="${x}" y="${above ? top+19 : bottom-11}">${escapeText(title)}</text>`;
+  }
+  // Stretch the compact drawing between its tracks. Each track grows just
+  // enough for the visible properties and notes, including on filtered maps.
+  function network(visible) {
+    const items = [...graph.querySelectorAll('.subject,.association')].filter(el=>el.offsetWidth);
+    const levels = new Map();
+    for (const el of items) {
+      const {y,route} = position(el);
+      if (!levels.has(y)) levels.set(y,[]);
+      levels.get(y).push(el);
+      if (route && !levels.has(route.bendY)) levels.set(route.bendY,[]);
+    }
+    const tracks = new Map();
+    let top = 24;
+    for (const y of [...levels.keys()].sort((a,b)=>a-b)) {
+      const row = levels.get(y);
+      const cards = row.some(el=>el.classList.contains('subject'));
+      const centers = row.map(el=>cards ? el.offsetHeight/2 :
+        el.firstElementChild.offsetTop+el.firstElementChild.offsetHeight/2);
+      if (cards) top+=82;
+      top+=Math.max(6,...centers);
+      tracks.set(y,top);
+      for (const [i,el] of row.entries()) {
+        el.style.left = (position(el).x*scale-el.offsetWidth/2)+'px';
+        el.style.top = (top-centers[i])+'px';
+      }
+      top+=Math.max(6,...row.map((el,i)=>el.offsetHeight-centers[i]))+(cards ? 70 : 20);
+    }
+    graph.style.width = networkWidth*scale+'px';
+    graph.style.height = top+'px';
+    let paths = groups.map(boundary).join('');
+    const counts = [];
+    for (const edge of visible) {
+      const {y,route:{sourceX,bendX,bendY,targetX}} = position(edge);
+      const port = (key,end,level,at)=>{
+        const card = nodes.get(edge.dataset[key]).parentElement;
+        const above = level<position(card).y;
+        const count = edge.querySelector(`[data-end="${end}"]`);
+        const side = card.offsetTop+(above ? 0 : card.offsetHeight);
+        counts.push({edge,count,side,above,x:scale*at});
+        return side;
+      };
+      const start = port('from','source',y,sourceX), stop = port('to','target',bendY,targetX);
+      const tip = stop>tracks.get(bendY) ? 'm-5 -8 l5 8 5 -8' : 'm-5 8 l5 -8 5 8';
+      paths+=`<path d="M${sourceX*scale} ${start} V${tracks.get(y)} H${bendX*scale} V${tracks.get(bendY)} H${targetX*scale} V${stop} ${tip}"/>`;
+    }
+    // Stagger the bounds where several arrows meet the same side.
+    const lanes = new Map();
+    for (const {edge,count,side,above,x} of counts.sort((a,b)=>a.x-b.x)) {
+      const left = x-count.offsetWidth/2;
+      const ends = lanes.get(side) ?? [];
+      let level = ends.findIndex(right=>right+3<left);
+      if (level<0) level = ends.length;
+      ends[level] = left+count.offsetWidth;
+      lanes.set(side,ends);
+      const offset = 12+level*(count.offsetHeight+3);
+      count.style.left = (left-edge.offsetLeft)+'px';
+      count.style.top = (side-edge.offsetTop+(above ? -offset-count.offsetHeight : offset))+'px';
+    }
+    drawing.innerHTML = paths;
   }
   function draw() {
+    if (graph.hidden) return;
+    const visible = edges.filter(el=>el.offsetWidth);
+    if (networkWidth) return network(visible);
     if (!graph.offsetWidth) return;
     const rows = bands.filter(el=>el.offsetWidth);
     const center = el=>el.offsetLeft+el.offsetWidth/2;
     const middle = el=>el.offsetTop+el.offsetHeight/2;
-    const visible = edges.filter(el=>el.offsetWidth);
     const width = graph.clientWidth;
     let paths = groups.map(boundary).join('');
     function count(edge,end,x,y,left,above) {
@@ -54,15 +118,7 @@ function connectDomain(graph) {
       if (!a?.offsetWidth || !b?.offsetWidth) continue;
       const left = label.offsetLeft, right = left+label.offsetWidth, mid = middle(label);
       let start, end;
-      const destination = edge.nextElementSibling;
-      if (destination?.hasAttribute('data-destination')) {
-        const x = a.offsetLeft+a.offsetWidth, y = destination.offsetLeft-10;
-        const source = Math.max(a.offsetTop+14,Math.min(mid,a.offsetTop+a.offsetHeight-14));
-        count(edge,'source',x+42,mid,false,true);
-        count(edge,'target',y,mid,true,true);
-        start = `M${x} ${source} C${x+24} ${source} ${x+16} ${mid} ${x+48} ${mid} H${left}`;
-        end = `M${right} ${mid} H${y} m-6 -4 l6 4 -6 4`;
-      } else if (column==='across') {
+      if (column==='across') {
         const x = a.offsetLeft+a.offsetWidth, y = b.offsetLeft;
         const level = el=>Math.max(el.offsetTop+14,Math.min(mid,el.offsetTop+el.offsetHeight-14));
         count(edge,'source',x,level(a),false,true);
@@ -135,17 +191,14 @@ function installConceptMap(map) {
     </div>`;
   map.append(viewer);
   const surface = viewer.querySelector('.map-surface');
-  for (const reference of graph.querySelectorAll('[data-destination]')) {
-    const id = destinations.get(reference.dataset.destination);
-    if (id) reference.href = '#'+id;
-  }
-  for (const node of map.querySelectorAll('g[data-concept],g[data-link],g[data-target]')) {
-    const {concept,link,target} = node.dataset;
-    const id = link === undefined ? book.conceptMap.entities[concept ?? target] : book.conceptMap.links[link].relationship;
+  if (preview && book.conceptMap.width) preview.style.width = (book.conceptMap.width+32)+'px';
+  for (const node of map.querySelectorAll('g[data-concept],g[data-link]')) {
+    const {concept,link} = node.dataset;
+    const id = link === undefined ? book.conceptMap.entities[concept] : book.conceptMap.links[link].relationship;
     if (!destinations.has(id)) continue;
     const anchor = document.createElementNS(node.namespaceURI,'a');
     anchor.setAttribute('href','#'+destinations.get(id));
-    anchor.setAttribute('aria-label','View definition: '+node.querySelector('.identity,.edge-label,.target-name').textContent);
+    anchor.setAttribute('aria-label','View definition: '+node.querySelector('.identity,.edge-label').textContent);
     node.replaceWith(anchor);
     anchor.append(node);
   }
@@ -172,8 +225,8 @@ function installConceptMap(map) {
     fields.textContent = compact ? 'Show properties' : 'Hide properties';
     fields.setAttribute('aria-expanded',String(!compact));
     map.dataset.mode = mode;
-    reset();
     draw();
+    reset();
   }
   fields.onclick = ()=>{
     const scrolled = !viewer.open && map.getBoundingClientRect().top<0;

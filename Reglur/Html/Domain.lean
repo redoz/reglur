@@ -153,8 +153,7 @@ private def domainItem (b : Book) (uses : Uses) (x : Json) (panel : String) : Ht
 
 private def domainDiagram (b : Book) : Html := Id.run do
   let map := field b.data "conceptMap"
-  let sheets := entries map "sheets"
-  let svg := text map "svg" ++ String.join (sheets.toList.map (text · "svg"))
+  let svg := text map "svg"
   let overview :=
     if svg.isEmpty then
       Html.empty
@@ -162,33 +161,16 @@ private def domainDiagram (b : Book) : Html := Id.run do
       html%{<div class="illustration" role="img" aria-label={text map "description"} hidden="hidden">{Html.raw svg}</div>}
   let uses := b.requirements.map fun x => (x, references b x)
   let bands := entries map "bands"
-  let rows :=
+  let rows : Array (Array Json) :=
     if bands.isEmpty then
       #[b.items "entity" ++ b.items "relationship"]
     else
       bands.map fun band => (array band).filterMap fun id => b.declarations[str id]?
-  let renderRow := fun (row : Array Json) (i : Nat) =>
-    let items := row.zipIdx.map fun (x, j) => domainItem b uses x s!"domain-source-{i}-{j}"
-    if sheets.isEmpty then
+  let bands :=
+    rows.mapIdx fun i row =>
+      let items := row.mapIdx fun j x => domainItem b uses x s!"domain-source-{i}-{j}"
       html%{<div class="domain-band">{items}</div>}
-    else
-      let arrows :=
-        (row.zip items).extract 1 row.size
-          |>.map fun (x, item) =>
-            let target := text x "target"
-            html%{<div class="outgoing">{item}<a data-destination={target}>{domainName b target}</a></div>}
-      html%{<div class="domain-band">{items[0]?.getD .empty}<div>{arrows}</div></div>}
-  let mut groups := #[]
-  let bands := rows.zipIdx.map fun (row, i) => renderRow row i
-  if sheets.isEmpty then
-    groups := bands
-  else
-    let mut start := 0
-    for sheet in sheets do
-      let stop := start + (entries sheet "rows").size
-      groups := groups.push html%{<div class="domain-sheet">{bands.extract start stop}</div>}
-      start := stop
-  if groups.isEmpty && overview.isEmpty then return .empty
+  if bands.isEmpty && overview.isEmpty then return .empty
   return
     html%{<div id="concept-map">
     <header hidden="hidden">
@@ -199,7 +181,7 @@ private def domainDiagram (b : Book) : Html := Id.run do
       </button>
     </header>
     <div class="map-frame"><div class="map-canvas">
-      {overview}<div id="domain-fields" class="graph"><svg class="connections" aria-hidden="true"></svg>{groups}</div>
+      {overview}<div id="domain-fields" class="graph"><svg class="connections" aria-hidden="true"></svg>{bands}</div>
     </div></div>
   </div>}
 

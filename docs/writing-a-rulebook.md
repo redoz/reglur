@@ -195,10 +195,10 @@ when you show properties, as long as all members are in view. The expanded
 card and print edition list every snapshot that includes the entity,
 including those that share it with another snapshot.
 
-For larger diagrams and loops, read across each row. The card on the left
-is the source. Each arrow ends with the name of its target. Select that
-name in the viewer to open the corresponding card. For example, a use case
-can include another use case, so both ends can name the same type.
+Follow an arrow to the card at its tip. When a relationship connects two
+instances of the same type, the arrow loops back to that card. For example,
+a use case can include another use case. Select a card or an arrow label
+in the viewer to open its definition.
 
 Select **Show properties** to see each entity’s fields, their types, and which
 field identifies the entity. The label in the middle of a line names the relationship.

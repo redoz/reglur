@@ -238,21 +238,15 @@ html:has(#concept-map dialog[open]){overflow:hidden;overscroll-behavior:none}
 #concept-map[data-mode] .map-frame,.map-surface{overflow:clip;display:grid;place-items:unsafe center;grid-template:100% / 100%}
 #concept-map[data-mode] .map-canvas{width:max-content}
 #concept-map[data-mode] .illustration{width:672px}
-#concept-map[data-mode] .illustration:has(.target-name){
-  display:grid;grid-template-columns:720px;gap:22px;width:max-content;
-  &:has(svg+svg){grid-template-columns:repeat(2,720px)}
-}
-#concept-map[data-mode] .graph:has(.domain-sheet){
-  grid-template-columns:max-content;align-items:start;
-  &:has(.domain-sheet+.domain-sheet){grid-template-columns:repeat(2,max-content)}
-  .domain-sheet{display:grid;row-gap:78px}
-  .domain-sheet:not(:has(.subject:not([hidden]))),.domain-band:has(>.subject[hidden]),.outgoing:has(.association[hidden]){display:none}
-  .domain-band{display:grid;grid-template-columns:21rem 38rem;gap:0}
-  .outgoing{display:grid;grid-template-columns:25rem 13rem;align-items:start;padding-block:20px}
-  .association,.subject{flex-direction:column}
+#concept-map[data-mode] .graph.network{
+  display:block;padding:0;
+  .domain-band{display:contents}
+  .association,.subject{position:absolute;flex-direction:column;width:max-content}
+  .edge{background:var(--paper)}
+  [data-column="above"],[data-column="above"] .domain-detail:has(.paper){flex-direction:column-reverse}
+  .edge>[data-end]{background:var(--paper);padding:0 3px}
   .domain-detail:has(.paper){flex-direction:column}
   .domain-detail:has(.paper):before{width:0;height:16px;border-top:none;border-left:2px dashed var(--leader);transform:scaleX(calc(.7 * var(--inverse-scale)))}
-  [data-destination]{font:1rem/1.6 var(--serif);color:var(--ink);text-underline-offset:3px}
 }
 .map-surface{position:absolute;inset:62px 0;touch-action:none;user-select:none;cursor:grab}
 .map-surface:active{cursor:grabbing}

@@ -356,16 +356,12 @@ Page numbers beside domain and scenario headings link to their Lean declarations
   heading(level: 1, [Domain model])
   if book.conceptMap != none and book.conceptMap.links.len() > 0 {
     let map = book.conceptMap
-    let drawings = if map.svg == none { map.sheets } else { (map,) }
-    for (i, drawing) in drawings.enumerate() {
-      block(breakable: false, {
-        if i == 0 {
-          strong[How the concepts fit together]
-          v(3mm)
-        }
-        image(bytes(drawing.svg), format: "svg", width: 100%, alt: drawing.description)
-      })
-    }
+    block(breakable: false, {
+      strong[How the concepts fit together]
+      v(3mm)
+      image(bytes(map.svg), format: "svg", width: 100%, alt: map.description,
+        height: if map.width > 0 { 215mm } else { auto }, fit: "contain")
+    })
   }
   for c in chapters {
     domain(c)
