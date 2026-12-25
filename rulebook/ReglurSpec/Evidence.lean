@@ -32,12 +32,14 @@ def conclusion (sources : Sources) (links : Links) : Prop :=
 
 inductive Claim where
   | requirement (name : Lean.Name)
+  | determinedResponse (rules : List Lean.Name)
   | implication (assumption result : Claim)
   | both (left right : Claim)
   | other
 
 def Claim.targets : Claim → List Lean.Name
   | .requirement name => [name]
+  | .determinedResponse rules => rules
   | .implication _ result => result.targets
   | .both left right => left.targets ++ right.targets
   | .other => []
@@ -45,8 +47,14 @@ def Claim.targets : Claim → List Lean.Name
 /-- Give a theorem one global evidence annotation with a nonblank literal title. At the attribute, inspect
 the theorem type. Ignore metadata. Substitute local let bindings. Follow the result of every universal
 binder, including implication. Traverse And from left to right. Otherwise, accept only a direct
-application whose head is an already tagged requirement. Do not unfold aliases. Do not search inside
-other connectives, including equivalence. If the theorem has no such conclusion, reject it before
+application whose head is an already tagged requirement. Do not unfold aliases.
+
+One form of equivalence establishes a complete decision. For every input and response,
+the conjunction of rules on that input and response holds if and only if the response
+equals an answer independent of the response. The reverse implication proves each rule
+for that answer. The forward implication excludes every other response. Require an
+enumeration with at least two responses and no extra hypotheses. Do not search inside
+other equivalences. If the theorem has no such conclusion, reject it before
 checking its transitive axiom dependencies.
 
 At assembly, consider proofs declared under this book. Keep only their conclusions about requirements in

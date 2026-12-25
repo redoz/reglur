@@ -397,6 +397,7 @@ Follow a Lean statement or example link to the appendix and use the return link 
       }
       let occurrences = book.occurrences.at(a.id, default: (positions: (), requirements: ()))
       refs("Requirements checked", occurrences.requirements)
+      refs("Response conditions proved exhaustive", occurrences.at("exhaustive", default: ()))
       let positions = occurrences.positions
       if positions.len() > 0 {
         block(text(size: 9pt)[Scenarios  #positions.map(pair => {

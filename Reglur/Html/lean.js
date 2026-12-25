@@ -70,7 +70,7 @@ function highlightLean(source,{refs=[],path=[],hovers=[],interactive=true}={}) {
         return `<a class="${kind || 'field'}" href="#${destinations.get(name)}"${hover} data-tip="View ${title} in the domain model">${text}</a>`;
       const index = definitionIndex.get(name);
       if (!path.includes(index))
-        return `<button type="button" class="${kind || 'field'}" data-definition="${index}" aria-expanded="false" aria-controls="definition-${nextPanel()}"${hover} data-tip="Show definition of ${title}">${text}</button>`;
+        return `<button type="button" class="${kind || 'field'}" data-definition="${index}" aria-label="Definition of ${title}" aria-expanded="false" aria-controls="definition-${nextPanel()}"${hover}${hover ? ' data-tip' : ''}>${text}</button>`;
     }
     const tip = explanations.get(token==='map' && source.slice(Math.max(0,offset-5),offset)==='List.' ? 'List.map' : token);
     if (tip || (hover && !/^[.,;()[\]{}]$/.test(token)))
@@ -123,7 +123,6 @@ article.addEventListener('click',event=>{
   const open = button.getAttribute('aria-expanded')==='false';
   panel.hidden = !open;
   button.setAttribute('aria-expanded',String(open));
-  button.dataset.tip = `${open?'Hide':'Show'} definition of ${entry.id}`;
 });
 const tooltip = document.getElementById('lean-tip');
 const typePreviews = new Map(book.catalog.map(x=>[x.id,x.preview ?? x.sourceView?.statement]));
@@ -200,9 +199,9 @@ function showTip(event) {
       if (name && name!==subject) line('code',name,'origin');
     }
     const doc = view.hoverDocs[name];
-    if (typeof doc==='string' && (!hint || token.matches('a,button') || endName(name)===token.textContent)) {
+    if (typeof doc==='string' && (!hint || token.matches('a') || endName(name)===token.textContent)) {
       line('div',doc.length>180 ? doc.slice(0,177)+'…' : doc);
-      if (!token.matches('a,button')) hint = '';
+      if (!token.matches('a')) hint = '';
     }
   }
   if (preview) {
@@ -212,12 +211,8 @@ function showTip(event) {
   if (token.matches('a')) {
     const link = line('a',hint,'hint');
     link.href = token.getAttribute('href');
-  } else if (token.matches('button')) {
-    const expand = line('button',hint,'hint');
-    expand.type = 'button';
-    expand.onclick = ()=>token.click();
   } else if (hint) line('div',hint);
-  tooltip.role = token.matches('a,button') ? 'group' : 'tooltip';
+  tooltip.role = token.matches('a') ? 'group' : 'tooltip';
   tooltip.hidden = false;
   tooltip.scrollTop = 0;
   token.setAttribute('aria-describedby',tooltip.id);

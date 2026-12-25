@@ -259,7 +259,7 @@ def Rulebook.reportData (book : Rulebook Model Action Returned Announced) : Exce
     ("inlineCodePattern", inlineCodePattern),
     ("catalog", .arr entries), ("useCases", toJson useCases), ("checks", toJson (book.laws.map (·.title))),
     ("checkSources", toJson (book.laws.map fun law => law.source.map Name.toString)),
-    ("examples", toJson examples), ("occurrences", Reading.stepOccurrences examples book.laws),
+    ("examples", toJson examples), ("occurrences", Reading.stepOccurrences examples book.laws entries),
     ("fieldReadings", toJson formats), ("diagramNotes", toJson notes), ("conceptMap", Diagram.Concepts.overview entries),
     ("objects", toJson (Diagram.objectDiagrams entries examples formats)),
     ("responseCases", toJson (responseCases book.vocabularyJson)),

@@ -74,6 +74,7 @@ open Relationships
 
 def rules := rules_for% [entityNames, identityField, relationshipNames, endpoints, bounds, accept]
 
+@[evidence "For every domain, the six validation rules permit exactly one response."]
 theorem answer_is_forced (book : DomainDefinition) (response : Response) :
     (entityNames book response ∧ identityField book response ∧ relationshipNames book response ∧
       endpoints book response ∧ bounds book response ∧ accept book response) ↔

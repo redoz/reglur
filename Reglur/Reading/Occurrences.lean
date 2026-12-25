@@ -8,9 +8,21 @@ structure Occurrences where
   requirements : Array String := #[]
 deriving ToJson
 
+def responseClause? (rule : Json) : Option Json := do
+  let .arr #[clause] := rule.getObjValD "reading" | none
+  guard (!(clause.getObjValD "outcome").isNull)
+  return clause
+
+def exhaustiveProofs (proofs : Array Json) (shown : Array String) : Array String :=
+  if shown.isEmpty then #[] else proofs.filterMap fun proof => do
+    guard (proof.getObjValD "exhaustive" == .bool true)
+    let rules ← (proof.getObjValAs? (Array String) "targets").toOption
+    guard (rules.all shown.contains && shown.all rules.contains)
+    (proof.getObjValAs? String "id").toOption
+
 /-- Invert written step references once for both editions. A group has no
     predicted check results to attribute to its individual members. -/
-def stepOccurrences (examples : List Json) (laws : List Law) : Json := Id.run do
+def stepOccurrences (examples : List Json) (laws : List Law) (catalog : Array Json := #[]) : Json := Id.run do
   let mut index : Std.TreeMap String Occurrences := {}
   let names := laws.toArray.map (·.source.map Name.toString)
   for story in examples, i in [1:examples.length+1] do
@@ -28,6 +40,12 @@ def stepOccurrences (examples : List Json) (laws : List Law) : Json := Id.run do
             let some (some name) := names[k]? | continue
             unless requirements.contains name do requirements := requirements.push name
         index := index.insert id ⟨refs.positions.push (i,j), requirements⟩
-  return Json.mkObj (index.toList.map fun (id, refs) => (id, toJson refs))
+  let proofs := catalog.filter (·.getObjValD "kind" == .str "proof")
+  let readable := catalog.filterMap fun entry => do
+    guard (responseClause? entry).isSome
+    (entry.getObjValAs? String "id").toOption
+  return Json.mkObj (index.toList.map fun (id, refs) =>
+    let links := exhaustiveProofs proofs (refs.requirements.filter readable.contains)
+    (id, (toJson refs).setObjVal! "exhaustive" (toJson links)))
 
 end Reglur.Reading

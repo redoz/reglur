@@ -52,6 +52,27 @@ private partial def conclusions (type : Expr) : Array Expr :=
 private def requirementName (env : Environment) (claim : Expr) : Option Name :=
   claim.getAppFn.constName?.filter (requirement env)
 
+private partial def decisionRules (env : Environment) (body : Expr) : Option (Array Name) := do
+  let e := body.consumeMData
+  if e.isAppOfArity ``And 2 then
+    return (← decisionRules env e.appFn!.appArg!) ++ (← decisionRules env e.appArg!)
+  let .app (.app (.const rule _) input) response := e | none
+  guard (input == mkBVar 1 && response == mkBVar 0 && (ruleExt.getState env).contains rule)
+  return #[rule]
+
+-- For every input and response, the rules hold iff response = answer(input).
+-- If no row applied, all responses would be allowed. This needs two alternatives.
+private def determinedResponse (type : Expr) : CoreM (Option (Array Name)) := do
+  let .forallE _ _ body _ := type.consumeMData | return none
+  let .forallE _ responseType result _ := body.consumeMData | return none
+  let_expr Iff rules equality := result.consumeMData | return none
+  let_expr Eq _ response answer := equality | return none
+  unless response == mkBVar 0 && !answer.hasLooseBVar 0 do return none
+  let some name := responseType.constName? | return none
+  unless ← isEnumType name do return none
+  if (← getConstInfoInduct name).ctors.length < 2 then return none
+  return decisionRules (← getEnv) rules
+
 private abbrev EdgeProofs := Std.HashMap (Name × Name × Name) (Array Name)
 
 private def provedEdge (claim : Expr) : Option (Name × Name × Name) := do
@@ -75,7 +96,8 @@ initialize registerBuiltinAttribute {
     if (proofs.getState (← getEnv)).any (·.1 == name) then
       throwError "`{name}` is already tagged as evidence"
     let env ← getEnv
-    unless (conclusions info.type).any (fun c => (requirementName env c).isSome) do
+    unless (conclusions info.type).any (fun c => (requirementName env c).isSome) ||
+        (← determinedResponse info.type).isSome do
       throwError "the theorem must conclude a rule or law"
     for axiomName in ← collectAxioms name do
       unless [``propext, ``Classical.choice, ``Quot.sound].contains axiomName do
@@ -289,12 +311,16 @@ def catalogFor (root : Name) (chapters : List Chapter) (steps : Array TaggedActi
     unless root.isPrefixOf name do continue
     let type := (← getConstInfo name).type
     let claims := conclusions type
-    let targets := (claims.filterMap (requirementName env)).filter (root.isPrefixOf ·)
+    let decision ← determinedResponse type
+    let all := decision.getD (claims.filterMap (requirementName env))
+    let targets := all.filter (root.isPrefixOf ·)
     if targets.isEmpty then continue
     for edge in (claims.filterMap provedEdge).toList.eraseDups do
       edgeProofs := edgeProofs.insert edge ((edgeProofs.getD edge #[]).push name)
     let (source, refs) ← statement root type
-    let proof := linkedEvidence "proof" title targets
+    let mut proof := linkedEvidence "proof" title targets
+    if decision.isSome && targets.size == all.size then
+      proof := proof.setObjVal! "exhaustive" true
     items := items.push (← entry name (source.mergeObj proof))
     pending := pending ++ refs
 

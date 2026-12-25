@@ -39,19 +39,19 @@ def RunScenario.answer (request : RunScenario) : Response :=
 def CheckLaw.answer (request : CheckLaw) : Response :=
   if request.finalTotal < 2 then .lawBroken else .lawKept
 
-@[evidence "The model selects the requested edition for both formats."]
-theorem editionDetermined (request : Publish) :
-    htmlEdition request request.answer ∧ typstEdition request request.answer := by
+@[evidence "For each format, only the requested edition is permitted."]
+theorem editionDetermined (request : Publish) (response : Response) :
+    (htmlEdition request response ∧ typstEdition request response) ↔ response = request.answer := by
   rcases request with ⟨_ | _⟩ <;> simp [htmlEdition, typstEdition, Publish.answer]
 
 @[evidence "Only the expected final total passes Add twice."]
-theorem scenarioDetermined (request : RunScenario) :
-    matchesTotal request request.answer ∧ differsFromTotal request request.answer := by
+theorem scenarioDetermined (request : RunScenario) (response : Response) :
+    (matchesTotal request response ∧ differsFromTotal request response) ↔ response = request.answer := by
   by_cases h : request.finalTotal = 5 <;> simp [matchesTotal, differsFromTotal, RunScenario.answer, h]
 
 @[evidence "The order total law permits every final total at least as large as the first total."]
-theorem lawDetermined (request : CheckLaw) :
-    nondecreasing request request.answer ∧ decreased request request.answer := by
+theorem lawDetermined (request : CheckLaw) (response : Response) :
+    (nondecreasing request response ∧ decreased request response) ↔ response = request.answer := by
   by_cases h : request.finalTotal < 2
   · simp [nondecreasing, decreased, CheckLaw.answer, h, Nat.not_le_of_lt h]
   · simp [nondecreasing, decreased, CheckLaw.answer, h, Nat.le_of_not_lt h]

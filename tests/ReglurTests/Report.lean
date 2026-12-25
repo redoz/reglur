@@ -10,6 +10,15 @@ private def entries (text : String) : Array Json :=
 
 private def catalog := entries Fixtures.rulebook.catalog
 
+#guard Id.run do
+  let targets := toJson ["Order.accept", "Order.reject"]
+  let correct := Json.mkObj [("id", "correct"), ("targets", targets)]
+  let complete := Json.mkObj [("id", "complete"), ("targets", targets), ("exhaustive", true)]
+  let links := Reglur.Reading.exhaustiveProofs #[correct, complete]
+  return links #["Order.reject", "Order.accept"] == #["complete"] &&
+    (links #["Order.accept"]).isEmpty && (links #["Other.accept", "Order.reject"]).isEmpty &&
+    (links #["Order.accept", "Order.reject", "Order.defer"]).isEmpty
+
 private def relation (source name target : String) : Json :=
   Json.mkObj [("kind", "relationship"), ("id", name), ("name", name), ("source", source), ("target", target)]
 

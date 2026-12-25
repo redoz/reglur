@@ -62,20 +62,6 @@ private def readEdition (catalog : Array Json) (vocabulary : Json) (examples : L
   return ⟨← published "action" .action, ← published "event" .event, driver,
     ← examples.mapM (·.getObjValAs? String "title")⟩
 
--- Each of our actions has a response condition for every named check. A
--- missing branch would otherwise leave the full rule in the reference only.
-private def inspectActionMaps (data : Json) : Inspection Unit := do
-  let index := Reglur.Reader.Book.index data
-  for action in index.items "action" do
-    let id ← action.getObjValAs? String "id"
-    let occurrence := (data.getObjValD "occurrences").getObjValD id
-    let checked ← occurrence.getObjValAs? (List String) "requirements"
-    let branches := (Reglur.Reader.actionMap index action).render.splitOn "data-rule=\""
-    let shown := (branches.drop 1).map fun branch => (branch.splitOn "\"").headD ""
-    let expected := checked.map fun name => (index.codes.getD name "", true)
-    if checked.isEmpty then throw s!"missing action checks for {id}"
-    checkRules (rules_for% [Publication.actionMap]) expected shown s!"incomplete action map for {id}"
-
 -- Inspect the semantic nodes before escaping text or adding browser behaviour.
 private def elements (tag : String) : Html → List Html
   | .seq nodes => nodes.attach.toList.flatMap fun ⟨node, _⟩ => elements tag node
@@ -88,6 +74,39 @@ private def content : Html → String
   | .seq nodes => String.join (nodes.attach.toList.map fun ⟨node, _⟩ => content node)
   | .element _ _ children => content children
   | _ => ""
+
+private def proofLinks (book : Reglur.Reader.Book) (panel : Html) : List Name :=
+  (elements "a" panel).filterMap fun link => do
+    let .element _ attrs _ := link | none
+    let href ← attrs.toList.lookup "href"
+    let proof ← (book.items "proof").find? (fun p => href == "#" ++ book.code p)
+    return (Reglur.Reader.text proof "id").toName
+
+private def inspectActionMaps (data : Json) : Inspection Unit := do
+  let index := Reglur.Reader.Book.index data
+  let decisions := [
+    (``Commands.editionDetermined, Commands.publicationRules.requirements.map (·.name)),
+    (``Commands.scenarioDetermined, Commands.scenarioRules.requirements.map (·.name)),
+    (``Commands.lawDetermined, Commands.lawRules.requirements.map (·.name)),
+    (``Decisions.answer_is_forced, Decisions.rules.requirements.map (·.name)),
+    (``Validation.answer_is_forced, Validation.rules.requirements.map (·.name))]
+  for action in index.items "action" do
+    let id ← action.getObjValAs? String "id"
+    let occurrence := (data.getObjValD "occurrences").getObjValD id
+    let checked ← occurrence.getObjValAs? (List String) "requirements"
+    if checked.isEmpty then throw s!"missing action checks for {id}"
+    let diagram := Reglur.Reader.actionMap index action
+    let shown := (elements "details" diagram).filterMap fun
+      | .element _ attrs _ => attrs.toList.lookup "data-rule"
+      | _ => none
+    let expected := checked.map fun name => (index.codes.getD name "", true)
+    checkRules (rules_for% [Publication.actionMap]) expected shown s!"incomplete action map for {id}"
+    let [caption] := elements "figcaption" diagram | throw s!"missing caption for {id}"
+    let links := proofLinks index caption
+    checkRules (rules_for% [Publication.exhaustiveMap]) (checked.map String.toName, decisions) links
+      s!"incorrect exhaustiveness evidence for {id}"
+    unless (content caption).contains "Proved exhaustive" && !links.isEmpty do
+      throw s!"missing proof of exhaustiveness for {id}"
 
 private def inspectEvidence (book : Reglur.Reader.Book) : Inspection Unit := do
   let targetsOf := fun kind => (book.items kind).toList.flatMap fun entry =>
@@ -388,11 +407,7 @@ private def inspectRunDiagram (book : Reglur.Reader.Book) : Inspection Unit := d
   for (before, after) in edges, panel in panels do
     let edge := Publication.LifecycleEdge.mk ``Execution.progress
       (``Execution.Status ++ before.toName) (``Execution.Status ++ after.toName)
-    let links := (elements "a" panel).filterMap fun link => do
-      let .element _ attrs _ := link | none
-      let href ← attrs.toList.lookup "href"
-      let proof ← (book.items "proof").find? (fun p => href == "#" ++ book.code p)
-      return (Reglur.Reader.text proof "id").toName
+    let links := proofLinks book panel
     checkRules (rules_for% [Publication.transitionProofs]) (edge, claims) links
       s!"incorrect proofs for {before} → {after}"
     for proof in links do

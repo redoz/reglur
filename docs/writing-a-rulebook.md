@@ -222,10 +222,21 @@ reference count on the entity to open its rules and laws in a popover.
 **Evidence** links to the related scenarios, checks and proofs.
 
 An action map shows independent conditions on responses from rules checked
-in written scenarios. Select the circled question mark beside a response
-to see the rule, its evidence and its checked statement.
-These maps do not establish coverage. The complete lists
-of rules, laws, checks and proofs are under **Reference**.
+in written scenarios. Several rows can apply together. There is no implicit
+“else”. Select the circled question mark beside a response to see the rule,
+its evidence, and its checked statement.
+
+**Proved exhaustive** links to a Lean proof that the displayed rules permit
+exactly one response for every input. This says nothing about which inputs
+the scenarios exercised. Without the link, exhaustiveness is unknown.
+
+To publish this result, annotate a theorem with `@[evidence "Title"]`.
+Quantify over the input and response without additional assumptions. State
+that the conjunction of rules on those two arguments holds if and only if
+the response equals an answer computed from the input. The response type
+must be an enumeration with at least two alternatives. See
+[`answer_is_forced`](../rulebook/ReglurSpec/Decisions.lean). A proof that
+the expected answer satisfies the rules establishes only one direction.
 
 The report uses the book's annotated entities, relationships, lifecycles,
 chapter titles, action inputs, rules and laws. Expand a rule or law to

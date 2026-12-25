@@ -42,6 +42,7 @@ def Resolve.answer (request : Resolve) : Response :=
   | .includeChapter :: rest => if .omitChapter ∈ rest then .conflict else .includeChapter
   | .omitChapter :: rest => if .includeChapter ∈ rest then .conflict else .omitChapter
 
+@[evidence "For every list of chapter requirements, the four rules permit exactly one response."]
 theorem answer_is_forced (request : Resolve) (response : Response) :
     (ambiguous request response ∧ inclusion request response ∧
       omission request response ∧ conflict request response) ↔ response = request.answer := by

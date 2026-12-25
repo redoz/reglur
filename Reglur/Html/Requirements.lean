@@ -1,4 +1,5 @@
 import Reglur.Html.Book
+import Reglur.Reading.Occurrences
 
 namespace Reglur.Reader
 open Lean
@@ -186,9 +187,8 @@ def actionMap (b : Book) (x : Json) : Html :=
   let occ := field (field b.data "occurrences") (text x "id")
   let branches := (entries occ "requirements").filterMap fun ref => do
     let rule ← b.declarations[str ref]?
-    let #[c] := entries rule "reading" | none
+    let c ← Reading.responseClause? rule
     let outcome := field c "outcome"
-    guard (!outcome.isNull)
     let lines := (entries outcome "conditions").map fun line => prose (str line)
     let conditions := if lines.isEmpty then conditionGroups c else Html.ofArray lines
     let fails := field outcome "anyFails" == .bool true
@@ -199,9 +199,14 @@ def actionMap (b : Book) (x : Json) : Html :=
       <span class="conclusion">{prose (text outcome "response")}{why}</span></summary>
       <div class="support">{evidence "Rule" #[b.link (str ref)]}{evidenceFor b (str ref)}
         {inspectLean (statement rule)}</div></details>}
+  let proofs := (entries occ "exhaustive").filterMap fun ref => do
+    let code ← b.codes[str ref]?
+    return html%{<a href={"#" ++ code}>Proved exhaustive {serial code}</a>}
+  let coverage := if proofs.isEmpty then Html.empty else
+    html%{<span class="coverage">{proofs}Every input has exactly one permitted response.</span>}
   if branches.isEmpty then .empty else
     html%{<figure class="action-map"><figcaption>Response conditions checked in written scenarios.
-      Read each row independently.</figcaption>{branches}</figure>}
+      Read each row independently.{coverage}</figcaption>{branches}</figure>}
 
 private def step (b : Book) (x : Json) : Html :=
   let code := b.code x
