@@ -26,9 +26,14 @@ private def actor (role : String) (y : Nat) :=
     ++ s!"<path d=\"M104 {y - 22}v30m-20 -20h40m-20 20l-16 21m16 -21l16 21M129 {y}H208\"/>"
     ++ text 104 (y + 53) role "role" 17
 
+-- Four cubic arcs with tangent handles about 69% of each half-axis
+-- approximate the exponent-2.5 superellipse within half a percent.
+private def superellipse (y : Nat) :=
+  s!"M310 {y} c0 -18.6 44 -27 142 -27 s142 8.4 142 27 -44 27 -142 27 -142 -8.4 -142 -27 Z"
+
 private def useCase (name : String) (origin y : Nat) :=
   s!"<path d=\"M208 {origin}L310 {y}\"/>"
-    ++ s!"<g class=\"request\"><ellipse cx=\"452\" cy=\"{y}\" rx=\"142\" ry=\"27\" \
+    ++ s!"<g class=\"request\"><path d=\"{superellipse y}\" \
       fill=\"#e5f0e9\" stroke=\"#437e71\"/>"
     ++ text 452 (y + 6) name "capability" 17 ++ "</g>"
 

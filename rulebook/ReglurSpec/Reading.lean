@@ -802,6 +802,18 @@ def useCases (actions : List Capability) (links : List (String × String)) : Pro
   ]
   [("Customer", "book")]
 
+/--
+Measure each coordinate from the centre in units of the corresponding half-axis.
+Allow one percent for drawing the curve in either edition.
+-/
+@[rule "Draw each use case as a Danish superellipse with exponent 2.5."]
+def useCaseOutline (x y : Float) : Prop :=
+  ((x.abs ^ 2.5 + y.abs ^ 2.5) ^ 0.4 - 1).abs ≤ 0.01
+
+#guard (rules_for% [useCaseOutline]).permits (-1) 0
+#guard (rules_for% [useCaseOutline]).permits 0.758 0.758
+#guard !(rules_for% [useCaseOutline]).permits 0.707 0.707
+
 structure ObjectView where
   observed : Bool
   uniqueKeys : Bool

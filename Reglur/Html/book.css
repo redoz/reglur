@@ -205,13 +205,13 @@ section>p,.inputs>p{font-style:italic}
 :is(.illustration,.diagram) text{fill:var(--ink)}
 :is(.illustration,.diagram) .identity{fill:currentColor}
 :is(.illustration,.diagram) .edge-label{fill:var(--relationship);stroke:var(--paper);stroke-width:3px}
-:is(.illustration,.diagram) :is(rect,line,path:not(.hit),circle,ellipse){vector-effect:non-scaling-stroke;stroke-width:var(--pixel)}
+:is(.illustration,.diagram) :is(rect,line,path:not(.hit),circle){vector-effect:non-scaling-stroke;stroke-width:var(--pixel)}
 :is(.illustration,.diagram) path:not(.hit){stroke-width:calc(1.4 * var(--pixel))}
 :is(.illustration,.diagram) .card-body{fill:var(--paper);stroke:var(--outline)}
 :is(.illustration,.diagram) .card-heading{fill:var(--heading);stroke:var(--outline)}
 :is(.illustration,.diagram) line{stroke:var(--accent);stroke-width:calc(1.6 * var(--pixel));stroke-linecap:butt}
 figure.illustration svg{padding:14px}
-.illustration .request ellipse{fill:var(--heading);stroke:var(--accent)}
+.illustration .request path{fill:var(--heading);stroke:var(--accent);stroke-width:1}
 .illustration .capability,.illustration .role{font-weight:bold;fill:var(--heading-ink)}
 @media screen{
   @container (min-width:26rem){
@@ -246,7 +246,7 @@ html:has(#concept-map dialog[open]){overflow:hidden;overscroll-behavior:none}
 #concept-map .snapshot-title{fill:var(--soft);stroke:none;text-anchor:middle;font:italic 16px var(--serif)}
 #concept-map .illustration a:is(:hover,:focus-visible) text{text-decoration:underline}
 #concept-map .illustration a:is(:hover,:focus-visible) :is(.card-heading,path){stroke-width:calc(2 * var(--pixel))}
-.illustration a:hover ellipse,.illustration a:focus ellipse{stroke-width:3}
+.illustration a:is(:hover,:focus-visible) .request path{stroke-width:3}
 .illustration figcaption{font-size:.875rem;color:var(--soft);text-align:center;margin-top:8px}
 .illustration figcaption a{color:var(--teal);text-underline-offset:.18em}
 .illustration .alternative{display:none}
