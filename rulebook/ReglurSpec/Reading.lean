@@ -72,6 +72,20 @@ inductive DisclosureChange where
 deriving DecidableEq
 
 /--
+Start with the main sections open and the reference sections closed.
+Keep the heading visible when the section is closed. Following a link
+opens the section containing its destination. Closing and reopening a
+section preserves the reader’s choices within it.
+-/
+@[rule "In the HTML book, each numbered heading must let the reader open and close its section independently, even offline without scripts."]
+def sectionDisclosures (titles : List String) (controls : List (String × Bool)) : Prop :=
+  controls = titles.map fun title => (title, ! ["Rules", "Laws", "Checks", "Proofs"].contains title)
+
+#guard (rules_for% [sectionDisclosures]).permits ["Actions", "Rules"]
+  [("Actions", true), ("Rules", false)]
+#guard ! (rules_for% [sectionDisclosures]).permits ["Actions", "Rules"] [("Rules", false)]
+
+/--
 Use the same chevron for sections, explanations, steps, and inline
 definitions in the rulebook and audit.
 -/
@@ -286,11 +300,19 @@ def associationLabel (heading : EntityHeading) (label : AssociationLabel) : Prop
     && ! permits { label with boxed := true } && ! permits { label with outline := label.ink }
 
 /--
-Fit the complete diagram in the space available for it. Keep the same
-proportions and layout at every screen size. Apply this to both levels of
-detail, in the book and on opening the viewer. Readers can then zoom in.
+Resize diagrams with the reading pane. Preserve the proportions of each
+drawing and let tall diagrams continue down the page. A narrow pane may
+use a portrait layout or a text alternative.
 -/
-@[rule "Before the reader zooms in, the entire domain diagram must fit on screen with or without fields."]
+@[rule "In the HTML book, each diagram must span the width of the reading pane."]
+def diagramWidth (pane width : Nat) : Prop := width = pane
+
+#guard (rules_for% [diagramWidth]).permits 860 860
+#guard ! (rules_for% [diagramWidth]).permits 860 672
+#guard ! (rules_for% [diagramWidth]).permits 390 672
+
+/-- Keep the same proportions and layout as in the book. Readers can then zoom in. -/
+@[rule "On opening the full-screen viewer, the entire domain diagram must fit on screen with or without fields."]
 def mapFit (available : Nat × Nat) (drawing : Nat × Nat) : Prop :=
   0 < drawing.1 ∧ drawing.1 ≤ available.1 ∧ 0 < drawing.2 ∧ drawing.2 ≤ available.2
 

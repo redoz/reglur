@@ -60,7 +60,7 @@ nav:has(.chapters)>a{padding-block:7px}
 [hidden]:not(.expanded){display:none!important}
 #chapter-heading{margin-top:30px}
 #chapter-heading p{margin-top:10px}
-section>.chapter.current>:is(h3,p){display:none}
+section>details>.chapter.current>:is(h3,p){display:none}
 .label,.tag,.serial,.num,.key{font:600 11px/1.4 'Segoe UI',sans-serif;letter-spacing:1.4px;text-transform:uppercase}
 .serial,.num,nav .label{white-space:nowrap;flex-shrink:0}
 nav .label{font-variant-numeric:tabular-nums;letter-spacing:.3px;opacity:.8}
@@ -73,9 +73,10 @@ h4{font-size:1.067rem;font-weight:620}
 p{color:var(--soft)}
 section{margin-top:48px}
 section+section{margin-top:24px;padding-top:24px;border-top:1px solid var(--line)}
-section>p{font-size:.9375rem}
-section>p,.inputs>p{font-style:italic}
+section>details>p{font-size:.9375rem}
+section>details>p,.inputs>p{font-style:italic}
 .section-title{gap:13px;margin-bottom:6px}
+.section-title:focus-visible{outline:2px solid var(--teal);outline-offset:2px}
 .num{color:var(--teal);font-size:13px;letter-spacing:.7px;border-bottom:2px solid #76bda7;padding-bottom:2px}
 :root{
   --note:#f3f0fc;--fold:#c8bde3;--leader:#80709f;--grid:#d2e0dc;--surface:#f1f6f3;
@@ -202,7 +203,7 @@ section>p,.inputs>p{font-style:italic}
 .map-canvas.minimized :is(h4,b)>a:is(:hover,:focus-visible){text-decoration:underline}
 .caption{font-size:.9375rem;margin-top:22px;text-align:center;color:#355c59}
 .box{margin-top:16px}
-.illustration{margin:18px auto;max-width:672px;container-type:inline-size}
+.illustration{margin:18px 0;container-type:inline-size}
 :is(.illustration,.diagram) svg{display:block;width:100%;height:auto;stroke:var(--teal);font-family:var(--serif)}
 :is(.illustration,.diagram) text{fill:var(--ink)}
 :is(.illustration,.diagram) .identity{fill:currentColor}
@@ -215,17 +216,10 @@ section>p,.inputs>p{font-style:italic}
 figure.illustration svg{padding:14px}
 .illustration .request path{fill:var(--heading);stroke:var(--accent);stroke-width:1}
 .illustration .capability,.illustration .role{font-weight:bold;fill:var(--heading-ink)}
-@media screen{
-  @container (min-width:26rem){
-    #domain:has(#concept-map:not([hidden]) header:not([hidden])){display:grid;grid-template-columns:100%}
-    #domain>:is(.section-title,#concept-map){grid-area:1/1}
-    #domain>.section-title{place-self:start;min-height:44px;z-index:3}
-  }
-}
 #concept-map header{display:flex;align-items:center;justify-content:flex-end;gap:8px;margin-bottom:12px;position:sticky;top:0;z-index:2;background:var(--paper)}
 .map-fields{min-height:44px;gap:4px;color:var(--teal);font-weight:500}
 .map-fields:is(:hover,:focus-visible){text-decoration:underline;text-underline-offset:3px}
-#concept-map .illustration{margin:0 auto;max-width:none;padding:18px 16px 6px}
+#concept-map .illustration{margin:0;padding:18px 16px 6px}
 #concept-map .illustration svg{display:block}
 #concept-map .illustration a{cursor:pointer}
 #concept-map[data-mode] .map-frame{cursor:zoom-in}
@@ -271,7 +265,6 @@ html:has(#concept-map dialog[open]){overflow:hidden;overscroll-behavior:none}
 .life table{width:100%;border-collapse:collapse;text-align:left}
 .life h3{font:1.4375rem var(--serif);margin-bottom:10px}
 .life .diagram{margin:10px auto 20px;padding:14px}
-.life .diagram svg{margin:auto}
 .diagram circle[fill]{fill:var(--teal)}
 .diagram .edge-control{cursor:pointer;outline:none}
 .diagram .guard{fill:var(--soft)}
@@ -286,7 +279,6 @@ html:has(#concept-map dialog[open]){overflow:hidden;overscroll-behavior:none}
 .portrait .state{transform:matrix(0,1,1.5,0,0,0)}
 /* A 120-unit state spans 80 units between ports after transposition. */
 .portrait .state rect{transform-box:fill-box;transform-origin:center;transform:scaleY(calc(80/52))}
-.portrait .state line{transform:translateY(-14px)}
 .diagram .portrait .edge-label{transform:matrix(0,1,1.5,0,0,19);stroke-width:9px}
 .diagram .portrait .edge-control .hit{stroke-width:48}
 @container (max-width:480px){
@@ -306,13 +298,12 @@ html:has(#concept-map dialog[open]){overflow:hidden;overscroll-behavior:none}
 .life a:hover{text-decoration-color:currentColor}
 .step:target{scroll-margin-top:12vh}
 .chapter{margin-top:24px}
-section>p+.chapter:has(>.box:first-child),.chapter>.box:first-child{margin-top:8px}
+section>details>p+.chapter:has(>.box:first-child),.chapter>.box:first-child{margin-top:8px}
 .reference>.chapter{margin-top:0;border-top:1px solid var(--line)}
 .reference>.chapter>summary{padding:12px 0;font:1.2rem var(--serif)}
 .reference>.chapter.current>p{display:none}
 .reference>.chapter[open]{padding-bottom:18px}
 .reference>.section-title>h2{font-size:1.6rem}
-.reference>.section-title:after{margin-left:auto}
 .chapter p{margin-top:7px}
 #chapter-heading p,.chapter>p,.claim p{white-space:pre-line}
 .chapter h4.label{margin:16px 0 8px;color:var(--teal);font-size:13px}
@@ -340,7 +331,7 @@ summary:hover{color:var(--teal)}
 .claim p{font-size:.875rem;font-style:italic;margin:0}
 .claim .inside>p{margin-bottom:10px}
 .inside{padding:0 2px 16px;font-size:.875rem;border-bottom:1px solid var(--line)}
-:is(section,.chapter:last-child,#rules .chapter)>.box:last-child>details:last-child>.inside{border-bottom:0}
+:is(section>details,.chapter:last-child,#rules .chapter)>.box:last-child>details:last-child>.inside{border-bottom:0}
 .claim[open]>summary,.example[open]>summary{color:var(--teal)}
 .example[open]>summary{padding-bottom:8px}
 .example [data-layer="Visual"]>p{margin:0 0 10px}
@@ -369,7 +360,7 @@ summary:hover{color:var(--teal)}
 }
 .reading .clause+.clause{margin-top:12px}
 .reading h5{font:inherit;font-weight:600;color:var(--ink);margin:0 0 4px;break-after:avoid}
-.reading .scope{margin-inline-start:clamp(12px,2vw,22px)}
+.reading .scope:not(:has(>.activity)){margin-inline-start:clamp(12px,2vw,22px)}
 .reading .term{display:inline-block;font:inherit;padding:0;color:var(--teal);text-decoration:underline dotted;text-underline-offset:3px}
 .reading .term:hover,.reading .term[aria-expanded=true]{text-decoration-style:solid}
 .explanation{display:grid;grid-template-rows:1fr}
@@ -391,6 +382,7 @@ summary:hover{color:var(--teal)}
 .decisions th,.decisions td{padding:8px 0;vertical-align:top}
 .decisions td{border-top:1px solid var(--line)}
 .decisions :is(th,td):last-child{width:29%;padding-left:16px;color:var(--teal)}
+.actions>li{padding-inline:0}
 .actions .claim{width:100%;min-width:0}
 .action-map{margin:12px 0 18px;container-type:inline-size;padding:0 14px 5px}
 .action-map figcaption{color:var(--soft);background:var(--paper);margin:0 -14px 14px;padding-bottom:12px}
@@ -415,7 +407,7 @@ details.implication>summary:after{content:none}
   :is(.actions,.life,#use-cases) .evidence{display:block}
   :is(.actions,.life,#use-cases) .evidence dd+dt{margin-top:8px}
 }
-.activity{--arrow:56px;--test:calc((100% - var(--arrow)) * .56);margin:18px auto 24px;padding:14px;max-width:700px;line-height:1.5;font-size:1.067rem;color:var(--ink);font-style:normal;text-align:center;overflow-wrap:anywhere;text-wrap:pretty}
+.activity{--arrow:56px;--test:calc((100% - var(--arrow)) * .56);margin:18px 0 24px;padding:14px;line-height:1.5;font-size:1.067rem;color:var(--ink);font-style:normal;text-align:center;overflow-wrap:anywhere;text-wrap:pretty}
 .activity .fork{display:grid;grid-template-columns:var(--test) var(--arrow) minmax(0,1fr);align-items:center;position:relative;gap:0;padding:38px 0 0;font:inherit;color:inherit}
 .activity .fork:after{content:none}
 .activity .question,.activity .answer{padding:13px}
@@ -466,12 +458,14 @@ pre [data-tip]:is(:hover,:focus-visible){background:#d6e8df}
 #lean-tip :is(code,div)+:is(code,div){margin-top:5px}
 #lean-tip .type-preview{margin-top:7px;padding-top:7px;border-top:1px solid color-mix(in srgb,currentColor 30%,transparent)}
 #lean-tip .hint{display:block;margin-top:7px;color:inherit;font:inherit;text-decoration:underline;text-underline-offset:2px}
-.journal{overflow-x:auto}
+.journal{overflow-x:auto;container-type:inline-size}
+.journal .illustration{width:100cqi;position:sticky;left:0}
 [data-layer]{min-width:0;overflow-wrap:anywhere}
 .inspection>summary{font-size:.875rem;color:var(--teal);padding:9px 0}
 .inspection>p{margin:8px 0}
 .inspection>.formal{margin-top:10px}
 .example>.inside{padding-left:40px}
+.inside:has(.activity,.action-map,figure.illustration){padding-inline:0}
 .reading .meaning summary{font-size:.875rem;color:var(--teal)}
 .sequence{--rail:calc(50% / var(--lanes));min-width:calc(var(--lanes) * 125px);margin:0 auto 18px;padding:14px 10px;font-size:14px}
 .participants{display:flex;justify-content:space-between}
@@ -629,7 +623,7 @@ article{container-type:inline-size}
 }
 @media(max-width:620px){
  .claim>.inside{padding-left:33px}
- .example>.inside,.claim:has(.activity,.action-map)>.inside{padding-left:0}
+ .example>.inside{padding-left:0}
  .activity{--arrow:42px;padding:8px;font-size:clamp(.875rem,4.2vw,1rem)}
  .activity .question,.branch .answer{padding:16px 6px}
  .branch .why{right:7px;top:8px}

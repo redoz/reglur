@@ -248,9 +248,7 @@ function installConceptMap(map) {
     const width = canvas.offsetWidth, height = canvas.offsetHeight;
     if (!width || !height) return;
     if (!viewer.open) {
-      const top = frame.getBoundingClientRect().top + scrollY;
-      const available = Math.max(innerHeight*.65,innerHeight-top-24);
-      const fit = Math.min(1,frame.clientWidth/width,available/height);
+      const fit = frame.clientWidth/width;
       frame.style.height = Math.ceil(height*fit)+'px';
       transformCanvas(fit);
       return;

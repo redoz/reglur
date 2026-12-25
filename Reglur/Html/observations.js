@@ -150,7 +150,6 @@ for (const [i,example] of book.examples.entries()) {
 // Read the same tree from top to bottom when the reading column is narrow.
 function fitLifecycle(svg) {
   const {width,height}=svg.viewBox.baseVal;
-  svg.style.maxWidth=`${width}px`;
   if (!svg.querySelector('.tree')) return;
   const column=svg.parentElement;
   function fit() {
@@ -158,7 +157,6 @@ function fitLifecycle(svg) {
     if (svg.classList.contains('portrait')===narrow) return;
     svg.classList.toggle('portrait',narrow);
     svg.setAttribute('viewBox',narrow ? `0 0 ${height} ${width*2/3}` : `0 0 ${width} ${height}`);
-    svg.style.maxWidth=`${narrow ? height : width}px`;
   }
   fit();
   // Changing orientation also changes the measured column's height.

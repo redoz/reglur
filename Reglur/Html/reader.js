@@ -130,8 +130,6 @@ function revealDisclosure(el) {
   requestAnimationFrame(()=>el.classList.remove('revealing'));
 }
 function revealDetails(target) {
-  const index=target.querySelector(':scope > details.reference');
-  if (index) revealDisclosure(index);
   for (let el=target.closest('details'); el; el=el.parentElement.closest('details')) revealDisclosure(el);
 }
 const grip = document.getElementById('resize');

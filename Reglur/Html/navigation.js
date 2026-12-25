@@ -57,11 +57,9 @@ function installNavigation() {
     heading.innerHTML = chapter ? `<h2>${noteText(chapter.title)}</h2><p>${noteText(chapter.description)}</p>` : '';
     for (const [el,ids] of parts) {
       el.hidden = !!chapter && ![...ids].some(id=>includes(chapter,id));
-      el.classList.toggle('current',!!chapter && ids.has(chapter.id));
-      if (el.matches('details.chapter.current')) {
-        revealDisclosure(el);
-        revealDisclosure(el.closest('.reference'));
-      }
+      const current = !!chapter && ids.has(chapter.id);
+      if (current && el.matches('details.chapter:not(.current)')) revealDetails(el);
+      el.classList.toggle('current',current);
     }
     if (map) {
       map.hidden = !map.querySelector('.subject:not([hidden]),.association:not([hidden])');
@@ -106,14 +104,17 @@ function installNavigation() {
     const chapter = available.find(c=>chapterHash(c)===page);
     showChapter(chapter);
     highlight();
-    const target = chapter && !fragment ? heading : page==='whole' ? article.querySelector('h1') :
+    const anchor = chapter && !fragment ? heading : page==='whole' ? article.querySelector('h1') :
       document.getElementById((fragment || page)==='processes'?'builder':fragment || page);
+    const target = anchor?.matches('section') ? anchor.firstElementChild : anchor;
+    const restore = Number.isFinite(history.state?.readingPosition);
+    if (target && !restore) revealDetails(target);
     if (map) {
       const item = target?.closest('.graph') ? target : null;
       const mode = item ? 'full' : history.state?.mapMode ?? map.dataset.mode;
       map.dispatchEvent(new CustomEvent('domainview',{detail:{mode,target:item}}));
     }
-    if (Number.isFinite(history.state?.readingPosition)) {
+    if (restore) {
       scrollTo(0,history.state.readingPosition);
       highlight();
       return;
@@ -125,11 +126,10 @@ function installNavigation() {
       target.showPopover?.({source:button});
       return;
     }
-    revealDetails(target);
     if (target.matches('.step')) expandRow(target,true);
     if (target===heading || page==='whole') scrollTo(0,0);
-    else if (!target.closest('dialog')) target.scrollIntoView({block:target.matches('section,details')?'start':'center'});
-    const focus = target.querySelector(':scope > summary,:scope > .section-title,:scope > h2') || target;
+    else if (!target.closest('dialog')) target.scrollIntoView({block:target.matches('details')?'start':'center'});
+    const focus = target.querySelector(':scope > summary,:scope > h2') || target;
     const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
     const color = 'color-mix(in srgb,var(--teal) 24%,var(--paper))';
     destinationFlash = focus.animate([

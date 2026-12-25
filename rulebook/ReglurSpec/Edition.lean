@@ -109,6 +109,26 @@ private def content : Html → String
   | .element _ _ children => content children
   | _ => ""
 
+private def inspectSections (book : Reglur.Reader.Book) : Inspection Unit := do
+  let (nav, article) := Reglur.Reader.contents book
+  let titles ←
+    (elements "a" nav).mapM fun link => do
+      let [_, title] := elements "span" link
+        | throw "missing section number or title in the contents"
+      return content title
+  let controls :=
+    (elements "section" article).filterMap fun node => do
+      let .element _ _ (.element "details" attrs (.seq children)) := node
+        | none
+      guard (children.size > 1 && (attrs.toList.lookup "name").isNone)
+      let .element "summary" _ heading ← children[0]?
+        | none
+      let [title] := elements "h2" heading
+        | none
+      return (content title, (attrs.toList.lookup "open").isSome)
+  checkRules (rules_for% [Publication.sectionDisclosures]) titles controls
+    "section headings or initial disclosure states disagree with the contents"
+
 private def proofLinks (book : Reglur.Reader.Book) (panel : Html) : List Name :=
   (elements "a" panel).filterMap fun link => do
     let .element _ attrs _ := link
@@ -705,6 +725,7 @@ private def checkEdition (actual : Reglur.Rulebook Model Action Response Reglur.
     : Inspection Unit := do
   let data ← actual.reportData
   let index := Reglur.Reader.Book.index data
+  inspectSections index
   inspectDomainNotes data actual.diagramNotes
   inspectNumbers data
   for file in [none, some "index.pdf"] do

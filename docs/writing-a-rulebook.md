@@ -33,6 +33,12 @@ The first command writes a standalone source file. Only the second needs
 the compiler's bundled fonts. The HTML command links to a PDF with the same
 base name in the same folder if one exists. Regenerate both editions after
 changes and share the two files together. Both editions use the same numbers.
+
+In the HTML book and audit, select any numbered heading to close or reopen
+its section. The items you expanded inside stay open. Follow a link in the
+contents to reopen a section. Diagrams resize with the reading pane. Select
+the domain model to see the whole diagram fitted to the screen.
+
 In the PDF, follow evidence links to written scenarios, selected checks, and
 proofs. Scenarios appear under their chapter headings and keep their original
 numbers. For example, **S01.2** links to the second step of **S01**. The tables
