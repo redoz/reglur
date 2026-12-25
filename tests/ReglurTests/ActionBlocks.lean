@@ -41,8 +41,9 @@ rules for belt : Model, handing back Reply, announcing Notice
     announce .inspected belt.attempts
     hand back .packed belt.packed
 
-  theorem missingLabel (m : Model) (a b : Nat) :
-      pack m a b none = ⟨.refused (.missing (m.attempts + 1)), [], m⟩ := rfl
+  theorem missingLabel (m : Model) (a b : Nat)
+      : pack m a b none = ⟨.refused (.missing (m.attempts + 1)), [], m⟩ :=
+    rfl
 
   def previewPair (m : Model) := (pack m 0 0 (some (1, 2))).returned
 
@@ -50,8 +51,8 @@ rules for belt : Model, handing back Reply, announcing Notice
     hand back previewPair belt
 end rules
 
-#guard perform ⟨6, 1⟩ (.pack 0 0 (some (1, 2))) ==
-  ⟨.packed 8, [.inspected 2, .added 2, .full], ⟨8, 2⟩⟩
+#guard perform ⟨6, 1⟩ (.pack 0 0 (some (1, 2)))
+  == ⟨.packed 8, [.inspected 2, .added 2, .full], ⟨8, 2⟩⟩
 #guard (pack ⟨0, 0⟩ 0 0 (some (1, 1))).announced == [.inspected 1, .inspected 1]
 #guard pack ⟨8, 1⟩ 0 0 (some (0, 1)) == ⟨.refused .empty, [], ⟨8, 1⟩⟩
 #guard preview ⟨6, 1⟩ == ⟨.packed 8, [], ⟨6, 1⟩⟩
