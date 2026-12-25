@@ -1,6 +1,6 @@
 # The rulebook as a living specification
 
-Design notes, updated 19 December 2026. For what you can write today, see
+Design notes, updated 25 December 2026. For what you can write today, see
 [Writing a rulebook](writing-a-rulebook.md) and [Describing a domain](domain.md).
 
 **The rulebook is the product. The test suite is a consequence.**
@@ -23,6 +23,28 @@ That is what we want beyond BDD. A scenario shows one path. A law can say
 something about all paths at once. Both should be readable enough for someone
 to say, “Hang on. We want the first test to keep its place, even if a slot
 sits empty.”
+
+## Which rulebooks we use as examples
+
+**[Reglur’s own rulebook](../rulebook/README.md) is the primary example.**
+Use it to demonstrate the full range of Reglur’s capabilities. A reader
+should be able to follow a question like “What happens if the driver stops
+halfway through a run?” from the run’s lifecycle to the rule, a scenario
+and the result of checking Reglur itself. If a capability is hard to
+demonstrate here, investigate what makes it hard before adding another
+example domain.
+
+**[Appointments](../examples/appointments/) is the approachable introduction.**
+Readers already know what it means to book a time. Start with someone
+booking an opening, then ask what happens if two people try to book it
+at once. Can a 45-minute appointment fit before the next booking? Who
+may cancel it? Exactly when is a reminder due? Readers can judge the
+answers without learning Lean. Keep the rules and scenarios as detailed
+as these questions require.
+
+Use focused regression tests for edge cases that need a separate setup.
+Before retiring another example, preserve any unique checks it provides,
+including those that run against a real system through a driver.
 
 ## What goes in a rulebook
 
