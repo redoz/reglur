@@ -41,20 +41,20 @@ def RunScenario.answer (request : RunScenario) : Response :=
 def CheckLaw.answer (request : CheckLaw) : Response :=
   if request.finalTotal < 2 then .lawBroken else .lawKept
 
-@[evidence "For each format, only the requested edition is permitted."]
+@[evidence "An HTML request permits only an HTML report. A Typst request permits only Typst source."]
 theorem editionDetermined (request : Publish) (response : Response)
     : (htmlEdition request response ∧ typstEdition request response)
       ↔ response = request.answer := by
   rcases request with ⟨_ | _⟩ <;> simp [htmlEdition, typstEdition, Publish.answer]
 
-@[evidence "Only the expected final total passes Add twice."]
+@[evidence "With a final total of 5, Add twice passes. With any other total, it fails."]
 theorem scenarioDetermined (request : RunScenario) (response : Response)
     : (matchesTotal request response ∧ differsFromTotal request response)
       ↔ response = request.answer := by
   by_cases h : request.finalTotal = 5
     <;> simp [matchesTotal, differsFromTotal, RunScenario.answer, h]
 
-@[evidence "The order total law permits every final total at least as large as the first total."]
+@[evidence "A final total of 2 or more keeps the order total law. A smaller total breaks it."]
 theorem lawDetermined (request : CheckLaw) (response : Response)
     : (nondecreasing request response ∧ decreased request response)
       ↔ response = request.answer := by

@@ -101,7 +101,24 @@ private def proofLinks (book : Reglur.Reader.Book) (panel : Html) : List Name :=
       | none
     let href ← attrs.toList.lookup "href"
     let proof ← (book.items "proof").find? (fun p => href == "#" ++ book.code p)
+    guard ((elements "span" link).any fun label => content label == book.code proof)
     return (Reglur.Reader.text proof "id").toName
+
+private def inspectUseCases (index : Reglur.Reader.Book) (steps : List StepDefinition)
+    : Inspection Unit := do
+  let declared :=
+    steps.map fun step =>
+      Publication.Capability.mk step.name (some rulebookAuthor.role) step.purpose
+  let mut shown := []
+  for group in ← index.data.getObjValAs? (List Json) "useCases" do
+    let role ← group.getObjValAs? String "role"
+    for link in ← group.getObjValAs? (List Json) "requests" do
+      let id ← link.getObjValAs? String "declaration"
+      let some action := index.declarations[id]?
+        | throw s!"unknown use case {id}"
+      shown := (role, ← action.getObjValAs? String "title") :: shown
+  checkRules (rules_for% [Publication.useCases]) declared shown.reverse
+    "use cases disagree with the rulebook author's requests"
 
 private def inspectActionMaps (data : Json) : Inspection Unit := do
   let index := Reglur.Reader.Book.index data
@@ -550,6 +567,7 @@ private def checkEdition (actual : Reglur.Rulebook Model Action Response Reglur.
   recordInspection ``Publication.English.concise
   recordInspection ``Publication.English.priority
   let book ← readBook actual.chapters catalog
+  inspectUseCases index book.steps
   unless decide (domain_valid% book []) do
     throw "duplicate declaration"
   unless decide (namedInputs book) do

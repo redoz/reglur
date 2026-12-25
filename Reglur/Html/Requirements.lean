@@ -258,12 +258,14 @@ def actionMap (b : Book) (x : Json) : Html :=
   let proofs :=
     (entries occ "exhaustive").filterMap fun ref => do
       let code ← b.codes[str ref]?
-      return html%{<a href={"#" ++ code}>Proved exhaustive {serial code}</a>}
+      let proof ← b.declarations[str ref]?
+      return
+        html%{<a href={"#" ++ code} title={text proof "title"}>Proved exhaustive {serial code}</a>}
   let coverage :=
     if proofs.isEmpty then
       Html.empty
     else
-      html%{<span class="coverage">{proofs}Every input has exactly one permitted response.</span>}
+      html%{<span class="coverage">{proofs}For every input, these rules permit exactly one response.</span>}
   if branches.isEmpty then
     .empty
   else

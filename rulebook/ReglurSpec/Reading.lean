@@ -465,8 +465,9 @@ def actionMap (checked : List (String × Bool)) (branches : List String) : Prop 
 /--
 “Proved exhaustive” means that for every input the displayed rules
 permit exactly one response. Several rows may require the same response.
-Link to the proof of that result. A proof that one chosen response satisfies
-the rules does not exclude other responses.
+Link to the proof of that result. Make clear that the guarantee concerns
+the displayed rules. A proof that one chosen response satisfies the rules
+does not exclude other responses.
 -/
 @[rule "An action map must link to the proofs that its displayed rules determine exactly one response for every input."]
 def exhaustiveMap
@@ -789,7 +790,8 @@ Apply the requester declaration to each action constructor with symbolic inputs.
 Use a role only when it reduces to a fixed name. Omit setup, all events
 and cases where the role depends on a particular input. Group requests by role.
 Use the system name as the boundary. Keep the connecting lines clear of the
-role name. A request can still be refused.
+role name. A request can still be refused. In print, keep the heading with
+the first diagram and each diagram with its action links.
 -/
 @[rule "A use case diagram must derive the requester role from the declaration. It must not infer the role from examples."]
 def useCases (actions : List Capability) (links : List (String × String)) : Prop :=
@@ -807,12 +809,11 @@ Measure each coordinate from the centre in units of the corresponding half-axis.
 Allow one percent for drawing the curve in either edition.
 -/
 @[rule "Draw each use case as a Danish superellipse with exponent 2.5."]
-def useCaseOutline (x y : Float) : Prop :=
-  ((x.abs ^ 2.5 + y.abs ^ 2.5) ^ 0.4 - 1).abs ≤ 0.01
+def useCaseOutline (x y : Float) : Prop := ((x.abs ^ 2.5 + y.abs ^ 2.5) ^ 0.4 - 1).abs ≤ 0.01
 
 #guard (rules_for% [useCaseOutline]).permits (-1) 0
 #guard (rules_for% [useCaseOutline]).permits 0.758 0.758
-#guard !(rules_for% [useCaseOutline]).permits 0.707 0.707
+#guard ! (rules_for% [useCaseOutline]).permits 0.707 0.707
 
 structure ObjectView where
   observed : Bool

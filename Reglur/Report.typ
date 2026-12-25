@@ -363,11 +363,11 @@ Page numbers beside domain and scenario headings link to their Lean declarations
 }
 #if book.useCases.len() > 0 {
   section("Use cases")
-  [These requests can still be refused.]
+  block(sticky: true)[These requests can still be refused.]
   for group in book.useCases {
     let description = group.role + " → " + group.system + ": " + series(group.requests.map(r => r.action))
     if group.svg == none { par(description) } else {
-      image(bytes(group.svg), format: "svg", width: 100%, alt: description)
+      block(sticky: true, image(bytes(group.svg), format: "svg", width: 100%, alt: description))
     }
     block(series(group.requests.map(r => page-link(codes.at(r.declaration), r.action))))
   }
