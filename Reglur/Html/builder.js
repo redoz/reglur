@@ -161,7 +161,7 @@ function scenarioBuilder(process,root) {
       branch.choices.length ? (branch.canEnd?'You can finish here or choose another step.':'Another step is required.') :
       'This scenario is complete.';
     const draft = branch.draft ? `<div class="draft"><button data-copy>Copy Lean scenario</button>
-      <details><summary>Preview Lean</summary><pre>${highlightLean(branch.draft,[],[])}</pre></details>
+      <details><summary>Preview Lean</summary><pre>${highlightLean(branch.draft)}</pre></details>
       <p class="interaction-note">This draft checks the final expected response. It is not saved in the book.</p></div>` : '';
     diagram.innerHTML = sequenceDiagram(steps,branch.choices)+
       `<div class="process-status" tabindex="-1">${match}${end}</div>${draft}`;

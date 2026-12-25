@@ -27,7 +27,7 @@ const explanations = new Map(Object.entries({
 }));
 const definitions = book.catalog.filter(x=>x.statement).map(x=>x.sourceView ? {id:x.id,...x.sourceView} : x);
 const definitionIndex = new Map(definitions.map((d,i)=>[d.id,i]));
-function highlightLean(source,refs,path,hovers=[]) {
+function highlightLean(source,{refs=[],path=[],hovers=[],interactive=true}={}) {
   const targets = new Map();
   for (const [end,name] of refs) {
     if ((destinations.has(name) || originals.has(name)) && !targets.has(end)) targets.set(end,name);
@@ -61,6 +61,8 @@ function highlightLean(source,refs,path,hovers=[]) {
     else if (source[offset-1]==='.' && /^\p{L}/u.test(token)) kind = 'field';
     else if (/^[\p{Sm}+:*/%-]/u.test(token)) kind = 'operator';
     const text = escapeText(token);
+    const styled = kind ? `<span class="${kind}">${text}</span>` : text;
+    if (!interactive) return styled;
     const name = targets.get(end);
     if (name && endName(name)===token) {
       const title = escapeText(name).replaceAll('"','&quot;');
@@ -73,14 +75,14 @@ function highlightLean(source,refs,path,hovers=[]) {
     const tip = explanations.get(token==='map' && source.slice(Math.max(0,offset-5),offset)==='List.' ? 'List.map' : token);
     if (tip || (hover && !/^[.,;()[\]{}]$/.test(token)))
       return `<span class="${kind || ''}" tabindex="0"${hover} data-tip="${escapeText(tip || '').replaceAll('"','&quot;')}">${text}</span>`;
-    return kind ? `<span class="${kind}">${text}</span>` : text;
+    return styled;
   });
 }
 function decorateLean(block,path) {
   const view = definitions[path.at(-1)];
   block.dataset.path=path.join(',');
   const pre = block.querySelector('pre');
-  const html = highlightLean(view.statement,view.refs,path,view.hovers);
+  const html = highlightLean(view.statement,{refs:view.refs,path,hovers:view.hovers});
   if (pre.classList.contains('source')) {
     const lines = html.split('\n');
     [...pre.children].forEach((line,i)=>line.innerHTML=lines[i]);
@@ -96,7 +98,7 @@ for (const block of leanBlocks) {
 for (const block of leanBlocks)
   decorateLean(block,[definitionIndex.get(block.dataset.decl)]);
 for (const pre of article.querySelectorAll('pre[data-language]')) {
-  if (pre.dataset.language==='lean') pre.innerHTML=highlightLean(pre.textContent,[],[]);
+  if (pre.dataset.language==='lean') pre.innerHTML=highlightLean(pre.textContent);
   if (pre.dataset.language==='json') pre.innerHTML=highlightJsonText(pre.textContent);
 }
 article.addEventListener('click',event=>{
@@ -140,7 +142,8 @@ function showTip(event) {
   function line(tag,content,style='') {
     const part = document.createElement(tag);
     part.className = style;
-    part.textContent = content;
+    if (tag==='code') part.innerHTML = highlightLean(content,{interactive:false});
+    else part.textContent = content;
     tooltip.append(part);
     return part;
   }
@@ -161,10 +164,10 @@ function showTip(event) {
     const signature = (term,type)=>`${term} : ${type.length>280 ? type.slice(0,277)+'…' : type}`;
     if (call) {
       line('code',signature(subject,call[3]));
-      line('div',signature(name,type),'origin');
+      line('code',signature(name,type),'origin');
     } else {
       line('code',signature(subject,type));
-      if (name && name!==subject) line('div',name,'origin');
+      if (name && name!==subject) line('code',name,'origin');
     }
     const doc = view.hoverDocs[name];
     if (typeof doc==='string' && (!hint || token.matches('a,button') || endName(name)===token.textContent)) {

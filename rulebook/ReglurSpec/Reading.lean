@@ -710,6 +710,23 @@ def typePreview (available : Option String × Option String) (shown : Option Str
 #guard (rules_for% [typePreview]).permits (none, some "RelationshipDefinition") (some "RelationshipDefinition")
 #guard (rules_for% [typePreview]).permits (none, none) none
 
+structure CodePreview where
+  tokens : List (String × String)
+  hasNestedTooltips : Bool
+
+/-- Apply the source viewer's syntax highlighting to Lean signatures and
+declarations. Keep the text intact, including whitespace and literals.
+Leave explanations and navigation separate from the highlighted code. -/
+@[rule "A tooltip must highlight Lean code as in the source viewer without opening further tooltips inside the code."]
+def tooltipHighlighting (source : List (String × String)) (preview : CodePreview) : Prop :=
+  preview.tokens = source ∧ preview.hasNestedTooltips = false
+
+#guard Id.run do
+  let tokens := [("structure", "keyword"), (" ", ""), ("Publish", "type")]
+  let permits := (rules_for% [tooltipHighlighting]).permits tokens
+  return permits ⟨tokens, false⟩ && !permits ⟨tokens, true⟩ &&
+    !permits ⟨[("structure Publish", "")], false⟩
+
 /-- On hover or keyboard focus, give a short explanation from the declaration's
 documentation. If it has none, use a glossary entry for that exact qualified
 name when available. Never borrow an explanation from a different namespace. -/
