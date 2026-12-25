@@ -44,7 +44,15 @@ private def decisions (rows : Array Json) : Html :=
   html%{<table class="decisions"><thead><tr><th class="label">Condition</th>
     <th class="label">Expected response</th></tr></thead><tbody>{body}</tbody></table>}
 
-def fields (x : Json) (anchors := false) : Html :=
+private def fieldPreview (b : Book) (entity field : Json) : Array (String × String) := Id.run do
+  for id in [text field "typeId", text entity "id"] do
+    let some decl := b.declarations[id]? | continue
+    if !(text decl "preview").isEmpty || !(text (decl.getObjValD "sourceView") "statement").isEmpty then
+      return #[("data-preview", id), ("data-tip", text field "name" ++ " : " ++ text field "type"),
+        ("tabindex", "0")]
+  return #[]
+
+def fields (b : Book) (x : Json) (anchors := false) : Html :=
   .ofArray <| (entries x "fields").map fun f =>
     let name := text f "name"
     let key := name == text x "key"
@@ -53,13 +61,13 @@ def fields (x : Json) (anchors := false) : Html :=
       | "String" => "Text" | "Nat" => "Whole number" | "Bool" => "Yes / no"
       | "Int" => "Integer" | t => words t
     let badge := if key then html%{<span class="key">ID</span>} else Html.empty
-    html%{<div class="row" {...attrs}><span>{label (if key then text x "keyLabel" else name)} {badge}</span>
+    html%{<div class="row" {...attrs} {...fieldPreview b x f}><span>{label (if key then text x "keyLabel" else name)} {badge}</span>
       <span class="type">{type}</span></div>}
 
 private def meaning (b : Book) (m : Json) : Html := Id.run do
   if m.isNull then return .empty
   let x := b.declarations.getD (text m "declaration") .null
-  let mut body := fields x
+  let mut body := fields b x
   if !(text m "explanation").isEmpty then body := prose (text m "explanation")
   if !(field m "responses").isNull then
     let options := (entries m "responses").map fun r => html%{<li>{prose (str r)}</li>}

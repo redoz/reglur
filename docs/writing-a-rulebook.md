@@ -210,6 +210,11 @@ with the keyboard, to see the type Lean inferred there. Function tooltips includ
 the signature and a short description when available. If the source was unavailable
 at build time, the report shows the checked statement without line numbers.
 
+Hover over a field in the domain model to see its Lean type definition.
+If the type has no definition in the book, the preview shows the enclosing
+structure when available. You can also focus the field with the keyboard.
+In source previews, follow the domain link to find the field in the diagram.
+
 Select a name with a dotted underline to expand its definition below the statement.
 You can follow further definitions there. A solid underline links to the
 domain model. If Reglur cannot translate the whole statement, the checked

@@ -84,7 +84,7 @@ private def entity (b : Book) (uses : Uses) (id target : String) (alt := false) 
     <div data-domain={id} data-owner={owner b x} class={if alt then "node alt" else "node"}>
       <h4><svg viewBox="0 0 24 24" aria-hidden="true"><path d={symbol}></path></svg>
         {name}{sourceButton x target}</h4>
-      {fields x true}{referenceButton name target (referenceLinks b uses x)}</div>
+      {fields b x true}{referenceButton name target (referenceLinks b uses x)}</div>
     {definition x target}</div>}
 
 private def graph (b : Book) (uses : Uses) (left right : String) (rels : Array Json) (id : String) : Html :=

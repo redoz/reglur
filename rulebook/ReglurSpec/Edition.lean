@@ -211,7 +211,8 @@ private def noteConnections : Html → List Note
 
 private def inspectDomainNotes (data : Json) : Inspection Unit := do
   let index := Reglur.Reader.Book.index data
-  let shown := noteConnections (Reglur.Reader.domain index)
+  let domain := Reglur.Reader.domain index
+  let shown := noteConnections domain
   let subjects := shown.map (·.subject)
   for item in index.items "entity" ++ index.items "relationship" do
     let id ← item.getObjValAs? String "id"
@@ -224,6 +225,23 @@ private def inspectDomainNotes (data : Json) : Inspection Unit := do
     let some item := index.declarations[id.toString]? | throw s!"missing declaration for {id}"
     checkRules (rules_for% [Publication.visibleNote]) (← item.getObjValAs? String "description") visible
       s!"missing visible explanation for {id}"
+  let rows := (elements "div" domain).filterMap fun
+    | .element _ attrs _ => do
+      let field ← attrs.toList.lookup "data-domain"
+      guard (attrs.toList.lookup "tabindex" == some "0")
+      return (field, ← attrs.toList.lookup "data-preview")
+    | _ => none
+  for (field, type) in [(``Authoring.Requirement.kind, some ``Authoring.Kind),
+      (``RelationshipDefinition.source, none)] do
+    let preview := rows.lookup field.toString
+    checkRules (rules_for% [Publication.typePreview])
+      (type.map Name.toString, some field.getPrefix.toString) preview s!"wrong preview for {field}"
+    let some item := index.declarations[preview.getD ""]? | throw s!"missing preview for {field}"
+    let .ok code := item.getObjValAs? String "preview" <|>
+        (item.getObjValD "sourceView").getObjValAs? String "statement"
+      | throw s!"missing declaration for {field}"
+    let source := if type.isSome then include_str "Rulebooks.lean" else include_str "Domain.lean"
+    unless !code.isEmpty && source.crlfToLf.contains code do throw s!"incorrect declaration for {field}"
 
 -- Compare the published window with the actual protocol declaration. A moved
 -- declaration must update the gutter without changing the check.

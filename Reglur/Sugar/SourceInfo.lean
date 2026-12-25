@@ -8,7 +8,14 @@ structure SourceTerm where
   range : Syntax.Range
   declaration : Option Name
   type : String
+  typeName : Option Name
   deriving Inhabited
+
+/-- A collection or optional field can still refer to a type declared by the author. -/
+def previewType? : Expr → Option Name
+  | .app (.const name _) item =>
+    if [``Option, ``List, ``Array].contains name then previewType? item else some name
+  | type => type.getAppFn.constName?
 
 initialize sourceTerms : MapDeclarationExtension (Array SourceTerm) ← mkMapDeclarationExtension
 
@@ -26,7 +33,7 @@ private def sourceTerm? (ctx : ContextInfo) (info : Info) : IO (Option SourceTer
       let some type ← info.type? | return none
       let type ← instantiateMVars type
       if type.hasExprMVar then return none
-      return some ⟨range, decl, (← ppExpr type).pretty⟩
+      return some ⟨range, decl, (← ppExpr type).pretty, previewType? type⟩
   catch _ => return none
 
 -- The .ilean index excludes locals. Lean's post-command pass sees the complete

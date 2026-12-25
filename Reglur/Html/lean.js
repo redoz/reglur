@@ -124,10 +124,13 @@ article.addEventListener('click',event=>{
   button.dataset.tip = `${open?'Hide':'Show'} definition of ${entry.id}`;
 });
 const tooltip = document.getElementById('lean-tip');
+const typePreviews = new Map(book.catalog.map(x=>[x.id,x.preview ?? x.sourceView?.statement]));
+const fieldPreviews = new Map([...article.querySelectorAll('[data-domain][data-preview]')]
+  .map(row=>[row.dataset.domain,row.dataset.preview]));
 let tipOwner, tipScrollY, tipPanelScroll;
 function showTip(event) {
   const token = event.target.closest('[data-tip]');
-  if (!token) return;
+  if (!token || token===tipOwner) return;
   hideTip();
   // A native popover is above the document, including fixed-position tooltips.
   const layer = token.closest('.source-panel') || document.body;
@@ -139,12 +142,20 @@ function showTip(event) {
     part.className = style;
     part.textContent = content;
     tooltip.append(part);
+    return part;
   }
   let hint = token.dataset.tip;
+  let preview = typePreviews.get(token.dataset.preview);
+  if (preview) {
+    line('code',hint);
+    hint = '';
+  }
   if (token.dataset.hover!==undefined) {
     const view = definitions[token.closest('.lean').dataset.path.split(',').at(-1)];
     const [start,end,name,type] = view.hovers[token.dataset.hover];
     const call = view.hovers[token.dataset.call];
+    const typeId = view.typeRefs?.[token.dataset.call ?? token.dataset.hover];
+    preview = typePreviews.get(fieldPreviews.get(name) ?? typeId);
     const term = call ? view.statement.slice(call[0],call[1]) : view.statement.slice(start,end);
     const subject = term.length<=100 && !term.includes('\n') ? term : 'Expression';
     const signature = (term,type)=>`${term} : ${type.length>280 ? type.slice(0,277)+'…' : type}`;
@@ -161,18 +172,31 @@ function showTip(event) {
       if (!token.matches('a,button')) hint = '';
     }
   }
-  if (hint) line('div',hint,token.matches('a,button')?'hint':'');
+  if (preview) {
+    // Keep the declaration compact; its opening documentation already has a summary.
+    line('code',preview.replace(/^\/--[\s\S]*?-\/\s*/,''),'type-preview');
+  }
+  if (token.matches('a')) {
+    const link = line('a',hint,'hint');
+    link.href = token.getAttribute('href');
+  } else if (token.matches('button')) {
+    const expand = line('button',hint,'hint');
+    expand.type = 'button';
+    expand.onclick = ()=>token.click();
+  } else if (hint) line('div',hint);
+  tooltip.role = token.matches('a,button') ? 'group' : 'tooltip';
   tooltip.hidden = false;
+  tooltip.scrollTop = 0;
   token.setAttribute('aria-describedby',tooltip.id);
   tipScrollY = scrollY;
   tipPanelScroll = layer.scrollTop;
   const rect = token.getBoundingClientRect();
   const x = rect.left + (rect.width-tooltip.offsetWidth)/2;
   tooltip.style.left = `${Math.max(8,Math.min(x,innerWidth-tooltip.offsetWidth-8))}px`;
-  const above = rect.top-15, below = innerHeight-rect.bottom-15;
+  const above = rect.top-8, below = innerHeight-rect.bottom-8;
   tooltip.style.maxHeight = `${Math.max(above,below,0)}px`;
   const fitsAbove = tooltip.offsetHeight<=above || above>=below;
-  tooltip.style.top = `${fitsAbove ? rect.top-tooltip.offsetHeight-7 : rect.bottom+7}px`;
+  tooltip.style.top = `${fitsAbove ? rect.top-tooltip.offsetHeight : rect.bottom}px`;
 }
 function hideTip() {
   if (!tipOwner) return;
@@ -180,10 +204,18 @@ function hideTip() {
   tipOwner.removeAttribute('aria-describedby');
   tipOwner = null;
 }
-article.addEventListener('pointerover',showTip);
-article.addEventListener('pointerout',event=>{if (tipOwner?.contains(event.target)) hideTip()});
+function leaveTip(event) {
+  if (!tipOwner || !(tipOwner.contains(event.target) || tooltip.contains(event.target))) return;
+  const next = event.relatedTarget;
+  if (next instanceof Node && (tipOwner.contains(next) || tooltip.contains(next))) return;
+  hideTip();
+}
+// Closing a source window can uncover a field under a stationary pointer.
+article.addEventListener('pointermove',showTip);
 article.addEventListener('focusin',showTip);
-article.addEventListener('focusout',hideTip);
+document.addEventListener('pointerout',leaveTip);
+document.addEventListener('focusout',leaveTip);
+tooltip.addEventListener('click',event=>{if (event.target.closest('a')) hideTip()});
 // Focusing an off-screen token scrolls it into view before focusin, but
 // delivers the scroll event after the tooltip has already been positioned.
 for (const panel of article.querySelectorAll('.source-panel')) {

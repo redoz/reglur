@@ -86,9 +86,9 @@ private def domainEntry (name : Name) (decl : Domain.Declaration)
   | .entity key =>
     let fields ← (getStructureFields (← getEnv) name).mapM fun field => do
       let projection ← getConstInfo (name ++ field)
-      let type ← forallTelescope projection.type fun _ result => do
-        return (← ppExpr result).pretty
-      return Json.mkObj [("name", field.toString), ("type", type)]
+      forallTelescope projection.type fun _ result => do
+        return Json.mkObj [("name", field.toString), ("type", (← ppExpr result).pretty),
+          ("typeId", toJson ((previewType? result).map Name.toString))]
     return Json.mkObj [("kind", "entity"), ("key", key.getString!),
       ("keyLabel", Reading.fieldLabel (← getEnv) key), ("fields", .arr fields)]
   | .relationship source target left right =>
@@ -298,6 +298,6 @@ def catalogFor (root : Name) (chapters : List Chapter) (steps : Array TaggedActi
     if data.isNull then continue
     let source ← declarationSource root name
     domain := domain.push (← entry name (data.mergeObj source))
-  return .arr (← attachSourceViews (domain ++ items))
+  return .arr (← attachSourceViews root (domain ++ items))
 
 end Reglur.Sugar

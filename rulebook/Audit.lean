@@ -163,7 +163,7 @@ private def baseline : Evidence.Coverage := (
    ``Evidence.selection, ``Evidence.missingLinks,
    ``Publication.readingLayers, ``Publication.actionMap, ``Publication.capabilities, ``Publication.sourceLink,
    ``Publication.printEdition, ``Publication.leanSource, ``Publication.itemNumbers,
-   ``Publication.sourceLines, ``Publication.domainSource, ``Publication.examples,
+   ``Publication.sourceLines, ``Publication.domainSource, ``Publication.typePreview, ``Publication.examples,
    ``Publication.stepNumbers, ``Publication.vocabulary, ``Publication.visibleNote,
    ``Publication.pdfLink, ``Publication.domainNotes, ``Publication.runDiagram,
    ``Publication.English.priority, ``Publication.English.concise,

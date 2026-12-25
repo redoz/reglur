@@ -121,6 +121,19 @@ The balance must not increase.
   return requests ≥ 3 && fields.contains (``Fixtures.Model.balance).toString &&
     fields.contains (``Fixtures.Withdrawal.balance).toString
 
+-- A local's printed type can be abbreviated. Its preview uses the resolved name.
+#guard Id.run do
+  let some item := catalog.find? (·.getObjValD "id" == .str (``Fixtures.refuseOverdraft).toString)
+    | return false
+  let view := item.getObjValD "sourceView"
+  let .ok ranges := view.getObjValAs? (Array Json) "hovers" | return false
+  let id := (``Fixtures.Withdrawal).toString
+  let some preview := catalog.find? (·.getObjValD "id" == .str id) | return false
+  let .ok code := preview.getObjValAs? String "preview" | return false
+  return code.contains "structure Withdrawal extends Withdraw" && ranges.zipIdx.any fun (range, i) =>
+    (range.getArrVal? 2).toOption == some (.str "") &&
+      (view.getObjValD "typeRefs").getObjValD (toString i) == .str id
+
 -- The second binder shadows the first, but not in its own right-hand side.
 -- The supplementary character makes byte, character and UTF-16 offsets differ.
 def shadow (value : Nat) : String :=
@@ -130,7 +143,7 @@ def shadow (value : Nat) : String :=
 run_cmd do
   Reglur.Sugar.saveSourceTerms
   let item := Json.mkObj [("id", (``shadow).toString), ("statement", "")]
-  let #[entry] ← Elab.Command.liftTermElabM (Reglur.Sugar.attachSourceViews #[item])
+  let #[entry] ← Elab.Command.liftTermElabM (Reglur.Sugar.attachSourceViews `ReglurTests.Report #[item])
     | throwError "expected one source window"
   let view := entry.getObjValD "sourceView"
   let .ok source := view.getObjValAs? String "statement" | throwError "missing local declaration"

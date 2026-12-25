@@ -132,6 +132,9 @@ section>p,.inputs>p{font-style:italic}
 .node.alt h4{background:#e9eff4;color:#284f70;border-color:#cfdef4}
 .row{justify-content:space-between;gap:7px;padding:4px 11px;font-size:.875rem}
 .row+.row{border-top:1px solid #e3e9e6}
+.row[data-preview]{cursor:help}
+.row[data-preview]:is(:hover,:focus-visible){background:var(--pale)}
+.row[data-preview] .type{text-decoration:underline dotted;text-underline-offset:3px}
 .type{font-size:12px;color:var(--soft);text-align:right}
 .row>.type,.life .state-value{font-family:Consolas,monospace;overflow-wrap:anywhere}
 .key{color:var(--teal);margin-left:3px;font-size:10px;vertical-align:super;letter-spacing:.6px}
@@ -343,11 +346,12 @@ pre button[aria-expanded=true]:after,.term[aria-expanded=true]:after,:is(.formal
 .definition pre{border-left-color:#b3cbc2}
 pre [data-tip]:is(:hover,:focus-visible){background:#d6e8df}
 #domain :target{scroll-margin-top:15vh}
-#lean-tip{position:fixed;z-index:2;width:max-content;max-width:min(460px,90vw);padding:8px 11px;background:var(--ink);color:var(--paper);font-size:13px;line-height:1.45;pointer-events:none;overflow-wrap:anywhere;overflow:hidden;border-radius:2px;box-shadow:0 3px 10px #0002}
+#lean-tip{position:fixed;z-index:2;width:max-content;max-width:min(460px,90vw);padding:8px 11px;background:var(--ink);color:var(--paper);font-size:13px;line-height:1.45;overflow-wrap:anywhere;overflow:auto;overscroll-behavior:contain;border-radius:2px;box-shadow:0 3px 10px #0002}
 #lean-tip code{display:block;font:13px/1.45 Consolas,monospace;white-space:pre-wrap}
 #lean-tip .origin{opacity:.8;font:12px/1.45 Consolas,monospace}
 #lean-tip div+div,#lean-tip code+div{margin-top:5px}
-#lean-tip .hint{opacity:.82;font-style:italic}
+#lean-tip .type-preview{margin-top:7px;padding-top:7px;border-top:1px solid color-mix(in srgb,currentColor 30%,transparent)}
+#lean-tip .hint{display:block;margin-top:7px;color:inherit;font:inherit;text-decoration:underline;text-underline-offset:2px}
 .journal{overflow-x:auto}
 [data-layer]{min-width:0;overflow-wrap:anywhere}
 .inspection>summary{font-size:.875rem;color:var(--teal);padding:9px 0}

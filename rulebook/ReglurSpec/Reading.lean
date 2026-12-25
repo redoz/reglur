@@ -557,6 +557,22 @@ def hover (innerFirst : List (Option String)) (shown : Option String) : Prop :=
 #guard (rules_for% [hover]).permits [some "Json", some "String → Json"] (some "Json")
 #guard !(rules_for% [hover]).permits [some "String → Json", some "Json → String → Json"] (some "Json → String → Json")
 
+/-- On hover or keyboard focus, show the original type declaration inline.
+Use Lean's resolved names for both domain fields and source expressions.
+If the field has no type definition in the book, show the enclosing structure
+when available. For example, `Requirement.kind` shows `Authoring.Kind` and
+`RelationshipDefinition.source` shows `RelationshipDefinition`.
+
+Keep the preview open while the pointer moves onto it. Make the domain link
+in the preview usable. Keep the link on the source token for keyboard users. -/
+@[rule "A field preview must show its type definition when available. Otherwise, it must show the available enclosing structure."]
+def typePreview (available : Option String × Option String) (shown : Option String) : Prop :=
+  shown = (available.1 <|> available.2)
+
+#guard (rules_for% [typePreview]).permits (some "Kind", some "Requirement") (some "Kind")
+#guard (rules_for% [typePreview]).permits (none, some "RelationshipDefinition") (some "RelationshipDefinition")
+#guard (rules_for% [typePreview]).permits (none, none) none
+
 /-- On hover or keyboard focus, give a short explanation from the declaration's
 documentation. If it has none, use a glossary entry for that exact qualified
 name when available. Never borrow an explanation from a different namespace. -/
