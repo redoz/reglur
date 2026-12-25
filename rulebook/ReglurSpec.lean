@@ -65,6 +65,7 @@ def assembly : Composition.Assembly :=
   ⟨`ReglurSpec, Composition.describe declared_chapters%⟩
 
 declare_rulebook "Reglur" where
+  diagramNotes := [``Recording.records, ``Authoring.belongsTo]
   sourceLink := fun s => Reglur.generatorRevision.map fun rev => s.github "redoz/reglur" rev "rulebook"
   laws := validationChecks ++ decisionChecks ++ publicationChecks ++ scenarioChecks ++ lawChecks
 

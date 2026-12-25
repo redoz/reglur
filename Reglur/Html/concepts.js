@@ -1,24 +1,115 @@
+// Lean fixes the order and endpoints. Measure the rendered rows so arrows
+// follow wrapped fields, notes and chapter selections.
+function connectDomain(graph) {
+  const drawing = graph.querySelector('.connections');
+  const bands = [...graph.querySelectorAll('.domain-band')];
+  const edges = [...graph.querySelectorAll('.association')];
+  const nodes = new Map([...graph.querySelectorAll('.node')].map(el=>[el.dataset.domain,el]));
+  function draw() {
+    if (!graph.offsetWidth) return;
+    const rows = bands.filter(el=>el.offsetWidth);
+    const center = el=>el.offsetLeft+el.offsetWidth/2;
+    const middle = el=>el.offsetTop+el.offsetHeight/2;
+    const visible = edges.filter(el=>el.offsetWidth);
+    const width = graph.clientWidth;
+    let paths = '';
+    function count(edge,end,x,y,left,above) {
+      const el = edge.querySelector(`[data-end="${end}"]`);
+      el.style.left = (left ? x-el.offsetWidth-8 : x+8)+'px';
+      el.style.top = (above ? y-el.offsetHeight-5 : y+5)+'px';
+    }
+    // Order incident lines by label position, leaving room for each count.
+    function port(node,edge,key) {
+      const group = visible.filter(e=>e.dataset.column!=='across' && e.dataset[key]===edge.dataset[key]);
+      const label = center(edge.firstElementChild);
+      if (group.length<=2 && Math.abs(label-center(node))<node.offsetWidth*.38) return label;
+      if (group.length>1 && edge.dataset.column==='branch') {
+        return center(node)+Math.sign(label-center(node))*node.offsetWidth*.4;
+      }
+      group.sort((a,b)=>center(a.firstElementChild)-center(b.firstElementChild));
+      return node.offsetLeft+node.offsetWidth*(group.indexOf(edge)+.5)/group.length;
+    }
+    const down = ' m-4 -6 l4 6 4 -6';
+    for (const [i,edge] of visible.entries()) {
+      const {from,to,column} = edge.dataset;
+      const a = nodes.get(from), b = nodes.get(to), label = edge.firstElementChild;
+      if (!a?.offsetWidth || !b?.offsetWidth) continue;
+      const left = label.offsetLeft, right = left+label.offsetWidth, mid = middle(label);
+      let start, end;
+      if (column==='across') {
+        const x = a.offsetLeft+a.offsetWidth, y = b.offsetLeft-1;
+        const level = el=>Math.max(el.offsetTop+14,Math.min(mid,el.offsetTop+el.offsetHeight-14));
+        count(edge,'source',x,level(a),false,true);
+        count(edge,'target',y,level(b),true,true);
+        start = `M${x} ${level(a)} H${x+84} L${left} ${mid}`;
+        end = `M${right} ${mid} L${y-84} ${level(b)} H${y} m-6 -4 l6 4 -6 4`;
+      } else {
+        const x = port(a,edge,'from'), y = port(b,edge,'to');
+        const top = a.offsetTop+a.offsetHeight, bottom = b.offsetTop-1;
+        count(edge,'source',x,top,x<center(a),false);
+        count(edge,'target',y,bottom,y<center(b),true);
+        if (column==='branch') {
+          start = `M${x} ${top} V${mid} H${x<y?left:right}`;
+          end = `M${x<y?right:left} ${mid} H${y} V${bottom}`;
+        } else {
+          const row = edge.closest('.domain-band'), target = b.closest('.domain-band');
+          const next = rows[rows.indexOf(row)+1];
+          const bypass = column.startsWith('outer-');
+          const first = bypass ? rows[rows.indexOf(a.closest('.domain-band'))+1] : row;
+          const turn = first.offsetTop-29, approach = target.offsetTop-29;
+          const cx = center(label);
+          start = `M${x} ${top} V${turn-7} C${x} ${turn} ${cx} ${turn} ${cx} ${turn+7} V${label.offsetTop}`;
+          end = `M${cx} ${label.offsetTop+label.offsetHeight}`;
+          if (next===target || bypass) {
+            end+=` V${approach-7} C${cx} ${approach} ${y} ${approach} ${y} ${approach+7} V${bottom}`;
+          } else {
+            // Return paths and skipped rows use the gutters, outside the notes.
+            const inset = 6+i%3*5;
+            const rail = cx+y<width ? inset : width-inset;
+            end+=` V${(next?.offsetTop ?? graph.offsetHeight)-16} H${rail} V${approach} H${y} V${bottom}`;
+          }
+        }
+        end+=down;
+      }
+      paths+=`<path d="${start}"/><path d="${end}"/>`;
+    }
+    drawing.innerHTML = paths;
+  }
+  const observer = new ResizeObserver(draw);
+  for (const part of [graph,...bands,...nodes.values(),...edges]) observer.observe(part);
+  return draw;
+}
+
 function installConceptMap(map) {
+  const header = map.querySelector('header');
+  const fields = map.querySelector('.map-fields');
+  const frame = map.querySelector('.map-frame');
+  const canvas = map.querySelector('.map-canvas');
+  const graph = map.querySelector('.graph');
+  const draw = connectDomain(graph);
   const preview = map.querySelector('.illustration');
-  const svg = preview.querySelector('svg');
+  // The preview and viewer share the same drawing, including its line breaks.
+  frame.setAttribute('role','img');
+  frame.setAttribute('aria-label',book.conceptMap?.description || 'Domain model');
+  canvas.inert = true;
+  // Filtered chapters and cyclic domains use the flexible layout at both sizes.
+  const headings = graph.querySelectorAll('.node > h4,.edge > b');
+  for (const heading of headings) {
+    const link = document.createElement('a');
+    link.append(heading.firstChild);
+    heading.prepend(link);
+  }
   const viewer = document.createElement('dialog');
-  viewer.setAttribute('aria-label', 'Concept map');
+  viewer.setAttribute('aria-label', 'Domain model');
   viewer.innerHTML = `<div class="map-surface"></div>
-    <button type="button" class="map-close" aria-label="Close concept map" autofocus>×</button>
+    <button type="button" class="map-close" aria-label="Close domain model" autofocus>×</button>
     <div class="map-zoom">
       <button type="button" aria-label="Zoom out">−</button>
       <button type="button" aria-label="Zoom in">+</button>
     </div>`;
   map.append(viewer);
   const surface = viewer.querySelector('.map-surface');
-  const drawing = svg.cloneNode(true);
-  surface.setAttribute('role','img');
-  surface.setAttribute('aria-label',preview.getAttribute('aria-label'));
-  surface.append(drawing);
-
-  // Keep the original links in the book. Dragging over a label in the
-  // enlarged drawing must never take the reader away from the map.
-  for (const node of svg.querySelectorAll('g[data-concept],g[data-link]')) {
+  for (const node of map.querySelectorAll('g[data-concept],g[data-link]')) {
     const {concept,link} = node.dataset;
     const id = concept === undefined ? book.conceptMap.links[link].relationship : book.conceptMap.entities[concept];
     if (!destinations.has(id)) continue;
@@ -28,25 +119,70 @@ function installConceptMap(map) {
     node.replaceWith(anchor);
     anchor.append(node);
   }
-  preview.setAttribute('role','group');
+  preview?.setAttribute('role','group');
   const open = map.querySelector('.map-open');
-  open.hidden = false;
+  header.hidden = false;
   const [close,smaller,larger] = viewer.querySelectorAll('button');
   const pointers = new Map();
-  let x = 0, y = 0, scale = 1;
+  let x = 0, y = 0, scale = 1, position = 0, dragged = false;
+  function show(mode) {
+    const compact = mode==='minimized';
+    const fixed = compact && preview && !map.hasAttribute('data-filtered');
+    if (preview) preview.hidden = !fixed;
+    graph.hidden = !!fixed;
+    canvas.classList.toggle('minimized',compact);
+    const prefix = map.hasAttribute('data-filtered') ? location.hash.split('/')[0]+'/' : '#';
+    for (const heading of headings) {
+      const link = heading.firstElementChild;
+      const description = link.querySelector('[data-tip]');
+      if (description) description.tabIndex = compact ? -1 : 0;
+      if (compact && !fixed) link.href = prefix+heading.parentElement.id;
+      else link.removeAttribute('href');
+    }
+    fields.textContent = compact ? 'Show fields' : 'Hide fields';
+    fields.setAttribute('aria-expanded',String(!compact));
+    map.dataset.mode = mode;
+    reset();
+    draw();
+  }
+  fields.onclick = ()=>{
+    const scrolled = !viewer.open && map.getBoundingClientRect().top<0;
+    show(map.dataset.mode==='minimized' ? 'full' : 'minimized');
+    if (scrolled) map.scrollIntoView({block:'start'});
+    if (!matchMedia('(prefers-reduced-motion: reduce)').matches)
+      canvas.animate([{opacity:.3},{opacity:1}],{duration:180});
+  };
   const clamp = (v,limit) => Math.max(-limit,Math.min(v,limit));
+  let maxScale = 8;
   function render() {
-    const {width,height} = drawing.viewBox.baseVal;
+    const width = canvas.offsetWidth, height = canvas.offsetHeight;
+    if (!width || !height) return;
+    if (!viewer.open) {
+      const top = frame.getBoundingClientRect().top + scrollY;
+      const available = Math.max(innerHeight*.65,innerHeight-top-24);
+      const fit = Math.min(1,frame.clientWidth/width,available/height);
+      frame.style.height = Math.ceil(height*fit)+'px';
+      canvas.style.transform = `scale(${fit})`;
+      return;
+    }
     const fit = Math.min(surface.clientWidth/width,surface.clientHeight/height);
+    if (!fit) return;
+    maxScale = Math.max(8,2/fit);
+    scale = Math.min(scale,maxScale);
     x = clamp(x,Math.max(0,(width*fit*scale-surface.clientWidth)/2));
     y = clamp(y,Math.max(0,(height*fit*scale-surface.clientHeight)/2));
-    drawing.style.transform = `translate(${x}px,${y}px) scale(${scale})`;
+    canvas.style.transform = `translate(${x}px,${y}px) scale(${fit*scale})`;
     smaller.disabled = scale===1;
-    larger.disabled = scale===8;
+    larger.disabled = scale===maxScale;
+  }
+  function reset() {
+    x = y = 0;
+    scale = 1;
+    render();
   }
   // Keep the same point of the drawing under the moving pinch centre.
   function zoom(factor,from={x:0,y:0},to=from) {
-    const next = Math.max(1,Math.min(8,scale*factor));
+    const next = Math.max(1,Math.min(maxScale,scale*factor));
     x = to.x + (x-from.x)*next/scale;
     y = to.y + (y-from.y)*next/scale;
     scale = next;
@@ -62,50 +198,104 @@ function installConceptMap(map) {
     return {x:(a.x+b.x)/2,y:(a.y+b.y)/2,span:Math.max(1,Math.hypot(a.x-b.x,a.y-b.y))};
   }
   surface.onpointerdown = e=>{
-    if (e.button!==0 || pointers.size===2) return;
-    surface.setPointerCapture(e.pointerId);
-    pointers.set(e.pointerId,point(e));
+    if (e.button!==0 || pointers.size===2 || e.target.closest('[popover]')) return;
+    dragged = pointers.size>0;
+    const start = point(e);
+    (e.target.closest('button,a[href],[data-tip]') || surface).setPointerCapture(e.pointerId);
+    pointers.set(e.pointerId,{...start,start});
   };
   surface.onpointermove = e=>{
     if (!pointers.has(e.pointerId)) return;
+    const {start} = pointers.get(e.pointerId), current = point(e);
+    if (!dragged && Math.hypot(current.x-start.x,current.y-start.y)<4) return;
+    dragged = true;
+    hideTip();
+    e.stopPropagation();
     const before = gesture();
-    pointers.set(e.pointerId,point(e));
+    pointers.set(e.pointerId,{...current,start});
     const after = gesture();
     zoom(after.span/before.span,before,after);
   };
+  surface.addEventListener('click',e=>{
+    if (dragged && e.detail && !e.target.closest('[popover]')) {
+      e.preventDefault();
+      e.stopPropagation();
+    }
+  },true);
   surface.onlostpointercapture = surface.onpointercancel = surface.onpointerup = e=>pointers.delete(e.pointerId);
   surface.addEventListener('wheel',e=>{
+    if (e.target.closest('[popover]')) return;
     e.preventDefault();
     zoom(Math.exp(-e.deltaY*(e.deltaMode ? .05 : .002)),point(e));
   },{passive:false});
-  const resize = new ResizeObserver(render);
+  const resize = new ResizeObserver(()=>render());
+  resize.observe(canvas);
+  resize.observe(header);
+  resize.observe(surface);
+  addEventListener('resize',render);
   open.onclick = ()=>{
-    x = y = 0;
-    scale = 1;
+    position = scrollY;
+    viewer.prepend(fields);
+    surface.append(canvas);
+    canvas.inert = false;
     viewer.showModal();
-    render();
-    resize.observe(surface);
+    reset();
+    draw();
   };
-  preview.onclick = e=>{
-    if (!e.target.closest('a')) open.click();
+  frame.onclick = ()=>open.click();
+  function restore() {
+    if (canvas.parentElement===frame) return;
+    pointers.clear();
+    header.prepend(fields);
+    frame.append(canvas);
+    canvas.inert = true;
+    reset();
+    draw();
+    scrollTo(0,position);
+  }
+  close.onclick = ()=>{
+    viewer.close();
+    restore();
   };
-  close.onclick = ()=>viewer.close();
+  viewer.oncancel = e=>{
+    e.preventDefault();
+    close.click();
+  };
+  // A link to a specific field or declaration should be readable immediately.
+  function focusItem(target) {
+    const item = target.closest('.subject,.association')?.firstElementChild;
+    if (!item?.offsetWidth) return;
+    const view = surface.getBoundingClientRect(), box = item.getBoundingClientRect();
+    const factor = Math.min(item.offsetWidth,view.width-16)/box.width;
+    const focus = target.matches('.row') ? target.getBoundingClientRect() : box;
+    zoom(Math.max(1,factor),{
+      x:box.left+box.width/2-view.left-view.width/2,
+      y:focus.top+focus.height/2-view.top-view.height/2
+    },{x:0,y:0});
+  }
+  map.addEventListener('domainview',e=>{
+    const {mode,target} = e.detail;
+    if (!target && viewer.open) close.click();
+    show(mode);
+    if (target) {
+      if (!viewer.open) open.click();
+      focusItem(target);
+    }
+  });
+  show(relations.length ? 'minimized' : 'full');
   // A browser can suppress the click immediately after a pinch or drag.
   viewer.addEventListener('touchend',e=>{
     const button = e.target.closest('button');
-    if (!button || e.touches.length) return;
+    if (!button || surface.contains(button) || e.touches.length) return;
     const touch = e.changedTouches[0];
     if (document.elementFromPoint(touch.clientX,touch.clientY)!==button) return;
     e.preventDefault();
     button.click();
   },{passive:false});
-  viewer.onclose = ()=>{
-    pointers.clear();
-    resize.disconnect();
-  };
   smaller.onclick = ()=>zoom(1/1.5);
   larger.onclick = ()=>zoom(1.5);
   viewer.onkeydown = e=>{
+    if (e.target.closest('[popover]') || e.ctrlKey || e.metaKey || e.altKey) return;
     if (e.key==='+' || e.key==='=') zoom(1.5);
     else if (e.key==='-') zoom(1/1.5);
     else if (e.key==='0') zoom(1/scale);

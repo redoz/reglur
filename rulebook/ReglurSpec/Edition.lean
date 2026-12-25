@@ -190,17 +190,21 @@ private structure Note where
   subject : Name
   declaration : Name
   visible : Option String
+  onDemand : Option String
   source : Option Publication.DomainSource
 
 private def noteConnection? (children : Html) : Option Note := do
   let .seq #[.element _ subject body, .element "div" attrs note] := children | none
-  guard (attrs.toList.lookup "class" == some "domain-note")
+  guard (attrs.toList.lookup "class" == some "domain-detail")
   let id ← subject.toList.lookup "data-domain"
   let visible := visibleDescription note
-  let [decl] := statements note | return ⟨id.toName, .anonymous, visible, none⟩
-  return ⟨id.toName, decl, visible, sourcePopover? body note⟩
+  let onDemand := (elements "h4" body ++ elements "b" body).findSome? fun heading =>
+    (elements "span" heading).findSome? fun
+      | .element _ props _ => props.toList.lookup "data-tip"
+      | _ => none
+  let [decl] := statements note | return ⟨id.toName, .anonymous, visible, onDemand, none⟩
+  return ⟨id.toName, decl, visible, onDemand, sourcePopover? body note⟩
 
--- Check each appearance separately: the same entity can occur in several diagrams.
 private def noteConnections : Html → List Note
   | .seq nodes => nodes.attach.toList.flatMap fun ⟨node, _⟩ => noteConnections node
   | .element _ _ children =>
@@ -209,29 +213,64 @@ private def noteConnections : Html → List Note
     | none => noteConnections children
   | _ => []
 
-private def inspectDomainNotes (data : Json) : Inspection Unit := do
-  let index := Reglur.Reader.Book.index data
-  let domain := Reglur.Reader.domain index
-  let map := data.getObjValD "conceptMap"
+private def inspectDomainViews (index : Reglur.Reader.Book) (domain : Html) : Inspection Unit := do
+  let map := index.data.getObjValD "conceptMap"
   let declared := ourDomain.relationships.map fun r => Publication.ConceptLink.mk r.source r.name r.target
   let links ← map.getObjValAs? (List Publication.ConceptLink) "links"
   checkRules (rules_for% [Publication.conceptMap]) declared links "incorrect concept map"
   let .str svg := map.getObjValD "svg" | throw "missing concept drawing for Reglur"
   unless (svg.splitOn "data-link=\"").length == links.length + 1 && domain.render.contains svg do
     throw "the concept map lost an arrow or was omitted from the domain model"
+  let ids ← map.getObjValAs? (Array String) "entities"
+  let compact ← ((svg.splitOn "data-concept=\"").drop 1).mapM fun part => do
+    let some i := (part.takeWhile Char.isDigit).toString.toNat? | throw "missing entity index"
+    let some id := ids[i]? | throw "unknown entity index"
+    return (id, [])
+  let mut full := []
+  let mut arrows := []
+  for el in elements "div" domain do
+    let .element _ attrs children := el | continue
+    if attrs.toList.lookup "class" == some "node" then
+      let some id := attrs.toList.lookup "data-domain" | throw "missing entity identity"
+      let fields := (elements "div" children).filterMap fun
+        | .element _ props _ => props.toList.lookup "data-domain"
+        | _ => none
+      full := (id, fields) :: full
+    if attrs.toList.lookup "class" == some "association" then
+      let some source := attrs.toList.lookup "data-from" | throw "missing source"
+      let some target := attrs.toList.lookup "data-to" | throw "missing target"
+      let some note := noteConnection? children | throw "missing relationship"
+      arrows := Publication.ConceptLink.mk source note.subject.toString target :: arrows
+      let some relationship := ourDomain.relationships.find? (·.name == note.subject.toString)
+        | throw s!"unknown relationship {note.subject}"
+      let ends := (elements "small" children).filterMap fun
+        | .element _ props (.text label) => (props.toList.lookup "data-end").map (·, label)
+        | _ => none
+      let [("source", left), ("target", right)] := ends | throw s!"missing cardinality for {note.subject}"
+      checkRules (rules_for% [Publication.associationEnds]) relationship (left, right)
+        s!"wrong association ends for {note.subject}"
+  let entities := ourDomain.entities.map fun e => (e.name, e.fields.map (e.name ++ "." ++ ·))
+  checkRules (rules_for% [Publication.domainViews]) entities (compact, full) "incorrect domain entities or fields"
+  checkRules (rules_for% [Publication.conceptMap]) declared arrows "incorrect full domain relationships"
+
+private def inspectDomainNotes (data : Json) (selected : List Name) : Inspection Unit := do
+  let index := Reglur.Reader.Book.index data
+  let domain := Reglur.Reader.domain index
+  inspectDomainViews index domain
   let shown := noteConnections domain
   let subjects := shown.map (·.subject)
   for item in index.items "entity" ++ index.items "relationship" do
     let id ← item.getObjValAs? String "id"
-    unless subjects.contains id.toName do throw s!"missing domain note for {id}"
+    unless subjects.contains id.toName do throw s!"missing domain declaration for {id}"
   checkRules (rules_for% [Publication.domainNotes]) subjects (shown.map fun n => (n.subject, n.declaration))
     "a domain note or source icon is attached to the wrong declaration"
-  for ⟨id, decl, visible, source⟩ in shown do
+  for ⟨id, decl, visible, onDemand, source⟩ in shown do
     checkRules (rules_for% [Publication.domainSource]) (false, some decl) source
       s!"incorrect domain source for {id}"
     let some item := index.declarations[id.toString]? | throw s!"missing declaration for {id}"
-    checkRules (rules_for% [Publication.visibleNote]) (← item.getObjValAs? String "description") visible
-      s!"missing visible explanation for {id}"
+    checkRules (rules_for% [Publication.visibleNote])
+      (selected.contains id, ← item.getObjValAs? String "description") (visible, onDemand)
+      s!"incorrect diagram note or on-demand definition for {id}"
   let rows := (elements "div" domain).filterMap fun
     | .element _ attrs _ => do
       let field ← attrs.toList.lookup "data-domain"
@@ -316,7 +355,7 @@ private def checkEdition (actual : Reglur.Rulebook Model Action Response Reglur.
     Inspection Unit := do
   let data ← actual.reportData
   inspectEvidence (Reglur.Reader.Book.index data)
-  inspectDomainNotes data
+  inspectDomainNotes data actual.diagramNotes
   inspectNumbers data
   for file in [none, some "index.pdf"] do
     let links := (elements "a" (Reglur.Reader.pdfLink file)).filterMap fun

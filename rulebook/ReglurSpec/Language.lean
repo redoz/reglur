@@ -275,7 +275,7 @@ In the course example, `Orders.Add` precedes `Orders.paidOrder` because the requ
 def actionCases (input : Declarations) (cases : List String) : Prop :=
   cases.Nodup ∧ cases = input.steps
 
-/-- If the current namespace declares actions, declare_rulebook "Title" selects them. Otherwise, it selects the only declared set. Reject ambiguity. Derive missing ToJson instances at the boundary. The optional where block supplies laws, participants, processes, processDepth, processBudget, fieldFormats, pickAction, randomScenarios, shortest and longest. Later declarations do not enter an assembled rulebook.
+/-- If the current namespace declares actions, declare_rulebook "Title" selects them. Otherwise, it selects the only declared set. Reject ambiguity. Derive missing ToJson instances at the boundary. The optional where block supplies laws, participants, processes, processDepth, processBudget, fieldFormats, diagramNotes, sourceLink, pickAction, randomScenarios, shortest and longest. Later declarations do not enter an assembled rulebook.
 
 At this point, gather observers and scenarios that use the rulebook's model, even from other namespaces. A scenario outside the rulebook has no chapter. An illustration must target a requirement inside the rulebook. Importing an unrelated assembled model with identically named steps or observers does not add them.
 

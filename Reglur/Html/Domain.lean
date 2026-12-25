@@ -3,9 +3,6 @@ import Reglur.Html.Requirements
 namespace Reglur.Reader
 open Lean
 
-private def owner (b : Book) (x : Json) :=
-  toString (b.chapters.findIdx (field · "id" == field x "chapter"))
-
 private def bounds (x : Json) : String :=
   let lo := (field x "min").compress
   let hi := (field x "max").compress
@@ -42,30 +39,29 @@ private def referenceLinks (b : Book) (uses : Uses) (x : Json) : Array Html :=
         html%{<details><summary>Evidence</summary>{more}</details>}
       some html%{<div class="use">{b.link source}{fields}{evidenceLinks}</div>}
 
-private def referenceButton (name target : String) (links : Array Html) : Html :=
+private def referenceButton (name target : String) (links : Array Html) (compact := false) : Html :=
   if links.isEmpty then .empty else
   let panel := target ++ "-references"
   let count := if links.size == 1 then "1 reference" else s!"{links.size} references"
   html%{<button class="reference-count" type="button" popovertarget={panel} popovertargetaction="show"
       interestfor={panel} aria-label={count ++ " to " ++ name}>
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7 0l4-4a5 5 0 0 0-7-7l-2 2M14 11a5 5 0 0 0-7 0l-4 4a5 5 0 0 0 7 7l2-2"></path></svg>
-      {count}</button>
+      {if compact then toString links.size else count}</button>
     <div class="references" id={panel} popover="auto" role="group" aria-labelledby={panel ++ "-title"}>
       <div class="reference-heading"><h5 id={panel ++ "-title"}>{name} · {count}</h5>
         <button type="button" popovertarget={panel} popovertargetaction="hide" aria-label="Close references">×</button></div>
       {links}</div>}
 
-private def sourceButton (x : Json) (target : String) : Html :=
+private def sourceButton (x : Json) (target name : String) : Html :=
   if (text x "statement").isEmpty then .empty else
-  let title := "View source for " ++ label (text x "name")
+  let title := "View source for " ++ name
   html%{<button class="source-button" type="button" popovertarget={target} title={title} aria-label={title}>
     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7 2 12l5 5M17 7l5 5-5 5M14 4l-4 16"></path></svg>
   </button>}
 
-private def definition (x : Json) (target : String) (links : Array Html := #[]) : Html :=
-  let name := label (text x "name")
+private def definition (x : Json) (target name : String) (selected : Bool) : Html :=
   let description := text x "description"
-  let paper := if description.isEmpty then Html.empty else
+  let paper := if !selected || description.isEmpty then Html.empty else
     html%{<div class="paper">{note description}</div>}
   let source := statement x
   let more := if source.isEmpty then Html.empty else
@@ -73,31 +69,73 @@ private def definition (x : Json) (target : String) (links : Array Html := #[]) 
       <div class="reference-heading"><h5 id={target ++ "-title"}>{name}</h5>
         <button type="button" popovertarget={target} popovertargetaction="hide" aria-label="Close source" autofocus>×</button></div>
       {source}</div>}
-  html%{<div class="domain-note" data-layer="Definitions">
-    <div class="annotation">{paper}{referenceButton name target links}</div>{more}</div>}
+  html%{<div class="domain-detail" data-layer="Definitions">{paper}{more}</div>}
 
-private def entity (b : Book) (uses : Uses) (id target : String) (alt := false) : Html :=
+private def domainName (b : Book) (id : String) : String :=
   let x := b.declarations.getD id .null
   let name := label (text x "name")
-  let symbol := if alt then "M12 3 2 8l10 5 10-5zM2 12l10 5 10-5M2 16l10 5 10-5" else "M3 5h18v14H3zM3 10h18M9 10v9"
-  html%{<div class={if alt then "subject right" else "subject"}>
-    <div data-domain={id} data-owner={owner b x} class={if alt then "node alt" else "node"}>
-      <h4><svg viewBox="0 0 24 24" aria-hidden="true"><path d={symbol}></path></svg>
-        {name}{sourceButton x target}</h4>
-      {fields b x true}{referenceButton name target (referenceLinks b uses x)}</div>
-    {definition x target}</div>}
+  if (b.items (text x "kind")).any (fun other =>
+      text other "id" != id && label (text other "name") == name) then id else name
 
-private def graph (b : Book) (uses : Uses) (left right : String) (rels : Array Json) (id : String) : Html :=
-  let edges := rels.zipIdx.map fun (r,i) =>
-    let target := s!"{id}-{i}"
-    html%{<div class="association" style={s!"--index:{i+1}"}>
-      <div data-domain={text r "id"} data-owner={owner b r} class="edge">
-        <b>{label (text r "name")}{sourceButton r target}</b><div></div>
-        <small><span>{bounds (field r "perSource")}</span>
-          <span>{bounds (field r "perTarget")}</span></small></div>
-      {definition r target (referenceLinks b uses r)}</div>}
-  html%{<div class="graph pair" style={s!"--count:{rels.size}"}>
-    {entity b uses left (id ++ "-left")}{edges}{entity b uses right (id ++ "-right") true}</div>}
+private def domainItem (b : Book) (uses : Uses) (x : Json) (panel : String) : Html :=
+  let id := text x "id"
+  let name := domainName b id
+  let position := field (field (field b.data "conceptMap") "positions") id
+  let column := text position "column"
+  let links := referenceLinks b uses x
+  let selected := (entries b.data "diagramNotes").contains (.str id)
+  let description := text x "description"
+  let title := if selected || description.isEmpty then Html.text name else
+    html%{<span tabindex="0" data-tip={description}>{name}</span>}
+  let detail := definition x panel name selected
+  if text x "kind" == "entity" then
+    html%{<div class="subject" data-column={column}>
+      <div data-domain={id} class="node">
+        <h4>{title}{sourceButton x panel name}</h4>
+        {fields b x true}{referenceButton name panel links}</div>
+      {detail}</div>}
+  else
+    let source := text x "source"
+    let target := text x "target"
+    let endpoint := fun side entity opposite key =>
+      let count := bounds (field x key)
+      let meaning := s!"{domainName b entity} per {domainName b opposite}: {count}"
+      html%{<small data-end={side} aria-label={meaning}>{count}</small>}
+    html%{<div class="association" data-from={source} data-to={target} data-column={column} data-parallel={text position "parallel"}>
+      <div data-domain={id} class="edge">
+        <b>{title}{sourceButton x panel name}</b>
+        {endpoint "source" source target "perTarget"}
+        {endpoint "target" target source "perSource"}
+        {referenceButton name panel links true}</div>
+      {detail}</div>}
+
+private def domainDiagram (b : Book) : Html := Id.run do
+  let map := field b.data "conceptMap"
+  let svg := text map "svg"
+  let overview := if svg.isEmpty then Html.empty else
+    html%{<div class="illustration" role="img" aria-label={text map "description"} hidden="hidden">{Html.raw svg}</div>}
+  let uses := b.requirements.map fun x => (x, references b x)
+  let bands := entries map "bands"
+  let rows := if bands.isEmpty then #[b.items "entity" ++ b.items "relationship"] else
+    bands.map fun band => (array band).filterMap fun id => b.declarations[str id]?
+  let mut groups := #[]
+  for (row,i) in rows.zipIdx do
+    if row.isEmpty then continue
+    let items := row.zipIdx.map fun (x,j) => domainItem b uses x s!"domain-source-{i}-{j}"
+    groups := groups.push html%{<div class="domain-band">{items}</div>}
+  if groups.isEmpty && overview.isEmpty then return .empty
+  return html%{<div id="concept-map">
+    <header hidden="hidden">
+      <button type="button" class="map-fields" aria-controls="domain-fields" aria-expanded="false">Show fields</button>
+      <button type="button" class="map-open" title="Expand domain model" aria-label="Expand domain model"
+          aria-haspopup="dialog">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10V4h6m4 0h6v6m0 4v6h-6m-4 0H4v-6"></path></svg>
+      </button>
+    </header>
+    <div class="map-frame"><div class="map-canvas">
+      {overview}<div id="domain-fields" class="graph"><svg class="connections" aria-hidden="true"></svg>{groups}</div>
+    </div></div>
+  </div>}
 
 private def lifecycle (b : Book) (x : Json) (i : Nat) : Html :=
   let name := label (text (b.declarations.getD (text x "entity") .null) "name") ++ " " ++ words (text x "field")
@@ -127,31 +165,7 @@ private def lifecycle (b : Book) (x : Json) (i : Nat) : Html :=
   html%{<div class="life" data-domain={text x "id"}><h3>{name}</h3>
     {layers visual (legend ++ .ofArray edges) (statement x) "View transitions"}</div>}
 
-def domain (b : Book) : Html := Id.run do
-  let relations := b.items "relationship"
-  let uses := b.requirements.map fun x => (x, references b x)
-  let mut remaining := relations
-  let mut graphs := #[]
-  while let some r := remaining[0]? do
-    let same := fun x => field x "target" == field r "target" && field x "source" == field r "source"
-    let (group, rest) := remaining.partition same
-    remaining := rest
-    let order := fun x => (field x "sourceOrder").getNat?.toOption.getD 0
-    graphs := graphs.push (graph b uses (text r "target") (text r "source") (group.qsort (order · < order ·))
-      s!"definition-graph-{graphs.size}")
-  for x in b.items "entity" do
-    unless relations.any (fun r => field x "id" == field r "source" || field x "id" == field r "target") do
-      let target := s!"definition-graph-{graphs.size}"
-      graphs := graphs.push html%{<div class="graph">{entity b uses (text x "id") target}</div>}
-  let map := field b.data "conceptMap"
-  let svg := text map "svg"
-  let overview := if svg.isEmpty then Html.empty else
-    html%{<div id="concept-map"><header><h3>How the concepts fit together</h3>
-      <button type="button" class="map-open" title="Expand concept map" aria-label="Expand concept map"
-          aria-haspopup="dialog" hidden="hidden">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10V4h6m4 0h6v6m0 4v6h-6m-4 0H4v-6"></path></svg>
-      </button></header>
-      <div class="illustration" role="img" aria-label={text map "description"}>{Html.raw svg}</div></div>}
-  return overview ++ .ofArray graphs ++ .ofArray (((b.items "lifecycle").zipIdx 1).map fun (x,i) => lifecycle b x i)
+def domain (b : Book) : Html :=
+  domainDiagram b ++ .ofArray (((b.items "lifecycle").zipIdx 1).map fun (x,i) => lifecycle b x i)
 
 end Reglur.Reader

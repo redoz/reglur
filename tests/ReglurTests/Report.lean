@@ -11,26 +11,72 @@ private def entries (text : String) : Array Json :=
 private def catalog := entries Fixtures.rulebook.catalog
 
 private def relation (source name target : String) : Json :=
-  Json.mkObj [("kind", "relationship"), ("id", name), ("source", source), ("target", target)]
+  Json.mkObj [("kind", "relationship"), ("id", name), ("name", name), ("source", source), ("target", target)]
+
+private def subject (id : String) : Json :=
+  Json.mkObj [("kind", "entity"), ("id", id), ("name", (id.splitOn ".").getLast!),
+    ("fields", toJson [Json.mkObj [("name", "key"), ("type", "Nat")]])]
 
 #guard Id.run do
-  let links := #[relation "Sale" "first" "One.Account", relation "Sale" "second" "One.Account",
+  let entities := #[(subject "One.Account").setObjVal! "description" "The original account.",
+    (subject "Two.Account").setObjVal! "description" "A replacement keeps the balance."]
+  let data := Json.mkObj [("catalog", toJson entities), ("conceptMap", Reglur.Diagram.Concepts.overview entities)]
+  let render := fun book => (Reglur.Reader.domain (Reglur.Reader.Book.index book)).render
+  let plain := render data
+  let selected := render (data.setObjVal! "diagramNotes" (toJson ["Two.Account"]))
+  return !plain.contains "class=\"paper\"" && plain.contains "data-tip=\"A replacement keeps the balance.\"" &&
+    (selected.splitOn "class=\"paper\"").length == 2 && selected.contains "data-tip=\"The original account.\"" &&
+    selected.contains ">A replacement keeps the balance.</span>"
+
+#guard Id.run do
+  let book := { Fixtures.rulebook with diagramNotes := [`Missing.Account] }
+  let .error problem := book.reportData | return false
+  return problem.contains "diagramNotes" && problem.contains "Missing.Account"
+
+#guard Id.run do
+  let link := (relation "Seat" "belongsTo" "Order").setObjVal! "perSource"
+    (Json.mkObj [("min", 1), ("max", 1)])
+  let link := link.setObjVal! "perTarget" (Json.mkObj [("min", 1), ("max", 20)])
+  let items := #[subject "Order", subject "Seat", link]
+  let data := Json.mkObj [("catalog", toJson items), ("conceptMap", Reglur.Diagram.Concepts.overview items)]
+  let html := (Reglur.Reader.domain (Reglur.Reader.Book.index data)).render
+  return html.contains "data-end=\"source\" aria-label=\"Seat per Order: 1 to 20\">1 to 20</small>" &&
+    html.contains "data-end=\"target\" aria-label=\"Order per Seat: Exactly 1\">Exactly 1</small>"
+
+#guard Id.run do
+  let links := #[subject "Sale", subject "One.Account", subject "Two.Account",
+    relation "Sale" "first" "One.Account", relation "Sale" "second" "One.Account",
     relation "One.Account" "a&b" "Two.Account"]
   let map := Reglur.Diagram.Concepts.overview links
   let .ok svg := map.getObjValAs? String "svg" | return false
-  let data := Json.mkObj [("conceptMap", map)]
+  let data := Json.mkObj [("conceptMap", map), ("catalog", toJson links)]
   let html := (Reglur.Reader.domain (Reglur.Reader.Book.index data)).render
   return map == Reglur.Diagram.Concepts.overview links.reverse &&
     html.contains svg && html.contains "aria-label=" && !html.contains "figcaption" &&
+    (html.splitOn "aria-controls=\"domain-fields\"").length == 2 && html.contains "Show fields" &&
+    (html.splitOn "class=\"graph\"").length == 2 &&
+    (html.splitOn "data-domain=\"One.Account\"").length == 2 &&
+    (html.splitOn "data-domain=\"One.Account.key\"").length == 2 &&
+    (html.splitOn "class=\"association\"").length == 4 &&
     (svg.splitOn "data-link=").length == 4 && svg.contains "a&amp;b" &&
     svg.contains "One.Account" && svg.contains "Two.Account"
 
 #guard Id.run do
-  let cycle := #[relation "Team" "manages" "Team"]
+  let catalog := #[subject "A", subject "B", subject "C", subject "D",
+    relation "A" "starts" "C", relation "C" "ends" "D"]
+  let map := Reglur.Diagram.Concepts.overview catalog
+  let column := fun id => ((map.getObjValD "positions").getObjValD id).getObjValD "column"
+  return map.getObjValD "bands" == toJson [["A", "B"], ["starts"], ["C", "ends", "D"]] &&
+    column "C" == .str "left" && column "ends" == .str "across" && column "D" == .str "right"
+
+#guard Id.run do
+  let cycle := #[subject "Team", subject "Isolated", relation "Team" "manages" "Team"]
   let map := Reglur.Diagram.Concepts.overview cycle
-  let data := Json.mkObj [("conceptMap", map)]
+  let data := Json.mkObj [("conceptMap", map), ("catalog", toJson cycle)]
+  let html := (Reglur.Reader.domain (Reglur.Reader.Book.index data)).render
   return (Reglur.Diagram.Concepts.overview #[]).isNull && (map.getObjValD "svg").isNull &&
-    (Reglur.Reader.domain (Reglur.Reader.Book.index data)).isEmpty
+    html.contains "data-domain=\"Isolated.key\"" && html.contains "data-domain=\"manages\"" &&
+    (html.splitOn "data-domain=\"Team\"").length == 2
 
 private def requesters (fixed : Bool) : Option (Reglur.Participants Fixtures.Action Reglur.Silent) :=
   some { system := "Bank", notification := fun notice => nomatch notice

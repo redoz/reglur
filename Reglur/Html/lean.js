@@ -133,7 +133,7 @@ function showTip(event) {
   if (!token || token===tipOwner) return;
   hideTip();
   // A native popover is above the document, including fixed-position tooltips.
-  const layer = token.closest('.source-panel') || document.body;
+  const layer = token.closest('.source-panel,dialog') || document.body;
   if (tooltip.parentElement!==layer) layer.append(tooltip);
   tipOwner = token;
   tooltip.replaceChildren();

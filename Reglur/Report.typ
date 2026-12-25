@@ -332,7 +332,7 @@ Follow a Lean statement or example link to the appendix and use the return link 
 
 #if entities.len() > 0 or items("relationship").len() > 0 or items("lifecycle").len() > 0 {
   heading(level: 1, [Domain model])
-  if book.conceptMap != none and book.conceptMap.svg != none {
+  if book.conceptMap != none and book.conceptMap.links.len() > 0 and book.conceptMap.svg != none {
     let map = book.conceptMap
     block(breakable: false, {
       strong[How the concepts fit together]

@@ -181,19 +181,39 @@ You can preview a declaration before assembling a rulebook or writing a driver.
 
 ### Read the report
 
-When a book declares relationships, **How the concepts fit together** shows
-the [concept map](https://redoz.github.io/reglur/#concept-map). Follow each
-arrow from the first entity in a relationship to the second. Its label comes
-from the Lean declaration name. On desktop, select a box or an arrow label
-to find the definition. Tap the map on mobile or use the expand button to
-open it full screen. Pinch or use the mouse wheel to zoom, drag to pan, and
-select × or press Escape to return. A shaded boundary groups the entities of a `@[domain]`
-snapshot when they fit together. Lean generates the same drawing for HTML
-and print. If the graph cannot be drawn, the detailed domain diagrams
-still show each relationship.
+The [domain model](https://redoz.github.io/reglur/#concept-map) shows each
+entity once, even when several relationships share it. The compact view shows
+the names and labelled arrows. Follow each arrow from the first entity in
+the relationship to the second. A shaded boundary groups the entities of a
+`@[domain]` snapshot when they fit together.
 
-In the detailed domain diagram,
-a dashed line connects each description to its entity or relationship.
+Select **Show fields** to see fields, types, identity and the bounds in each
+direction. Read the label in the middle of the line as the relationship name.
+The count beside each entity tells you how many of those entities can relate
+to one at the other end. For example, “1 to 20” beside Seat and “Exactly 1”
+beside Order mean that one order has one to twenty seats and each seat
+belongs to one order. The entities stay in the same rows and columns. **Hide fields**
+returns to the compact view. Both previews show the entire model at any
+screen size.
+Without JavaScript the book opens with the fields visible.
+Print includes the compact drawing when it fits, then the definitions.
+
+Tap or click either preview to open it full screen. Pinch or use the mouse
+wheel to zoom, drag to pan, and select × or press Escape to return.
+In the viewer, select a name in the compact drawing to read its definition.
+
+With fields visible, point to a name or focus it to read its definition.
+Use `diagramNotes` in `declare_rulebook` to keep a few explanations visible.
+Choose a constraint that might surprise a reader or explain a design decision.
+The diagram uses the Lean documentation on the named declarations. For
+example, Reglur explains why it records one script per written scenario:
+
+```lean
+  diagramNotes := [``Recording.records, ``Authoring.belongsTo]
+```
+
+By default, the diagram has no notes. A dashed line connects each selected
+note to its entity or relationship.
 Select the `</>` icon beside a name to open its declaration in a popover.
 Press Escape or select the close button to return to the diagram. Select the
 reference count on the entity to open its rules and laws in a popover.

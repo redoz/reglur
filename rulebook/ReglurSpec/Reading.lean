@@ -70,8 +70,9 @@ def disclosureMotion (request : Bool × List DisclosureChange) (animated : List 
 #guard !(rules_for% [disclosureMotion]).permits (false, [.expand, .collapse]) [.expand]
 #guard (rules_for% [disclosureMotion]).permits (true, [.expand, .collapse]) []
 
-/-- In the HTML domain diagram, attach each definition to its own entity or
-relationship with a dashed line. Use a folded corner to distinguish a note
+/-- Place each selected note beside its entity or relationship. Connect it with
+a dashed line. Keep relationship arrows clear of notes and attach them
+directly to their endpoints. Use a folded corner to distinguish a note
 from an entity. Keep separate notes for different relationships between the
 same entities. Inspecting Lean must not move the diagram. -/
 @[rule "Each domain note must connect to the declaration it explains, even when two declarations share a name."]
@@ -82,18 +83,21 @@ def domainNotes (subjects : List Lean.Name) (connections : List (Lean.Name × Le
   [(`Orders.source, `Orders.source), (`Payments.source, `Payments.source)]
 #guard !(rules_for% [domainNotes]).permits [`Orders.source] [(`Orders.source, `Payments.source)]
 
-/-- Use compact plain headings for entity and relationship names. Give each
-field only the space its contents need. Do not stretch rows
-to match a neighbouring entity. Show the complete description inside the diagram
-without repeating the name. Omit the paper note if no description is available.
+/-- Reserve diagram notes for a surprising constraint or the reason for a
+design decision. Select declarations by qualified name in `diagramNotes`.
+By default, readers can see a definition by pointing to or focusing its name.
 Keep the source control available in either case. -/
-@[rule "Show each domain description in its connected note without requiring the reader to expand it."]
-def visibleNote (description : String) (visible : Option String) : Prop :=
-  visible = if description.isEmpty then none else some description
+@[rule "Show only the notes the author selects. Keep other definitions available on demand."]
+def visibleNote (input : Bool × String) (shown : Option String × Option String) : Prop :=
+  let (selected, description) := input
+  shown = if description.isEmpty then (none, none)
+          else if selected then (some description, none) else (none, some description)
 
-#guard (rules_for% [visibleNote]).permits "A chapter groups declarations." (some "A chapter groups declarations.")
-#guard !(rules_for% [visibleNote]).permits "A chapter groups declarations." (some "Chapter")
-#guard (rules_for% [visibleNote]).permits "" none
+#guard (rules_for% [visibleNote]).permits (true, "A refusal has no transaction.") (some "A refusal has no transaction.", none)
+#guard (rules_for% [visibleNote]).permits (false, "A chapter groups declarations.") (none, some "A chapter groups declarations.")
+#guard !(rules_for% [visibleNote]).permits (false, "A chapter groups declarations.") (some "A chapter groups declarations.", none)
+#guard !(rules_for% [visibleNote]).permits (false, "A chapter groups declarations.") (none, none)
+#guard (rules_for% [visibleNote]).permits (false, "") (none, none)
 
 structure ConceptLink where
   source : String
@@ -101,13 +105,14 @@ structure ConceptLink where
   target : String
 deriving DecidableEq, Lean.FromJson
 
-/-- Read each arrow from source to target. Use the relationship name as its
+/-- The concept map is the minimized domain model. Read each arrow from
+source to target. Use the relationship name as its
 label. Resolve both ends by qualified declaration name. Preserve separate
 relationships between the same entities. Use a stable order and the same
 drawing in both editions. Keep the drawing visible on narrow screens.
 Supply a description for screen readers. Omit the overview if the graph
 cannot be drawn. Never infer a relationship from spelling or a scenario. -/
-@[rule "The concept map must show each declared relationship once, in its declared direction."]
+@[rule "Both views of the domain model must show each declared relationship once, in its declared direction."]
 def conceptMap (declared shown : List ConceptLink) : Prop :=
   shown.length = declared.length ∧ ∀ link ∈ declared, link ∈ shown
 
@@ -117,8 +122,60 @@ def conceptMap (declared shown : List ConceptLink) : Prop :=
   return permits links.reverse && !permits (links.take 1) &&
     !permits [⟨"Receipt", "source", "Account"⟩, ⟨"Account", "destination", "Receipt"⟩]
 
-/-- On a small screen, tap the map to open it. On a larger screen, use
-the expand button. Pinch or use the mouse wheel to zoom around the point
+private def countLabel (limit : Cardinality) : String :=
+  match limit.maximum with
+  | none => s!"{limit.minimum} or more"
+  | some high => if high == limit.minimum then s!"Exactly {high}" else s!"{limit.minimum} to {high}"
+
+/-- In the expanded diagram, place the relationship name in the middle of
+the line. Read each end from the opposite entity. If each order contains
+one to twenty seats and each seat belongs to one order, put “1 to 20” beside
+Seat and “Exactly 1” beside Order. -/
+@[rule "Each end of an association must show how many instances of that entity can relate to one instance at the other end."]
+def associationEnds (relationship : RelationshipDefinition) (labels : String × String) : Prop :=
+  labels = (countLabel relationship.perTarget, countLabel relationship.perSource)
+
+#guard Id.run do
+  let seat : RelationshipDefinition := ⟨"belongsTo", "Seat", "Order", ⟨1, some 1⟩, ⟨1, some 20⟩⟩
+  let permits := (rules_for% [associationEnds]).permits seat
+  return permits ("1 to 20", "Exactly 1") && !permits ("Exactly 1", "1 to 20")
+
+/-- Use one diagram for the whole domain. Keep entities without relationships.
+Keep the same rows and columns when expanding the diagram. Preserve
+side-by-side entities, parallel arrows and arrows that skip a row.
+Show fields expands the diagram to include identity, field types, relationship
+bounds, definitions, references and source controls. Hide fields leaves names
+and labelled arrows. A link to a declaration or field expands the diagram
+at that item. Print the compact drawing with the complete definitions. -/
+@[rule "Both views must show each entity once. The expanded view must show all fields in declaration order. The compact view must hide them."]
+def domainViews (declared : List (String × List String))
+    (views : List (String × List String) × List (String × List String)) : Prop :=
+  views.1.length = declared.length ∧ views.2.length = declared.length ∧
+    ∀ entity ∈ declared, (entity.1, []) ∈ views.1 ∧ entity ∈ views.2
+
+#guard Id.run do
+  let entities := [("Booking", ["number", "duration"]), ("Calendar", ["day"])]
+  let names := [("Booking", []), ("Calendar", [])]
+  let permits := (rules_for% [domainViews]).permits entities
+  return permits (names, entities.reverse) && !permits (entities, entities) &&
+    !permits (names, entities ++ entities) && !permits (names.take 1, entities) &&
+    !permits (names, [("Booking", ["duration", "number"]), ("Calendar", ["day"])])
+
+/-- Fit the complete diagram in the space available for it. Keep the same
+proportions and layout at every screen size. Apply this to both levels of
+detail, in the book and on opening the viewer. Readers can then zoom in. -/
+@[rule "Before the reader zooms in, the entire domain diagram must fit on screen with or without fields."]
+def mapFit (available : Nat × Nat) (drawing : Nat × Nat) : Prop :=
+  0 < drawing.1 ∧ drawing.1 ≤ available.1 ∧ 0 < drawing.2 ∧ drawing.2 ≤ available.2
+
+#guard (rules_for% [mapFit]).permits (320, 540) (320, 260)
+#guard (rules_for% [mapFit]).permits (1280, 720) (240, 720)
+#guard !(rules_for% [mapFit]).permits (320, 540) (880, 540)
+#guard !(rules_for% [mapFit]).permits (1280, 720) (880, 2300)
+#guard !(rules_for% [mapFit]).permits (320, 540) (0, 0)
+
+/-- Tap or click either preview to open it full screen. The expand button
+also opens the viewer. Pinch or use the mouse wheel to zoom around the point
 of interest. Drag to pan. Close with the × button or Escape. -/
 @[rule "Opening the concept map full screen must preserve the drawing. Closing it must return the reader to the same place."]
 def mapViewer (opening : String × Nat) (views : List String × Nat) : Prop :=

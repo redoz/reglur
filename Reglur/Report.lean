@@ -240,6 +240,11 @@ private def processData (book : Rulebook Model Action Returned Announced)
 def Rulebook.reportData (book : Rulebook Model Action Returned Announced) : Except String Json := do
   let catalog ← (← Json.parse book.catalog).getArr?
   let entries ← catalog.mapM (Reading.linkSource book.sourceLink)
+  let notes := book.diagramNotes.map Name.toString
+  for id in notes do
+    unless entries.any (fun item => item.getObjValD "id" == .str id &&
+        [.str "entity", .str "relationship"].contains (item.getObjValD "kind")) do
+      throw s!"diagramNotes: {id} is not an entity or relationship in this rulebook"
   let examples ← book.examples
   let formats := Reading.fieldReadings book.fieldFormats entries examples
   let processes ← (book.processes.zipIdx.mapM fun (p, i) => processData book p i).run' book.processBudget
@@ -254,7 +259,7 @@ def Rulebook.reportData (book : Rulebook Model Action Returned Announced) : Exce
     ("catalog", .arr entries), ("useCases", toJson useCases), ("checks", toJson (book.laws.map (·.title))),
     ("checkSources", toJson (book.laws.map fun law => law.source.map Name.toString)),
     ("examples", toJson examples), ("occurrences", Reading.stepOccurrences examples book.laws),
-    ("fieldReadings", toJson formats), ("conceptMap", Diagram.Concepts.overview entries),
+    ("fieldReadings", toJson formats), ("diagramNotes", toJson notes), ("conceptMap", Diagram.Concepts.overview entries),
     ("objects", toJson (Diagram.objectDiagrams entries examples formats)),
     ("responseCases", toJson (responseCases book.vocabularyJson)),
     ("processes", toJson processes)]

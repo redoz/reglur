@@ -1,9 +1,8 @@
 import Reglur.Diagram.Canvas
 import Reglur.Reading.Model
 
-/-! A concept map of the declared relationships. Arrange sources before
-targets, keeping parallel relationships in separate lanes. A graph that
-doesn't fit the reading column keeps its complete textual description. -/
+/-! Arrange the domain once for both levels of detail. The compact drawing
+uses fixed dimensions. The full view lets the fields and notes size each row. -/
 namespace Reglur.Diagram.Concepts
 open Lean
 
@@ -30,23 +29,43 @@ private structure Node where
   y : Nat
   halfWidth : Nat := 123
 
-private def layout (ids : List String) (links : List Link) : Option (List Node) := do
+private def layers (ids : List String) (links : List Link) : List (List String) := Id.run do
   let mut remaining := ids
   let mut rows := []
-  while !remaining.isEmpty do
-    let (row, rest) := remaining.partition fun id =>
+  while let first :: tail := remaining do
+    let (sources, rest) := remaining.partition fun id =>
       !links.any (fun l => l.target == id && remaining.contains l.source)
-    guard (!row.isEmpty && row.length ≤ 2 && rows.length < 6)
-    rows := rows ++ [row]
-    remaining := rest
+    -- Break a cycle at its first qualified name. Keep the returning arrow.
+    let row := if sources.isEmpty then [first] else sources
+    let parent := fun id => rows.reverse.findSome? fun previous =>
+      previous.findIdx? fun source => links.any (fun l => l.source == source && l.target == id)
+    rows := rows ++ [row.mergeSort (fun a b => (parent a).getD 0 ≤ (parent b).getD 0)]
+    remaining := if sources.isEmpty then tail else rest
+  return rows
+
+-- Larger graphs and cycles use flexible rows in both views.
+private def bands (rows : List (List String)) (links : List Link) : List (List String) := Id.run do
+  let mut result := []
+  for (row, i) in rows.zipIdx do
+    result := result ++ [row]
+    let next := rows[i+1]?.getD []
+    let outgoing := row.flatMap fun id => links.filter (·.source == id)
+    let (direct, other) := outgoing.partition fun l => next.contains l.target
+    let ordered := direct.mergeSort (fun a b => next.idxOf a.target ≤ next.idxOf b.target)
+    let edges := other.take 1 ++ ordered ++ other.drop 1
+    if !edges.isEmpty then result := result ++ [edges.map (·.relationship)]
+  return result
+
+private def layout (rows : List (List String)) (links : List Link) : Option (List Node) := do
+  guard (rows.length ≤ 6 && rows.all (·.length ≤ 2))
+  let ids := rows.flatten
   let single := rows.all (·.length == 1)
   let mut nodes : List Node := []
   for (row, i) in rows.zipIdx do
     let parentX := fun id =>
       let parent := nodes.reverse.find? fun n => links.any (fun l => l.source == n.id && l.target == id)
       (parent.map (·.x)).getD 320
-    let ordered := row.mergeSort (fun a b => parentX a ≤ parentX b)
-    for (id, j) in ordered.zipIdx do
+    for (id, j) in row.zipIdx do
       let x := if single then 320 else if row.length == 1 then parentX id
         else 160 + j * 320
       nodes := nodes ++ [{ id, x, y := 60 + 134 * i }]
@@ -93,8 +112,22 @@ private def boundaries (nodes : List Node) (entities : List Json) : String := Id
       text ((left+right)/2) (if above then top-34 else bottom+46) title "snapshot-title" 16
   return result
 
-private def draw (ids : List String) (links : List Link) (names : List String) (entities : List Json) : Option String := do
-  let nodes ← layout ids links
+-- The HTML cards use the same positions as the drawing, with room for
+-- fields and notes. Parallel arrows share the column of their target.
+private structure Placement where
+  id : String
+  x : Nat
+  row : Nat
+  column : String
+  parallel : String
+
+private def Node.column (n : Node) : String :=
+  if n.x < 320 then "left" else if n.x > 320 then "right" else "center"
+
+private def draw (rows : List (List String)) (ids : List String) (links : List Link)
+    (names : List String) (entities : List Json) : Option (String × List Placement) := do
+  let nodes ← layout rows links
+  let mut places := nodes.map fun n => Placement.mk n.id n.x n.y n.column ""
   let mut drawing := boundaries nodes entities
   let mut lanes := []
   let mut bypasses := 0
@@ -102,6 +135,7 @@ private def draw (ids : List String) (links : List Link) (names : List String) (
   for ((link, name), i) in (links.zip names).zipIdx do
     let some a := nodes.find? (·.id == link.source) | none
     let some b := nodes.find? (·.id == link.target) | none
+    guard (a.y < b.y || (a.y == b.y && a.x < b.x && a.halfWidth == 102))
     let parallel := links.filter (fun l => l.source == a.id && l.target == b.id)
     guard (parallel.length ≤ 2 && name.length ≤ (if parallel.length == 2 then 14 else 26))
     let first := parallel.head?.any (·.relationship == link.relationship)
@@ -109,10 +143,14 @@ private def draw (ids : List String) (links : List Link) (names : List String) (
     let x := b.x + offset - 72
     let y := b.y - 53
     let (path, cx, cy) ← if b.y == a.y then do
+        places := ⟨link.relationship, (a.x+b.x)/2, a.y, "across", ""⟩ :: places
         pure (s!"M{a.x+a.halfWidth} {a.y} H{b.x-b.halfWidth-1} m-8 -5 l8 5 -8 5", (a.x+b.x)/2, a.y-17)
       else if b.y == a.y + 134 then do
         guard (!lanes.contains (x,y))
         lanes := (x,y) :: lanes
+        let pair := if parallel.length == 1 then "" else if first then "first" else "second"
+        let branch := a.x == 160 && b.x == 480 || a.x == 480 && b.x == 160
+        places := ⟨link.relationship, if branch then 320 else x, y, if branch then "branch" else b.column, pair⟩ :: places
         if a.x != b.x then
           guard (parallel.length == 1 && !branches.contains a.y)
           branches := a.y :: branches
@@ -126,6 +164,7 @@ private def draw (ids : List String) (links : List Link) (names : List String) (
         bypasses := bypasses + 1
         let side := if left then 196 else 444
         let rail := if left then 92 else 548
+        places := ⟨link.relationship, rail, (a.y+b.y)/2, if left then "outer-left" else "outer-right", ""⟩ :: places
         let tip := if left then "m-8 -5 l8 5 -8 5" else "m8 -5 l-8 5 8 5"
         pure (s!"M{side} {a.y} Q{rail} {a.y} {rail} {a.y+44} V{b.y-44} Q{rail} {b.y} {side} {b.y} {tip}",
           rail, (a.y+b.y)/2)
@@ -139,7 +178,7 @@ private def draw (ids : List String) (links : List Link) (names : List String) (
     drawing := drawing ++ s!"<g data-concept=\"{ids.idxOf n.id}\">" ++
       box (n.x-n.halfWidth) (n.y-22) (2*n.halfWidth) 44 "concept" "#ffffff" ++
       text n.x (n.y+6) title "identity" (if title.length > 22 then 16 else 18) ++ "</g>"
-  return canvas 640 (nodes.foldl (fun h n => max h (n.y+72)) 0) drawing
+  return (canvas 640 (nodes.foldl (fun h n => max h (n.y+72)) 0) drawing, places)
 
 def overview (catalog : Array Json) : Json := Id.run do
   let entities := catalog.toList.filter (·.getObjValD "kind" == .str "entity")
@@ -147,14 +186,25 @@ def overview (catalog : Array Json) : Json := Id.run do
     guard (item.getObjValD "kind" == .str "relationship")
     return Link.mk (← (item.getObjValAs? String "source").toOption)
       (← (item.getObjValAs? String "id").toOption) (← (item.getObjValAs? String "target").toOption)
-  if links.isEmpty then return .null
   let links := links.mergeSort (·.relationship ≤ ·.relationship)
-  let ids := (links.flatMap (fun l => [l.source,l.target])).eraseDups.mergeSort
+  let declared := entities.filterMap fun e => (e.getObjValAs? String "id").toOption
+  let endpoints := links.flatMap (fun l => [l.source,l.target])
+  let ids := (declared ++ endpoints).eraseDups.mergeSort
+  if ids.isEmpty then return .null
+  let rows := layers ids links
   let relationships := links.map (·.relationship)
   let names := relationships.map (uniqueCaption relationships)
-  let descriptions := links.zipWith (fun l name =>
+  let isolated := ids.filter fun id => !endpoints.contains id
+  let descriptions := isolated.map (label ids) ++ links.zipWith (fun l name =>
     s!"{label ids l.source} → {name} → {label ids l.target}") names
+  let drawing := draw rows ids links names entities
+  let places := (drawing.map Prod.snd).getD []
+  let groups := if places.isEmpty then bands rows links else
+    (places.map (·.row)).eraseDups.mergeSort.map fun y =>
+      ((places.filter (·.row == y)).mergeSort (·.x ≤ ·.x)).map (·.id)
+  let positions := Json.mkObj (places.map fun p =>
+    (p.id, Json.mkObj [("column", p.column), ("parallel", p.parallel)]))
   return Json.mkObj [("entities", toJson ids), ("links", toJson links), ("description", String.intercalate "\n" descriptions),
-    ("svg", toJson (draw ids links names entities))]
+    ("bands", toJson groups), ("positions", positions), ("svg", toJson (drawing.map Prod.fst))]
 
 end Reglur.Diagram.Concepts

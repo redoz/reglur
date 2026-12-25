@@ -30,6 +30,7 @@ private def euros (cents : EuroCents) : String :=
   s!"€{cents / 100}.{cents / 10 % 10}{cents % 10}"
 
 declare_rulebook "Bank transfers" where
+  diagramNotes := [``payment]
   pickAction := pickTransfer
   randomScenarios := 100
   shortest := 12

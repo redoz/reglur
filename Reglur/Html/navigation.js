@@ -7,9 +7,17 @@ function installNavigation() {
   function registerPart(element,owners) {
     parts.set(element,new Set(owners.filter(Boolean)));
   }
-  for (const el of article.querySelectorAll('.chapter,.graph')) {
-    const nodes = el.matches('.graph') ? el.querySelectorAll('[data-owner]') : [el];
-    registerPart(el,[...nodes].map(node=>chapters[node.dataset.owner]?.id));
+  for (const el of article.querySelectorAll('.chapter')) registerPart(el,[chapters[el.dataset.owner]?.id]);
+  // A chapter includes the endpoints of its relationships, and each
+  // relationship incident on an entity it owns. Share the endpoint once.
+  const map = article.querySelector('#concept-map');
+  const subjects = new Map([...article.querySelectorAll('.graph .subject')].map(el=>[el.firstElementChild.dataset.domain,el]));
+  for (const [id,el] of subjects) registerPart(el,[owner(id)]);
+  for (const el of article.querySelectorAll('.graph .association')) {
+    const {from,to} = el.dataset;
+    const owners = [from,to,el.firstElementChild.dataset.domain].map(owner).filter(Boolean);
+    registerPart(el,owners);
+    for (const id of [from,to]) for (const name of owners) parts.get(subjects.get(id))?.add(name);
   }
   article.querySelectorAll('.life').forEach((el,i)=>registerPart(el,[lives[i].chapter,owner(lives[i].entity)]));
   article.querySelectorAll('.example').forEach((el,i)=>registerPart(el,[scenarios[i]?.chapter]));
@@ -45,8 +53,6 @@ function installNavigation() {
     }
   }
   function showChapter(chapter) {
-    const overview = article.querySelector('#concept-map');
-    if (overview) overview.hidden = !!chapter;
     heading.hidden = !chapter;
     heading.innerHTML = chapter ? `<h2>${noteText(chapter.title)}</h2><p>${noteText(chapter.description)}</p>` : '';
     for (const [el,ids] of parts) {
@@ -56,6 +62,10 @@ function installNavigation() {
         revealDisclosure(el);
         revealDisclosure(el.closest('.reference'));
       }
+    }
+    if (map) {
+      map.hidden = !map.querySelector('.subject:not([hidden]),.association:not([hidden])');
+      map.toggleAttribute('data-filtered',!!chapter);
     }
     sections.forEach((section,i)=>{
       let destination = chapter;
@@ -83,7 +93,7 @@ function installNavigation() {
     for (const link of article.querySelectorAll('a[href^="#"]')) {
       const id = link.getAttribute('href').split('/').at(-1).replace(/^#/,'');
       const target = document.getElementById(id);
-      const part = target?.closest('.chapter,.graph,.life,.example,.checks li,#proofs .claim');
+      const part = target?.closest('.chapter,.subject,.association,.life,.example,.checks li,#proofs .claim');
       const destination = chapter && part ? (part.hidden ? available.find(c=>parts.get(part)?.has(c.id)) : chapter) : null;
       link.setAttribute('href','#'+(destination?chapterHash(destination)+'/':'')+id);
     }
@@ -98,6 +108,11 @@ function installNavigation() {
     highlight();
     const target = chapter && !fragment ? heading : page==='whole' ? article.querySelector('h1') :
       document.getElementById((fragment || page)==='processes'?'builder':fragment || page);
+    if (map) {
+      const item = target?.closest('.graph') ? target : null;
+      const mode = item ? 'full' : history.state?.mapMode ?? map.dataset.mode;
+      map.dispatchEvent(new CustomEvent('domainview',{detail:{mode,target:item}}));
+    }
     if (Number.isFinite(history.state?.readingPosition)) {
       scrollTo(0,history.state.readingPosition);
       highlight();
@@ -106,14 +121,14 @@ function installNavigation() {
     if (!target) return;
     if (target.matches('.source-panel')) {
       const button=article.querySelector(`.source-button[popovertarget="${target.id}"]`);
-      button?.scrollIntoView({block:'center'});
+      if (!button?.closest('dialog')) button?.scrollIntoView({block:'center'});
       target.showPopover?.({source:button});
       return;
     }
     revealDetails(target);
     if (target.matches('.step')) expandRow(target,true);
     if (target===heading || page==='whole') scrollTo(0,0);
-    else target.scrollIntoView({block:target.matches('section,details')?'start':'center'});
+    else if (!target.closest('dialog')) target.scrollIntoView({block:target.matches('section,details')?'start':'center'});
     const focus = target.querySelector(':scope > summary,:scope > .section-title,:scope > h2') || target;
     const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
     const color = 'color-mix(in srgb,var(--teal) 24%,var(--paper))';
@@ -130,7 +145,7 @@ function installNavigation() {
     if (location.hash && link.getAttribute('href') === location.hash) {
       history.replaceState(null,'');
       revealTarget();
-    } else history.replaceState({readingPosition:scrollY},'');
+    } else history.replaceState({readingPosition:scrollY,mapMode:map?.dataset.mode},'');
   });
   revealTarget();
   function highlight() {

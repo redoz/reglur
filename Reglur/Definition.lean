@@ -99,6 +99,8 @@ structure Rulebook (Model Action Returned Announced : Type) where
   processBudget : Nat := 10000
   /-- Presentation only. Keys are qualified entity projections. -/
   fieldFormats : List (Lean.Name × (Nat → String)) := []
+  /-- Entity and relationship descriptions to display beside the diagram. -/
+  diagramNotes : List Lean.Name := []
   /-- Link a source file to a web viewer. Return `none` to keep the path plain. -/
   sourceLink : SourceLocation → Option String := fun _ => none
 

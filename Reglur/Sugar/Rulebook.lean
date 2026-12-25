@@ -85,7 +85,7 @@ elab_rules : command
       if assigned.contains name.getId then
         throwErrorAt name "field `{name}` has already been specified"
       unless [`laws, `pickAction, `randomScenarios, `shortest, `longest, `participants,
-          `processes, `processDepth, `processBudget, `fieldFormats, `sourceLink].contains name.getId do
+          `processes, `processDepth, `processBudget, `fieldFormats, `diagramNotes, `sourceLink].contains name.getId do
         throwErrorAt name "unknown rulebook field `{name}`"
       assigned := name.getId :: assigned
 
