@@ -11,6 +11,7 @@ structure Publication where
 
 structure Options where
   selection : Selection := {}
+  implementation : Implementation := {}
   policy : Policy := {}
   limits : Limits := {}
   inspections : Std.HashMap Name Nat := {}
@@ -159,7 +160,7 @@ def run
   if options.policy.requireSpecific && plan.mode == .compare then
     throw (IO.userError "action-specific coverage requires laws")
   let index := Book.index (← IO.ofExcept book.reportData)
-  let edition ← Edition.current book.fingerprint command
+  let edition ← Edition.current book.fingerprint command options.implementation
   let scope := describePlan plan
   let manifest :=
     Json.mkObj [
@@ -222,7 +223,7 @@ def run
         IO.FS.writeFile (staging / "index.html")
           (Reader.render index.data companion (hasAudit := true))
         rows.writeJson (staging / "audit.json") manifest result
-        rows.writePage (staging / "audit.html") index result redacted
+        rows.writePage (staging / "audit.html") index result redacted options.implementation
         options.verify ⟨result, index.data, staging⟩
         reportDigest (staging / "audit.json")
     write (path / "complete.json")

@@ -108,14 +108,15 @@ def verify : Reglur.UseCase where
   actors := [rulebookAuthor]
   behaviour := [
     ``Commands.RunScenario, ``Commands.CheckLaw, ``Commands.auditPasses,
-    ``Execution.Observations.responses
+    ``Commands.casePositions, ``Evidence.implementationIdentity, ``Execution.Observations.responses
   ]
   extensionPoints := ["the comparison result"]
 
 def investigate : Reglur.UseCase where
   title := "Investigate a disagreement"
   actors := [rulebookAuthor]
-  behaviour := [``Evidence.auditLinks, ``Evidence.replay, ``Evidence.repeated]
+  behaviour :=
+    [``Evidence.auditLinks, ``Evidence.replay, ``Evidence.compatibleEdition, ``Evidence.repeated]
   extendsAt :=
     [⟨verify, "the comparison result", "the actual response differs from the prediction"⟩]
 

@@ -91,7 +91,11 @@ declare_rulebook "Conformance controls" where
     | return false
   let [item] := plan.cases
     | return false
-  let edition : Reglur.Edition := ⟨rulebook.fingerprint, "original", none⟩
+  let edition : Reglur.Edition := {
+    vocabulary := rulebook.fingerprint
+    book := "original"
+    driver := none
+  }
   let .ok saved :=
       Reglur.Replay.save edition .compare [] item rulebook.isFixture ⟨"old", #[], .passed⟩
     | return false
@@ -105,6 +109,44 @@ declare_rulebook "Conformance controls" where
     && (Reglur.Replay.load changed newBuild saved true).isOk
     && !(Reglur.Replay.load changed edition (saved.setObjVal! "digest" "wrong") true).isOk
     && !(Reglur.Replay.load changed { edition with vocabulary := some "different" } saved true).isOk
+
+#guard Id.run do
+  let positions := fun selection driver =>
+    (rulebook.searchBaseline selection false driver).toOption.map
+      (List.map Reglur.PlannedCase.position)
+  let seeds : Reglur.Selection := { seeds := [10, 0, 10] }
+  let named : Reglur.Selection := { scenarios := ["Admission.single", "Admission.race"] }
+  let excluded : Reglur.Selection := { exclude := ["race"] }
+  return positions seeds true == some [3, 13] && positions seeds false == some [3, 13]
+    && positions named true == some [1, 2] && positions excluded false == some [2]
+    && positions excluded true == some (List.range' 2 41)
+    && !(rulebook.searchBaseline seeds true false).isOk
+    && !(rulebook.searchBaseline { seeds := [40] } false true).isOk
+    && !(rulebook.plan { laws := ["Admission.unwind"], mode := some .compare }).isOk
+    && !(rulebook.plan { laws := ["unwind"] }).isOk
+
+#guard Id.run do
+  let .ok [item] := (rulebook.plan { seeds := [0] }).map (·.cases)
+    | return false
+  let original : Reglur.Edition := {
+    vocabulary := rulebook.fingerprint
+    book := "same"
+    driver := none
+  }
+  let saved := fun edition =>
+    Reglur.Replay.save edition .compare [] item rulebook.isFixture ⟨"original", #[], .passed⟩
+  let .ok legacy := saved original
+    | return false
+  let payload := (legacy.getObjValD "recording").getObjValD "edition"
+  if (payload.getObjVal? "implementation").isOk then return false
+  return
+    [({ revision? := some "r1" } : Reglur.Implementation), { dependencyDigest? := some "a" }].all
+      fun identity =>
+        let updated := { original with implementation? := some identity }
+        let current := saved updated
+        let accepts := fun edition file => (Reglur.Replay.load rulebook edition file false).isOk
+        current.toOption.any fun file =>
+          accepts updated file && ! accepts original file && ! accepts updated legacy
 
 end Admission
 

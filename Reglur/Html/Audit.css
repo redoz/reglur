@@ -1,4 +1,5 @@
 .audit-intro p+p{margin-top:10px}
+.audit-intro code{overflow-wrap:anywhere}
 .audit-filters{display:flex;flex-wrap:wrap;gap:6px 18px;margin-top:18px;font-size:.9rem}
 .audit-filters label{cursor:pointer;color:var(--soft)}
 .audit-filters label:has(:checked){color:var(--teal)}

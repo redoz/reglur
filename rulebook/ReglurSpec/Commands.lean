@@ -64,7 +64,7 @@ Read options from left to right. An option that takes a value consumes exactly o
 
 At the driver name, stop parsing options. In driver search, --with introduces that name. Even if the remaining arguments look like Reglur options, pass them to the driver. There is no separate -- terminator. Use only the options listed for the chosen command and mode.
 -/
-@[rule "If any value is invalid, Reglur must reject the command. Otherwise, Reglur must use the last supplied value of each repeated option."]
+@[rule "If any value is invalid, Reglur must reject the command. Otherwise, Reglur must use the last supplied value of each single-valued option."]
 def optionValue (input : OptionValues) (result : OptionResult) : Prop :=
   let valid := !input.numeric || input.values.all fun s => !s.isEmpty && s.toList.all Char.isDigit
   result
@@ -133,10 +133,13 @@ def walkIns (titles : List String) (workers : List (List Nat)) : Prop :=
 
 /--
 `audit --plan` lists the selected scripts and checks without starting the system under test.
+Use the same case selectors for `run`, `laws`, `audit` and the baseline of `reach`.
 Choose a qualified declaration with `--scenario` or a zero-based seed with `--seed`.
-Select checks independently with `--law`. Use `--tag` to include cases and `--exclude-tag`
+Do not mix declarations and seeds. Select checks independently with `--law` in `laws`
+and in audits that check laws. Use `--tag` to include cases and `--exclude-tag`
 to omit them. Repeat a selector to include alternatives. Reject unknown selectors and
-empty selections before starting a driver. The run and laws commands still accept `--only`.
+empty explicit selections before starting a driver. In `run` and driver `laws`, apply
+`--only` within the selection.
 -/
 @[rule "Only scenarios with the requested tag and without the excluded tag qualify."]
 def tagged (input : List String × Option String × Option String) (qualifies : Bool) : Prop :=
@@ -144,6 +147,40 @@ def tagged (input : List String × Option String × Option String) (qualifies : 
 
 #guard (rules_for% [tagged]).permits (["review"], some "review", none) true
 #guard (rules_for% [tagged]).permits (["reviewed"], some "review", none) false
+
+structure Candidate where
+  position : Nat
+  declaration : Option String
+  seed : Option Nat
+  tags : List String
+
+structure CaseSelection where
+  cases : List Candidate
+  declarations : List String := []
+  seeds : List Nat := []
+  includeTags : List String := []
+  excludeTags : List String := []
+
+@[rule "Each command must keep matching cases in book order with their original positions. Exclusions take precedence."]
+def casePositions (selection : CaseSelection) (positions : List Nat) : Prop :=
+  positions
+    = selection.cases.filterMap fun c => do
+      guard (selection.declarations.isEmpty || c.declaration.any selection.declarations.contains)
+      guard (selection.seeds.isEmpty || c.seed.any selection.seeds.contains)
+      guard (selection.includeTags.isEmpty || selection.includeTags.any c.tags.contains)
+      guard (! selection.excludeTags.any c.tags.contains)
+      return c.position
+
+private def candidates : List Candidate := [
+  ⟨1, some "Admission.race", none, ["race"]⟩, ⟨2, some "Admission.single", none, []⟩,
+  ⟨3, none, some 0, []⟩, ⟨4, none, some 1, []⟩
+]
+
+#guard (rules_for% [casePositions]).permits { cases := candidates, excludeTags := ["race"] }
+  [2, 3, 4]
+#guard (rules_for% [casePositions]).permits { cases := candidates, seeds := [1, 0, 1] } [3, 4]
+#guard (rules_for% [casePositions]).permits
+  { cases := candidates, includeTags := ["race"], excludeTags := ["race"] } []
 
 /--
 `audit DIRECTORY DRIVER` publishes the rulebook, audit and JSON evidence in DIRECTORY.
@@ -308,7 +345,7 @@ theorem checkedStatus (coverage : LawCoverage)
   split <;> first | rfl | (split <;> rfl)
 
 /--
-laws checks expected outcomes in the model. laws [--only TEXT] [--step-seconds N] DRIVER [ARGS] checks actual observations for every script. Compare setup with the model. Then evaluate the selected laws on business steps. These steps need not agree with the model.
+With no driver, laws checks the selected laws against model predictions for the selected scripts. With a driver, laws [--only TEXT] [--step-seconds N] DRIVER [ARGS] checks actual observations for those scripts. Compare setup with the model. Then evaluate the selected laws on business steps. These steps need not agree with the model.
 
 If no laws are selected, return 2. In driver law mode, stop after three interrupted scripts in total.
 -/

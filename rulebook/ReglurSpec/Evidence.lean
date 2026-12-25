@@ -310,6 +310,43 @@ def replay (recording : RecordedSteps) (steps : RecordedSteps) : Prop := steps =
 
 #guard ! (rules_for% [replay]).permits [(["a", "b"], false)] [(["a"], false), (["b"], false)]
 
+structure Implementation where
+  revision : Option String
+  dependencyDigest : Option String
+deriving DecidableEq
+
+/--
+For audit and replay, the caller may supply `--implementation-revision` and
+`--dependency-digest` independently. Reject blank values. The caller computes
+the digest over the driver and its dependencies. Publish both supplied values
+with the audit and preserve them in each recording. Keep the revision of the
+system under test separate from Reglur’s revision.
+-/
+@[rule "An audit must identify the system under test with exactly the revision and dependency digest the caller supplied."]
+def implementationIdentity (supplied recorded : Implementation) : Prop := recorded = supplied
+
+structure ReplayRequest where
+  recorded : Implementation
+  current : Implementation
+  sameBuild : Bool
+  compatibleVocabulary : Bool
+  againstCurrent : Bool
+
+@[rule "Replay requires a compatible vocabulary. Unless the caller requests a regression check, the book, driver, implementation revision, and dependency digest must match the recording."]
+def compatibleEdition (request : ReplayRequest) (allowed : Bool) : Prop :=
+  allowed
+    = (request.compatibleVocabulary
+      && (request.againstCurrent || (request.sameBuild && request.recorded == request.current)))
+
+private def changedDependencies : ReplayRequest :=
+  ⟨⟨some "r1", some "a"⟩, ⟨some "r1", some "b"⟩, true, true, false⟩
+
+#guard (rules_for% [compatibleEdition]).permits changedDependencies false
+#guard (rules_for% [compatibleEdition]).permits { changedDependencies with againstCurrent := true }
+  true
+#guard (rules_for% [compatibleEdition]).permits
+  { changedDependencies with againstCurrent := true, compatibleVocabulary := false } false
+
 structure Obligation where
   observer : Lean.Name
   declaration : Lean.Name

@@ -108,6 +108,33 @@ tagged set. Add `--mode compare` or `--mode laws` to run a single pass.
 Exit status 1 means a disagreement, 2 means incomplete work, and 0 means
 the selection passed. A later interruption preserves an earlier disagreement.
 
+### Select the same cases across commands
+
+`run`, `laws`, `audit`, and `reach` share the case selectors. For example:
+
+```sh
+lake exe conformance run --exclude-tag race .lake/build/bin/compatibility --control first
+lake exe conformance laws --seed 1 --law Admission.unwind
+lake exe conformance laws --seed 1 --law Admission.unwind .lake/build/bin/compatibility --control wrong
+lake exe conformance reach --exclude-tag race --tries 0 --with .lake/build/bin/compatibility --control probes
+```
+
+Choose declarations with `--scenario` or generated cases with `--seed`.
+Repeat either selector for alternatives within that kind. Seeds start at zero.
+`--tag` requires at least one requested tag. `--exclude-tag` vetoes a match.
+Generated cases have no tags. Cases keep their book order and original numbers.
+Unknown names, out-of-range seeds, and empty selections stop execution before
+the driver starts. `--law` selects an exact declaration or binding key for
+model and driver law checks. The legacy `--only` filter narrows the selected
+scenario titles for `run` and law titles for `laws` with a driver.
+
+For `reach`, selection controls the starting examples. Search can still
+discover new paths. Model search starts with written cases unless you select
+seeds. Driver search includes random cases by default. `--everything` omits
+written cases and cannot be combined with selectors.
+
+### Replay against an identified build
+
 The audit prints private replay paths for failures. Use the path for the
 law run in place of `FILE`:
 
@@ -120,6 +147,26 @@ settings. It renews names and learns handles from the new session. It cannot
 force the original schedule or repeat assertions from the Lean scenario.
 If the build changed, `--against-current` permits a regression check with
 the same vocabulary.
+
+For a driver launched by a host such as `dotnet`, the host executable can
+stay unchanged while the application changes. Supply the SUT revision and
+a digest computed by your build over the driver and its dependencies:
+
+```sh
+lake exe conformance audit .lake/build/example --seed 1 \
+  --implementation-revision "$SUT_REVISION" --dependency-digest "$DRIVER_DIGEST" \
+  .lake/build/bin/compatibility --control wrong
+lake exe conformance replay FILE \
+  --implementation-revision "$SUT_REVISION" --dependency-digest "$DRIVER_DIGEST" \
+  .lake/build/bin/compatibility --control wrong
+```
+
+Both values are optional and public. Reglur records them as supplied; it
+does not discover dependencies or verify the caller's digest. Recompute the
+values from the build you intend to run. The audit displays them and stores
+them under `edition.implementation` in `audit.json`. The top-level `revision`
+identifies Reglur. Adding, dropping, or changing either value requires
+`--against-current`. Recordings without either value retain their original format.
 
 Keep `.reglur/runs/` private. `--redact FIELD` removes a named field from
 exported observations and suppresses driver diagnostics. Review the book's

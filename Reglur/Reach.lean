@@ -1,5 +1,5 @@
 import Std.Data.HashMap
-import Reglur.Definition
+import Reglur.Plan
 import Reglur.Wire
 
 /-!
@@ -440,7 +440,7 @@ as if no scenario had been written yet.
 -/
 def Rulebook.reach
     (book : Rulebook Model Action Returned Announced) (models draws : Nat)
-    (everything : Bool := false)
+    (everything : Bool := false) (selection : Selection := {})
     : IO UInt32 := do
   if book.vocabulary.isNone then
     IO.eprintln "this rulebook has no vocabulary: it was not made with `declare_rulebook`"
@@ -449,22 +449,24 @@ def Rulebook.reach
     | IO.eprintln "this rulebook has no `pickAction`, so there is nothing to search with"
       return 2
   let all := book.everythingToReach
-  let written := book.recorded.filterMap fun (_, result) => result.toOption
-  let byWritten := book.reachedByScripts (if everything then [] else written)
-  let wanted := all.filter (! byWritten.contains ·)
+  let baseline ← IO.ofExcept (book.searchBaseline selection everything false)
+  let reached := book.reachedByScripts (baseline.map PlannedCase.script)
+  let wanted := all.filter (! reached.contains ·)
   let (found, looked) := book.search pick wanted models draws
   let missing := wanted.filter fun one => ! found.any (·.1 == one)
   IO.println s!"rulebook \"{book.name}\": {all.length} things to reach"
   IO.println
     (if everything then
        s!"  {all.length - wanted.length} there from the start"
+     else if selection.hasCases then
+       s!"  {all.length - wanted.length} reached by the {baseline.length} selected scenarios"
      else
        s!"  {all.length - wanted.length} reached by the written scenarios")
   IO.println s!"  {found.length} more found by searching {looked} models"
   IO.println s!"  {missing.length} not found"
   if !missing.isEmpty then
     -- A random scenario may get to what the nearest-first search did not.
-    let random := book.scripts.drop written.length
+    let random := if selection.hasCases then [] else book.scripts.drop book.scenarios.length
     IO.println ""
     IO.println "Not found. Either the rules cannot do it, or the search did not go far enough:"
     for one in missing do

@@ -61,17 +61,18 @@ def Rulebook.explore
     (book : Rulebook Model Action Returned Announced) (command : String) (arguments : Array String)
     (tries : Nat) (word : String)
     (placesFile : Option String := none) (everything : Bool := false) (limits : Limits := {})
+    (selection : Selection := {})
     : IO UInt32 := do
-  if !book.problems.isEmpty then
-    IO.eprintln "the rules do not meet every scenario, so nothing was run: see `list`"
+  if book.vocabulary.isNone then
+    IO.eprintln "this rulebook has no vocabulary: it was not made with `declare_rulebook`"
     return 2
   let some pick := book.pickAction
     | IO.eprintln "this rulebook has no `pickAction`, so there is nothing to search with"
       return 2
-  let recorded := book.recorded.filterMap fun (_, result) => result.toOption
-  let random := book.scripts.drop recorded.length
-  -- With `everything`, search as if no scenario had been written.
-  let written := if everything then [] else recorded
+  let baseline ← IO.ofExcept (book.searchBaseline selection everything true)
+  let (seeds, examples) := baseline.partition (·.origin matches .generated _)
+  let written := examples.map PlannedCase.script
+  let random := seeds.map PlannedCase.script
   -- The shortest way to everything the rules can do, each as a script.
   let toReach := book.everythingToReach.filter (! (book.reachedByModel book.start).contains ·)
   let suggested :=

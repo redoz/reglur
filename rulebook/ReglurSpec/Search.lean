@@ -134,9 +134,9 @@ reach [--everything] [--models N] [--draws N] requires a vocabulary and a picker
 
 Enumerate Boolean values, empty and nonempty lists, absent and present options and every choice case. Visit the fields and items of each value. At recursive references, stop descending. Do not enumerate numbers or text.
 
-For written coverage, replay each group in written order. Count each action's intermediate observations. Fixtures advance the model but earn no targets. Random scripts do not contribute to written coverage.
+For baseline coverage, replay each group in written order. Count each action's intermediate observations. Fixtures advance the model but earn no targets. Use written scripts by default. Count generated scripts only for explicitly selected seeds. With --everything, omit the baseline and reject case selectors.
 -/
-@[rule "The search must exclude targets reached initially. Unless --everything is set, it must also exclude targets reached by written scripts."]
+@[rule "The search must exclude targets reached initially. Unless --everything is set, it must also exclude targets reached by the selected baseline."]
 def wanted (targets : Targets) (remaining : List String) : Prop :=
   remaining
     = targets.possible.filter fun t =>
@@ -346,9 +346,11 @@ structure ProbeSearch where
 /--
 reach [--everything] [--tries N] [--places FILE] --with DRIVER [ARGS] requires a picker and a vocabulary. When searching for model suggestions, exclude only initial observations. Targets that written scenarios reach are still eligible. Keep the first action list for each discovery. Remove duplicate lists only among suggestions.
 
+Apply case selectors to written and generated scripts before search. Reject case selectors with --everything. A selector does not restrict new suggestions or further tries.
+
 For suggestions, use titles “from the rules 1”, “from the rules 2”, and so on. For further tries, use “search 1”, “search 2”, and so on. Number all starts consecutively from one. Append -x and the number to the run prefix.
 -/
-@[rule "Before extending paths, Reglur must run written scripts, then random scripts, then distinct model suggestions. With --everything, Reglur must omit written scripts."]
+@[rule "Before extending paths, Reglur must run selected written scripts, then selected random scripts, then distinct model suggestions. With --everything, Reglur must omit written scripts."]
 def baseline (search : ProbeSearch) (scripts : List String) : Prop :=
   scripts
     = (if search.everything then [] else search.written) ++ search.random

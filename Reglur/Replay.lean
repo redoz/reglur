@@ -1,7 +1,18 @@
 import Reglur.Plan
+import Reglur.Runner
 
 namespace Reglur
 open Lean
+
+/-- Build provenance supplied by the caller, independent of the launcher executable. -/
+structure Implementation where
+  revision? : Option String := none
+  dependencyDigest? : Option String := none
+deriving ToJson, FromJson, DecidableEq
+
+def Implementation.validate (implementation : Implementation) : Except String Unit := do
+  if implementation.revision?.any (·.trimAscii.isEmpty) then throw "blank implementation revision"
+  if implementation.dependencyDigest?.any (·.trimAscii.isEmpty) then throw "blank dependency digest"
 
 /--
 Snapshot the executable that contains the checked book. Revisions alone
@@ -11,13 +22,17 @@ structure Edition where
   vocabulary : Option String
   book : String
   driver : Option String
+  implementation? : Option Implementation := none
 deriving ToJson, FromJson, DecidableEq
 
-def Edition.current (fingerprint : Option String) (command : String) : IO Edition := do
+def Edition.current
+    (fingerprint : Option String) (command : String) (implementation : Implementation := {})
+    : IO Edition := do
+  IO.ofExcept implementation.validate
   let identify := fun path => do pure (toString (hash (← IO.FS.readBinFile path)))
   let book ← identify (← IO.appPath)
   let driver ← try pure (some (← identify command)) catch _ => pure none
-  return ⟨fingerprint, book, driver⟩
+  return ⟨fingerprint, book, driver, if implementation == {} then none else some implementation⟩
 
 def digest (value : Json) := toString (hash value.compress)
 
@@ -131,8 +146,14 @@ def load
   let saved : Recording ← fromJson? payload
   unless saved.codec == 1 && sameJson payload (toJson saved) do
     throw "unsupported recording"
+  if let some implementation := saved.edition.implementation? then
+    implementation.validate
+    if implementation == {} then throw "empty implementation identity"
   unless current.vocabulary.isSome && saved.edition.vocabulary == current.vocabulary do
     throw "incompatible vocabulary"
+  unless againstCurrent || saved.edition.implementation? == current.implementation? do
+    throw "implementation revision or dependency digest changed; supply the recorded values or use \
+      --against-current"
   unless againstCurrent || saved.edition == current do
     throw "edition changed; use --against-current"
   let some decode := book.decodeAction
@@ -174,8 +195,9 @@ def load
 def run
     (book : Rulebook Model Action Returned Announced) (file command : String) (args : Array String)
     (word : String) (againstCurrent : Bool) (tries : Nat)
+    (implementation : Implementation := {})
     : IO UInt32 := do
-  let current ← Edition.current book.fingerprint command
+  let current ← Edition.current book.fingerprint command implementation
   let json ← IO.ofExcept (Json.parse (← IO.FS.readFile file))
   let (saved, plan) ← IO.ofExcept (load book current json againstCurrent)
   IO.println s!"Recorded: {(toJson saved.edition).compress}\

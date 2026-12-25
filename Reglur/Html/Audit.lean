@@ -128,7 +128,9 @@ private def scopeView (book : Book) (scope : CheckScope) : Html :=
   html%{<div class="audit-entry"><a href={"index.html#" ++ scope.code}>{serial scope.code}{note scope.title}</a>
     <small>{origin} · {scope.description}</small>{extra}</div>}
 
-private def template (book : Book) (report : Report) (redacted : Bool) : String := Id.run do
+private def template
+    (book : Book) (report : Report) (redacted : Bool) (implementation : Implementation)
+    : String := Id.run do
   let rows := report.requirements
   let mut nav := Html.empty
   let mut sections := Html.empty
@@ -168,11 +170,17 @@ private def template (book : Book) (report : Report) (redacted : Bool) : String 
     else
       Html.empty
   let name := text book.data "name"
+  let identity := fun (title : String) (value : Option String) =>
+    match value with
+    | none => Html.empty
+    | some id => html%{<p>{title}: <code>{id}</code></p>}
   nav := nav ++ sectionLink "scope" "03" "Check coverage" ++ sectionLink "runs" "04" "Runs"
   let article :=
     html%{<h1>Conformance audit</h1>
     <div class="audit-intro"><p><a href="index.html">← Back to the rulebook</a></p>
     <p>{name} · System under test (SUT). {result}</p><ul>{slot "problems"}</ul>{omissions}
+    {identity "SUT revision" implementation.revision?}
+    {identity "Driver dependency digest" implementation.dependencyDigest?}
     <p>{summary rows}.</p>
     <p>Expand SUT checks to compare actual replies with Lean's predictions.
       Model checks test the predictions alone. A gap means there is no recorded output inspection
@@ -233,10 +241,11 @@ survive until the runs section: every other outcome is always shown.
 -/
 def Rows.writePage
     (rows : Rows) (path : System.FilePath) (book : Book) (report : Report) (redacted : Bool)
+    (implementation : Implementation := {})
     : IO Unit := do
   let file ← IO.FS.Handle.mk path .write
   let linked ← IO.mkRef ({} : Std.HashSet String)
-  let head :: sections := (template book report redacted).splitOn "<!--audit:"
+  let head :: sections := (template book report redacted implementation).splitOn "<!--audit:"
     | throw (IO.userError "missing audit template")
   file.putStr head
   for sectionText in sections do

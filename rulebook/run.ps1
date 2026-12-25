@@ -105,6 +105,59 @@ try {
         Get-Content -Raw "$output/audit.json" | ConvertFrom-Json
     }
     $race = @('--scenario', 'Admission.race', '--mode', 'compare')
+    $log = & $controls run --scenario Admission.single --only Competing $controlDriver --control double
+    if ($LASTEXITCODE -ne 0 -or !($log -match '1 scenarios, 1 passed')) {
+        throw "The other scenario with the same title ran: $log"
+    }
+    $log = & $controls run --tag race $controlDriver --control double
+    if ($LASTEXITCODE -ne 1 -or !($log -match '-001\)')) { throw "Missing race failure: $log" }
+    $log = & $controls laws --seed 1 --law Admission.unwind
+    if ($LASTEXITCODE -ne 0 -or !($log -match '1 laws, 1 scenarios')) { throw "Incorrect model selection: $log" }
+    $log = & $controls laws --law Admission.unwind --seed 1 $controlDriver --control wrong
+    if ($LASTEXITCODE -ne 1 -or !($log -match '-L4\)') -or !($log -match '1 laws, 1 scenarios')) {
+        throw "The law run lost the seed's original position: $log"
+    }
+    $log = & $controls reach --exclude-tag race --models 0
+    if ($LASTEXITCODE -ne 0 -or !($log -match '1 selected scenarios')) { throw "Incorrect model baseline: $log" }
+    $places = '.lake/build/selected-places.txt'
+    $log = & $controls reach --tries 0 --exclude-tag race --places $places --with $controlDriver --control probes
+    if ($LASTEXITCODE -ne 0 -or !($log -match '1 written scenarios') -or !($log -match '40 random scenarios') -or
+        (Get-Content $places -Raw).Trim() -ne 'single') { throw "Excluded race reached the driver: $log" }
+    $log = & $controls reach --tag race --tries 0 --places $places --with $controlDriver --control probes
+    if ($LASTEXITCODE -ne 0 -or !($log -match '0 random scenarios') -or
+        ((Get-Content $places) -join ',') -ne 'group,single') { throw "The race did not reach both probes: $log" }
+    foreach ($command in 'run','laws','reach') {
+        $with = @(if ($command -eq 'reach') { '--with' })
+        $log = & $controls $command --tag race --exclude-tag race @with $controlDriver --control first 2>&1
+        if ($LASTEXITCODE -ne 2 -or !($log -match 'no cases selected')) { throw "Empty selection for ${command}: $log" }
+    }
+    $identity = @('--implementation-revision','release-3','--dependency-digest','sha256:example')
+    $identified = Audit-Control 0 first ($race + $identity)
+    $record = ".reglur/runs/$($identified.run)/$($identified.attempts[0].run).json"
+    $manifest = Get-Content -Raw (Join-Path (Split-Path $record) 'manifest.json') | ConvertFrom-Json
+    $savedEdition = (Get-Content -Raw $record | ConvertFrom-Json).recording.edition
+    foreach ($edition in $identified.edition,$manifest.edition,$savedEdition) {
+        if ($edition.implementation.revision -ne 'release-3' -or $edition.implementation.dependencyDigest -ne 'sha256:example') {
+            throw 'SUT identity missing from the audit, manifest, or recording.'
+        }
+    }
+    $page = Get-Content -Raw "$output/audit.html"
+    if (!$page.Contains('release-3') -or !$page.Contains('sha256:example') -or $identified.revision -eq 'release-3') {
+        throw 'SUT identity missing or confused with the generator revision.'
+    }
+    $log = & $controls replay $record @identity $controlDriver --control first
+    if ($LASTEXITCODE -ne 0 -or $log[-1] -ne 'reproduced') { throw "Same implementation rejected: $log" }
+    foreach ($change in @(@('--implementation-revision','release-4'), @('--dependency-digest','new'))) {
+        $log = & $controls replay $record @identity @change $controlDriver --control first 2>&1
+        if ($LASTEXITCODE -ne 2 -or !($log -match 'dependency digest changed')) { throw "Drift accepted: $log" }
+    }
+    $log = & $controls replay $record $controlDriver --control first 2>&1
+    if ($LASTEXITCODE -ne 2 -or !($log -match 'dependency digest changed')) { throw "Missing identity accepted: $log" }
+    $log = & $controls replay $record --against-current --implementation-revision release-4 $controlDriver --control first
+    if ($LASTEXITCODE -ne 0 -or !($log -match 'Regression check')) { throw "Regression check failed: $log" }
+    $log = & $controls replay $record --dependency-digest ' ' @identity $controlDriver --control first 2>&1
+    if ($LASTEXITCODE -ne 2 -or !($log -match 'blank dependency digest')) { throw "Blank digest accepted: $log" }
+    Write-Host 'Selection and replay checks passed: original positions, search probes, SUT revision, and dependency drift.'
     $first = Audit-Control 0 first $race
     $attempt = $first.attempts[0]
     if ($attempt.observations.Count -ne 2 -or $attempt.observations[0].request.Count -ne 2 -or

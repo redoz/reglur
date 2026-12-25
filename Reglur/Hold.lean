@@ -1,4 +1,5 @@
 import Reglur.Runner
+import Reglur.Plan
 
 /-!
 Evaluate the same laws on predicted observations or on a fresh driver run.
@@ -107,11 +108,12 @@ def Rulebook.rulesBreakLaws (book : Rulebook Model Action Returned Announced) : 
   (book.modelChecks book.scripts).filterMap (·.problem)
 
 /-- The `laws` command with no driver: hold the rules to the laws. -/
-def Rulebook.holdRulesToLaws (book : Rulebook Model Action Returned Announced) : IO UInt32 := do
-  if book.laws.isEmpty then
-    IO.eprintln "this rulebook states no laws over what can be seen from outside"
-    return 2
-  let results := book.modelChecks book.scripts
+def Rulebook.holdRulesToLaws
+    (book : Rulebook Model Action Returned Announced) (selection : Selection := {})
+    : IO UInt32 := do
+  let plan ← IO.ofExcept (book.plan { selection with mode := some .laws } (persistent := false))
+  let selected := { book with laws := plan.checks.map SelectedCheck.law }
+  let results := selected.modelChecks (plan.cases.map PlannedCase.script)
   let problems := results.filterMap (·.problem)
   let broken := results.countP (·.broken)
   let interrupted := problems.length - broken
@@ -121,12 +123,12 @@ def Rulebook.holdRulesToLaws (book : Rulebook Model Action Returned Announced) :
     results.foldl (fun all result => result.applied.fold (·.insert ·) all) ({} : Applied)
   for line in problems.take 10 do
     IO.println line
-  reportUnused book.laws applied
+  reportUnused selected.laws applied
   IO.println
-    (s!"rulebook \"{book.name}\": {book.laws.length} laws, {results.length} scenarios, "
+    (s!"rulebook \"{book.name}\": {selected.laws.length} laws, {results.length} scenarios, "
       ++ s!"the rules keep every applicable law in {kept}, and break one in {broken}, "
       ++ s!"{skipped} with no applicable law, {interrupted} interrupted")
-  return lawExitCode book.laws.length applied.size broken interrupted
+  return lawExitCode selected.laws.length applied.size broken interrupted
 
 def Results.describeLaws (results : Results) (name : String) (laws : List Law) (total : Nat)
     : IO Unit := do
@@ -154,17 +156,22 @@ def Rulebook.holdToLaws
     (book : Rulebook Model Action Returned Announced) (command : String) (arguments : Array String)
     (word : String)
     (only : Option String := none) (limits : Limits := {})
-    (onEvaluation : Option (DriverEvaluation → IO Unit) := none)
+    (onEvaluation : Option (DriverEvaluation → IO Unit) := none) (selection : Selection := {})
     : IO UInt32 := do
-  let laws := book.laws.filter fun law => only.all (law.title.contains ·)
+  let plan ← IO.ofExcept (book.plan { selection with mode := some .laws } (persistent := false))
+  let checks := plan.checks.filter fun c => only.all (c.law.title.contains ·)
+  let laws := checks.map SelectedCheck.law
   if laws.isEmpty then
     IO.eprintln "this rulebook states no laws over what can be seen from outside"
     return 2
-  let scripts := book.scripts.zipIdx 1 |>.map fun (script, i) => (script, s!"{word}-L{i}")
+  let scripts := plan.cases.map fun item => (item.script, s!"{word}-L{item.position}")
+  let positions := plan.cases.toArray.map PlannedCase.position
   let results ←
     book.runAll command arguments scripts limits (.laws laws) fun scenario event => do
       if let some emit := onEvaluation then
-        for result in event.evaluations scenario do
+        let some position := positions[scenario - 1]?
+          | throw (IO.userError "unexpected case position")
+        for result in event.evaluations position do
           emit result
   results.describeLaws book.name laws scripts.length
   return results.lawStatus laws.length

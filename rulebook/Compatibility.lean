@@ -321,10 +321,14 @@ private def controlDriver (mode : String) : IO Unit := do
       | "duplicate" => #[sighting, sighting]
       | _ => #[sighting]
     let key := if group.isNull then "performed" else "performedTogether"
-    send (Json.mkObj [(
-      key,
+    let report :=
       Json.mkObj [("returned", response), ("announced", .arr #[]), ("sightings", .arr sightings)]
-    )])
+    let report :=
+      if mode == "probes" then
+        report.setObjVal! "reached" (toJson [if group.isNull then "single" else "group"])
+      else
+        report
+    send (Json.mkObj [(key, report)])
 
 def main (args : List String) : IO Unit := do
   if let ["--control", mode] := args then return ← controlDriver mode

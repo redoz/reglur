@@ -591,6 +591,58 @@ private def inspectRunDiagram (book : Reglur.Reader.Book) : Inspection Unit := d
       unless svg.contains s!">{caption}</text>" do
         throw s!"missing run diagram caption: {caption}"
 
+private def inspectSelection
+    (actual : Reglur.Rulebook Model Action Response Reglur.Silent)
+    (scenarios : List ScenarioDefinition)
+    : Inspection Unit := do
+  let candidates :=
+    scenarios.zipIdx 1
+      |>.map fun (scenario, position) => Commands.Candidate.mk position (some scenario.name) none []
+  let names := scenarios.map (·.name)
+  let requested := (names.take 2).reverse ++ names.take 1
+  let selection : Reglur.Selection := { scenarios := requested }
+  let input : Commands.CaseSelection := { cases := candidates, declarations := requested }
+  for mode in [Reglur.Mode.compare, .laws, .both] do
+    let plan ← actual.plan { selection with mode := some mode }
+    checkRules (rules_for% [Commands.casePositions]) input (plan.cases.map (·.position))
+      "case selection changed the order or repeated a declaration"
+  for driver in [false, true] do
+    let baseline ← actual.searchBaseline selection false driver
+    checkRules (rules_for% [Commands.casePositions]) input (baseline.map (·.position))
+      "search baseline disagrees with case selection"
+
+private def inspectReplay (actual : Reglur.Rulebook Model Action Response Reglur.Silent)
+    : Inspection Unit := do
+  let item :: _ := (← actual.plan).cases
+    | throw "no script to replay"
+  let original : Evidence.Implementation := ⟨some "r1", some "dependencies"⟩
+  let edition := fun (i : Evidence.Implementation) => {
+    vocabulary := actual.fingerprint
+    book := "book"
+    driver := some "launcher"
+    implementation? := some ⟨i.revision, i.dependencyDigest⟩
+    : Reglur.Edition
+  }
+  let file ←
+    Reglur.Replay.save (edition original) .compare [] item actual.isFixture
+      ⟨"original", #[], .passed⟩
+  let saved := ((file.getObjValD "recording").getObjValD "edition").getObjValD "implementation"
+  let observed : Evidence.Implementation :=
+    ⟨← saved.getObjValAs? String "revision", ← saved.getObjValAs? String "dependencyDigest"⟩
+  checkRules (rules_for% [Evidence.implementationIdentity]) original observed
+    "the recording lost the identity of the system under test"
+  for current
+      in [
+        original, { original with revision := some "r2" },
+        { original with dependencyDigest := none },
+        { original with dependencyDigest := some "changed" }
+      ] do
+    for regression in [false, true] do
+      let accepted := (Reglur.Replay.load actual (edition current) file regression).isOk
+      checkRules (rules_for% [Evidence.compatibleEdition])
+        ⟨original, current, true, true, regression⟩ accepted
+        "incorrect replay decision after an implementation change"
+
 private def checkEdition (actual : Reglur.Rulebook Model Action Response Reglur.Silent)
     : Inspection Unit := do
   let data ← actual.reportData
@@ -641,6 +693,8 @@ private def checkEdition (actual : Reglur.Rulebook Model Action Response Reglur.
   let file ← Json.parse vocabulary
   let edition ← readEdition catalog file (← actual.examples)
   checkRules Publication.rules book edition "publication disagrees with declarations"
+  inspectSelection actual book.scenarios
+  inspectReplay actual
   Protocol.Vocabulary.validate file
   recordInspection ``Protocol.Vocabulary.header
   recordInspection ``Protocol.Vocabulary.definitions
