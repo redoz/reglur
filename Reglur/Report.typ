@@ -34,8 +34,8 @@
 #let proofs = items("proof")
 #let definitions = items("definition").sorted(key: x => x.id)
 #let entities = ordered(items("entity"))
-#let domain-sources = ordered(items("entity") + items("relationship") + items("lifecycle"))
-  .filter(x => x.at("statement", default: "") != "")
+#let domain-sources = ordered(items("entity") + items("relationship") + items("lifecycle")).filter(
+  x => x.at("statement", default: "") != "")
 #let serial(prefix, i) = prefix + (if i < 9 { "0" } else { "" }) + str(i + 1)
 #let codes = (:)
 #for (prefix, entries) in (("R", rules), ("L", laws), ("A", actions), ("E", events), ("D", definitions), ("T", entities), ("P", proofs), ("S", scenarios), ("U", goals)) {
@@ -291,6 +291,10 @@
 #let domain(c) = {
   for e in owned(entities, c) {
     entry(codes.at(e.id), words(e.name), extra: domain-link(e))
+    let snapshots = e.at("snapshots", default: ())
+    if snapshots.len() > 0 {
+      reference-line([In #series(snapshots.map(id => book.conceptMap.snapshots.at(id)))], sticky: true)
+    }
     note(e)
     sheet(("Property", "Type"), (1fr, 1fr), e.fields.map(f => (
       if f.name == e.key { [#words(e.keyLabel)  #caption[ID]] } else { words(f.name) }, literal(f.type))).flatten())
@@ -350,13 +354,18 @@ Page numbers beside domain and scenario headings link to their Lean declarations
 
 #if entities.len() > 0 or items("relationship").len() > 0 or items("lifecycle").len() > 0 {
   heading(level: 1, [Domain model])
-  if book.conceptMap != none and book.conceptMap.links.len() > 0 and book.conceptMap.svg != none {
+  if book.conceptMap != none and book.conceptMap.links.len() > 0 {
     let map = book.conceptMap
-    block(breakable: false, {
-      strong[How the concepts fit together]
-      v(3mm)
-      image(bytes(map.svg), format: "svg", width: 100%, alt: map.description)
-    })
+    let drawings = if map.svg == none { map.sheets } else { (map,) }
+    for (i, drawing) in drawings.enumerate() {
+      block(breakable: false, {
+        if i == 0 {
+          strong[How the concepts fit together]
+          v(3mm)
+        }
+        image(bytes(drawing.svg), format: "svg", width: 100%, alt: drawing.description)
+      })
+    }
   }
   for c in chapters {
     domain(c)

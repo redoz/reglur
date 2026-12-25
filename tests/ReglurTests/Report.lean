@@ -111,9 +111,26 @@ private def subject (id : String) : Json :=
   let map := Reglur.Diagram.Concepts.overview cycle
   let data := Json.mkObj [("conceptMap", map), ("catalog", toJson cycle)]
   let html := (Reglur.Reader.domain (Reglur.Reader.Book.index data)).render
-  return (Reglur.Diagram.Concepts.overview #[]).isNull && (map.getObjValD "svg").isNull
+  let .ok #[sheet] := (map.getObjValD "sheets").getArr?
+    | return false
+  let .ok svg := sheet.getObjValAs? String "svg"
+    | return false
+  return (Reglur.Diagram.Concepts.overview #[]).isNull && html.contains svg
+    && svg.contains "data-target=\"1\"" && html.contains "data-destination=\"Team\""
     && html.contains "data-domain=\"Isolated.key\"" && html.contains "data-domain=\"manages\""
     && (html.splitOn "data-domain=\"Team\"").length == 2
+
+#guard Id.run do
+  let ids := (List.range 32).map fun i => s!"Entity{i}"
+  let catalog :=
+    ((ids.map subject) ++ ids.map fun id => relation id s!"relates{id}" "Entity0").toArray
+  let map := Reglur.Diagram.Concepts.overview catalog
+  let .ok pages := map.getObjValAs? (List Json) "sheets"
+    | return false
+  let svg := String.join (pages.map (Reglur.Reader.text · "svg"))
+  return pages.length > 1 && map == Reglur.Diagram.Concepts.overview catalog.reverse
+    && (svg.splitOn "data-concept=").length == 33 && (svg.splitOn "data-link=").length == 33
+    && (svg.splitOn "data-target=\"0\"").length == 33
 
 private def requesters (fixed : Bool)
     : Option (Reglur.Participants Fixtures.Action Reglur.Silent) :=

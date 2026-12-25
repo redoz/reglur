@@ -33,6 +33,17 @@ theorem describes_itself
       ∧ (ourDomain.relationships.map (·.name)).contains "ReglurSpec.targetEntity" := by
   decide
 
+#guard Id.run do
+  let declared := ourDomain.relationships.map fun r => (r.source, r.name, r.target)
+  let links := [
+    (``Publication.Actor, ``Publication.pursues, ``Publication.UseCase),
+    (``Publication.UseCase, ``Publication.involves, ``Publication.Action),
+    (``Publication.Action, ``Publication.governedBy, ``Authoring.Requirement),
+    (``Authoring.Proof, ``Authoring.establishes, ``Authoring.Requirement),
+    (``Evidence.Evaluation, ``Evidence.evaluates, ``Execution.Observation)
+  ]
+  return links.all fun (a, r, b) => declared.contains (a.toString, r.toString, b.toString)
+
 theorem our_domain_is_well_formed : ourDomain.wellFormed := by decide
 
 namespace Validation
@@ -241,48 +252,51 @@ def selfValidation : Scenario Unit := do
   let response ← validate ourDomain
   expect response = .accepted
 
+/--
+The course domain has two entities and one relationship. Change just one declaration at a time.
+-/
+def courseDomain : DomainDefinition := describe_domain% Courses
+
+#guard courseDomain.wellFormed && courseDomain.relationships.length == 1
+
+def changeRelationship (change : RelationshipDefinition → RelationshipDefinition)
+    : DomainDefinition := {
+  courseDomain with
+  relationships := courseDomain.relationships.map change
+}
+
 @[scenario "Reglur rejects an identity that names a missing field.", illustrates [identityField]]
 def missingField : Scenario Unit := do
-  let broken := ourDomain.entities.map fun entity => { entity with identity := "missing" }
-  let response ← validate { ourDomain with entities := broken }
+  let broken := courseDomain.entities.modify 0 fun entity => { entity with identity := "missing" }
+  let response ← validate { courseDomain with entities := broken }
   expect response = .rejected
 
 namespace Relationships
 
 @[scenario "Reglur rejects a relationship with an unknown target.", illustrates [endpoints]]
 def missingTarget : Scenario Unit := do
-  let broken := ourDomain.relationships.map fun link => { link with target := "Unknown" }
-  let response ← validate { ourDomain with relationships := broken }
+  let response ← validate (changeRelationship fun link => { link with target := "Unknown" })
   expect response = .rejected
 
 @[scenario "Reglur accepts a relationship between entities of the same type.",
   illustrates [endpoints]]
 def sameKind : Scenario Unit := do
-  let links := ourDomain.relationships.map fun link => { link with target := link.source }
-  let response ← validate { ourDomain with relationships := links }
+  let response ← validate (changeRelationship fun link => { link with target := link.source })
   expect response = .accepted
 
 @[scenario "Reglur accepts a minimum of 2 with no maximum.", illustrates [bounds]]
 def unbounded : Scenario Unit := do
-  let links :=
-    ourDomain.relationships.map fun link => {
-      link with
-      perSource := { minimum := 2, maximum := none }
-    }
-  let response ← validate { ourDomain with relationships := links }
+  let response ← validate (changeRelationship fun link => { link with perSource := ⟨2, none⟩ })
   expect response = .accepted
 
 @[scenario "With a maximum of 1, Reglur accepts a minimum of 1 and rejects a minimum of 2.",
   illustrates [bounds]]
 def conflictingBounds : Scenario Unit := do
   let withMinimum := fun minimum =>
-    ourDomain.relationships.map fun link => {
-      link with
-      perSource := { minimum, maximum := some 1 }
-    }
-  let equal ← validate { ourDomain with relationships := withMinimum 1 }
+    changeRelationship fun link => { link with perSource := ⟨minimum, some 1⟩ }
+  let equal ← validate (withMinimum 1)
   expect equal = .accepted
-  let inverted ← validate { ourDomain with relationships := withMinimum 2 }
+  let inverted ← validate (withMinimum 2)
   expect inverted = .rejected
 
 end Relationships
@@ -302,27 +316,22 @@ namespace Validation
 
 @[scenario "Reglur rejects duplicate entity names.", illustrates [entityNames]]
 def repeatedEntity : Scenario Unit := do
-  let entities := ourDomain.entities
-  let response ← validate { ourDomain with entities := entities ++ entities.take 1 }
+  let entities := courseDomain.entities
+  let response ← validate { courseDomain with entities := entities ++ entities.take 1 }
   expect response = .rejected
 
 namespace Relationships
 
 @[scenario "Reglur rejects duplicate relationship names.", illustrates [relationshipNames]]
 def repeatedRelationship : Scenario Unit := do
-  let links := ourDomain.relationships
-  let response ← validate { ourDomain with relationships := links ++ links.take 1 }
+  let links := courseDomain.relationships
+  let response ← validate { courseDomain with relationships := links ++ links }
   expect response = .rejected
 
 @[scenario "At the target end, Reglur rejects a minimum of 1 with a maximum of 0.",
   illustrates [bounds]]
 def conflictingTarget : Scenario Unit := do
-  let broken :=
-    ourDomain.relationships.map fun link => {
-      link with
-      perTarget := { minimum := 1, maximum := some 0 }
-    }
-  let response ← validate { ourDomain with relationships := broken }
+  let response ← validate (changeRelationship fun link => { link with perTarget := ⟨1, some 0⟩ })
   expect response = .rejected
 
 end Relationships

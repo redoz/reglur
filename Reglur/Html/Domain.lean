@@ -121,10 +121,20 @@ private def domainItem (b : Book) (uses : Uses) (x : Json) (panel : String) : Ht
       html%{<span tabindex="0" data-tip={description}>{name}</span>}
   let detail := definition x panel name selected
   if text x "kind" == "entity" then
+    let titles := field (field b.data "conceptMap") "snapshots"
+    let memberships :=
+      (entries x "snapshots").map fun snapshot =>
+        let id := str snapshot
+        html%{<span data-snapshot={id}>{text titles id}</span>}
+    let included :=
+      if memberships.isEmpty then
+        Html.empty
+      else
+        html%{<div class="memberships">In {memberships}</div>}
     html%{<div class="subject" data-column={column}>
       <div data-domain={id} class="node">
         <h4>{title}{sourceButton x panel name}</h4>
-        {fields b x true}{referenceButton name panel links}</div>
+        {fields b x true}{included}{referenceButton name panel links}</div>
       {detail}</div>}
   else
     let source := text x "source"
@@ -143,7 +153,8 @@ private def domainItem (b : Book) (uses : Uses) (x : Json) (panel : String) : Ht
 
 private def domainDiagram (b : Book) : Html := Id.run do
   let map := field b.data "conceptMap"
-  let svg := text map "svg"
+  let sheets := entries map "sheets"
+  let svg := text map "svg" ++ String.join (sheets.toList.map (text · "svg"))
   let overview :=
     if svg.isEmpty then
       Html.empty
@@ -156,11 +167,27 @@ private def domainDiagram (b : Book) : Html := Id.run do
       #[b.items "entity" ++ b.items "relationship"]
     else
       bands.map fun band => (array band).filterMap fun id => b.declarations[str id]?
-  let mut groups := #[]
-  for (row, i) in rows.zipIdx do
-    if row.isEmpty then continue
+  let renderRow := fun (row : Array Json) (i : Nat) =>
     let items := row.zipIdx.map fun (x, j) => domainItem b uses x s!"domain-source-{i}-{j}"
-    groups := groups.push html%{<div class="domain-band">{items}</div>}
+    if sheets.isEmpty then
+      html%{<div class="domain-band">{items}</div>}
+    else
+      let arrows :=
+        (row.zip items).extract 1 row.size
+          |>.map fun (x, item) =>
+            let target := text x "target"
+            html%{<div class="outgoing">{item}<a data-destination={target}>{domainName b target}</a></div>}
+      html%{<div class="domain-band">{items[0]?.getD .empty}<div>{arrows}</div></div>}
+  let mut groups := #[]
+  let bands := rows.zipIdx.map fun (row, i) => renderRow row i
+  if sheets.isEmpty then
+    groups := bands
+  else
+    let mut start := 0
+    for sheet in sheets do
+      let stop := start + (entries sheet "rows").size
+      groups := groups.push html%{<div class="domain-sheet">{bands.extract start stop}</div>}
+      start := stop
   if groups.isEmpty && overview.isEmpty then return .empty
   return
     html%{<div id="concept-map">

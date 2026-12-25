@@ -6,6 +6,7 @@ namespace Authoring
 chapter "Writing a rulebook" where
   description := "A rulebook describes a domain and the expected behaviour of the system under test. Authors name the actions people can take, the rules that govern them and the laws that must hold. Scenarios show how these requirements apply in specific circumstances.\n\nThis book specifies Reglur itself. The chapter “A complete example” follows two requests from the written scenario to the driver’s responses.\n\nThe checked Lean statements give the exact requirements. A proof establishes its conclusion under its assumptions. A driver run supplies evidence for the scripts it executes."
 
+@[value]
 inductive Purpose where
   | action
   | event
@@ -36,6 +37,7 @@ structure StepDefinition where
   purpose : Purpose
 deriving DecidableEq, Lean.ToExpr
 
+@[value]
 inductive Kind where
   | rule
   | invariant
@@ -80,12 +82,87 @@ One scenario can illustrate several requirements, even across chapters. A requir
 def illustrates (scenario : ScenarioDefinition) (requirement : Requirement) : Prop :=
   requirement.name ∈ scenario.illustrates
 
+/-- A family supplies a separate example for each combination of public parameter values. -/
+@[entity name]
+structure ScenarioFamily where
+  name : String
+  rows : List (List (String × String))
+  tags : List String
+
+/-- A proof establishes its conclusions under its assumptions. Only conclusions supply links. -/
+@[entity name]
+structure Proof where
+  name : String
+  conclusions : List String
+
+@[relationship (per proof := .atLeast 1) (per requirement := .any)]
+def establishes (proof : Proof) (requirement : Requirement) : Prop :=
+  requirement.name ∈ proof.conclusions
+
+/-- A check selects a law to run. Two selections can apply the same requirement differently. -/
+@[entity code]
+structure Check where
+  code : String
+  requirement : Option String
+
+@[relationship (per check := .atMost 1) (per requirement := .any)]
+def tests (check : Check) (requirement : Requirement) : Prop :=
+  check.requirement = some requirement.name
+
+instance (s : ScenarioDefinition) (r : Requirement) : Decidable (illustrates s r) := by
+  unfold illustrates
+  infer_instance
+
+instance (p : Proof) (r : Requirement) : Decidable (establishes p r) := by
+  unfold establishes
+  infer_instance
+
+instance (c : Check) (r : Requirement) : Decidable (tests c r) := by
+  unfold tests
+  infer_instance
+
 @[domain]
 structure Rulebook where
   chapters : List Composition.ChapterDefinition
   steps : List StepDefinition
   requirements : List Requirement
   scenarios : List ScenarioDefinition
+  families : List ScenarioFamily := []
+  proofs : List Proof := []
+  checks : List Check := []
+
+@[rule "Each requirement must link to every related scenario, check and proof once, in declaration order within each group."]
+def evidenceLinks (input : Rulebook × Requirement) (links : List String) : Prop :=
+  let (book, requirement) := input
+  links
+    = (book.scenarios.filter (fun s => decide (illustrates s requirement))).map (·.name)
+      ++ (book.checks.filter (fun c => decide (tests c requirement))).map (·.code)
+      ++ (book.proofs.filter (fun p => decide (establishes p requirement))).map (·.name)
+
+@[invariant "Each published proof must conclude at least one requirement. Proofs and checks may cite only requirements in this book."]
+def evidenceTargets (book : Rulebook) : Prop :=
+  let names := book.requirements.map (·.name)
+  (∀ proof ∈ book.proofs, proof.conclusions ≠ [] ∧ ∀ name ∈ proof.conclusions, name ∈ names)
+    ∧ ∀ check ∈ book.checks, ∀ name ∈ check.requirement.toList, name ∈ names
+
+instance (book : Rulebook) : Decidable (evidenceTargets book) := by
+  unfold evidenceTargets
+  infer_instance
+
+#guard Id.run do
+  let book : Rulebook := {
+    chapters := []
+    steps := []
+    requirements := [⟨"Order.total", "Total", .rule, none⟩]
+    scenarios := []
+    proofs := [⟨"Order.exact", ["Order.total", "Order.total"]⟩]
+    checks := [⟨"C01", some "Order.total"⟩]
+  }
+  let links := (rules_for% [evidenceLinks]).permits (book, ⟨"Order.total", "Total", .rule, none⟩)
+  return links ["C01", "Order.exact"] && ! links ["Order.exact", "C01"]
+    && ! links ["C01", "Order.exact", "Order.exact"] && decide (evidenceTargets book)
+    && ! decide (evidenceTargets { book with proofs := [⟨"Order.exact", []⟩] })
+    && ! decide (evidenceTargets { book with checks := [⟨"C01", some "Other.total"⟩] })
 
 @[invariant "Each scenario must name only requirements in its own rulebook."]
 def knownRequirements (book : Rulebook) : Prop :=
@@ -118,11 +195,13 @@ open Authoring
 chapter "From scenario to script" where
   description := "The author writes a scenario. Reglur runs it against a fresh model. The scenario can use expected responses, announcements and observations to decide what to do next. The resulting script tells the driver exactly what to replay."
 
+@[value]
 structure Request where
   step : String
   arguments : List (String × String)
 deriving DecidableEq
 
+@[value]
 structure Step where
   requests : List Request
   thorough : Bool

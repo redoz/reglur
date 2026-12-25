@@ -191,7 +191,14 @@ entity once, even when several relationships share it. The compact view shows
 the names and labelled arrows. Follow each arrow from the first entity in
 the relationship to the second. A shaded boundary groups the entities of a
 `@[domain]` snapshot when they fit together. The boundary stays visible
-when you show properties, as long as all members are in view.
+when you show properties, as long as all members are in view. The expanded
+card and print edition list every snapshot that includes the entity,
+including those that share it with another snapshot.
+
+For larger diagrams and loops, read across each row. The card on the left
+is the source. Each arrow ends with the name of its target. Select that
+name in the viewer to open the corresponding card. For example, a use case
+can include another use case, so both ends can name the same type.
 
 Select **Show properties** to see each entity’s fields, their types, and which
 field identifies the entity. The label in the middle of a line names the relationship.

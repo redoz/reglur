@@ -186,6 +186,10 @@ def associationEnds (relationship : RelationshipDefinition) (labels : String × 
 
 /--
 Use one diagram for the whole domain. Keep entities without relationships.
+When the drawing needs more space, group the outgoing arrows beside each
+entity. End each arrow at a reference to its target. A reference can point
+back to the same entity. Keep the target accessible without duplicating
+its definition. In print, divide the drawing between rows.
 Keep the same rows and columns when expanding the diagram. Preserve
 side-by-side entities, parallel arrows, and arrows that skip a row.
 “Show properties” reveals each entity’s identity and the types of its properties,
@@ -221,6 +225,18 @@ def diagramGroups (compact expanded : List (String × List String)) : Prop := ex
   let groups := [("Bookings", ["Booking", "Calendar"])]
   let permits := (rules_for% [diagramGroups]).permits groups
   return permits groups && ! permits [] && ! permits [("Bookings", ["Booking"])]
+
+/--
+Two snapshots can share an entity. Even when their boundaries would
+overlap, list both on the entity in the expanded diagram and in print.
+-/
+@[rule "Each entity must list every snapshot that includes it, once each."]
+def memberships (declared shown : List String) : Prop :=
+  shown.Nodup ∧ (∀ name ∈ shown, name ∈ declared) ∧ ∀ name ∈ declared, name ∈ shown
+
+#guard Id.run do
+  let permits := (rules_for% [memberships]).permits ["Rulebook", "Audit"]
+  return permits ["Audit", "Rulebook"] && ! permits ["Rulebook"] && ! permits ["Audit", "Audit"]
 
 structure EntityHeading where
   typeface : String
@@ -815,10 +831,6 @@ def useCases (actions : List Capability) (links : List (String × String)) : Pro
   ]
   [("Customer", "book")]
 
-structure Actor where
-  name : String
-  generalRoles : List String
-
 /--
 An actor is a role outside the system. A named participant can play that role
 in a scenario. Neither participation nor specialisation grants permission.
@@ -838,12 +850,6 @@ def actorGoals (actor : Actor × List (String × List String)) (goals : List Str
     [("Read", ["Reader", "Author"]), ("Write", ["Author"]), ("Pay", ["Buyer"])]
   )
   ["Read", "Write"]
-
-structure Goal where
-  includes : List String
-  points : List String
-  behaviour : List String
-deriving DecidableEq
 
 def Goal.grounded (goals : List (String × Goal)) (known : List String) : Nat → Goal → Bool
   | 0, _ => false

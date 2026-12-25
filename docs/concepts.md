@@ -14,30 +14,24 @@ The [domain model in the rulebook](https://redoz.github.io/reglur/#concept-map)
 shows the entities and relationships declared in Lean. Select **Show properties**
 to see what each entity records, how many instances can be related, and how
 each term is defined. Select **Hide properties** to return to the overview.
-The diagram below also shows the tools that connect a rulebook to the
-system under test.
 
-```mermaid
-flowchart LR
-    subgraph rulebook["A rulebook (Lean)"]
-        Model
-        Rule["Rule, one for each action"]
-        Observer
-        Scenario
-        Law
-    end
-    Rule -->|"gives"| Outcome["Outcome: handed back, announced, model left"]
-    Observer -->|"works out what should be seen from"| Model
-    Scenario -->|"is made of"| Step["Steps and expectations"]
-    Scenario -->|"leaves"| Script
-    Law -->|"holds for every"| Model
-    rulebook -->|"is written out as"| Vocabulary
-    Vocabulary -->|"is turned into"| Stub
-    Driver -->|"fills in"| Stub
-    Driver -->|"drives"| SUT["The system under test"]
-    Runner -->|"replays"| Script
-    Runner -->|"talks to"| Driver
-```
+Three paths through Reglur’s own model explain how a book works:
+
+- **Intent.** An actor pursues a use case. A use case can include a shared
+  goal or extend another goal under a condition. Follow its behaviour to
+  the actions people request, the requirements and the examples.
+- **Evidence.** A scenario illustrates a requirement. A proof establishes
+  a conclusion under its assumptions. A check selects a law to evaluate.
+  Follow an evaluation to the observation from a particular run and step.
+  An output inspection records a separate kind of evidence.
+- **Execution.** A run replays a script. The driver exercises the system
+  under test and reports responses, announcements and the requested views.
+  Several checks can use the same observation.
+
+The model distinguishes declarations from their uses. A step definition
+can identify an action, event or fixture. A request supplies its arguments.
+A script records requests in order, including groups to execute together.
+The same action can occur several times in one script.
 
 ### What the author writes
 
@@ -46,7 +40,8 @@ flowchart LR
 | **Rulebook** | A description of how a system should behave, apart from its code | `examples/vending/` |
 | **Model** | The rules' own record of what the SUT should be remembering. A plain value in Lean, which never touches the SUT. Every scenario starts from a fresh one of its own, and nothing of it is shared | `Model`: stock, coins, credit, takings |
 | **Action** | One thing that can be done to the SUT, with its inputs | `select (slot)` |
-| **Rule** | What an action does: a function from the model and the inputs to an outcome | `Model.select` |
+| **Rule** | A requirement relating an input to an allowed response | Refuse a selection when the slot is empty |
+| **Handler** | A function from the model and the inputs to the expected outcome | `Model.select` |
 | **Outcome** | The three results of an action: what it hands back, what it announces, the model it leaves | `Reglur.Outcome` |
 | **Handed back** | What the one who did the action gets | `vended change`, `refused soldOut` |
 | **Refusal** | Something handed back that means "no". By habit it changes nothing and announces nothing, and a law says so | `refused tubeFull` |
@@ -56,7 +51,7 @@ flowchart LR
 | **View** | What one observer sees | `Display`: credit, available, exactChangeOnly |
 | **Slow observer** | One that costs time, and is skipped during steps taken `quickly` | `afterPowerCut` |
 | **Scenario** | One behavior: steps, and what is expected along the way | "change that largest coin first cannot find" |
-| **Step** | One action carried out in a scenario. Asked, it gives back what the action handed back | `select 1`, `let result ← select 1` |
+| **Step** | A request, an event, a fixture or a group of simultaneous requests or events | `select 1`, `let result ← select 1` |
 | **Expectation** | A statement of what the rules should give at that point | `expect result = vended noCoins` |
 | **Setup** | Steps that several scenarios share: an ordinary definition | `sixDimesInTheTubes` |
 | **Picker** | How to choose the next action of a random scenario, given the model | `pickNextAction` |
@@ -69,8 +64,8 @@ flowchart LR
 
 | Word | What it is | Made by |
 | --- | --- | --- |
-| **`Action`** | A type with one case for each rule | `declare_actions` |
-| **`perform`** | Carries an action out by calling its rule | `declare_actions` |
+| **`Action`** | A type with one case per step declaration | `declare_actions` |
+| **`perform`** | Computes the expected outcome by calling the handler | `declare_actions` |
 | **Script** | The actions a scenario carried out, in order. What gets replayed | running a scenario against the rules |
 | **Random scenario** | A script made by the picker from a seed. It has no expectations | the runner, each time |
 | **Vocabulary** | What a driver needs to know: the actions, what can come back, what each observer sees. No rules | `lake exe <rulebook> vocabulary` |

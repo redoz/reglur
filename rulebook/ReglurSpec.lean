@@ -51,9 +51,8 @@ open Reglur.Scenario
 @[scenario "Reglur rejects an optional relationship with an unknown source.",
   illustrates [endpoints]]
 def missingSource : Scenario Unit := do
-  let broken :=
-    ourDomain.relationships.map fun r => { r with source := "Unknown", perSource := ⟨0, none⟩ }
-  let response ← validate { ourDomain with relationships := broken }
+  let broken := changeRelationship fun r => { r with source := "Unknown", perSource := ⟨0, none⟩ }
+  let response ← validate broken
   expect response = .rejected
 
 end Validation.Relationships.Endpoints

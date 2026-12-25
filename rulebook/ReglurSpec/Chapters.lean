@@ -18,6 +18,9 @@ structure ChapterDefinition where
   title : String
 deriving DecidableEq, Lean.ToJson, Lean.FromJson
 
+@[relationship (per child := .atMost 1) (per parent := .any)]
+def nestedIn (child parent : ChapterDefinition) : Prop := child.parent = some parent.name
+
 /-- Read the chapter definitions directly from the table of contents. -/
 def describe (chapters : List Reglur.Chapter) : List ChapterDefinition :=
   chapters.map fun c => ⟨c.name, c.parent, c.title⟩

@@ -18,6 +18,59 @@ private def trace (e : Evaluation) : Evidence.Trace :=
 
 private abbrev Findings := Std.HashMap String (Array Evaluation)
 
+private def verifyAttribution (report : Json) (findings : Findings) : Except String Unit := do
+  let mut runs : List (String × Nat) := []
+  let mut observations := []
+  for (attempt, number) in (entries report "attempts").zipIdx 1 do
+    let some run ← attempt.getObjValAs? (Option String) "run"
+      | do
+        unless (entries attempt "observations").isEmpty
+            && text attempt "outcome" == "not started" do
+          throw "missing run identity"
+        continue
+    if runs.lookup run |>.isSome then throw s!"duplicate run: {run}"
+    runs := (run, number) :: runs
+    for step in entries attempt "observations" do
+      let position ← step.getObjValAs? Nat "step"
+      let views ← (step.getObjValD "after").getObj?
+      let values :=
+        views.toList.map fun (name, value) =>
+          Execution.Observations.Observation.mk name value.compress
+      let replies :=
+        if field step "together" == .bool true then
+          (entries step "returned").toList.map Json.compress
+        else
+          [(field step "returned").compress]
+      let notices ← step.getObjValAs? (Option (List Json)) "announced"
+      let actual : Execution.Observations.Report :=
+        ⟨replies, notices.map (·.map Json.compress), values⟩
+      observations := Execution.Observation.mk (number, position) actual :: observations
+  let mut checks := []
+  let mut evaluations := []
+  for item in entries report "checks" do
+    let code ← item.getObjValAs? String "code"
+    let source ← item.getObjValAs? String "requirement"
+    checks := Authoring.Check.mk code (some source) :: checks
+    let some saved := findings[source]?
+      | throw s!"unknown requirement: {source}"
+    let results ← item.getObjValAs? (Array Evaluation) "evaluations"
+    unless results.map trace == (saved.filter (·.check == code)).map trace do
+      throw s!"driver results for {code} disagree with {source}"
+    for result in results do
+      let some run := runs.lookup result.run
+        | throw s!"unknown run: {result.run}"
+      evaluations :=
+        Evidence.Evaluation.mk (evaluations.length + 1) (run, result.step) code
+            (finding result.result)
+          :: evaluations
+  let mut inspections := []
+  for row in entries report "requirements" do
+    let count ← row.getObjValAs? Nat "inspections"
+    if count > 0 then
+      inspections := Evidence.Inspection.mk (← row.getObjValAs? String "id") count :: inspections
+  unless decide (Evidence.attributable ⟨checks, observations, evaluations, inspections⟩) do
+    throw "driver evidence does not resolve to a unique check and observation"
+
 private def verifyResults (data report : Json) (events : Array Reglur.DriverEvaluation)
     : Except String Findings := do
   let examples := entries data "examples"
@@ -81,6 +134,8 @@ private def verifyInventory (book : Book) (rows : Array Requirement) (saved : Fi
 private def baseline : Evidence.Coverage := (
   [
     ``Authoring.knownRequirements, ``Authoring.knownChapters, ``Authoring.namedInputs,
+    ``Authoring.evidenceTargets, ``Authoring.evidenceLinks, ``Publication.actionDeclarations,
+    ``Publication.knownParticipants,
     ``Composition.ownership, ``Evidence.conclusion, ``Evidence.illustration,
     ``Evidence.selection, ``Evidence.missingLinks,
     ``Publication.readingLayers, ``Publication.actionMap, ``Publication.exhaustiveMap,
@@ -91,7 +146,7 @@ private def baseline : Evidence.Coverage := (
     ``Publication.stepNumbers, ``Publication.stepReferences, ``Publication.occurrences,
     ``Publication.vocabulary, ``Publication.visibleNote,
     ``Publication.pdfLink, ``Publication.domainNotes, ``Publication.conceptMap,
-    ``Publication.domainViews,
+    ``Publication.domainViews, ``Publication.memberships,
     ``Publication.associationEnds, ``Publication.runDiagram, ``Publication.transitionProofs,
     ``Publication.English.priority, ``Publication.English.concise,
     ``Protocol.Vocabulary.definitions, ``Protocol.Vocabulary.interfaceShape,
@@ -164,6 +219,7 @@ def verify (edition : Reglur.Audit.Publication) (events : Array Reglur.DriverEva
   let read := fun (name : String) => IO.FS.readFile (edition.directory / name)
   let json ← IO.ofExcept (Json.parse (← read "audit.json"))
   let saved ← IO.ofExcept (verifyResults edition.data json events)
+  IO.ofExcept (verifyAttribution json saved)
   IO.ofExcept (verifyInventory (Book.index edition.data) rows saved)
   IO.ofExcept (inspectLinks (← read "index.html") (← read "audit.html") rows saved)
   if edition.report.status == 0 then IO.ofExcept (checkBaseline (coverage rows))

@@ -98,23 +98,31 @@ private structure Group where
   above : Bool
 deriving ToJson
 
--- A boundary encloses exactly the collections of one declared snapshot.
--- Prefer the larger snapshot if two share a collection.
-private def boundaries (nodes : List Node) (entities : List Json)
-    : String × Array Group := Id.run do
-  let snapshots :=
+private def snapshots (ids : List String) (entities : List Json) : Json × List Group :=
+  let declared :=
     entities.map fun e => (
       (e.getObjValAs? String "id").toOption.getD "",
       (e.getObjValAs? (List String) "snapshots").toOption.getD []
     )
-  let names := (snapshots.flatMap Prod.snd).eraseDups.mergeSort
-  let members := fun name => nodes.filter fun n => ((snapshots.lookup n.id).getD []).contains name
+  let names := (declared.flatMap Prod.snd).eraseDups.mergeSort
+  let groups :=
+    names.filterMap fun name => do
+      let members := ids.filter fun id => ((declared.lookup id).getD []).contains name
+      let title := label names name
+      guard (members.length ≥ 2 && title.length ≤ 26)
+      return Group.mk title members true
+  let titles := Json.mkObj (names.map fun name => (name, .str (label names name)))
+  (titles, groups.mergeSort (·.members.length ≥ ·.members.length))
+
+-- A boundary encloses exactly the collections of one declared snapshot.
+-- Prefer the larger snapshot if two share a collection.
+private def boundaries (nodes : List Node) (candidates : List Group)
+    : String × Array Group := Id.run do
   let mut groups : Array Group := #[]
   let mut result := ""
-  for name in names.mergeSort (fun a b => (members a).length ≥ (members b).length) do
-    let group := members name
-    if group.length < 2 || group.any (fun n => groups.any (·.members.contains n.id)) then continue
-    if group.length != snapshots.countP (fun e => e.2.contains name) then continue
+  for snapshot in candidates do
+    let group := nodes.filter fun n => snapshot.members.contains n.id
+    if group.any (fun n => groups.any (·.members.contains n.id)) then continue
     let left := group.foldl (fun x n => min x n.x) 640
     let right := group.foldl (fun x n => max x n.x) 0
     let top := group.foldl (fun y n => min y n.y) 1000
@@ -122,8 +130,7 @@ private def boundaries (nodes : List Node) (entities : List Json)
     if nodes.any (fun n =>
         left ≤ n.x && n.x ≤ right && top ≤ n.y && n.y ≤ bottom && !(group.any (·.id == n.id))) then
       continue
-    let title := label names name
-    if title.length > 26 then continue
+    let title := snapshot.title
     let above := top == 60
     groups := groups.push ⟨title, group.map (·.id), above⟩
     result :=
@@ -158,11 +165,11 @@ private structure Drawing where
 
 private def draw
     (rows : List (List String)) (ids : List String) (links : List Link) (names : List String)
-    (entities : List Json)
+    (candidates : List Group)
     : Option Drawing := do
   let nodes ← layout rows links
   let mut places := nodes.map fun n => Placement.mk n.id n.x n.y n.column ""
-  let (frames, groups) := boundaries nodes entities
+  let (frames, groups) := boundaries nodes candidates
   let mut drawing := frames
   let mut lanes := []
   let mut bypasses := 0
@@ -261,6 +268,76 @@ private def draw
         ++ "</g>"
   return ⟨canvas 640 (nodes.foldl (fun h n => max h (n.y + 72)) 0) drawing, places, groups⟩
 
+/-
+A returning arrow or a large fan-out can run through another card.
+In that case, keep one row per source and label the far end of each
+arrow with a reference to its target. A sheet fits on a printed page.
+-/
+private structure Sheet where
+  rows : List (List String)
+  svg : String
+  description : String
+deriving ToJson
+
+private def sheets
+    (ids : List String) (links : List Link) (names : List String) (candidates : List Group)
+    : Option (List Sheet × Array Group) := do
+  guard (ids.all (fun id => (label ids id).length ≤ 24) && names.all (·.length ≤ 22))
+  let arrows := (links.zip names).zipIdx
+  let outgoing := fun id => arrows.filter (·.1.1.source == id)
+  let height := fun id => max 66 ((outgoing id).length * 46 + 18)
+  let mut remaining := ids
+  let mut groups := #[]
+  let mut blocks := []
+  for group in candidates do
+    unless group.members.all remaining.contains do
+      continue
+    let size := (group.members.map height).sum + 44
+    if size > 900 then continue
+    groups := groups.push group
+    remaining := remaining.removeAll group.members
+    blocks := blocks ++ [(some group.title, group.members, size)]
+  let mut pages := []
+  let mut rows := []
+  let mut body := ""
+  let mut descriptions := []
+  let mut top := 0
+  for (title, members, size) in blocks ++ remaining.map (fun id => (none, [id], height id)) do
+    if top > 0 && top + size > 640 then
+      pages := pages ++ [Sheet.mk rows (canvas 720 top body) (String.intercalate "\n" descriptions)]
+      rows := []
+      body := ""
+      descriptions := []
+      top := 0
+    if let some name := title then
+      body :=
+        body ++ box 2 (top + 2) 716 (size - 4) "snapshot" "#f5f2fb" "#c8bde3"
+          ++ text 360 (top + 26) name "snapshot-title" 17
+      top := top + 34
+    for id in members do
+      let edges := outgoing id
+      let source := label ids id
+      let mid := top + height id / 2
+      rows := rows ++ [id :: edges.map (·.1.1.relationship)]
+      body :=
+        body ++ s!"<g data-concept=\"{ids.idxOf id}\">" ++ heading 16 (mid - 22) 224 44 source
+          ++ "</g>"
+      if edges.isEmpty then descriptions := descriptions ++ [source]
+      for (((link, name), index), i) in edges.zipIdx do
+        let target := label ids link.target
+        let y := if edges.length == 1 then mid else top + 32 + i * 46
+        let path := s!"M240 {mid} C280 {mid} 254 {y} 298 {y} H480 m-7 -5 l7 5 -7 5"
+        body :=
+          body ++ s!"<g data-link=\"{index}\"><path d=\"{path}\"/>"
+            ++ box 282 (y - 16) 190 32 "link-target" "transparent" "none"
+            ++ lineLabel 378 (y + 5) name ++ "</g>"
+            ++ s!"<g data-target=\"{ids.idxOf link.target}\">"
+            ++ text 594 (y + 5) target "target-name" 17 ++ "</g>"
+        descriptions := descriptions ++ [s!"{source} → {name} → {target}"]
+      top := top + height id
+    if title.isSome then top := top + 10
+  return (pages ++ [⟨rows, canvas 720 top body, String.intercalate "\n" descriptions⟩], groups)
+
 def overview (catalog : Array Json) : Json := Id.run do
   let entities := catalog.toList.filter (·.getObjValD "kind" == .str "entity")
   let links :=
@@ -282,10 +359,17 @@ def overview (catalog : Array Json) : Json := Id.run do
     isolated.map (label ids) ++ links.zipWith
       (fun l name => s!"{label ids l.source} → {name} → {label ids l.target}")
       names
-  let drawing := draw rows ids links names entities
+  let (titles, candidates) := snapshots ids entities
+  let drawing := draw rows ids links names candidates
   let places := (drawing.map (·.places)).getD []
+  let (pages, groups) :=
+    match drawing with
+    | some picture => ([], picture.groups)
+    | none => (sheets ids links names candidates).getD ([], #[])
   let rows :=
-    if places.isEmpty then
+    if !pages.isEmpty then
+      pages.flatMap (·.rows)
+    else if places.isEmpty then
       bands rows links
     else
       (places.map (·.row)).eraseDups.mergeSort.map fun y =>
@@ -297,7 +381,7 @@ def overview (catalog : Array Json) : Json := Id.run do
     ("entities", toJson ids), ("links", toJson links),
     ("description", String.intercalate "\n" descriptions),
     ("bands", toJson rows), ("positions", positions),
-    ("groups", toJson ((drawing.map (·.groups)).getD #[])),
+    ("snapshots", titles), ("groups", toJson groups), ("sheets", toJson pages),
     ("svg", toJson (drawing.map (·.svg)))
   ]
 

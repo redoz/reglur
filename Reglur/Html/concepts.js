@@ -7,6 +7,9 @@ function connectDomain(graph) {
   const nodes = new Map([...graph.querySelectorAll('.node')].map(el=>[el.dataset.domain,el]));
   const groups = (book.conceptMap?.groups ?? []).map(({title,members,above})=>{
     const cards = members.map(id=>nodes.get(id)?.closest('.subject'));
+    if (cards[0]?.closest('.domain-sheet')) {
+      return {title,above,cards:cards.map(card=>card.closest('.domain-band')),links:[]};
+    }
     const links = edges.filter(e=>members.includes(e.dataset.from) && members.includes(e.dataset.to));
     return {title,above,cards,links};
   });
@@ -51,7 +54,15 @@ function connectDomain(graph) {
       if (!a?.offsetWidth || !b?.offsetWidth) continue;
       const left = label.offsetLeft, right = left+label.offsetWidth, mid = middle(label);
       let start, end;
-      if (column==='across') {
+      const destination = edge.nextElementSibling;
+      if (destination?.hasAttribute('data-destination')) {
+        const x = a.offsetLeft+a.offsetWidth, y = destination.offsetLeft-10;
+        const source = Math.max(a.offsetTop+14,Math.min(mid,a.offsetTop+a.offsetHeight-14));
+        count(edge,'source',x+42,mid,false,true);
+        count(edge,'target',y,mid,true,true);
+        start = `M${x} ${source} C${x+24} ${source} ${x+16} ${mid} ${x+48} ${mid} H${left}`;
+        end = `M${right} ${mid} H${y} m-6 -4 l6 4 -6 4`;
+      } else if (column==='across') {
         const x = a.offsetLeft+a.offsetWidth, y = b.offsetLeft;
         const level = el=>Math.max(el.offsetTop+14,Math.min(mid,el.offsetTop+el.offsetHeight-14));
         count(edge,'source',x,level(a),false,true);
@@ -107,7 +118,7 @@ function installConceptMap(map) {
   frame.setAttribute('role','img');
   frame.setAttribute('aria-label',book.conceptMap?.description || 'Domain model');
   canvas.inert = true;
-  // Filtered chapters and cyclic domains use the flexible layout at both sizes.
+  // Filtered chapters use the flexible layout at both sizes.
   const headings = graph.querySelectorAll('.node > h4,.edge > b');
   for (const heading of headings) {
     const link = document.createElement('a');
@@ -124,13 +135,17 @@ function installConceptMap(map) {
     </div>`;
   map.append(viewer);
   const surface = viewer.querySelector('.map-surface');
-  for (const node of map.querySelectorAll('g[data-concept],g[data-link]')) {
-    const {concept,link} = node.dataset;
-    const id = concept === undefined ? book.conceptMap.links[link].relationship : book.conceptMap.entities[concept];
+  for (const reference of graph.querySelectorAll('[data-destination]')) {
+    const id = destinations.get(reference.dataset.destination);
+    if (id) reference.href = '#'+id;
+  }
+  for (const node of map.querySelectorAll('g[data-concept],g[data-link],g[data-target]')) {
+    const {concept,link,target} = node.dataset;
+    const id = link === undefined ? book.conceptMap.entities[concept ?? target] : book.conceptMap.links[link].relationship;
     if (!destinations.has(id)) continue;
     const anchor = document.createElementNS(node.namespaceURI,'a');
     anchor.setAttribute('href','#'+destinations.get(id));
-    anchor.setAttribute('aria-label','View definition: '+node.querySelector('.identity,.edge-label').textContent);
+    anchor.setAttribute('aria-label','View definition: '+node.querySelector('.identity,.edge-label,.target-name').textContent);
     node.replaceWith(anchor);
     anchor.append(node);
   }

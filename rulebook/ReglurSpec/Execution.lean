@@ -144,17 +144,20 @@ namespace Observations
 chapter "What counts as agreement" where
   description := "The model specifies the expected response, announcements and observations. The driver reports the actual response, announcements and observations. A quick step omits slow observers. A thorough step includes them."
 
+@[value]
 structure Observation where
   observer : String
   value : String
 deriving DecidableEq
 
+@[value]
 structure ExpectedOutcome where
   responses : List String
   announcements : List String
   observations : List Observation
 deriving DecidableEq
 
+@[value]
 structure Report where
   responses : List String
   announcements : Option (List String)

@@ -37,13 +37,17 @@ private def request (action : Action) : Except String Recording.Request := do
 private def steps (script : List (Reglur.Step Action)) : Except String (List Recording.Step) :=
   script.mapM fun step => return ⟨← step.actions.mapM request, step.thorough⟩
 
-private def readBook (chapters : List Reglur.Chapter) (catalog : Array Json)
+private def readBook
+    (actual : Reglur.Rulebook Model Action Response Reglur.Silent) (catalog : Array Json)
     : Except String Authoring.Rulebook := do
   let mut requirements := []
   let mut scenarios := []
+  let mut proofs := []
   for item in catalog do
     let kind ← item.getObjValAs? String "kind"
     let name ← item.getObjValAs? String "id"
+    if kind == "proof" then
+      proofs := Proof.mk name (← item.getObjValAs? (List String) "targets") :: proofs
     if kind == "scenario" then
       scenarios :=
         scenarios ++ [
@@ -62,7 +66,17 @@ private def readBook (chapters : List Reglur.Chapter) (catalog : Array Json)
       requirements :=
         Requirement.mk name (← item.getObjValAs? String "title") category (owner.map String.toName)
           :: requirements
-  return ⟨Composition.describe chapters, declared_steps% Model, requirements, scenarios⟩
+  return {
+    chapters := Composition.describe actual.chapters
+    steps := declared_steps% Model
+    requirements
+    scenarios
+    families := actual.families.map fun f => ⟨f.name.toString, f.rows.map Prod.fst, f.tags⟩
+    proofs := proofs.reverse
+    checks :=
+      actual.laws.zipIdx 1
+        |>.map fun (law, i) => ⟨s!"C{Reglur.Reader.num i}", law.source.map Name.toString⟩
+  }
 
 private def readEdition (catalog : Array Json) (vocabulary : Json) (examples : List Json)
     : Except String Publication.Edition := do
@@ -121,7 +135,8 @@ private def goalDefinition (goal : Reglur.UseCase) : Publication.Goal :=
   ⟨goal.includes.map (·.id.toString), goal.extensionPoints, goal.behaviour.map Name.toString⟩
 
 open Reglur.Reader in
-private def inspectUseCases (index : Book) (roots : List Reglur.UseCase) : Inspection Unit := do
+private def inspectUseCases (index : Book) (roots : List Reglur.UseCase) (book : Authoring.Rulebook)
+    : Inspection Unit := do
   let mut goals := roots
   for _ in [:(index.items "useCase").size] do
     let children := goals.flatMap fun g => g.includes ++ g.extendsAt.map (·.base)
@@ -134,6 +149,10 @@ private def inspectUseCases (index : Book) (roots : List Reglur.UseCase) : Inspe
     throw "the edition lost a use case or repeated a shared goal"
   let roles := goals.map fun g => (g.id.toString, g.actors.map (·.role))
   let groups ← index.data.getObjValAs? (List Json) "useCases"
+  let actors ←
+    groups.mapM fun group => do
+      return Publication.Actor.mk (← group.getObjValAs? String "role")
+        (← group.getObjValAs? (List String) "specializes")
   for actor in [rulebookAuthor, rulebookReader] do
     let some group := groups.find? (·.getObjValD "role" == .str actor.role)
       | throw s!"missing actor {actor.role}"
@@ -144,6 +163,7 @@ private def inspectUseCases (index : Book) (roots : List Reglur.UseCase) : Inspe
   let kinds := ["action", "event", "rule", "invariant", "transition", "scenario"]
   let known := kinds.flatMap fun kind => (index.items kind).toList.map (text · "id")
   let definitions := ids.zip (goals.map goalDefinition)
+  let mut useCases := []
   for goal in goals, item in published do
     let links ← item.getObjValAs? (List Json) "links"
     let includes := (links.filter (text · "kind" == "include")).map (text · "target")
@@ -158,6 +178,11 @@ private def inspectUseCases (index : Book) (roots : List Reglur.UseCase) : Inspe
     checkRules (rules_for% [Publication.groundedGoal]) (definitions, known) actual
       s!"ungrounded goal {goal.id}"
     let extensions := links.filter (text · "kind" == "extend")
+    let conditions :=
+      extensions.map fun link =>
+        Publication.Extension.mk (text link "target") (text link "point") (text link "condition")
+    let names ← item.getObjValAs? (List String) "actors"
+    useCases := Publication.UseCase.mk (text item "id") names actual conditions :: useCases
     unless extensions.length == goal.extendsAt.length do
       throw s!"missing extension for {goal.id}"
     for link in extensions, ext in goal.extendsAt do
@@ -167,6 +192,19 @@ private def inspectUseCases (index : Book) (roots : List Reglur.UseCase) : Inspe
         throw s!"incorrect extension for {goal.id}"
       checkRules (rules_for% [Publication.extensionPoint]) (goalDefinition ext.base) point
         s!"unknown extension point for {goal.id}"
+  let actions ←
+    (index.items "action").toList.mapM fun item => do
+      let id := text item "id"
+      let occurrence := (index.data.getObjValD "occurrences").getObjValD id
+      return Publication.Action.mk id (text item "title")
+        (field item "requesterRole").getStr?.toOption
+        (← occurrence.getObjValAs? (List String) "requirements")
+  let intent : Publication.Intent := ⟨actors, useCases.reverse, actions⟩
+  unless decide (domain_valid% intent []) && decide (Publication.knownParticipants intent) do
+    throw "invalid actor, action or use case identity"
+  recordInspection ``Publication.knownParticipants
+  checkRules (rules_for% [Publication.actionDeclarations]) book intent
+    "action declarations disagree with steps or response rules"
 
 private def inspectActionMaps (data : Json) : Inspection Unit := do
   let index := Reglur.Reader.Book.index data
@@ -198,23 +236,26 @@ private def inspectActionMaps (data : Json) : Inspection Unit := do
     unless (content caption).contains "Proved exhaustive" && !links.isEmpty do
       throw s!"missing proof of exhaustiveness for {id}"
 
-private def inspectEvidence (book : Reglur.Reader.Book) : Inspection Unit := do
-  let targetsOf := fun kind =>
-    (book.items kind).toList.flatMap fun entry =>
-      (Reglur.Reader.entries entry "targets").toList.map (fun t => (Reglur.Reader.str t).toName)
-  let illustrated := targetsOf "scenario"
-  let concluded := targetsOf "proof"
-  let checked :=
-    (Reglur.Reader.entries book.data "checkSources").toList.filterMap fun source =>
-      source.getStr?.toOption.map String.toName
-  for item in book.requirements do
-    let id ← item.getObjValAs? String "id"
-    let panel := Reglur.Reader.evidenceFor book id (showMissing := true)
+private def inspectEvidence (index : Reglur.Reader.Book) (book : Authoring.Rulebook)
+    : Inspection Unit := do
+  let illustrated := (book.scenarios.flatMap (·.illustrates)).map String.toName
+  let concluded := (book.proofs.flatMap (·.conclusions)).map String.toName
+  let checked := (book.checks.filterMap (·.requirement)).map String.toName
+  let declarations := index.codes.toList.map Prod.swap
+  for requirement in book.requirements do
+    let id := requirement.name
+    let panel := Reglur.Reader.evidenceFor index id (showMissing := true)
     let targets :=
       (elements "a" panel).filterMap fun
         | .element _ attrs _ => attrs.toList.lookup "href"
         | _ => none
     let has := fun kind => targets.any (·.startsWith ("#" ++ kind))
+    let shown :=
+      targets.map fun href =>
+        let code := (href.dropPrefix "#").toString
+        (declarations.lookup code).getD code
+    checkRules (rules_for% [evidenceLinks]) (book, requirement) shown
+      s!"wrong evidence links for {id}"
     let links : Evidence.Links := ⟨has "S", has "C", has "P"⟩
     unless (elements "dt" panel).map content == Evidence.headings links do
       throw s!"incorrect evidence headings for {id}"
@@ -381,11 +422,24 @@ private def inspectDomainViews (index : Reglur.Reader.Book) (domain : Html) : In
     ourDomain.relationships.map fun r => Publication.ConceptLink.mk r.source r.name r.target
   let links ← map.getObjValAs? (List Publication.ConceptLink) "links"
   checkRules (rules_for% [Publication.conceptMap]) declared links "incorrect concept map"
-  let .str svg := map.getObjValD "svg"
-    | throw "missing concept drawing for Reglur"
-  unless (svg.splitOn "data-link=\"").length == links.length + 1 && domain.render.contains svg do
-    throw "the concept map lost an arrow or was omitted from the domain model"
+  let pages ← map.getObjValAs? (List Json) "sheets"
+  let svg := Reglur.Reader.text map "svg" ++ String.join (pages.map (Reglur.Reader.text · "svg"))
+  unless !svg.isEmpty && domain.render.contains svg do
+    throw "missing concept drawing for Reglur"
   let ids ← map.getObjValAs? (Array String) "entities"
+  let mut drawn := []
+  for part in (svg.splitOn "data-link=\"").drop 1 do
+    let some i := (part.takeWhile Char.isDigit).toString.toNat?
+      | throw "missing relationship index"
+    let some link := links[i]?
+      | throw "unknown relationship index"
+    unless pages.isEmpty do
+      let some target := (part.splitOn "data-target=\"")[1]?
+        | throw s!"missing arrow target for {link.relationship}"
+      unless (target.takeWhile Char.isDigit).toString.toNat?.bind (ids[·]?) == some link.target do
+        throw s!"incorrect arrow target for {link.relationship}"
+    drawn := link :: drawn
+  checkRules (rules_for% [Publication.conceptMap]) declared drawn "incorrect compact arrows"
   let compact ←
     ((svg.splitOn "data-concept=\"").drop 1).mapM fun part => do
       let some i := (part.takeWhile Char.isDigit).toString.toNat?
@@ -401,6 +455,13 @@ private def inspectDomainViews (index : Reglur.Reader.Book) (domain : Html) : In
     if attrs.toList.lookup "class" == some "node" then
       let some id := attrs.toList.lookup "data-domain"
         | throw "missing entity identity"
+      let declared := (Reglur.Reader.entries (index.declarations.getD id .null) "snapshots").toList
+      let memberships :=
+        (elements "span" children).filterMap fun
+          | .element _ props _ => props.toList.lookup "data-snapshot"
+          | _ => none
+      checkRules (rules_for% [Publication.memberships]) (declared.map Reglur.Reader.str) memberships
+        s!"incorrect snapshot membership for {id}"
       let fields :=
         (elements "div" children).filterMap fun
           | .element _ props _ => props.toList.lookup "data-domain"
@@ -647,7 +708,6 @@ private def checkEdition (actual : Reglur.Rulebook Model Action Response Reglur.
     : Inspection Unit := do
   let data ← actual.reportData
   let index := Reglur.Reader.Book.index data
-  inspectEvidence index
   inspectDomainNotes data actual.diagramNotes
   inspectNumbers data
   for file in [none, some "index.pdf"] do
@@ -666,9 +726,10 @@ private def checkEdition (actual : Reglur.Rulebook Model Action Response Reglur.
   Publication.English.verify catalog
   recordInspection ``Publication.English.concise
   recordInspection ``Publication.English.priority
-  let book ← readBook actual.chapters catalog
+  let book ← readBook actual catalog
+  inspectEvidence index book
   inspectRequesters index book.steps
-  inspectUseCases index actual.useCases
+  inspectUseCases index actual.useCases book
   unless decide (domain_valid% book []) do
     throw "duplicate declaration"
   unless decide (namedInputs book) do
@@ -677,6 +738,9 @@ private def checkEdition (actual : Reglur.Rulebook Model Action Response Reglur.
   unless decide (knownRequirements book) do
     throw "unknown requirement"
   recordInspection ``knownRequirements
+  unless decide (evidenceTargets book) do
+    throw "proof or check outside the book"
+  recordInspection ``evidenceTargets
   unless decide (knownChapters book) do
     throw "unknown chapter"
   recordInspection ``knownChapters
