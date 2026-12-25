@@ -49,13 +49,15 @@ instance : ToJson Definition where
 
 -- A list or option already has a finite value, even in a recursive type.
 def Definition.dependencies (definition : Definition) : Array (Array String) :=
-  let alternatives : Array (Array Field) := match definition with
+  let alternatives : Array (Array Field) :=
+    match definition with
     | .record fields => #[fields]
     | .choice cases => cases.map Constructor.fields
-  alternatives.map fun fields => fields.filterMap fun field =>
-    match field.type with
-    | .ref name => some name
-    | _ => none
+  alternatives.map fun fields =>
+    fields.filterMap fun field =>
+      match field.type with
+      | .ref name => some name
+      | _ => none
 
 structure Action where
   name : String
@@ -74,11 +76,13 @@ structure Observer where
   view : String
 
 instance : ToJson Observer where
-  toJson observer := Json.mkObj [
-    ("name", observer.name),
-    ("shownAs", observer.shownAs),
-    ("slow", observer.slow),
-    ("view", toJson (ValueType.ref observer.view))]
+  toJson observer :=
+    Json.mkObj [
+      ("name", observer.name),
+      ("shownAs", observer.shownAs),
+      ("slow", observer.slow),
+      ("view", toJson (ValueType.ref observer.view))
+    ]
 
 structure Contract where
   rulebook : String
@@ -91,14 +95,16 @@ structure Contract where
 instance : ToJson Contract where
   toJson contract :=
     let types := contract.types.toList.map fun (name, definition) => (name, toJson definition)
-    let data := Json.mkObj [
-      ("reglur", (1 : Nat)),
-      ("rulebook", contract.rulebook),
-      ("actions", toJson contract.actions),
-      ("returned", toJson contract.returned),
-      ("announced", toJson contract.announced),
-      ("observers", toJson contract.observers),
-      ("types", Json.mkObj types)]
+    let data :=
+      Json.mkObj [
+        ("reglur", (1 : Nat)),
+        ("rulebook", contract.rulebook),
+        ("actions", toJson contract.actions),
+        ("returned", toJson contract.returned),
+        ("announced", toJson contract.announced),
+        ("observers", toJson contract.observers),
+        ("types", Json.mkObj types)
+      ]
     data.setObjVal! "fingerprint" (toString (hash data.compress))
 
 end Reglur.Vocabulary

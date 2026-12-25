@@ -23,7 +23,9 @@ def PlannedCase.code (item : PlannedCase α) : String :=
   | _ => "S" ++ Reader.num item.position
 
 inductive Mode where
-  | compare | laws | both
+  | compare
+  | laws
+  | both
 deriving ToJson, FromJson, DecidableEq
 
 structure Selection where
@@ -44,7 +46,8 @@ def Law.key (law : Law) : Option String := do
     return match law.bindingKey with
       | none => name.toString
       | some key => s!"{name}:{key}"
-  let .domain observer declaration kind := law.binding | none
+  let .domain observer declaration kind := law.binding
+    | none
   return s!"{observer}:{declaration}:{Reader.str (toJson kind)}"
 
 def SelectedCheck.code (c : SelectedCheck) := "C" ++ Reader.num c.position
@@ -57,55 +60,70 @@ structure Plan (Action : Type) where
 def checkSelection (laws : List Law) (keys : List String) : Except String (List SelectedCheck) := do
   let checks := laws.zipIdx 1 |>.map fun (law, i) => SelectedCheck.mk i law
   let known := laws.filterMap Law.key
-  unless known.eraseDups.length == known.length do throw "ambiguous check identity"
+  unless known.eraseDups.length == known.length do
+    throw "ambiguous check identity"
   let selects := fun (key : String) (c : SelectedCheck) =>
     c.law.key == some key || c.law.source.any (·.toString == key)
   for key in keys do
-    unless checks.any (selects key) do throw s!"unknown check: {key}"
+    unless checks.any (selects key) do
+      throw s!"unknown check: {key}"
   return checks.filter fun c => keys.isEmpty || keys.any (selects · c)
 
-private def Selection.includes (selection : Selection) (source : CaseOrigin) (tags : List String) : Bool :=
-  let origin := match source with
+private def Selection.includes (selection : Selection) (source : CaseOrigin) (tags : List String)
+    : Bool :=
+  let origin :=
+    match source with
     | .written name => selection.scenarios.contains name
     | .generated seed => selection.seeds.contains seed
     | .anonymous => false
-  (origin || (selection.scenarios.isEmpty && selection.seeds.isEmpty)) &&
-    (selection.tags.isEmpty || selection.tags.any tags.contains) &&
-    !selection.exclude.any tags.contains
+  (origin || (selection.scenarios.isEmpty && selection.seeds.isEmpty))
+    && (selection.tags.isEmpty || selection.tags.any tags.contains)
+    && ! selection.exclude.any tags.contains
 
 variable {Model Action Returned Announced : Type}
 
-def Rulebook.plan [BEq Action] (book : Rulebook Model Action Returned Announced)
-    (selection : Selection := {}) : Except String (Plan Action) := do
+def Rulebook.plan
+    [BEq Action] (book : Rulebook Model Action Returned Announced) (selection : Selection := {})
+    : Except String (Plan Action) := do
   let mode := selection.mode.getD (if book.laws.isEmpty then .compare else .both)
   if mode == .compare && !selection.laws.isEmpty then throw "--law requires a law run"
-  if !selection.seeds.isEmpty && !selection.scenarios.isEmpty then throw "choose written scenarios or seeds"
+  if !selection.seeds.isEmpty && !selection.scenarios.isEmpty then
+    throw "choose written scenarios or seeds"
   let checks ← if mode == .compare then pure [] else checkSelection book.laws selection.laws
   if mode != .compare && checks.isEmpty then throw "no checks selected"
   let catalog ← (← Json.parse book.catalog).getArr?
   let written := catalog.filter (Reader.text · "kind" == "scenario")
   let names := written.map (Reader.text · "id")
-  unless names.toList.eraseDups.length == names.size do throw "duplicate scenario declaration"
-  unless written.isEmpty || written.toList.map (Reader.text · "title") == book.scenarios.map Prod.fst do
+  unless names.toList.eraseDups.length == names.size do
+    throw "duplicate scenario declaration"
+  unless written.isEmpty
+      || written.toList.map (Reader.text · "title") == book.scenarios.map Prod.fst do
     throw "scenario declarations do not match the assembled book"
   for name in selection.scenarios ++ book.tags.map (·.1.toString) do
-    unless names.contains name do throw s!"unknown scenario: {name}"
+    unless names.contains name do
+      throw s!"unknown scenario: {name}"
   for tag in selection.tags ++ selection.exclude do
-    unless book.tags.any (·.2.contains tag) do throw s!"unknown tag: {tag}"
+    unless book.tags.any (·.2.contains tag) do
+      throw s!"unknown tag: {tag}"
   for seed in selection.seeds do
-    unless book.pickAction.isSome && seed < book.randomScenarios do throw s!"unknown seed: {seed}"
+    unless book.pickAction.isSome && seed < book.randomScenarios do
+      throw s!"unknown seed: {seed}"
   let mut cases := []
   for ((title, recorded), i) in book.recorded.zipIdx do
-    let .ok script := recorded | throw s!"scenario failed: {title}"
+    let .ok script := recorded
+      | throw s!"scenario failed: {title}"
     let declaration := names[i]?
-    let tags := book.tags.flatMap fun (name, tags) =>
-      if declaration == some name.toString then tags else []
+    let tags :=
+      book.tags.flatMap fun (name, tags) => if declaration == some name.toString then tags else []
     let origin := (declaration.map CaseOrigin.written).getD .anonymous
-    if selection.includes origin tags then cases := PlannedCase.mk (i+1) origin tags script :: cases
+    if selection.includes origin tags then
+      cases := PlannedCase.mk (i + 1) origin tags script :: cases
   if let some pick := book.pickAction then
     for seed in [:book.randomScenarios] do
       if selection.includes (.generated seed) [] then
-        cases := ⟨book.scenarios.length + seed + 1, .generated seed, [], book.randomScript pick seed⟩ :: cases
+        cases :=
+          ⟨book.scenarios.length + seed + 1, .generated seed, [], book.randomScript pick seed⟩
+            :: cases
   if cases.isEmpty then throw "no cases selected"
   return ⟨mode, cases.reverse, checks⟩
 

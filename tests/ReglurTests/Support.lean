@@ -29,11 +29,14 @@ elab_rules : command
         logException problem
     let reported := (← get).messages
     set before
-    let errors ← reported.toList.filterMapM fun message => do
-      if message.severity == .error then return some (← message.data.toString) else return none
+    let errors ←
+      reported.toList.filterMapM fun message => do
+        if message.severity == .error then return some (← message.data.toString) else return none
     if errors.isEmpty then
       throwError "expected an error containing {repr expected.getString}, but there was none"
     unless errors.any fun text => (text.splitOn expected.getString).length > 1 do
-      throwError "expected an error containing {repr expected.getString}, but got:\n\n{"\n\n".intercalate errors}"
+      throwError "expected an error containing {repr expected.getString}, but got:\
+        \n\
+        \n{"\n\n".intercalate errors}"
 
 end ReglurTests

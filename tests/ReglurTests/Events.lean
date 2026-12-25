@@ -34,7 +34,8 @@ def Model.advance (m : Model) (elapsed : Elapsed) : Outcome :=
 
 declare_actions
 
-@[observer] def timer : Reglur.Observer Model Model where
+@[observer]
+def timer : Reglur.Observer Model Model where
   name := "Timer"
   sees := id
 
@@ -65,49 +66,68 @@ declare_rulebook "Timer" where
 #guard rulebook.rulesBreakLaws.isEmpty
 -- No example or expectation can cause this failure: publication checks
 -- the event's transition law on the process branch itself.
-private def broken := { rulebook with
+private def broken := {
+  rulebook with
   scenarios := []
-  perform := fun (m : Model) (a : Action) => match a with
+  perform := fun (m : Model) (a : Action) =>
+    match a with
     | .elapsed _ => ⟨0, [], ⟨m.remaining + 1⟩⟩
-    | _ => perform m a }
+    | _ => perform m a
+}
 #guard match broken.reportData with
   | .error problem => problem.contains "The remaining time cannot increase"
   | .ok _ => false
 
 -- A catch-all requester does not turn the passage of time into a user request.
 #guard Id.run do
-  let .ok data := rulebook.reportData | return false
-  let .arr #[group] := data.getObjValD "useCases" | return false
-  let .arr #[request] := group.getObjValD "requests" | return false
-  let .arr #[story] := data.getObjValD "examples" | return false
-  let .arr #[setup, occurrence, reading] := story.getObjValD "steps" | return false
-  let .arr #[process] := data.getObjValD "processes" | return false
-  let .arr #[choice] := process.getObjValD "choices" | return false
+  let .ok data := rulebook.reportData
+    | return false
+  let .arr #[group] := data.getObjValD "useCases"
+    | return false
+  let .arr #[request] := group.getObjValD "requests"
+    | return false
+  let .arr #[story] := data.getObjValD "examples"
+    | return false
+  let .arr #[setup, occurrence, reading] := story.getObjValD "steps"
+    | return false
+  let .arr #[process] := data.getObjValD "processes"
+    | return false
+  let .arr #[choice] := process.getObjValD "choices"
+    | return false
   let interaction := occurrence.getObjValD "interaction"
-  let .arr #[notice] := interaction.getObjValD "notifications" | return false
-  let .arr #[check] := occurrence.getObjValD "modelChecks" | return false
+  let .arr #[notice] := interaction.getObjValD "notifications"
+    | return false
+  let .arr #[check] := occurrence.getObjValD "modelChecks"
+    | return false
   let source := (``Elapsed).toString
   let refs := (data.getObjValD "occurrences").getObjValD source
-  let .arr entries := data.getObjValD "catalog" | return false
-  let some entry := entries.find? (·.getObjValD "id" == .str source) | return false
+  let .arr entries := data.getObjValD "catalog"
+    | return false
+  let some entry := entries.find? (·.getObjValD "id" == .str source)
+    | return false
   -- The example returns zero. This does not make zero the event's general response.
-  unless entry.getObjValD "responses" == .null && !(entry.getObjValD "statement").isNull &&
-      entry.getObjValD "handler" == .str (``Model.advance).toString do return false
-  unless setup.getObjValD "modelChecks" == .null && check.getObjValD "status" == .str "kept" &&
-      choice.getObjValD "source" == .str source &&
-      refs.getObjValD "requirements" == Lean.toJson [(``countsDown).toString] &&
-      refs.getObjValD "positions" == Lean.toJson [(1, 2)] do return false
-  return request.getObjValD "declaration" == .str (``Model.readTimer).toString &&
-    setup.getObjValD "kind" == .str "fixture" && setup.getObjValD "interaction" == .null &&
-    reading.getObjValD "kind" == .str "action" && interaction.getObjValD "kind" == .str "event" &&
-    interaction.getObjValD "requester" == .null && notice.getObjValD "message" == .str "Time is up" &&
-    choice.getObjValD "interaction" == interaction.setObjVal! "notifications" (.arr #[]) &&
-    choice.getObjValD "checks" == Lean.toJson [0]
+  unless entry.getObjValD "responses" == .null && !(entry.getObjValD "statement").isNull
+      && entry.getObjValD "handler" == .str (``Model.advance).toString do
+    return false
+  unless setup.getObjValD "modelChecks" == .null && check.getObjValD "status" == .str "kept"
+      && choice.getObjValD "source" == .str source
+      && refs.getObjValD "requirements" == Lean.toJson [(``countsDown).toString]
+      && refs.getObjValD "positions" == Lean.toJson [(1, 2)] do
+    return false
+  return request.getObjValD "declaration" == .str (``Model.readTimer).toString
+    && setup.getObjValD "kind" == .str "fixture" && setup.getObjValD "interaction" == .null
+    && reading.getObjValD "kind" == .str "action" && interaction.getObjValD "kind" == .str "event"
+    && interaction.getObjValD "requester" == .null
+    && notice.getObjValD "message" == .str "Time is up"
+    && choice.getObjValD "interaction" == interaction.setObjVal! "notifications" (.arr #[])
+    && choice.getObjValD "checks" == Lean.toJson [0]
 
 -- A requester is optional information, not a way to classify a step.
 #guard Id.run do
-  let .ok [story] := { rulebook with participants := none }.examples | return false
-  let .arr #[_, occurrence, reading] := story.getObjValD "steps" | return false
+  let .ok [story] := { rulebook with participants := none }.examples
+    | return false
+  let .arr #[_, occurrence, reading] := story.getObjValD "steps"
+    | return false
   return occurrence.getObjValD "kind" == .str "event" && reading.getObjValD "kind" == .str "action"
 
 private def simultaneous : Scenario Unit := do
@@ -117,12 +137,13 @@ private def simultaneous : Scenario Unit := do
   elapsed 2
 
 #guard Id.run do
-  let .ok data := { rulebook with scenarios := [("Parallel", simultaneous)] }.reportData | return false
+  let .ok data := { rulebook with scenarios := [("Parallel", simultaneous)] }.reportData
+    | return false
   let index := data.getObjValD "occurrences"
   let group := index.getObjValD (``Model.readTimer).toString
   let later := index.getObjValD (``Elapsed).toString
-  return group.getObjValD "positions" == Lean.toJson [(1, 1)] &&
-    later.getObjValD "positions" == Lean.toJson [(1, 2)] &&
-    [group, later].all (·.getObjValD "requirements" == .arr #[])
+  return group.getObjValD "positions" == Lean.toJson [(1, 1)]
+    && later.getObjValD "positions" == Lean.toJson [(1, 2)]
+    && [group, later].all (·.getObjValD "requirements" == .arr #[])
 
 end ReglurTests.Events

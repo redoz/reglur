@@ -20,12 +20,16 @@ def columns (b : Book) (steps : Array Json) : Array Column := Id.run do
     if field step "setup" == .bool true then continue
     for view in entries step "views" do
       for side in ["before", "after"] do
-        let .ok snapshot := (field view side).getObj? | continue
+        let .ok snapshot := (field view side).getObj?
+          | continue
         for (collection, data) in snapshot.toList do
           let rows := array data
           if rows.isEmpty then continue
-          let #[e] := (b.items "entity").filter (fun x => rows.all fun row =>
-            (entries x "fields").all fun f => (row.getObjVal? (text f "name")).isOk) | continue
+          let #[e] :=
+              (b.items "entity").filter (fun x =>
+                rows.all fun row =>
+                  (entries x "fields").all fun f => (row.getObjVal? (text f "name")).isOk)
+            | continue
           let keys := rows.map (field · (text e "key"))
           if keys.toList.eraseDups.length != keys.size then continue
           let belongs := fun x => field x "entity" == field e "id"
@@ -42,9 +46,11 @@ def columns (b : Book) (steps : Array Json) : Array Column := Id.run do
 private def literal (s : String) := html%{<span class="literal-value">{s}</span>}
 
 def Column.heading (c : Column) : Html :=
-  let names := (entries c.entity "fields").filter fun f =>
-    text f "type" == "String" && field f "name" != field c.entity "key"
-  let name := match names with
+  let names :=
+    (entries c.entity "fields").filter fun f =>
+      text f "type" == "String" && field f "name" != field c.entity "key"
+  let name :=
+    match names with
     | #[f] => text c.first (text f "name")
     | _ => label (text c.entity "name")
   let handle := field c.key "$handle"
@@ -52,12 +58,14 @@ def Column.heading (c : Column) : Html :=
   html%{<th class="track">{name} · {literal key.compress}</th>}
 
 def Column.cell (c : Column) (step : Json) (opening : Bool) : Html := Id.run do
-  let some view := (entries step "views").find? (text · "name" == c.observer) | return .empty
-  let lookup := fun side => (entries (field view side) c.collection).find?
-    (field · (text c.entity "key") == c.key)
+  let some view := (entries step "views").find? (text · "name" == c.observer)
+    | return .empty
+  let lookup := fun side =>
+    (entries (field view side) c.collection).find? (field · (text c.entity "key") == c.key)
   let before := lookup "before"
   let after := if opening then before else lookup "after"
-  let some row := after | return if before.isSome then .text "Removed" else .empty
+  let some row := after
+    | return if before.isSome then .text "Removed" else .empty
   let mut lines := #[]
   if !opening && before.isNone then lines := lines.push (Html.text "Added")
   for f in entries c.entity "fields" do
@@ -66,12 +74,18 @@ def Column.cell (c : Column) (step : Json) (opening : Bool) : Html := Id.run do
     let format := c.formats.find? (text · "field" == name)
     let display := fun v =>
       let formatted := field (field (format.getD .null) "values") v.compress
-      literal <| if !formatted.isNull then str formatted else
-        if v.getStr?.isOk && text f "type" != "String" then label (str v) else v.compress
+      literal <|
+        if !formatted.isNull then
+          str formatted
+        else if v.getStr?.isOk && text f "type" != "String" then
+          label (str v)
+        else
+          v.compress
     let now := field row name
     let old := field (before.getD .null) name
     if opening || before.isNone then
-      if format.isSome || state.any (field · "initial" != now) then lines := lines.push (display now)
+      if format.isSome || state.any (field · "initial" != now) then
+        lines := lines.push (display now)
     else if old == now then
       if format.isSome then lines := lines.push (display now)
     else if state.isSome then

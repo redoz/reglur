@@ -1,4 +1,3 @@
 import Vending
 
-def main (args : List String) : IO UInt32 :=
-  Vending.rulebook.main args
+def main (args : List String) : IO UInt32 := Vending.rulebook.main args

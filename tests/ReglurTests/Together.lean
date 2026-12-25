@@ -20,21 +20,33 @@ abbrev Outcome := Reglur.Outcome Model Nat String
 
 /-- Add to the count. Hands back the new count. -/
 @[action "add {amount}"]
-def Model.add (model : Model) (amount : Nat) : Outcome :=
-  { returned := model.count + amount, announced := [s!"added {amount}"],
-    model := { count := model.count + amount } }
+def Model.add (model : Model) (amount : Nat) : Outcome := {
+  returned := model.count + amount
+  announced := [s!"added {amount}"]
+  model := { count := model.count + amount }
+}
 
 /-- Double the count. Hands back the new count. -/
 @[action "double"]
-def Model.double (model : Model) : Outcome :=
-  { returned := model.count * 2, announced := ["doubled"], model := { count := model.count * 2 } }
+def Model.double (model : Model) : Outcome := {
+  returned := model.count * 2
+  announced := ["doubled"]
+  model := { count := model.count * 2 }
+}
 
 /-- Set the count, but only while it is still 0. Hands back the count. -/
 @[action "claim {amount}"]
 def Model.claim (model : Model) (amount : Nat) : Outcome :=
-  if model.count == 0 then
-    { returned := amount, announced := [s!"claimed {amount}"], model := { count := amount } }
-  else { returned := model.count, announced := [], model := model }
+  if model.count == 0 then {
+    returned := amount
+    announced := [s!"claimed {amount}"]
+    model := { count := amount }
+  }
+  else {
+    returned := model.count
+    announced := []
+    model := model
+  }
 
 declare_actions
 
@@ -42,12 +54,12 @@ structure Shown where
   count : Nat
 deriving Repr, DecidableEq
 
-@[observer] def screen : Reglur.Observer Model Shown where
+@[observer]
+def screen : Reglur.Observer Model Shown where
   name := "the screen"
   sees model := { count := model.count }
 
 open Reglur.Scenario
-
 
 /-! ## The models several actions can leave -/
 
@@ -59,7 +71,7 @@ def countsAfter (actions : List Action) : Option (List Nat) :=
 #guard countsAfter [.add 1, .add 2, .add 3] == some [6]
 -- Twenty after the same thing: whoever comes first has it, so twenty models.
 #guard countsAfter ((List.range 20).map fun place => .claim (place + 1))
-         == some ((List.range 20).map (· + 1))
+  == some ((List.range 20).map (· + 1))
 -- Twenty that all change the model can happen in too many ways to look at.
 #guard countsAfter ((List.range 20).map fun place => .add (2 ^ place)) == none
 #guard countsAfter ((List.range 10).map fun place => .add (2 ^ place)) == some [1023]
@@ -78,7 +90,7 @@ def eitherOrder : Scenario Unit := do
 
 -- One step for the group, then the step after it.
 #guard (eitherOrder.record perform Model.fresh).toOption.map (·.map (·.actions))
-         == some [[.add 1, .double], [.add 10]]
+  == some [[.add 1, .double], [.add 10]]
 
 @[scenario "twenty claims at the same moment"]
 def twentyClaims : Scenario Unit := do
@@ -180,38 +192,52 @@ def foreseen (order : List Nat) : String × String × String × Nat :=
 
 -- What is handed back is listed in the order the actions were written,
 -- whichever happened first. What is announced is in the order it happened.
-#guard foreseen [0, 1] ==
-  ("{\"together\":{\"actions\":[{\"add\":{\"amount\":1}},\"double\"],\"thorough\":true}}",
-   "[1,2]", "[\"added 1\",\"doubled\"]", 2)
-#guard foreseen [1, 0] ==
-  ("{\"together\":{\"actions\":[{\"add\":{\"amount\":1}},\"double\"],\"thorough\":true}}",
-   "[1,0]", "[\"doubled\",\"added 1\"]", 1)
+#guard foreseen [0, 1]
+  == (
+    "{\"together\":{\"actions\":[{\"add\":{\"amount\":1}},\"double\"],\"thorough\":true}}",
+    "[1,2]",
+    "[\"added 1\",\"doubled\"]",
+    2
+  )
+#guard foreseen [1, 0]
+  == (
+    "{\"together\":{\"actions\":[{\"add\":{\"amount\":1}},\"double\"],\"thorough\":true}}",
+    "[1,0]",
+    "[\"doubled\",\"added 1\"]",
+    1
+  )
 
 #guard rulebook.describeStep group == "together: add 1 | double"
 #guard rulebook.describeStep (.one (.add 3) true) == "add 3"
 
 def answer (returned : String) (announced : String) (count : Nat) : Json :=
-  Json.mkObj [("performedTogether", Json.mkObj [
-    ("returned", (Json.parse returned).toOption.getD Json.null),
-    ("announced", (Json.parse announced).toOption.getD Json.null),
-    ("sightings", Json.arr #[Json.mkObj [
-      ("observer", "the screen"), ("view", Json.mkObj [("count", count)])]])])]
+  Json.mkObj [(
+    "performedTogether",
+    Json.mkObj [
+      ("returned", (Json.parse returned).toOption.getD Json.null),
+      ("announced", (Json.parse announced).toOption.getD Json.null),
+      (
+        "sightings",
+        Json.arr #[Json.mkObj [("observer", "the screen"), ("view", Json.mkObj [("count", count)])]]
+      )
+    ]
+  )]
 
 /-- Whether an answer is what the rules give for the group in this order. -/
 def agrees (order : List Nat) (reply : Json) : Bool :=
   let (_, returned, announced, model) := rulebook.foresee fresh group order
   match checkAnswer [] returned announced [("the screen", toJson (screen.sees model))] reply
-      "performedTogether" with
+    "performedTogether" with
   | .ok (_, none) => true
   | _ => false
 
 -- An answer fits the order it came from and not the other.
 #guard agrees [0, 1] (answer "[1,2]" "[\"added 1\",\"doubled\"]" 2)
-#guard !agrees [1, 0] (answer "[1,2]" "[\"added 1\",\"doubled\"]" 2)
+#guard ! agrees [1, 0] (answer "[1,2]" "[\"added 1\",\"doubled\"]" 2)
 #guard agrees [1, 0] (answer "[1,0]" "[\"doubled\",\"added 1\"]" 1)
 -- An answer no order gives: both acted as if they were first.
-#guard !agrees [0, 1] (answer "[1,0]" "[\"added 1\",\"doubled\"]" 1)
-#guard !agrees [1, 0] (answer "[1,0]" "[\"added 1\",\"doubled\"]" 1)
+#guard ! agrees [0, 1] (answer "[1,0]" "[\"added 1\",\"doubled\"]" 1)
+#guard ! agrees [1, 0] (answer "[1,0]" "[\"added 1\",\"doubled\"]" 1)
 
 /-! ## Finding the orders the rules allow -/
 
@@ -230,8 +256,10 @@ def ways (step : Step Action) (reply : Json) : Option (List Nat) :=
 -- One result missing is a wrong answer, not a disagreement.
 #guard ways group (answer "[1]" "[\"added 1\",\"doubled\"]" 2) == none
 
-def twenty : Step Action :=
-  { actions := (List.range 20).map fun place => .claim (place + 1), thorough := true }
+def twenty : Step Action := {
+  actions := (List.range 20).map fun place => .claim (place + 1)
+  thorough := true
+}
 
 /-- What a SUT answers when the claim at `winner` came first of twenty. -/
 def twentyAnswer (winner : Nat) : Json :=
@@ -242,8 +270,11 @@ def twentyAnswer (winner : Nat) : Json :=
 #guard ways twenty (twentyAnswer 7) == some [8]
 #guard ways twenty (twentyAnswer 19) == some [20]
 -- Two of the twenty each believing they came first.
-#guard ways twenty (answer
-    (Json.arr ((List.range 20).map fun place => toJson (if place == 3 then 4 else 8)).toArray).compress
-    "[\"claimed 8\",\"claimed 4\"]" 8) == some []
+#guard ways twenty
+    (answer
+      (Json.arr ((List.range 20).map fun place =>
+        toJson (if place == 3 then 4 else 8)).toArray).compress
+      "[\"claimed 8\",\"claimed 4\"]" 8)
+  == some []
 
 end ReglurTests.Together

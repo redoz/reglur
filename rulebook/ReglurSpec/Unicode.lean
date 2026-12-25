@@ -17,15 +17,16 @@ private def rows (s : String) : List (List String) :=
 
 private def spans : Array Span :=
   (rows (include_str "../../unicode/identifiers.txt")).toArray.map fun
-    | [a,b,k,cc,u,l] => ⟨a.toNat!, b.toNat!, k, cc.toNat!, u, l⟩
+    | [a, b, k, cc, u, l] => ⟨a.toNat!, b.toNat!, k, cc.toNat!, u, l⟩
     | _ => panic! "invalid identifier table"
 
 private def compositions : Std.HashMap Nat (List Nat) :=
-  (rows (include_str "../../unicode/compositions.txt")).foldl (fun map row =>
-    map.insert row.head!.toNat! (row.tail.map String.toNat!)) {}
+  (rows (include_str "../../unicode/compositions.txt")).foldl
+    (fun map row => map.insert row.head!.toNat! (row.tail.map String.toNat!))
+    {}
 
 private def lookup (c : Char) : Span :=
-  (spans.binSearch {first := c.toNat, last := c.toNat} (fun x y => x.last < y.first)).getD default
+  (spans.binSearch { first := c.toNat, last := c.toNat } (fun x y => x.last < y.first)).getD default
 
 private def mapped (c : Char) (code : String) : List Char :=
   match code.splitOn "," with
@@ -46,15 +47,16 @@ def snake (previous : String) : List Char → List Char
   | [] => []
   | c :: rest =>
     let row := lookup c
-    let boundary := previous == "L" || previous == "D" ||
-      (previous == "U" && rest.head?.any fun next => (lookup next).kind == "L")
+    let boundary :=
+      previous == "L" || previous == "D"
+        || (previous == "U" && rest.head?.any fun next => (lookup next).kind == "L")
     let tail := mapped c row.lower ++ snake row.kind rest
     if row.kind == "U" && boundary then '_' :: tail else tail
 
 private def composes (a b : Nat) : Bool :=
-  (0x1100 ≤ a && a ≤ 0x1112 && 0x1161 ≤ b && b ≤ 0x1175) ||
-  (0xac00 ≤ a && a ≤ 0xd7a3 && (a - 0xac00) % 28 == 0 && 0x11a8 ≤ b && b ≤ 0x11c2) ||
-  (compositions.get? a).any (·.contains b)
+  (0x1100 ≤ a && a ≤ 0x1112 && 0x1161 ≤ b && b ≤ 0x1175)
+    || (0xac00 ≤ a && a ≤ 0xd7a3 && (a - 0xac00) % 28 == 0 && 0x11a8 ≤ b && b ≤ 0x11c2)
+    || (compositions.get? a).any (·.contains b)
 
 def valid (name : String) (bmpOnly : Bool) : Bool := Id.run do
   let mut starter := 0

@@ -21,19 +21,21 @@ variable {State : Type}
 def Allows (life : Lifecycle State) (before after : State) : Prop :=
   (before, after) ∈ life.transitions
 
-instance [DecidableEq State] (life : Lifecycle State) (before after : State) :
-    Decidable (life.Allows before after) := by
+instance [DecidableEq State] (life : Lifecycle State) (before after : State)
+    : Decidable (life.Allows before after) := by
   unfold Allows
   infer_instance
 
-/-- Observations of one entity from creation, including every state change.
-The history may end before the entity reaches a terminal state. -/
+/--
+Observations of one entity from creation, including every state change.
+The history may end before the entity reaches a terminal state.
+-/
 def ValidHistory (life : Lifecycle State) (history : List State) : Prop :=
-  history.head? = some life.initial ∧
-    ∀ pair ∈ history.zip history.tail, pair.1 = pair.2 ∨ life.Allows pair.1 pair.2
+  history.head? = some life.initial
+    ∧ ∀ pair ∈ history.zip history.tail, pair.1 = pair.2 ∨ life.Allows pair.1 pair.2
 
-instance [DecidableEq State] (life : Lifecycle State) (history : List State) :
-    Decidable (life.ValidHistory history) := by
+instance [DecidableEq State] (life : Lifecycle State) (history : List State)
+    : Decidable (life.ValidHistory history) := by
   unfold ValidHistory
   infer_instance
 
@@ -66,7 +68,8 @@ def checkedGraph (name state : Name) : MetaM (Lifecycle Name) := do
   let readState : Expr → MetaM Name := fun term => do
     let .const ctor _ ← whnf term
       | throwError "expected a state known at build time, got `{term}`"
-    unless info.ctors.contains ctor do throwError "`{ctor}` is not a state of `{state}`"
+    unless info.ctors.contains ctor do
+      throwError "`{ctor}` is not a state of `{state}`"
     return ctor
   let graph := mkConst name
   let initial ← readState (← mkAppM ``Lifecycle.initial #[graph])
@@ -84,7 +87,7 @@ def checkedGraph (name state : Name) : MetaM (Lifecycle Name) := do
   while i < reached.size do
     let source := reached[i]!
     for (fromState, toState) in edges do
-      if fromState == source && !reached.contains toState then
+      if fromState == source && ! reached.contains toState then
         reached := reached.push toState
     i := i + 1
   for ctor in info.ctors do
@@ -94,26 +97,28 @@ def checkedGraph (name state : Name) : MetaM (Lifecycle Name) := do
       throwError "`{ctor}` needs an outgoing transition or must be marked terminal"
   return ⟨initial, terminal.toList, edges.toList⟩
 
-initialize registerBuiltinAttribute {
-  name := `lifecycle
-  descr := "the permitted transitions of an entity's state field"
-  applicationTime := .afterCompilation
-  add := fun name stx kind => do
-    let `(attr| lifecycle $id:ident) := stx | throwError "expected an entity field"
-    let field ← resolveGlobalConstNoOverload id
-    let entity := field.getPrefix
-    let env ← getEnv
-    let some (.entity _) := lookup env entity
-      | throwError "`{field}` must be a field of an entity"
-    unless (getStructureFields env entity).contains (.mkSimple field.getString!) do
-      throwError "`{field}` is not a field of `{entity}`"
-    let .app (.const ``Lifecycle _) (.const state _) := (← getConstInfo name).type
-      | throwError "`{name}` must have type `Reglur.Lifecycle` of an enumeration"
-    unless (← getConstInfo field).type.bindingBody! == mkConst state do
-      throwError "`{field}` must have type `{state}` for this lifecycle"
-    discard <| (checkedGraph name state).run'
-    record name kind (.lifecycle field)
-}
+initialize
+  registerBuiltinAttribute {
+    name := `lifecycle
+    descr := "the permitted transitions of an entity's state field"
+    applicationTime := .afterCompilation
+    add := fun name stx kind => do
+      let `(attr| lifecycle $id:ident) := stx
+        | throwError "expected an entity field"
+      let field ← resolveGlobalConstNoOverload id
+      let entity := field.getPrefix
+      let env ← getEnv
+      let some (.entity _) := lookup env entity
+        | throwError "`{field}` must be a field of an entity"
+      unless (getStructureFields env entity).contains (.mkSimple field.getString!) do
+        throwError "`{field}` is not a field of `{entity}`"
+      let .app (.const ``Lifecycle _) (.const state _) := (← getConstInfo name).type
+        | throwError "`{name}` must have type `Reglur.Lifecycle` of an enumeration"
+      unless (← getConstInfo field).type.bindingBody! == mkConst state do
+        throwError "`{field}` must have type `{state}` for this lifecycle"
+      discard <| (checkedGraph name state).run'
+      record name kind (.lifecycle field)
+  }
 
 end Domain
 end Reglur

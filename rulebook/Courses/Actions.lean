@@ -11,8 +11,13 @@ def addSeats (m : Model) (request : Add) : Outcome :=
   let response := (Request.mk request before).response
   match response with
   | .added total groupRate =>
-    let seats := (List.range total).map fun i =>
-      { number := i+1, orderNumber := 1, price := if groupRate then 4000 else 5000 : Seat }
+    let seats :=
+      (List.range total).map fun i => {
+        number := i + 1
+        orderNumber := 1
+        price := if groupRate then 4000 else 5000
+        : Seat
+      }
     let register := Register.mk [{ number := 1 }] seats
     let discount := if before.total < 4 && groupRate then [Notice.groupRateApplied] else []
     ⟨response, .added :: discount, { m with register }⟩
@@ -41,10 +46,12 @@ namespace Enrolment.Service
 
 @[action "invite {learner} to the course"]
 def invite (m : Model) (learner : Learner) : Outcome :=
-  if !(m.register.orders.any (·.status == .paid)) then ⟨.paymentRequired, [], m⟩
+  if !(m.register.orders.any (·.status == .paid)) then
+    ⟨.paymentRequired, [], m⟩
   else
     let code : Invitation := ⟨m.learners.idxOf learner + 1⟩
-    if learner ∈ m.learners then ⟨.invited code, [], m⟩
+    if learner ∈ m.learners then
+      ⟨.invited code, [], m⟩
     else
       let invitations := { m.invitations with codes := m.invitations.codes ++ [code] }
       ⟨.invited code, [.invited code], { m with invitations, learners := m.learners ++ [learner] }⟩
@@ -52,12 +59,16 @@ def invite (m : Model) (learner : Learner) : Outcome :=
 @[action "claim seat {seat} with invitation {code}"]
 def claim (m : Model) (seat : Nat) (code : Invitation) : Outcome :=
   let seats := m.register.seats
-  if code ∉ m.invitations.codes then ⟨.invalidInvitation, [], m⟩
-  else if seats.any (·.invitation == some code) then ⟨.alreadyEnrolled, [], m⟩
-  else match seats.find? (·.number == seat) with
+  if code ∉ m.invitations.codes then
+    ⟨.invalidInvitation, [], m⟩
+  else if seats.any (·.invitation == some code) then
+    ⟨.alreadyEnrolled, [], m⟩
+  else
+    match seats.find? (·.number == seat) with
     | none => ⟨.missing, [], m⟩
     | some s =>
-      if s.allocation = .claimed then ⟨.seatTaken, [], m⟩
+      if s.allocation = .claimed then
+        ⟨.seatTaken, [], m⟩
       else
         let updated := { s with allocation := .claimed, invitation := some code }
         ⟨.enrolled seat, [], { m with register.seats := seats.replace s updated }⟩
@@ -67,8 +78,7 @@ def setReminder (m : Model) (days : Nat) : Outcome :=
   ⟨.reminder days, [.reminderChanged days], { m with invitations.reminderDays := days }⟩
 
 @[action "check the reminder delay"]
-def checkReminder (m : Model) : Outcome :=
-  ⟨.reminder m.invitations.reminderDays, [], m⟩
+def checkReminder (m : Model) : Outcome := ⟨.reminder m.invitations.reminderDays, [], m⟩
 
 end Enrolment.Service
 

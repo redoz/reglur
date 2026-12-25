@@ -49,21 +49,25 @@ structure Model where
 deriving DecidableEq
 
 @[action]
-def Model.reset (m : Model) : Reglur.Outcome Model Bool Reglur.Silent :=
-  { model := m, returned := true, announced := [] }
+def Model.reset (m : Model) : Reglur.Outcome Model Bool Reglur.Silent := {
+  model := m
+  returned := true
+  announced := []
+}
 
 declare_actions
 declare_rulebook "Bank"
 
 #guard rulebook.chapters.length == 3
-#guard rulebook.ownerOf `ReglurTests.Book.Payments.Internal.helper ==
-  some `ReglurTests.Book.Payments
+#guard rulebook.ownerOf `ReglurTests.Book.Payments.Internal.helper
+  == some `ReglurTests.Book.Payments
 #guard rulebook.ownerOf ``Model.reset == none
 #guard rulebook.chapters.any fun c =>
-  c.title == "Transfers" && c.parent == some `ReglurTests.Book.Payments &&
-    c.references == [`ReglurTests.Book.Accounts]
+  c.title == "Transfers" && c.parent == some `ReglurTests.Book.Payments
+    && c.references == [`ReglurTests.Book.Accounts]
 #guard rulebook.chapters.any fun c =>
-  c.title == "Payments" && c.description == "Moving money." && c.parent.isNone && c.references.isEmpty
+  c.title == "Payments" && c.description == "Moving money." && c.parent.isNone
+    && c.references.isEmpty
 
 end ReglurTests.Book
 
@@ -79,16 +83,18 @@ namespace ReglurTests.Imports
 structure Model where
 deriving DecidableEq
 
-@[action] def Model.pay (m : Model) (cents : Nat) : Reglur.Outcome Model Nat Reglur.Silent :=
-  ⟨cents, [], m⟩
+@[action]
+def Model.pay (m : Model) (cents : Nat) : Reglur.Outcome Model Nat Reglur.Silent := ⟨cents, [], m⟩
 
 declare_actions
 declare_rulebook "Charges"
 
 -- `charged` was unannotated in the module that registered the proof.
 #guard Id.run do
-  let .ok entries := (Lean.Json.parse rulebook.catalog).bind Lean.Json.getArr? | return false
-  let some proof := entries.find? (·.getObjValD "kind" == .str "proof") | return false
+  let .ok entries := (Lean.Json.parse rulebook.catalog).bind Lean.Json.getArr?
+    | return false
+  let some proof := entries.find? (·.getObjValD "kind" == .str "proof")
+    | return false
   return proof.getObjValD "targets" == Lean.toJson ([``paid, ``charged, ``paid].map (·.toString))
 
 end ReglurTests.Imports

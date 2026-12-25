@@ -2,17 +2,21 @@ import Reglur.Reading.Rules
 import Reglur.Reading.Activities
 import Reglur.Reading.Decisions
 
-/-! Controlled English for the reading edition. Recognise whole expressions, not
-fragments of pretty-printed text. An unsupported obligation cancels the reading. -/
+/-!
+Controlled English for the reading edition. Recognise whole expressions, not
+fragments of pretty-printed text. An unsupported obligation cancels the reading.
+-/
 
 namespace Reglur.Reading
 
 open Lean Meta
 
-private def withResponseTable (env : Environment) (request : Expr) (clause : Clause) :
-    MetaM Clause := do
-  let some meaning := clause.meaning | return clause
-  let some rows ← (Recognize.responseTable env request meaning).run | return clause
+private def withResponseTable (env : Environment) (request : Expr) (clause : Clause)
+    : MetaM Clause := do
+  let some meaning := clause.meaning
+    | return clause
+  let some rows ← (Recognize.responseTable env request meaning).run
+    | return clause
   return { clause with meaning := some { meaning with responseTable := rows } }
 
 private def translate (kind : String) (value : Expr) : MetaM (Option Clauses) := do

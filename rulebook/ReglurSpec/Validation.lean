@@ -14,12 +14,11 @@ instance (bound : Cardinality) : Decidable bound.possible := by
 
 def DomainDefinition.wellFormed (book : DomainDefinition) : Prop :=
   let entityNames := book.entities.map (·.name)
-  entityNames.Nodup ∧
-  (book.relationships.map (·.name)).Nodup ∧
-  (∀ entity ∈ book.entities, entity.identity ∈ entity.fields) ∧
-  (∀ link ∈ book.relationships,
-    link.source ∈ entityNames ∧ link.target ∈ entityNames ∧
-    link.perSource.possible ∧ link.perTarget.possible)
+  entityNames.Nodup ∧ (book.relationships.map (·.name)).Nodup
+    ∧ (∀ entity ∈ book.entities, entity.identity ∈ entity.fields)
+    ∧ (∀ link ∈ book.relationships,
+      link.source ∈ entityNames ∧ link.target ∈ entityNames ∧ link.perSource.possible
+        ∧ link.perTarget.possible)
 
 instance (book : DomainDefinition) : Decidable book.wellFormed := by
   unfold DomainDefinition.wellFormed
@@ -28,10 +27,11 @@ instance (book : DomainDefinition) : Decidable book.wellFormed := by
 def ourDomain : DomainDefinition := describe_domain% ReglurSpec
 
 -- A successful check of an empty registry would tell us nothing.
-theorem describes_itself :
-    (ourDomain.entities.map (·.name)).contains "ReglurSpec.EntityDefinition" ∧
-    (ourDomain.relationships.map (·.name)).contains "ReglurSpec.sourceEntity" ∧
-    (ourDomain.relationships.map (·.name)).contains "ReglurSpec.targetEntity" := by decide
+theorem describes_itself
+    : (ourDomain.entities.map (·.name)).contains "ReglurSpec.EntityDefinition"
+      ∧ (ourDomain.relationships.map (·.name)).contains "ReglurSpec.sourceEntity"
+      ∧ (ourDomain.relationships.map (·.name)).contains "ReglurSpec.targetEntity" := by
+  decide
 
 theorem our_domain_is_well_formed : ourDomain.wellFormed := by decide
 
@@ -41,7 +41,9 @@ namespace Validation
 def entityNames (book : DomainDefinition) (response : Response) : Prop :=
   response ≠ .rejected → (book.entities.map (·.name)).Nodup
 
-/-- For example, an account can use its account number as its identity only if it declares that field. -/
+/--
+For example, an account can use its account number as its identity only if it declares that field.
+-/
 @[rule "Each entity must use one of its own fields as its identity."]
 def identityField (book : DomainDefinition) (response : Response) : Prop :=
   response ≠ .rejected → ∀ entity ∈ book.entities, entity.identity ∈ entity.fields
@@ -58,15 +60,17 @@ def relationshipNames (book : DomainDefinition) (response : Response) : Prop :=
 
 @[rule "Each end of a relationship must name a declared entity."]
 def endpoints (book : DomainDefinition) (response : Response) : Prop :=
-  response ≠ .rejected → ∀ relationship ∈ book.relationships,
-    relationship.source ∈ book.entities.map (·.name) ∧
-    relationship.target ∈ book.entities.map (·.name)
+  response ≠ .rejected
+    → ∀ relationship ∈ book.relationships,
+      relationship.source ∈ book.entities.map (·.name)
+        ∧ relationship.target ∈ book.entities.map (·.name)
 
 /-- Either end can omit the maximum. Equal limits specify an exact count. -/
 @[rule "If a relationship end has a maximum, the minimum at that end must not exceed it."]
 def bounds (book : DomainDefinition) (response : Response) : Prop :=
-  response ≠ .rejected → ∀ relationship ∈ book.relationships,
-    relationship.perSource.possible ∧ relationship.perTarget.possible
+  response ≠ .rejected
+    → ∀ relationship ∈ book.relationships,
+      relationship.perSource.possible ∧ relationship.perTarget.possible
 
 end Relationships
 
@@ -75,10 +79,10 @@ open Relationships
 def rules := rules_for% [entityNames, identityField, relationshipNames, endpoints, bounds, accept]
 
 @[evidence "For every domain, the six validation rules permit exactly one response."]
-theorem answer_is_forced (book : DomainDefinition) (response : Response) :
-    (entityNames book response ∧ identityField book response ∧ relationshipNames book response ∧
-      endpoints book response ∧ bounds book response ∧ accept book response) ↔
-      response = (if book.wellFormed then .accepted else .rejected) := by
+theorem answer_is_forced (book : DomainDefinition) (response : Response)
+    : (entityNames book response ∧ identityField book response ∧ relationshipNames book response
+        ∧ endpoints book response ∧ bounds book response ∧ accept book response)
+      ↔ response = (if book.wellFormed then .accepted else .rejected) := by
   unfold entityNames identityField relationshipNames endpoints bounds accept
   constructor
   · rintro ⟨names, identities, links, ends, limits, accepts⟩
@@ -110,10 +114,10 @@ def expectedResponse (book : DomainDefinition) : Response :=
   if book.wellFormed then .accepted else .rejected
 
 @[evidence "For every domain, the expected response satisfies all six validation rules."]
-theorem expectedResponse_correct (book : DomainDefinition) :
-    let response := expectedResponse book
-    entityNames book response ∧ identityField book response ∧ relationshipNames book response ∧
-      endpoints book response ∧ bounds book response ∧ accept book response :=
+theorem expectedResponse_correct (book : DomainDefinition)
+    : let response := expectedResponse book
+      entityNames book response ∧ identityField book response ∧ relationshipNames book response
+        ∧ endpoints book response ∧ bounds book response ∧ accept book response :=
   (answer_is_forced book _).mpr rfl
 
 end Validation
@@ -122,29 +126,44 @@ structure Model where
 deriving DecidableEq
 
 @[handler]
-def Model.checkDomain (model : Model) (request : Validation.Validate) :
-    Reglur.Outcome Model Response Reglur.Silent :=
-  { model, returned := Validation.expectedResponse request.book, announced := [] }
+def Model.checkDomain (model : Model) (request : Validation.Validate)
+    : Reglur.Outcome Model Response Reglur.Silent := {
+  model
+  returned := Validation.expectedResponse request.book
+  announced := []
+}
 
 @[handler]
-def Model.decideChapter (model : Model) (request : Decisions.Resolve) :
-    Reglur.Outcome Model Response Reglur.Silent :=
-  { model, returned := request.answer, announced := [] }
+def Model.decideChapter (model : Model) (request : Decisions.Resolve)
+    : Reglur.Outcome Model Response Reglur.Silent := {
+  model
+  returned := request.answer
+  announced := []
+}
 
 @[handler]
-def Model.publishReport (model : Model) (request : Commands.Publish) :
-    Reglur.Outcome Model Response Reglur.Silent :=
-  { model, returned := request.answer, announced := [] }
+def Model.publishReport (model : Model) (request : Commands.Publish)
+    : Reglur.Outcome Model Response Reglur.Silent := {
+  model
+  returned := request.answer
+  announced := []
+}
 
 @[handler]
-def Model.runExample (model : Model) (request : Commands.RunScenario) :
-    Reglur.Outcome Model Response Reglur.Silent :=
-  { model, returned := request.answer, announced := [] }
+def Model.runExample (model : Model) (request : Commands.RunScenario)
+    : Reglur.Outcome Model Response Reglur.Silent := {
+  model
+  returned := request.answer
+  announced := []
+}
 
 @[handler]
-def Model.checkExample (model : Model) (request : Commands.CheckLaw) :
-    Reglur.Outcome Model Response Reglur.Silent :=
-  { model, returned := request.answer, announced := [] }
+def Model.checkExample (model : Model) (request : Commands.CheckLaw)
+    : Reglur.Outcome Model Response Reglur.Silent := {
+  model
+  returned := request.answer
+  announced := []
+}
 
 declare_actions
 
@@ -152,22 +171,26 @@ open Reglur.Scenario
 
 namespace Commands
 
-@[scenario "Publish the online course rulebook for reading and for typesetting.", illustrates [htmlEdition, typstEdition]]
+@[scenario "Publish the online course rulebook for reading and for typesetting.",
+  illustrates [htmlEdition, typstEdition]]
 def editions : Scenario Unit := do
   expect (← publish .html) = .htmlReport
   expect (← publish .typst) = .typstSource
 
-@[scenario "Adding 3 to 2 gives the expected total and keeps the law.", illustrates [matchesTotal, nondecreasing]]
+@[scenario "Adding 3 to 2 gives the expected total and keeps the law.",
+  illustrates [matchesTotal, nondecreasing]]
 def expectedTotal : Scenario Unit := do
   expect (← runScenario 5) = .scenarioPassed
   expect (← checkLaw 5) = .lawKept
 
-@[scenario "An unchanged total fails the scenario but keeps the law.", illustrates [differsFromTotal, nondecreasing]]
+@[scenario "An unchanged total fails the scenario but keeps the law.",
+  illustrates [differsFromTotal, nondecreasing]]
 def unchangedTotal : Scenario Unit := do
   expect (← runScenario 2) = .scenarioFailed
   expect (← checkLaw 2) = .lawKept
 
-@[scenario "A decrease fails the scenario and breaks the law.", illustrates [differsFromTotal, decreased]]
+@[scenario "A decrease fails the scenario and breaks the law.",
+  illustrates [differsFromTotal, decreased]]
 def fallingTotal : Scenario Unit := do
   expect (← runScenario 1) = .scenarioFailed
   expect (← checkLaw 1) = .lawBroken
@@ -181,7 +204,8 @@ def unspecified : Scenario Unit := do
   let answer ← resolve []
   expect answer = .ambiguous
 
-@[scenario "One requirement determines the decision. Repeating that requirement does not change the decision.", illustrates [inclusion, omission]]
+@[scenario "One requirement determines the decision. Repeating that requirement does not change the decision.",
+  illustrates [inclusion, omission]]
 def agreement : Scenario Unit := do
   let includeIt ← resolve [.includeChapter]
   expect includeIt = .includeChapter
@@ -220,7 +244,8 @@ def missingTarget : Scenario Unit := do
   let response ← validate { ourDomain with relationships := broken }
   expect response = .rejected
 
-@[scenario "Reglur accepts a relationship between entities of the same type.", illustrates [endpoints]]
+@[scenario "Reglur accepts a relationship between entities of the same type.",
+  illustrates [endpoints]]
 def sameKind : Scenario Unit := do
   let links := ourDomain.relationships.map fun link => { link with target := link.source }
   let response ← validate { ourDomain with relationships := links }
@@ -228,15 +253,22 @@ def sameKind : Scenario Unit := do
 
 @[scenario "Reglur accepts a minimum of 2 with no maximum.", illustrates [bounds]]
 def unbounded : Scenario Unit := do
-  let links := ourDomain.relationships.map fun link =>
-    { link with perSource := { minimum := 2, maximum := none } }
+  let links :=
+    ourDomain.relationships.map fun link => {
+      link with
+      perSource := { minimum := 2, maximum := none }
+    }
   let response ← validate { ourDomain with relationships := links }
   expect response = .accepted
 
-@[scenario "With a maximum of 1, Reglur accepts a minimum of 1 and rejects a minimum of 2.", illustrates [bounds]]
+@[scenario "With a maximum of 1, Reglur accepts a minimum of 1 and rejects a minimum of 2.",
+  illustrates [bounds]]
 def conflictingBounds : Scenario Unit := do
-  let withMinimum := fun minimum => ourDomain.relationships.map fun link =>
-    { link with perSource := { minimum, maximum := some 1 } }
+  let withMinimum := fun minimum =>
+    ourDomain.relationships.map fun link => {
+      link with
+      perSource := { minimum, maximum := some 1 }
+    }
   let equal ← validate { ourDomain with relationships := withMinimum 1 }
   expect equal = .accepted
   let inverted ← validate { ourDomain with relationships := withMinimum 2 }
@@ -245,12 +277,14 @@ def conflictingBounds : Scenario Unit := do
 end Relationships
 end Validation
 
-@[scenario "Reversing the declaration order leaves the domain valid.", illustrates [Validation.accept]]
+@[scenario "Reversing the declaration order leaves the domain valid.",
+  illustrates [Validation.accept]]
 def reordered : Scenario Unit := do
-  let response ← validate {
-    entities := ourDomain.entities.reverse
-    relationships := ourDomain.relationships.reverse
-  }
+  let response ←
+    validate {
+      entities := ourDomain.entities.reverse
+      relationships := ourDomain.relationships.reverse
+    }
   expect response = .accepted
 
 namespace Validation
@@ -269,10 +303,14 @@ def repeatedRelationship : Scenario Unit := do
   let response ← validate { ourDomain with relationships := links ++ links.take 1 }
   expect response = .rejected
 
-@[scenario "At the target end, Reglur rejects a minimum of 1 with a maximum of 0.", illustrates [bounds]]
+@[scenario "At the target end, Reglur rejects a minimum of 1 with a maximum of 0.",
+  illustrates [bounds]]
 def conflictingTarget : Scenario Unit := do
-  let broken := ourDomain.relationships.map fun link =>
-    { link with perTarget := { minimum := 1, maximum := some 0 } }
+  let broken :=
+    ourDomain.relationships.map fun link => {
+      link with
+      perTarget := { minimum := 1, maximum := some 0 }
+    }
   let response ← validate { ourDomain with relationships := broken }
   expect response = .rejected
 

@@ -23,21 +23,24 @@ structure Deadline where
   due : Nat
   why : String
 
-/-- A separate process for the system under test. A dedicated watcher can
-stop the process even while the runner is blocked on a pipe. -/
+/--
+A separate process for the system under test. A dedicated watcher can
+stop the process even while the runner is blocked on a pipe.
+-/
 structure Driver where
-  toDriver   : IO.FS.Handle
+  toDriver : IO.FS.Handle
   fromDriver : IO.FS.Handle
-  tryWait    : IO (Option UInt32)
-  stop       : IO Unit
-  awaiting   : IO.Ref (Option Deadline)
-  finished   : IO.Ref Bool
+  tryWait : IO (Option UInt32)
+  stop : IO Unit
+  awaiting : IO.Ref (Option Deadline)
+  finished : IO.Ref Bool
 
 def Driver.watch (driver : Driver) : IO Unit := do
   while !(← driver.finished.get) do
     let now ← IO.monoMsNow
-    let expired ← driver.awaiting.modifyGet fun pending =>
-      if pending.any (·.due < now) then (true, none) else (false, pending)
+    let expired ←
+      driver.awaiting.modifyGet fun pending =>
+        if pending.any (·.due < now) then (true, none) else (false, pending)
     if expired then
       try driver.stop catch _ => pure ()
       return
@@ -50,13 +53,14 @@ def driverCommand (command : String) : IO String := do
   return command
 
 def Driver.launch (command : String) (arguments : Array String) : IO Driver := do
-  let child ← IO.Process.spawn {
-    cmd := ← driverCommand command
-    args := arguments
-    stdin := .piped
-    stdout := .piped
-    stderr := .inherit
-  }
+  let child ←
+    IO.Process.spawn {
+      cmd := ← driverCommand command
+      args := arguments
+      stdin := .piped
+      stdout := .piped
+      stderr := .inherit
+    }
   let driver : Driver := {
     toDriver := child.stdin
     fromDriver := child.stdout
@@ -90,35 +94,44 @@ def Driver.dismiss (driver : Driver) : IO Unit := do
   try driver.stop catch _ => pure ()
   try discard <| driver.exitBy ((← IO.monoMsNow) + shutdownMs) catch _ => pure ()
 
-/-- Keep the watcher active during the write as well as the wait. An exit
-    after the deadline is a failure even if the driver returned zero. -/
+/--
+Keep the watcher active during the write as well as the wait. An exit
+after the deadline is a failure even if the driver returned zero.
+-/
 def Driver.shutdown (driver : Driver) : IO Unit := do
   let due := (← IO.monoMsNow) + shutdownMs
   let why := s!"the driver did not exit within {shutdownMs} ms of stop"
   driver.awaiting.set (some ⟨due, why⟩)
   try
-    try driver.tell (.str "stop")
+    try
+      driver.tell (.str "stop")
     catch problem =>
       if (← IO.monoMsNow) > due then throw (IO.userError why)
       throw (IO.userError s!"could not send stop to the driver: {problem}")
-    let some status ← driver.exitBy due | throw (IO.userError why)
+    let some status ← driver.exitBy due
+      | throw (IO.userError why)
     driver.awaiting.set none
     driver.finished.set true
     if status != 0 then throw (IO.userError s!"the driver exited with status {status} after stop")
   catch problem =>
-    unless ← driver.finished.get do driver.dismiss
+    unless ← driver.finished.get do
+      driver.dismiss
     throw problem
 
-/-- Ask the driver something and wait for its answer, but not past the
+/--
+Ask the driver something and wait for its answer, but not past the
 deadline. Gives the answer, or why there is none: then the driver has stopped
-or been stopped, and cannot be asked anything more. -/
-def Driver.ask (driver : Driver) (request : Json) (deadline : Deadline) :
-    IO (Except String Json) := do
+or been stopped, and cannot be asked anything more.
+-/
+def Driver.ask (driver : Driver) (request : Json) (deadline : Deadline)
+    : IO (Except String Json) := do
   driver.awaiting.set (some deadline)
-  let line ← try
+  let line ←
+    try
       driver.tell request
       driver.fromDriver.getLine
-    catch _ => pure ""
+    catch _ =>
+      pure ""
   let received ← IO.monoMsNow
   let pending ← driver.awaiting.swap none
   if pending.isNone || received > deadline.due then return .error deadline.why
@@ -129,34 +142,45 @@ def Driver.ask (driver : Driver) (request : Json) (deadline : Deadline) :
     throw (IO.userError s!"the driver's answer is not JSON ({problem}): {line.trimAscii}")
 
 def checkGreeting (fingerprint : Option String) (reply : Json) : Except String Unit := do
-  let hello ← reply.getObjVal? "hello" |>.mapError fun _ =>
-    s!"expected a greeting from the driver, got {reply.compress}"
+  let hello ←
+    reply.getObjVal? "hello"
+      |>.mapError fun _ => s!"expected a greeting from the driver, got {reply.compress}"
   let theirProtocol := hello.getObjValD "protocol"
-  if !sameJson theirProtocol (toJson protocol) then
-    throw s!"the driver speaks version {theirProtocol.compress} of the protocol, and this runner version {protocol}"
+  if ! sameJson theirProtocol (toJson protocol) then
+    throw s!"the driver speaks version {theirProtocol.compress} of the protocol, and this runner \
+      version {protocol}"
   let theirs := hello.getObjValD "fingerprint"
-  if fingerprint.isSome && !theirs.isNull && !sameJson (toJson fingerprint) theirs then
-    throw (s!"the driver was built from another vocabulary (its fingerprint is {theirs.compress}, " ++
-      s!"the rulebook's is {(toJson fingerprint).compress}): write the vocabulary out again and rebuild the driver")
+  if fingerprint.isSome && !theirs.isNull && ! sameJson (toJson fingerprint) theirs then
+    throw
+      (s!"the driver was built from another vocabulary (its fingerprint is {theirs.compress}, "
+        ++ s!"the rulebook's is {(toJson fingerprint).compress}): write the vocabulary out again \
+          and rebuild the driver")
 
-/-- Greet a driver that has just been launched, and refuse it if it speaks
-another version of the conversation or was built from another vocabulary. -/
-def Driver.greet (driver : Driver) (fingerprint : Option String) (limits : Limits := {}) :
-    IO Unit := do
-  let ours := match fingerprint with
+/--
+Greet a driver that has just been launched, and refuse it if it speaks
+another version of the conversation or was built from another vocabulary.
+-/
+def Driver.greet (driver : Driver) (fingerprint : Option String) (limits : Limits := {})
+    : IO Unit := do
+  let ours :=
+    match fingerprint with
     | some fingerprint => Json.str fingerprint
     | none => Json.null
-  let asked ← driver.ask
-    (Json.mkObj [("hello", Json.mkObj [("protocol", protocol), ("fingerprint", ours)])])
-    { due := (← IO.monoMsNow) + limits.step,
-      why := s!"the driver did not greet within {limits.step / 1000} seconds" }
-  let reply ← match asked with
+  let asked ←
+    driver.ask (Json.mkObj [("hello", Json.mkObj [("protocol", protocol), ("fingerprint", ours)])])
+      {
+        due := (← IO.monoMsNow) + limits.step
+        why := s!"the driver did not greet within {limits.step / 1000} seconds"
+      }
+  let reply ←
+    match asked with
     | .ok reply => pure reply
     | .error why => throw (IO.userError why)
   if let .error why := checkGreeting fingerprint reply then throw (IO.userError why)
 
-def Driver.connect (command : String) (arguments : Array String) (fingerprint : Option String)
-    (limits : Limits) : IO Driver := do
+def Driver.connect
+    (command : String) (arguments : Array String) (fingerprint : Option String) (limits : Limits)
+    : IO Driver := do
   let driver ← Driver.launch command arguments
   try
     driver.greet fingerprint limits
@@ -167,22 +191,30 @@ def Driver.connect (command : String) (arguments : Array String) (fingerprint : 
 
 /-- The soonest of the limits that apply to an answer asked for now. -/
 def Limits.deadline (limits : Limits) (now scenarioBy : Nat) : Deadline :=
-  let step : Deadline :=
-    { due := now + limits.step,
-      why := s!"no answer within {limits.step / 1000} seconds, so the driver was stopped" }
-  let scenario : Deadline :=
-    { due := scenarioBy,
-      why := s!"the scenario took longer than {limits.scenario / 1000} seconds, so the driver was stopped" }
+  let step : Deadline := {
+    due := now + limits.step
+    why := s!"no answer within {limits.step / 1000} seconds, so the driver was stopped"
+  }
+  let scenario : Deadline := {
+    due := scenarioBy
+    why :=
+      s!"the scenario took longer than {limits.scenario / 1000} seconds, so the driver was stopped"
+  }
   let soonest := if scenario.due < step.due then scenario else step
   match limits.runBy with
   | some runBy =>
-    if runBy < soonest.due then
-      { due := runBy, why := "the run took longer than it was given, so the driver was stopped" }
-    else soonest
+    if runBy < soonest.due then {
+      due := runBy
+      why := "the run took longer than it was given, so the driver was stopped"
+    }
+    else
+      soonest
   | none => soonest
 
-/-- Tell the driver how long it has, in milliseconds, so that it can pass the
-limit on to the SUT and give up in good order. -/
+/--
+Tell the driver how long it has, in milliseconds, so that it can pass the
+limit on to the SUT and give up in good order.
+-/
 def withBudget (request : Json) (milliseconds : Nat) : Json :=
   match request with
   | .obj parts =>
@@ -192,8 +224,8 @@ def withBudget (request : Json) (milliseconds : Nat) : Json :=
     | _ => request
   | _ => request
 
-def Driver.askWithin (driver : Driver) (limits : Limits) (scenarioBy : Nat) (request : Json) :
-    IO (Except String Json) := do
+def Driver.askWithin (driver : Driver) (limits : Limits) (scenarioBy : Nat) (request : Json)
+    : IO (Except String Json) := do
   let now ← IO.monoMsNow
   let deadline := limits.deadline now scenarioBy
   let budget := deadline.due - now

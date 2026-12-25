@@ -51,17 +51,19 @@ open Lean Elab Command Meta
 
 /-- What `declare_actions` needs to know about one rule. -/
 structure ActionSignature where
-  step      : TaggedAction
-  rule      : Name
-  model     : Name
-  outcome   : Expr
-  returned  : Term
+  step : TaggedAction
+  rule : Name
+  model : Name
+  outcome : Expr
+  returned : Term
   announced : Term
   /-- The action's inputs: everything after the model. -/
-  inputs    : Array (Ident × Term)
+  inputs : Array (Ident × Term)
 
-/-- Write a type back out as it would be typed, with full names so that it
-means the same wherever it is used. -/
+/--
+Write a type back out as it would be typed, with full names so that it
+means the same wherever it is used.
+-/
 def typeAsWritten (type : Expr) : MetaM Term :=
   withOptions (pp.fullNames.set · true) (PrettyPrinter.delab type)
 
@@ -72,7 +74,8 @@ def actionHandler (step : TaggedAction) : MetaM Name := do
     | #[] => throwError "action `{step.declaration}` needs a model function tagged `@[handler]`"
     | #[(_, handler)] => pure handler
     | _ => throwError "action `{step.declaration}` has multiple handlers"
-  else pure step.declaration
+  else
+    pure step.declaration
 
 def signatureOf (step : TaggedAction) : MetaM ActionSignature := do
   let rule ← actionHandler step
@@ -99,18 +102,27 @@ def signatureOf (step : TaggedAction) : MetaM ActionSignature := do
       if step.requestCtor.isNone && declaration.type.containsFVar model.fvarId! then
         throwError "an input default of `{rule}` cannot read the model"
       return (mkIdent declaration.userName, ← typeAsWritten declaration.type)
-    let named ← match step.requestCtor with
+    let named ←
+      match step.requestCtor with
       | none => (inputs.extract 1 inputs.size).mapM namedInput
       | some ctor => do
-        unless inputs.size == 2 do throwError "a handler takes only the model and the action request"
+        unless inputs.size == 2 do
+          throwError "a handler takes only the model and the action request"
         forallTelescope (← getConstInfo ctor).type fun fields _ => fields.mapM namedInput
     unless (named.toList.map (·.1.getId)).Nodup do
       throwError "the inputs of `{rule}` must have distinct names"
-    return { step, rule, model := modelName, outcome := result, returned := ← typeAsWritten returned,
-             announced := ← typeAsWritten announced, inputs := named }
+    return {
+      step
+      rule
+      model := modelName
+      outcome := result
+      returned := ← typeAsWritten returned
+      announced := ← typeAsWritten announced
+      inputs := named
+    }
 
-syntax (name := declareActions)
-  (docComment)? "declare_actions" (&" starting" &" from " term)? : command
+syntax (name := declareActions) (docComment)? "declare_actions" (&" starting" &" from " term)?
+  : command
 
 elab_rules : command
   | `($[$doc:docComment]? declare_actions $[starting from $start?]?) => do
@@ -118,7 +130,7 @@ elab_rules : command
     let alreadyDeclared := (declaredExt.getState (← getEnv)).map (·.model)
     let tagged := actionExt.getState (← getEnv)
     let signatures ← liftTermElabM do tagged.mapM fun step => signatureOf step
-    let signatures := signatures.filter fun signature => !alreadyDeclared.contains signature.model
+    let signatures := signatures.filter fun signature => ! alreadyDeclared.contains signature.model
     let some first := signatures[0]?
       | throwError "there are no rules tagged `@[action]` to gather"
     unless (signatures.toList.map (·.step.short)).Nodup do
@@ -134,38 +146,46 @@ elab_rules : command
     let scenarioType := mkIdent `Scenario
     let performName := mkIdent `perform
     let startName := first.model ++ `fresh
-    let modelInput ← if signatures.any (·.step.inputs.contains `model) then
-      pure (mkIdent (← liftCoreM <| mkFreshUserName `model))
-    else pure (mkIdent `model)
-
-    let cases ← signatures.mapM fun signature => do
-      let binders ← signature.inputs.mapM fun (input, type) => `(bracketedBinder| ($input : $type))
-      `(Lean.Parser.Command.ctor| | $(mkIdent signature.step.short):ident $binders*)
-    elabCommand (← `(
-      $[$doc:docComment]?
-      inductive $actionType where
-        $cases*
-      deriving Repr, DecidableEq, Inhabited))
-
-    let alternatives ← signatures.mapM fun signature => do
-      let case := mkIdent (`Action ++ signature.step.short)
-      let inputs := signature.inputs.map (·.1)
-      if let some ctor := signature.step.requestCtor then
-        `(Lean.Parser.Term.matchAltExpr|
-          | $case $inputs* => $(mkCIdent signature.rule) $modelInput ($(mkCIdent ctor) $inputs*))
+    let modelInput ←
+      if signatures.any (·.step.inputs.contains `model) then
+        pure (mkIdent (← liftCoreM <| mkFreshUserName `model))
       else
-        `(Lean.Parser.Term.matchAltExpr|
-          | $case $inputs* => $(mkCIdent signature.rule) $modelInput $inputs*)
-    elabCommand (← `(
-      /-- Carry out one action. -/
-      def $performName ($modelInput : $model) :
-          $actionType → Reglur.Outcome $model $(first.returned) $(first.announced)
-        $alternatives:matchAlt*))
+        pure (mkIdent `model)
 
-    elabCommand (← `(
-      /-- A scenario for this model. A whole scenario is a `Scenario Unit`. -/
-      abbrev $scenarioType :=
-        Reglur.Scenario $model $actionType $(first.returned) $(first.announced)))
+    let cases ←
+      signatures.mapM fun signature => do
+        let binders ←
+          signature.inputs.mapM fun (input, type) => `(bracketedBinder| ($input : $type))
+        `(Lean.Parser.Command.ctor| | $(mkIdent signature.step.short):ident $binders*)
+    elabCommand
+      (← `(
+        $[$doc:docComment]?
+        inductive $actionType where
+          $cases*
+        deriving Repr, DecidableEq, Inhabited))
+
+    let alternatives ←
+      signatures.mapM fun signature => do
+        let case := mkIdent (`Action ++ signature.step.short)
+        let inputs := signature.inputs.map (·.1)
+        if let some ctor := signature.step.requestCtor then
+          `(Lean.Parser.Term.matchAltExpr|
+            | $case $inputs* => $(mkCIdent signature.rule) $modelInput ($(mkCIdent ctor) $inputs*))
+        else
+          `(Lean.Parser.Term.matchAltExpr|
+            | $case $inputs* => $(mkCIdent signature.rule) $modelInput $inputs*)
+    elabCommand
+      (← `(
+        /-- Carry out one action. -/
+        def $performName ($modelInput : $model) :
+            $actionType → Reglur.Outcome $model $(first.returned) $(first.announced)
+          $alternatives:matchAlt*))
+
+    elabCommand
+      (← `(
+        /-- A scenario for this model. A whole scenario is a `Scenario Unit`. -/
+        abbrev $scenarioType :=
+          Reglur.Scenario $model $actionType $(first.returned) $(first.announced)))
 
     for signature in signatures do
       let short := signature.step.short
@@ -176,23 +196,29 @@ elab_rules : command
       let inputs := signature.inputs.map (·.1)
       let docs ← findDocString? (← getEnv) signature.step.declaration
       let step := mkIdent short
-      elabCommand (← `(
-        def $step {givenBack : Type} [Reglur.Scenario.GivesBack $(first.returned) givenBack]
-            $binders* : $scenarioType givenBack :=
-          Reglur.Scenario.act ($(mkIdent (`Action ++ short)) $inputs*) $(quote signature.step.isFixture)))
+      elabCommand
+        (← `(
+          def $step {givenBack : Type} [Reglur.Scenario.GivesBack $(first.returned) givenBack]
+              $binders* : $scenarioType givenBack :=
+            Reglur.Scenario.act ($(mkIdent (`Action ++ short)) $inputs*) $(quote signature.step.isFixture)))
       if let some docs := docs then
         liftCoreM <| addDocStringCore (namespaceName ++ short) docs
 
-    let start ← match start? with
+    let start ←
+      match start? with
       | some start => pure start
       | none => `({})
-    elabCommand (← `(
-      /-- The model every scenario starts from. -/
-      def $(mkIdent (`_root_ ++ startName)) : $model := $start))
+    elabCommand
+      (← `(
+        /-- The model every scenario starts from. -/
+        def $(mkIdent (`_root_ ++ startName)) : $model := $start))
 
     modifyEnv (declaredExt.addEntry · {
       steps := signatures.map (·.step)
-      model := first.model, action := namespaceName ++ `Action,
-      perform := namespaceName ++ `perform, start := startName })
+      model := first.model
+      action := namespaceName ++ `Action
+      perform := namespaceName ++ `perform
+      start := startName
+    })
 
 end Reglur.Sugar

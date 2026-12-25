@@ -16,7 +16,11 @@ deriving Repr, DecidableEq
 
 abbrev Outcome := Reglur.Outcome Model Nat Reglur.Silent
 
-def unchanged (model : Model) : Outcome := { returned := model.count, announced := [], model := model }
+def unchanged (model : Model) : Outcome := {
+  returned := model.count
+  announced := []
+  model := model
+}
 
 #fails_with "there are no rules tagged `@[action]` to gather"
   declare_actions
@@ -152,8 +156,8 @@ def unchanged (model : Model) : Outcome := { returned := model.count, announced 
 
 /-! ## And used rightly: a rulebook that announces nothing -/
 
-@[action] def Model.bump (model : Model) : Outcome :=
-  unchanged { model with count := model.count + 1 }
+@[action]
+def Model.bump (model : Model) : Outcome := unchanged { model with count := model.count + 1 }
 
 declare_actions starting from { count := 7 }
 
@@ -183,7 +187,8 @@ structure Shown where
   count : Nat
 deriving Repr, DecidableEq
 
-@[observer] def counter : Reglur.Observer Model Shown where
+@[observer]
+def counter : Reglur.Observer Model Shown where
   name := "the counter"
   sees model := { count := model.count }
 
@@ -199,9 +204,8 @@ declare_rulebook "silent"
 
 #guard Model.fresh == { count := 7 }
 #guard rulebook.problems == []
-#guard ((Lean.Json.parse (rulebook.vocabulary.getD "")).toOption.map
-          fun vocabulary => ((vocabulary.getObjValD "announced").compress,
-                             (vocabulary.getObjValD "returned").compress))
-         == some ("null", "\"nat\"")
+#guard ((Lean.Json.parse (rulebook.vocabulary.getD "")).toOption.map fun vocabulary =>
+    ((vocabulary.getObjValD "announced").compress, (vocabulary.getObjValD "returned").compress))
+  == some ("null", "\"nat\"")
 
 end ReglurTests.Mistakes

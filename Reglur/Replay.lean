@@ -3,8 +3,10 @@ import Reglur.Plan
 namespace Reglur
 open Lean
 
-/-- Snapshot the executable that contains the checked book. Revisions alone
-cannot identify local builds. These fingerprints detect drift, not forgery. -/
+/--
+Snapshot the executable that contains the checked book. Revisions alone
+cannot identify local builds. These fingerprints detect drift, not forgery.
+-/
 structure Edition where
   vocabulary : Option String
   book : String
@@ -46,21 +48,25 @@ def PlannedCase.runName (item : PlannedCase Action) (word : String) (mode : Mode
 def Plan.scriptsFor (plan : Plan Action) (word : String) (mode : Mode) :=
   plan.cases.map fun item => (item.script, item.runName word mode)
 
-def Rulebook.executePlan (book : Rulebook Model Action Returned Announced) (plan : Plan Action)
-    (command : String) (args : Array String) (word : String) (limits : Limits := {})
-    (record : Recorder := fun _ => pure ()) : IO (List Pass) := do
+def Rulebook.executePlan
+    (book : Rulebook Model Action Returned Announced) (plan : Plan Action) (command : String)
+    (args : Array String) (word : String)
+    (limits : Limits := {}) (record : Recorder := fun _ => pure ())
+    : IO (List Pass) := do
   let mut passes := []
   for mode in plan.modes do
     let attempts ← IO.mkRef #[]
     let steps ← IO.mkRef #[]
-    let results ← book.runAll command args (plan.scriptsFor word mode) limits (plan.judgment mode) (record := fun event => do
-      record event
-      match event with
-      | .observed step => steps.modify (·.push step)
-      | .ended run ending =>
-        let observed ← steps.swap #[]
-        attempts.modify (·.push ⟨run, observed, ending⟩)
-      | _ => pure ())
+    let results ←
+      book.runAll command args (plan.scriptsFor word mode) limits (plan.judgment mode)
+        (record := fun event => do
+          record event
+          match event with
+          | .observed step => steps.modify (·.push step)
+          | .ended run ending =>
+            let observed ← steps.swap #[]
+            attempts.modify (·.push ⟨run, observed, ending⟩)
+          | _ => pure ())
     passes := ⟨mode, ← attempts.get, results⟩ :: passes
   return passes.reverse
 
@@ -79,9 +85,12 @@ def signature (keys : List String) (attempt : Attempt) : Except String Signature
   | .failed f => return .mismatch f.step f.mismatch.observer f.mismatch.what
   | .cutShort c => return .interrupted c.step
   | .broken b =>
-    let some event := attempt.observations.back? | throw "missing law observation"
-    let some (i, .broken) := event.checks.results.back? | throw "missing violation"
-    let some key := keys[i]? | throw "unknown law"
+    let some event := attempt.observations.back?
+      | throw "missing law observation"
+    let some (i, .broken) := event.checks.results.back?
+      | throw "missing violation"
+    let some key := keys[i]?
+      | throw "unknown law"
     return .violation b.step key
 
 structure Recording where
@@ -94,28 +103,40 @@ structure Recording where
   outcome : Signature
 deriving ToJson, FromJson
 
-def save (edition : Edition) (mode : Mode) (checks : List SelectedCheck)
-    (item : PlannedCase Action) (isFixture : Action → Bool) (attempt : Attempt) :
-    Except String Json := do
-  let keys ← if mode == .compare then pure [] else checks.mapM fun c => do
-    let some key := c.law.key | throw s!"{c.code} has no persistent identity"
-    return key
+def save
+    (edition : Edition) (mode : Mode) (checks : List SelectedCheck) (item : PlannedCase Action)
+    (isFixture : Action → Bool) (attempt : Attempt)
+    : Except String Json := do
+  let keys ←
+    if mode == .compare then
+      pure []
+    else
+      checks.mapM fun c => do
+        let some key := c.law.key
+          | throw s!"{c.code} has no persistent identity"
+        return key
   let setup := item.script.steps.map (·.actions.any isFixture)
   let recording : Recording :=
     ⟨1, edition, mode, keys, ← fromJson? (toJson item), setup, ← signature keys attempt⟩
   let payload := toJson recording
   return Json.mkObj [("recording", payload), ("digest", digest payload)]
 
-def load (book : Rulebook Model Action Returned Announced) (current : Edition)
-    (file : Json) (againstCurrent : Bool) : Except String (Recording × Plan Action) := do
+def load
+    (book : Rulebook Model Action Returned Announced) (current : Edition) (file : Json)
+    (againstCurrent : Bool)
+    : Except String (Recording × Plan Action) := do
   let payload ← file.getObjVal? "recording"
-  unless file.getObjValD "digest" == .str (digest payload) do throw "recording digest mismatch"
+  unless file.getObjValD "digest" == .str (digest payload) do
+    throw "recording digest mismatch"
   let saved : Recording ← fromJson? payload
-  unless saved.codec == 1 && sameJson payload (toJson saved) do throw "unsupported recording"
+  unless saved.codec == 1 && sameJson payload (toJson saved) do
+    throw "unsupported recording"
   unless current.vocabulary.isSome && saved.edition.vocabulary == current.vocabulary do
     throw "incompatible vocabulary"
-  unless againstCurrent || saved.edition == current do throw "edition changed; use --against-current"
-  let some decode := book.decodeAction | throw "this book has no recorded action decoder"
+  unless againstCurrent || saved.edition == current do
+    throw "edition changed; use --against-current"
+  let some decode := book.decodeAction
+    | throw "this book has no recorded action decoder"
   let item : PlannedCase Action ←
     letI : FromJson Action := ⟨decode⟩
     fromJson? (toJson saved.item)
@@ -124,44 +145,64 @@ def load (book : Rulebook Model Action Returned Announced) (current : Edition)
   for step in item.script.steps do
     if step.actions.isEmpty || (step.isTogether && step.actions.any book.isFixture) then
       throw "invalid group in saved script"
-  unless saved.setup == item.script.steps.map (·.actions.any book.isFixture) do throw "setup changed"
-  if saved.mode == .both || (saved.mode == .compare) != saved.checks.isEmpty then throw "invalid replay mode"
+  unless saved.setup == item.script.steps.map (·.actions.any book.isFixture) do
+    throw "setup changed"
+  if saved.mode == .both || (saved.mode == .compare) != saved.checks.isEmpty then
+    throw "invalid replay mode"
   let valid := fun n => n > 0 && n <= item.script.steps.length
   match saved.outcome with
   | .passed => pure ()
-  | .interrupted n => unless n == 0 || valid n do throw "invalid interruption step"
+  | .interrupted n =>
+    unless n == 0 || valid n do
+      throw "invalid interruption step"
   | .mismatch n _ _ =>
-    unless saved.mode == .compare && valid n do throw "invalid comparison step"
+    unless saved.mode == .compare && valid n do
+      throw "invalid comparison step"
   | .violation n key =>
-    unless valid n && saved.checks.contains key && saved.setup[n-1]? == some false do
+    unless valid n && saved.checks.contains key && saved.setup[n - 1]? == some false do
       throw "invalid violation"
-  unless saved.checks.eraseDups == saved.checks do throw "duplicate recorded check"
+  unless saved.checks.eraseDups == saved.checks do
+    throw "duplicate recorded check"
   let checks ← if saved.checks.isEmpty then pure [] else checkSelection book.laws saved.checks
-  let ordered ← saved.checks.mapM fun key => do
-    let some check := checks.find? (·.law.key == some key) | throw s!"missing check: {key}"
-    return check
+  let ordered ←
+    saved.checks.mapM fun key => do
+      let some check := checks.find? (·.law.key == some key)
+        | throw s!"missing check: {key}"
+      return check
   return (saved, ⟨saved.mode, [item], ordered⟩)
 
-def run (book : Rulebook Model Action Returned Announced) (file command : String)
-    (args : Array String) (word : String) (againstCurrent : Bool) (tries : Nat) : IO UInt32 := do
+def run
+    (book : Rulebook Model Action Returned Announced) (file command : String) (args : Array String)
+    (word : String) (againstCurrent : Bool) (tries : Nat)
+    : IO UInt32 := do
   let current ← Edition.current book.fingerprint command
   let json ← IO.ofExcept (Json.parse (← IO.FS.readFile file))
   let (saved, plan) ← IO.ofExcept (load book current json againstCurrent)
-  IO.println s!"Recorded: {(toJson saved.edition).compress}\nCurrent: {(toJson current).compress}"
+  IO.println s!"Recorded: {(toJson saved.edition).compress}\
+    \nCurrent: {(toJson current).compress}"
   if againstCurrent then IO.println "Regression check against the current edition."
-  IO.println "Replaying logical steps. Scenario assertions and the original schedule are not replayed."
+  IO.println
+    "Replaying logical steps. Scenario assertions and the original schedule are not replayed."
   let mut completed := []
   let mut status := 0
   for i in [:tries] do
-    let [pass] ← book.executePlan plan command args s!"{word}-{i}" | throw (IO.userError "missing replay")
+    let [pass] ← book.executePlan plan command args s!"{word}-{i}"
+      | throw (IO.userError "missing replay")
     let result := pass.results
-    for problem in result.problems do IO.eprintln problem
-    for cut in result.cutShort do IO.eprintln cut.describe
-    for broken in result.broken do IO.println broken.describe
-    for failure in result.failures do IO.println failure.describe
-    if result.exitCode == 1 then status := 1
-    else if status == 0 && result.exitCode == 2 then status := 2
-    let some attempt := pass.attempts[0]? | continue
+    for problem in result.problems do
+      IO.eprintln problem
+    for cut in result.cutShort do
+      IO.eprintln cut.describe
+    for broken in result.broken do
+      IO.println broken.describe
+    for failure in result.failures do
+      IO.println failure.describe
+    if result.exitCode == 1 then
+      status := 1
+    else if status == 0 && result.exitCode == 2 then
+      status := 2
+    let some attempt := pass.attempts[0]?
+      | continue
     if attempt.ending matches .cutShort _ then continue
     if saved.mode == .laws && result.applied.isEmpty then
       if status == 0 then status := 2

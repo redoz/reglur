@@ -22,15 +22,14 @@ def chained (start : Project) : List Edit → Bool
   | [] => true
   | edit :: rest => edit.before == start && chained edit.after rest
 
-/-- A session that makes sense: the position is inside the history, the history
+/--
+A session that makes sense: the position is inside the history, the history
 is not over its limit, the edits link up, the current project is the one the
-position points at, and nothing was saved that has not happened yet. -/
+position points at, and nothing was saved that has not happened yet.
+-/
 def Session.sound (s : Session) : Bool :=
-  s.position ≤ s.edits.length
-    && s.edits.length ≤ maxEdits
-    && chained s.start s.edits
-    && s.projectAt s.position == some s.current
-    && s.savedRevision ≤ s.revision
+  s.position ≤ s.edits.length && s.edits.length ≤ maxEdits && chained s.start s.edits
+    && s.projectAt s.position == some s.current && s.savedRevision ≤ s.revision
 
 #guard Session.blank.sound
 #guard moved.sound
@@ -40,24 +39,25 @@ def Session.sound (s : Session) : Bool :=
 
 /-! ## Stepping stones -/
 
-theorem Session.sound_iff (s : Session) :
-    s.sound = true ↔
-      s.position ≤ s.edits.length ∧ s.edits.length ≤ maxEdits
-        ∧ chained s.start s.edits = true
-        ∧ s.projectAt s.position = some s.current
-        ∧ s.savedRevision ≤ s.revision := by
+theorem Session.sound_iff (s : Session)
+    : s.sound = true
+      ↔ s.position ≤ s.edits.length ∧ s.edits.length ≤ maxEdits ∧ chained s.start s.edits = true
+        ∧ s.projectAt s.position = some s.current ∧ s.savedRevision ≤ s.revision := by
   simp [Session.sound, and_assoc]
 
-theorem Session.projectAt_eq (s : Session) (i : Nat) :
-    s.projectAt i = if i = 0 then some s.start else (s.edits[i - 1]?).map (·.after) := by
+theorem Session.projectAt_eq (s : Session) (i : Nat)
+    : s.projectAt i = if i = 0 then some s.start else (s.edits[i - 1]?).map (·.after) := by
   simp only [Session.projectAt, Session.stateAt]
   split <;> simp [Function.comp_def]
 
-/-- In a linked-up history, each edit starts from the project at the position
-just before it. -/
-theorem chained_before {start : Project} {edits : List Edit}
-    (h : chained start edits) {i : Nat} {edit : Edit} (hi : edits[i]? = some edit) :
-    (if i = 0 then some start else (edits[i - 1]?).map (·.after)) = some edit.before := by
+/--
+In a linked-up history, each edit starts from the project at the position
+just before it.
+-/
+theorem chained_before
+    {start : Project} {edits : List Edit} (h : chained start edits)
+    {i : Nat} {edit : Edit} (hi : edits[i]? = some edit)
+    : (if i = 0 then some start else (edits[i - 1]?).map (·.after)) = some edit.before := by
   induction edits generalizing start i with
   | nil => simp at hi
   | cons first rest ih =>
@@ -74,18 +74,22 @@ theorem chained_before {start : Project} {edits : List Edit}
       | zero => simpa using hprev
       | succ k => simpa using hprev
 
-theorem Session.projectAt_before (s : Session) (hchain : chained s.start s.edits)
-    {i : Nat} {edit : Edit} (hi : s.edits[i]? = some edit) :
-    s.projectAt i = some edit.before := by
+theorem Session.projectAt_before
+    (s : Session) (hchain : chained s.start s.edits)
+    {i : Nat} {edit : Edit} (hi : s.edits[i]? = some edit)
+    : s.projectAt i = some edit.before := by
   rw [s.projectAt_eq, chained_before hchain hi]
 
-/-- Cutting a linked-up history off at some position and adding one edit that
-starts from the project at that position gives a linked-up history again. -/
-theorem chained_take_snoc {start : Project} {edits : List Edit}
-    (h : chained start edits) {n : Nat} (hn : n ≤ edits.length) {edit : Edit}
-    (hedit : (if n = 0 then some start else (edits[n - 1]?).map (·.after))
-      = some edit.before) :
-    chained start (edits.take n ++ [edit]) := by
+/--
+Cutting a linked-up history off at some position and adding one edit that
+starts from the project at that position gives a linked-up history again.
+-/
+theorem chained_take_snoc
+    {start : Project} {edits : List Edit} (h : chained start edits)
+    {n : Nat} (hn : n ≤ edits.length)
+    {edit : Edit}
+    (hedit : (if n = 0 then some start else (edits[n - 1]?).map (·.after)) = some edit.before)
+    : chained start (edits.take n ++ [edit]) := by
   induction edits generalizing start n with
   | nil =>
     simp at hn
@@ -108,8 +112,8 @@ theorem chained_take_snoc {start : Project} {edits : List Edit}
       | zero => simpa using hedit
       | succ k => simpa using hedit
 
-theorem commit_sound (s : Session) (label : String) (changed : Project) (h : s.sound) :
-    (commit s label changed).model.sound := by
+theorem commit_sound (s : Session) (label : String) (changed : Project) (h : s.sound)
+    : (commit s label changed).model.sound := by
   rw [Session.sound_iff] at h
   obtain ⟨hle, hmax, hchain, hcurrent, hsaved⟩ := h
   unfold commit
@@ -122,45 +126,46 @@ theorem commit_sound (s : Session) (label : String) (changed : Project) (h : s.s
       simp [Session.projectAt_eq, chained, maxEdits]
       omega
     · next hfull =>
-      rw [Session.sound_iff]
-      have hfrom := hcurrent
-      rw [s.projectAt_eq] at hfrom
-      refine ⟨by simp, ?_, ?_, ?_, by simp; omega⟩
-      · simp at hfull ⊢
-        omega
-      · exact chained_take_snoc hchain hle hfrom
-      · simp [Session.projectAt_eq]
+        rw [Session.sound_iff]
+        have hfrom := hcurrent
+        rw [s.projectAt_eq] at hfrom
+        refine ⟨by simp, ?_, ?_, ?_, by simp; omega⟩
+        · simp at hfull ⊢
+          omega
+        · exact chained_take_snoc hchain hle hfrom
+        · simp [Session.projectAt_eq]
 
-theorem creating_sound (o : Outcome) (part : Nat) :
-    (creating part o).model.sound = o.model.sound := rfl
+theorem creating_sound (o : Outcome) (part : Nat) : (creating part o).model.sound = o.model.sound :=
+  rfl
 
 /-- Adding a part always changes the project. -/
-theorem Project.withImported_ne (p : Project) (id : Nat) (name : String) :
-    p.withImported id name ≠ p := by
+theorem Project.withImported_ne (p : Project) (id : Nat) (name : String)
+    : p.withImported id name ≠ p := by
   intro h
   have hlength := congrArg (fun q => q.parts.length) h
   simp [Project.withImported] at hlength
 
-theorem Project.withCopy_ne (p : Project) (newId : Nat) (original : Part) :
-    p.withCopy newId original ≠ p := by
+theorem Project.withCopy_ne (p : Project) (newId : Nat) (original : Part)
+    : p.withCopy newId original ≠ p := by
   intro h
   have hlength := congrArg (fun q => q.parts.length) h
   simp [Project.withCopy] at hlength
 
-theorem announced_keeps_saved (s : Session) (a : Action)
-    (h : (perform s a).announced ≠ []) :
-    (perform s a).model.savedRevision = s.savedRevision := by
+theorem announced_keeps_saved (s : Session) (a : Action) (h : (perform s a).announced ≠ [])
+    : (perform s a).model.savedRevision = s.savedRevision := by
   cases a
-  all_goals simp only [perform, Session.importPart, Session.movePart, Session.duplicatePart, Session.removePart, Session.undo, Session.redo,
-    Session.jumpTo, Session.markSaved, commit, creating, nothingHappens, refuse] at h ⊢
+  all_goals
+    simp only [perform, Session.importPart, Session.movePart, Session.duplicatePart,
+        Session.removePart, Session.undo, Session.redo, Session.jumpTo, Session.markSaved, commit,
+        creating, nothingHappens, refuse]
+      at h ⊢
   all_goals repeat' split
   all_goals simp_all
 
 /-! ## The laws -/
 
 /-- No action can turn a sound session into a broken one. -/
-theorem stays_sound (s : Session) (a : Action) (h : s.sound) :
-    (perform s a).model.sound := by
+theorem stays_sound (s : Session) (a : Action) (h : s.sound) : (perform s a).model.sound := by
   have hs := h
   rw [Session.sound_iff] at h
   obtain ⟨hle, hmax, hchain, hcurrent, hsaved⟩ := h
@@ -187,89 +192,99 @@ theorem stays_sound (s : Session) (a : Action) (h : s.sound) :
     · split
       · exact hs
       · next edit hedit =>
-        split
-        · exact hs
-        · rw [Session.sound_iff]
-          refine ⟨by simp; omega, hmax, hchain, ?_, by simp; omega⟩
-          exact s.projectAt_before hchain hedit
+          split
+          · exact hs
+          · rw [Session.sound_iff]
+            refine ⟨by simp; omega, hmax, hchain, ?_, by simp; omega⟩
+            exact s.projectAt_before hchain hedit
   | redo =>
     simp only [perform, Session.redo]
     split
     · exact hs
     · next edit hedit =>
-      split
-      · exact hs
-      · have hinside := (List.getElem?_eq_some_iff.mp hedit).1
-        rw [Session.sound_iff]
-        refine ⟨by simp; omega, hmax, hchain, ?_, by simp; omega⟩
-        simp [Session.projectAt_eq, hedit]
+        split
+        · exact hs
+        · have hinside := (List.getElem?_eq_some_iff.mp hedit).1
+          rw [Session.sound_iff]
+          refine ⟨by simp; omega, hmax, hchain, ?_, by simp; omega⟩
+          simp [Session.projectAt_eq, hedit]
   | jumpTo position =>
     simp only [perform, Session.jumpTo]
     split
     · exact hs
     · next label target hstate =>
-      split
-      · exact hs
-      · split
+        split
         · exact hs
-        · have htarget : s.projectAt position = some target := by
-            simp [Session.projectAt, hstate]
-          have hinside : position ≤ s.edits.length := by
-            by_cases hzero : position = 0
-            · omega
-            · have hat := htarget
-              rw [s.projectAt_eq] at hat
-              simp [hzero] at hat
-              obtain ⟨edit, hedit, _⟩ := hat
-              have := (List.getElem?_eq_some_iff.mp hedit).1
-              omega
-          rw [Session.sound_iff]
-          exact ⟨hinside, hmax, hchain, htarget, by simp; omega⟩
+        · split
+          · exact hs
+          · have htarget : s.projectAt position = some target := by simp [Session.projectAt, hstate]
+            have hinside : position ≤ s.edits.length := by
+              by_cases hzero : position = 0
+              · omega
+              · have hat := htarget
+                rw [s.projectAt_eq] at hat
+                simp [hzero] at hat
+                obtain ⟨edit, hedit, _⟩ := hat
+                have := (List.getElem?_eq_some_iff.mp hedit).1
+                omega
+            rw [Session.sound_iff]
+            exact ⟨hinside, hmax, hchain, htarget, by simp; omega⟩
   | markSaved =>
     simp only [perform, Session.markSaved]
     rw [Session.sound_iff]
     exact ⟨hle, hmax, hchain, hcurrent, Nat.le_refl _⟩
 
-/-- Whatever is done to a new session, and however much of it, the session
-stays sound. This holds at every step of every scenario. -/
+/--
+Whatever is done to a new session, and however much of it, the session
+stays sound. This holds at every step of every scenario.
+-/
 theorem always_sound (actions : List Action) : (after Session.blank actions).sound :=
-  Reglur.always (holds := fun (session : Session) => session.sound = true) (by decide)
-    stays_sound actions
+  Reglur.always
+    (holds := fun (session : Session) => session.sound = true)
+    (by decide) stays_sound actions
 
 /-- A refused action changes nothing at all. -/
-theorem refused_changes_nothing (s : Session) (a : Action) (reason : String)
-    (h : (perform s a).returned = .refused reason) :
-    (perform s a).model = s := by
+theorem refused_changes_nothing
+    (s : Session) (a : Action) (reason : String) (h : (perform s a).returned = .refused reason)
+    : (perform s a).model = s := by
   cases a
-  all_goals simp only [perform, Session.importPart, Session.movePart, Session.duplicatePart, Session.removePart, Session.undo, Session.redo,
-    Session.jumpTo, Session.markSaved, commit, creating, nothingHappens, refuse] at h ⊢
+  all_goals
+    simp only [perform, Session.importPart, Session.movePart, Session.duplicatePart,
+        Session.removePart, Session.undo, Session.redo, Session.jumpTo, Session.markSaved, commit,
+        creating, nothingHappens, refuse]
+      at h ⊢
   all_goals repeat' split
   all_goals simp_all
 
 /-- Apart from saving, an action that announces nothing changes nothing. -/
-theorem silent_means_unchanged (s : Session) (a : Action) (hnotSave : a ≠ .markSaved)
-    (h : (perform s a).announced = []) :
-    (perform s a).model = s := by
+theorem silent_means_unchanged
+    (s : Session) (a : Action) (hnotSave : a ≠ .markSaved) (h : (perform s a).announced = [])
+    : (perform s a).model = s := by
   cases a
-  all_goals simp only [perform, Session.importPart, Session.movePart, Session.duplicatePart, Session.removePart, Session.undo, Session.redo,
-    Session.jumpTo, Session.markSaved, commit, creating, nothingHappens, refuse] at h ⊢
+  all_goals
+    simp only [perform, Session.importPart, Session.movePart, Session.duplicatePart,
+        Session.removePart, Session.undo, Session.redo, Session.jumpTo, Session.markSaved, commit,
+        creating, nothingHappens, refuse]
+      at h ⊢
   all_goals repeat' split
   all_goals simp_all [Project.withImported_ne, Project.withCopy_ne]
 
 /-- Anything announced is exactly one change, however big. -/
-theorem announced_means_one_revision (s : Session) (a : Action)
-    (h : (perform s a).announced ≠ []) :
-    (perform s a).model.revision = s.revision + 1 := by
+theorem announced_means_one_revision (s : Session) (a : Action) (h : (perform s a).announced ≠ [])
+    : (perform s a).model.revision = s.revision + 1 := by
   cases a
-  all_goals simp only [perform, Session.importPart, Session.movePart, Session.duplicatePart, Session.removePart, Session.undo, Session.redo,
-    Session.jumpTo, Session.markSaved, commit, creating, nothingHappens, refuse] at h ⊢
+  all_goals
+    simp only [perform, Session.importPart, Session.movePart, Session.duplicatePart,
+        Session.removePart, Session.undo, Session.redo, Session.jumpTo, Session.markSaved, commit,
+        creating, nothingHappens, refuse]
+      at h ⊢
   all_goals repeat' split
   all_goals simp_all
 
 /-- Every announced change leaves the project with unsaved changes. -/
-theorem change_means_unsaved (s : Session) (a : Action) (h : s.sound)
-    (hannounced : (perform s a).announced ≠ []) :
-    (perform s a).model.unsaved := by
+theorem change_means_unsaved
+    (s : Session) (a : Action) (h : s.sound) (hannounced : (perform s a).announced ≠ [])
+    : (perform s a).model.unsaved := by
   rw [Session.sound_iff] at h
   have hrevision := announced_means_one_revision s a hannounced
   have hsaved := announced_keeps_saved s a hannounced
@@ -277,13 +292,12 @@ theorem change_means_unsaved (s : Session) (a : Action) (h : s.sound)
   omega
 
 /-- Right after saving, there are no unsaved changes. -/
-theorem saving_clears_unsaved (s : Session) :
-    (Session.markSaved s).model.unsaved = false := by
+theorem saving_clears_unsaved (s : Session) : (Session.markSaved s).model.unsaved = false := by
   simp [Session.markSaved, Session.unsaved]
 
 /-- A sound session never refuses undo or redo. -/
-theorem undo_and_redo_never_refuse (s : Session) (h : s.sound) :
-    (Session.undo s).returned = .ok ∧ (Session.redo s).returned = .ok := by
+theorem undo_and_redo_never_refuse (s : Session) (h : s.sound)
+    : (Session.undo s).returned = .ok ∧ (Session.redo s).returned = .ok := by
   rw [Session.sound_iff] at h
   obtain ⟨hle, hmax, hchain, hcurrent, hsaved⟩ := h
   constructor
@@ -291,22 +305,22 @@ theorem undo_and_redo_never_refuse (s : Session) (h : s.sound) :
     split
     · rfl
     · next hne =>
-      rw [s.projectAt_eq] at hcurrent
-      simp [hne] at hcurrent
-      obtain ⟨edit, hedit, hafter⟩ := hcurrent
-      simp [hedit, hafter]
+        rw [s.projectAt_eq] at hcurrent
+        simp [hne] at hcurrent
+        obtain ⟨edit, hedit, hafter⟩ := hcurrent
+        simp [hedit, hafter]
   · simp only [Session.redo]
     split
     · rfl
     · next edit hedit =>
-      have hbefore := s.projectAt_before hchain hedit
-      rw [hcurrent] at hbefore
-      simp at hbefore
-      simp [hbefore]
+        have hbefore := s.projectAt_before hchain hedit
+        rw [hcurrent] at hbefore
+        simp at hbefore
+        simp [hbefore]
 
 /-- Undo then redo puts everything back. Only the revision counter moves on. -/
-theorem undo_then_redo (s : Session) (h : s.sound) (hasUndo : s.canUndo) :
-    (Session.redo (Session.undo s).model).model = { s with revision := s.revision + 2 } := by
+theorem undo_then_redo (s : Session) (h : s.sound) (hasUndo : s.canUndo)
+    : (Session.redo (Session.undo s).model).model = { s with revision := s.revision + 2 } := by
   rw [Session.sound_iff] at h
   obtain ⟨hle, hmax, hchain, hcurrent, hsaved⟩ := h
   have hpos : 0 < s.position := by simpa [Session.canUndo] using hasUndo
@@ -318,8 +332,8 @@ theorem undo_then_redo (s : Session) (h : s.sound) (hasUndo : s.canUndo) :
   simp [Session.undo, Session.redo, hne, hedit, hafter, hback]
 
 /-- Redo then undo puts everything back as well. -/
-theorem redo_then_undo (s : Session) (h : s.sound) (hasRedo : s.canRedo) :
-    (Session.undo (Session.redo s).model).model = { s with revision := s.revision + 2 } := by
+theorem redo_then_undo (s : Session) (h : s.sound) (hasRedo : s.canRedo)
+    : (Session.undo (Session.redo s).model).model = { s with revision := s.revision + 2 } := by
   rw [Session.sound_iff] at h
   obtain ⟨hle, hmax, hchain, hcurrent, hsaved⟩ := h
   have hlt : s.position < s.edits.length := by simpa [Session.canRedo] using hasRedo
@@ -331,9 +345,8 @@ theorem redo_then_undo (s : Session) (h : s.sound) (hasRedo : s.canRedo) :
   simp [Session.undo, Session.redo, hedit, hbefore]
 
 /-- Undo, redo and jumping never add or remove edits. -/
-theorem moving_keeps_edits (s : Session) :
-    (Session.undo s).model.edits = s.edits
-      ∧ (Session.redo s).model.edits = s.edits
+theorem moving_keeps_edits (s : Session)
+    : (Session.undo s).model.edits = s.edits ∧ (Session.redo s).model.edits = s.edits
       ∧ ∀ position, (Session.jumpTo s position).model.edits = s.edits := by
   refine ⟨?_, ?_, fun position => ?_⟩
   all_goals simp only [Session.undo, Session.redo, Session.jumpTo, nothingHappens, refuse]
@@ -341,13 +354,16 @@ theorem moving_keeps_edits (s : Session) :
   all_goals simp_all
 
 /-- After any new edit there is nothing to redo. -/
-theorem new_edit_clears_redo (s : Session) (a : Action) (label : String)
-    (discardedRedo : Nat) (historyRestarted : Bool)
-    (h : (perform s a).announced = [.committed label discardedRedo historyRestarted]) :
-    (perform s a).model.canRedo = false := by
+theorem new_edit_clears_redo
+    (s : Session) (a : Action) (label : String) (discardedRedo : Nat) (historyRestarted : Bool)
+    (h : (perform s a).announced = [.committed label discardedRedo historyRestarted])
+    : (perform s a).model.canRedo = false := by
   cases a
-  all_goals simp only [perform, Session.importPart, Session.movePart, Session.duplicatePart, Session.removePart, Session.undo, Session.redo,
-    Session.jumpTo, Session.markSaved, commit, creating, nothingHappens, refuse] at h ⊢
+  all_goals
+    simp only [perform, Session.importPart, Session.movePart, Session.duplicatePart,
+        Session.removePart, Session.undo, Session.redo, Session.jumpTo, Session.markSaved, commit,
+        creating, nothingHappens, refuse]
+      at h ⊢
   all_goals revert h
   all_goals repeat' split
   all_goals simp_all [Session.canRedo]

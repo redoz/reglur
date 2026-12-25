@@ -23,8 +23,7 @@ private instance : Inhabited Depth := ⟨.metres 12⟩
   let seed := Rng.seeded 42
   let (depth, next) := Gen.oneOf ([] : List Depth) seed
   let (adjustment, last) := Gen.weighted [(0, Gen.below 5)] next
-  return depth == .metres 12 && adjustment == 0 &&
-    last.state == ((seed.below 0).2.below 0).2.state
+  return depth == .metres 12 && adjustment == 0 && last.state == ((seed.below 0).2.below 0).2.state
 
 structure Model where
   count : Nat := 0
@@ -45,9 +44,21 @@ abbrev Outcome := Reglur.Outcome Model Returned Reglur.Silent
 /-- Add to the count, which holds at most 5. -/
 @[action "add {amount}"]
 def Model.add (model : Model) (amount : Nat) : Outcome :=
-  if amount == 0 then { returned := .refused .nothingToAdd, announced := [], model := model }
-  else if model.count + amount > 5 then { returned := .refused .full, announced := [], model := model }
-  else { returned := .ok, announced := [], model := { count := model.count + amount } }
+  if amount == 0 then {
+    returned := .refused .nothingToAdd
+    announced := []
+    model := model
+  }
+  else if model.count + amount > 5 then {
+    returned := .refused .full
+    announced := []
+    model := model
+  }
+  else {
+    returned := .ok
+    announced := []
+    model := { count := model.count + amount }
+  }
 
 @[action "reset"]
 def Model.reset (_ : Model) : Outcome := { returned := .ok, announced := [], model := {} }
@@ -56,15 +67,18 @@ declare_actions
 
 structure Shown where
   count : Nat
-  full  : Bool
-  last  : Option Nat
+  full : Bool
+  last : Option Nat
 deriving Repr, DecidableEq
 
-@[observer] def screen : Reglur.Observer Model Shown where
+@[observer]
+def screen : Reglur.Observer Model Shown where
   name := "the screen"
-  sees model :=
-    { count := model.count, full := model.count == 5,
-      last := if model.count == 0 then none else some model.count }
+  sees model := {
+    count := model.count
+    full := model.count == 5
+    last := if model.count == 0 then none else some model.count
+  }
 
 open Reglur.Scenario
 
@@ -81,27 +95,34 @@ declare_rulebook "counter" where
 
 /-! ## What there is to reach -/
 
-#guard rulebook.everythingToReach ==
-  ["handed back: ok", "handed back: refused", "handed back: refused.reason is nothingToAdd",
-   "handed back: refused.reason is full", "the screen: full is true", "the screen: full is false",
-   "the screen: last is missing", "the screen: last is there"]
+#guard rulebook.everythingToReach
+  == [
+    "handed back: ok", "handed back: refused", "handed back: refused.reason is nothingToAdd",
+    "handed back: refused.reason is full", "the screen: full is true", "the screen: full is false",
+    "the screen: last is missing", "the screen: last is there"
+  ]
 
 -- A fresh model shows some of it before anything is done.
-#guard rulebook.reachedByModel Model.fresh == ["the screen: full is false", "the screen: last is missing"]
+#guard rulebook.reachedByModel Model.fresh
+  == ["the screen: full is false", "the screen: last is missing"]
 
 -- The written scenario adds the rest of what one `add 1` gives.
 def written : List (Script Action) := rulebook.recorded.filterMap fun (_, result) => result.toOption
 
-#guard (rulebook.everythingToReach.filter fun one => !(rulebook.reachedByScripts written).contains one)
-  == ["handed back: refused", "handed back: refused.reason is nothingToAdd",
-      "handed back: refused.reason is full", "the screen: full is true"]
+#guard (rulebook.everythingToReach.filter fun one =>
+    ! (rulebook.reachedByScripts written).contains one)
+  == [
+    "handed back: refused", "handed back: refused.reason is nothingToAdd",
+    "handed back: refused.reason is full", "the screen: full is true"
+  ]
 
 /-! ## The search -/
 
 def found : List (String × List Action) :=
-  (rulebook.search pickNext
-    ["handed back: refused.reason is nothingToAdd", "handed back: refused.reason is full",
-     "the screen: full is true", "handed back: something the rules cannot do"]).1
+  (rulebook.search pickNext [
+    "handed back: refused.reason is nothingToAdd", "handed back: refused.reason is full",
+    "the screen: full is true", "handed back: something the rules cannot do"
+  ]).1
 
 -- The nearest thing takes one action.
 #guard found.lookup "handed back: refused.reason is nothingToAdd" == some [.add 0]
@@ -113,13 +134,13 @@ def found : List (String × List Action) :=
 
 /-! ## The scenario that is written out -/
 
-#guard rulebook.writeScenario ["handed back: refused.reason is full"] (List.replicate 6 (.add 1)) ==
-  "/-- Found by `reach`. It reaches:\n\n* handed back: refused.reason is full -/\n" ++
-  "@[scenario \"reaches handed back: refused.reason is full\"]\n" ++
-  "def reachesHandedBackRefusedReasonIsFull : Scenario Unit := do\n" ++
-  "  times 5 (add 1)\n" ++
-  "  let result ← add 1\n" ++
-  "  expect result = .refused .full"
+#guard rulebook.writeScenario ["handed back: refused.reason is full"] (List.replicate 6 (.add 1))
+  == "/-- Found by `reach`. It reaches:\
+      \n\
+      \n* handed back: refused.reason is full -/\n"
+    ++ "@[scenario \"reaches handed back: refused.reason is full\"]\n"
+    ++ "def reachesHandedBackRefusedReasonIsFull : Scenario Unit := do\n" ++ "  times 5 (add 1)\n"
+    ++ "  let result ← add 1\n" ++ "  expect result = .refused .full"
 
 -- And it is a scenario the rules meet: this is that text.
 @[scenario "reaches handed back: refused.reason is full"]
@@ -132,13 +153,15 @@ def reachesHandedBackRefusedReasonIsFull : Scenario Unit := do
 
 def types : Json := rulebook.vocabularyJson.getObjValD "types"
 
-#guard Reach.term types (Json.mkObj [("ref", "Returned")]) (toJson (Returned.refused .full)) == ".refused .full"
+#guard Reach.term types (Json.mkObj [("ref", "Returned")]) (toJson (Returned.refused .full))
+  == ".refused .full"
 #guard Reach.term types (Json.mkObj [("ref", "Shown")]) (toJson (screen.sees { count := 2 }))
   == "{ count := 2, full := false, last := some 2 }"
 #guard Reach.term types (Json.mkObj [("list", "int")]) (toJson [(-2 : Int), 3]) == "[-2, 3]"
 #guard Reach.inBrackets types "int" (toJson (-2 : Int)) == "(-2)"
 #guard Reach.term types "string" (toJson "two words") == "\"two words\""
-#guard Reach.term types (Json.mkObj [("handle", "ticket")]) (toJson (7 : Reglur.Handle "ticket")) == "7"
+#guard Reach.term types (Json.mkObj [("handle", "ticket")]) (toJson (7 : Reglur.Handle "ticket"))
+  == "7"
 #guard Reach.term types "string" (toJson (("Jane" : Reglur.OwnName "guest"))) == "\"Jane\""
 
 #guard Reach.step rulebook.vocabularyJson (toJson (Action.add 3)) == "add 3"

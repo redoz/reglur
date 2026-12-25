@@ -22,15 +22,19 @@ private def records (dir : FilePath) (name : String) : IO (Array (List String)) 
     throw <| IO.userError s!"Expected {name}.txt from Unicode 15.1.0"
   return lines.filterMap fun line =>
     let data := (line.takeWhile (· != '#')).trimAscii
-    if data.isEmpty then none else
+    if data.isEmpty then
+      none
+    else
       some ((data.toString.splitOn ";").map (·.trimAscii.toString))
 
 private def property (rows : Array (List String)) (name : String) : IO (Std.HashSet Nat) := do
   let mut points := {}
   for row in rows do
-    let range :: key :: _ := row | continue
+    let range :: key :: _ := row
+      | continue
     if key != name then continue
-    let (first, last) ← match range.splitOn ".." with
+    let (first, last) ←
+      match range.splitOn ".." with
       | [a] => pure (a, a)
       | [a, b] => pure (a, b)
       | _ => throw <| IO.userError s!"Invalid range: {range}"
@@ -49,9 +53,15 @@ private structure Properties where
 
 private def kind (p : Properties) (c : Nat) (category : String) : Option String := do
   if c == '_'.toNat then return "_"
-  guard (!p.excluded.contains c)
+  guard (! p.excluded.contains c)
   if p.start.contains c && (category.startsWith "L" || category == "Nl") then
-    return if p.upper.contains c then "U" else if p.lower.contains c then "L" else "A"
+    return
+      if p.upper.contains c then
+        "U"
+      else if p.lower.contains c then
+        "L"
+      else
+        "A"
   guard (p.continuation.contains c)
   match category with
   | "Nd" => return "D"
@@ -75,7 +85,8 @@ private def appendInterval (rows : Array Interval) (row : Interval) : Array Inte
   | some prev =>
     if prev.last + 1 == row.first && prev.data == row.data then
       rows.pop.push { prev with last := row.last }
-    else rows.push row
+    else
+      rows.push row
   | none => rows.push row
 
 private structure Tables where
@@ -98,7 +109,8 @@ private def readTables (dir : FilePath) : IO Tables := do
   let mut special : Std.HashMap Nat (String × String) := {}
   for row in ← records dir "SpecialCasing" do
     -- Only unconditional mappings override the simple ones in UnicodeData.
-    let [code, lower, _, upper, ""] := row | continue
+    let [code, lower, _, upper, ""] := row
+      | continue
     special := special.insert (← hex code) (upper, lower)
 
   let mut intervals : Array Interval := #[]
@@ -119,18 +131,20 @@ private def readTables (dir : FilePath) : IO Tables := do
     first := none
     let (upper, lower) := special.getD c (upper, lower)
     let lower ← mapping c lower
-    let some k := kind p c category | do
-      -- Request names still need an initial lowercase mapping for non-identifiers.
-      if lower != "0" then intervals := intervals.push ⟨c, c, s!"X 0 0 {lower}"⟩
-      continue
+    let some k := kind p c category
+      | do
+        -- Request names still need an initial lowercase mapping for non-identifiers.
+        if lower != "0" then intervals := intervals.push ⟨c, c, s!"X 0 0 {lower}"⟩
+        continue
     let data := s!"{k} {cc} {← mapping c upper} {lower}"
     intervals := appendInterval intervals ⟨start, c, data⟩
     if cc != "0" then
-      let some value := cc.toNat? | throw <| IO.userError s!"Invalid combining class at {code}"
+      let some value := cc.toNat?
+        | throw <| IO.userError s!"Invalid combining class at {code}"
       combining := combining.insert c value
     -- Hangul is handled algorithmically by the readers. Ignore compatibility mappings.
     if let [a, b] := parts.splitOn " " then
-      if !a.startsWith "<" then decomposition := decomposition.insert c (← hex a, ← hex b)
+      if ! a.startsWith "<" then decomposition := decomposition.insert c (← hex a, ← hex b)
   if first.isSome || intervals.isEmpty || decomposition.isEmpty then
     throw <| IO.userError "Incomplete UnicodeData.txt"
   return { intervals, combining, decomposition }
@@ -157,11 +171,13 @@ private def compositions (t : Tables) : IO String := do
   return String.join lines.toList
 
 def main (args : List String) : IO Unit := do
-  let dir :: flags := args | throw <| IO.userError "Expected the Unicode 15.1.0 database directory"
+  let dir :: flags := args
+    | throw <| IO.userError "Expected the Unicode 15.1.0 database directory"
   unless flags == [] || flags == ["--write"] do
     throw <| IO.userError "Usage: lean --run tools/IdentifierData.lean <directory> [--write]"
   let tables ← readTables dir
-  let ids := String.join (tables.intervals.toList.map fun row => s!"{row.first} {row.last} {row.data}\n")
+  let ids :=
+    String.join (tables.intervals.toList.map fun row => s!"{row.first} {row.last} {row.data}\n")
   for (file, contents) in [("identifiers.txt", ids), ("compositions.txt", ← compositions tables)] do
     let path := FilePath.mk "unicode" / file
     if flags == ["--write"] then

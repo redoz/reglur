@@ -1,7 +1,9 @@
 import Validation.Verdicts
 
-/-! Test Reglur's snapshot validator against an independent count of matches.
-Use the course entities, but never ask the validator for the expected answer. -/
+/-!
+Test Reglur's snapshot validator against an independent count of matches.
+Use the course entities, but never ask the validator for the expected answer.
+-/
 namespace Validation
 
 open Courses (Register Seat Order)
@@ -15,23 +17,36 @@ def expected (r : Register) : Verdicts :=
   let seatsUnique := decide (r.seats.map Seat.number).Nodup
   let distinct := ordersUnique && seatsUnique
   let owned := r.seats.all fun seat => numbers.count seat.orderNumber == 1
-  let inRange := numbers.all fun number =>
-    let count := r.seats.countP (·.orderNumber == number)
-    1 ≤ count && count ≤ 20
+  let inRange :=
+    numbers.all fun number =>
+      let count := r.seats.countP (·.orderNumber == number)
+      1 ≤ count && count ≤ 20
   let valid := distinct && owned && inRange
-  let violations := [
-    (ordersUnique, "orders: Order.number is unique"),
-    (seatsUnique, "orders: Seat.number is unique"),
-    (owned, "orders: belongsTo requires exactly 1 Order per Seat"),
-    (inRange, "orders: belongsTo requires 1 to 20 Seat per Order")
-  ].filterMap fun (kept, title) => if kept then none else some title
-  { keysOnly := distinct, unrestricted := distinct, everySeatHasAnOrder := distinct && owned,
-    oneToTwenty := valid, ordersReversed := valid, seatsReversed := valid, pricesChanged := valid,
-    violations }
+  let violations :=
+    [
+      (ordersUnique, "orders: Order.number is unique"),
+      (seatsUnique, "orders: Seat.number is unique"),
+      (owned, "orders: belongsTo requires exactly 1 Order per Seat"),
+      (inRange, "orders: belongsTo requires 1 to 20 Seat per Order")
+    ].filterMap fun (kept, title) => if kept then none else some title
+  {
+    keysOnly := distinct
+    unrestricted := distinct
+    everySeatHasAnOrder := distinct && owned
+    oneToTwenty := valid
+    ordersReversed := valid
+    seatsReversed := valid
+    pricesChanged := valid
+    violations
+  }
 
 @[action "validate {register}"]
-def Model.validate (model : Model) (register : Register) : Reglur.Outcome Model Verdicts Reglur.Silent :=
-  { model, returned := expected register, announced := [] }
+def Model.validate (model : Model) (register : Register)
+    : Reglur.Outcome Model Verdicts Reglur.Silent := {
+  model
+  returned := expected register
+  announced := []
+}
 
 declare_actions
 open Reglur.Scenario
@@ -59,8 +74,11 @@ def duplicateOrders : Scenario Unit := do
   let orders := [order 1, order 1]
   expect !(← validate { orders }).unrestricted
   let ambiguous ← validate ⟨orders, [seat 1 1]⟩
-  expect ambiguous.violations = ["orders: Order.number is unique",
-    "orders: belongsTo requires exactly 1 Order per Seat"]
+  expect ambiguous.violations
+    = [
+      "orders: Order.number is unique",
+      "orders: belongsTo requires exactly 1 Order per Seat"
+    ]
 
 @[scenario "A seat without an order fails even if every order has enough seats"]
 def orphan : Scenario Unit := do
@@ -95,7 +113,8 @@ def pickSnapshot (_ : Model) : Gen Action := do
 
 def law (title : String) (holds : Register → Verdicts → Bool) : Reglur.Law :=
   Reglur.Law.ofCheck title fun seen => do
-    let some action := seen.action | return none
+    let some action := seen.action
+      | return none
     let register ← (← action.getObjVal? "validate").getObjValAs? Register "register"
     return some (holds register (← Lean.fromJson? seen.returned))
 
@@ -107,8 +126,8 @@ def validationLaws : List Reglur.Law := [
   law "unrestricted relationships impose no extra conditions" fun _ answer =>
     answer.unrestricted == answer.keysOnly,
   law "adding relationship bounds cannot repair an invalid snapshot" fun _ answer =>
-    (!answer.oneToTwenty || answer.everySeatHasAnOrder) &&
-    (!answer.everySeatHasAnOrder || answer.keysOnly),
+    (!answer.oneToTwenty || answer.everySeatHasAnOrder)
+      && (!answer.everySeatHasAnOrder || answer.keysOnly),
   law "reversing either collection preserves validity" fun _ answer =>
     answer.ordersReversed == answer.oneToTwenty && answer.seatsReversed == answer.oneToTwenty,
   law "changing prices cannot affect a relationship based on order numbers" fun _ answer =>
@@ -131,5 +150,4 @@ declare_rulebook "Course register validation" where
 #eval rulebook.check
 end Validation
 
-def main (args : List String) : IO UInt32 :=
-  Validation.rulebook.main args
+def main (args : List String) : IO UInt32 := Validation.rulebook.main args

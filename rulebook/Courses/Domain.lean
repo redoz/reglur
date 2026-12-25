@@ -4,7 +4,9 @@ namespace Courses
 
 @[value]
 inductive Status where
-  | draft | submitted | paid
+  | draft
+  | submitted
+  | paid
 deriving Repr, DecidableEq, Inhabited, Lean.ToJson, Lean.FromJson
 
 /-- A team places one order for an online course. Submitting the order fixes the number of seats. -/
@@ -19,7 +21,8 @@ abbrev Learner := Reglur.OwnName "learner"
 
 @[value]
 inductive Allocation where
-  | available | claimed
+  | available
+  | claimed
 deriving Repr, DecidableEq, Inhabited, Lean.ToJson, Lean.FromJson
 
 /-- A seat gives one learner access to the course. Its price is in euro cents. -/
@@ -45,8 +48,7 @@ structure Register where
   seats : List Seat := []
 deriving Repr, DecidableEq, Inhabited, Lean.ToJson, Lean.FromJson
 
-def Register.order (r : Register) (number : Nat) :=
-  r.orders.find? fun o => o.number == number
+def Register.order (r : Register) (number : Nat) := r.orders.find? fun o => o.number == number
 
 structure Summary where
   total : Nat
@@ -67,15 +69,27 @@ deriving DecidableEq
 
 inductive Response where
   | added (total : Nat) (groupRate : Bool)
-  | invalidQuantity | full | missing | alreadySubmitted | alreadyPaid | notSubmitted
-  | submitted | paid | paymentRequired | invalidInvitation | alreadyEnrolled | seatTaken
+  | invalidQuantity
+  | full
+  | missing
+  | alreadySubmitted
+  | alreadyPaid
+  | notSubmitted
+  | submitted
+  | paid
+  | paymentRequired
+  | invalidInvitation
+  | alreadyEnrolled
+  | seatTaken
   | invited (code : Invitation)
   | enrolled (seat : Nat)
   | reminder (days : Nat)
 deriving Repr, DecidableEq, Lean.ToJson, Lean.FromJson
 
 inductive Notice where
-  | added | groupRateApplied | paymentConfirmed
+  | added
+  | groupRateApplied
+  | paymentConfirmed
   | invited (code : Invitation)
   | reminderChanged (days : Nat)
 deriving Repr, DecidableEq, Lean.ToJson

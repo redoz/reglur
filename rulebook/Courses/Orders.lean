@@ -32,10 +32,14 @@ structure Request extends Add where
 
 def Request.response (r : Request) : Response :=
   let total := r.before.total + r.amount
-  if r.before.submitted then .alreadySubmitted
-  else if r.amount = 0 ∨ r.amount > 10 then .invalidQuantity
-  else if total > 20 then .full
-  else .added total (total ≥ 4)
+  if r.before.submitted then
+    .alreadySubmitted
+  else if r.amount = 0 ∨ r.amount > 10 then
+    .invalidQuantity
+  else if total > 20 then
+    .full
+  else
+    .added total (total ≥ 4)
 
 @[rule "Refuse additions after submission and quantities outside the limits. Otherwise return the new seat count and applicable rate."]
 def decision (r : Request) (effect : Reglur.Effect Summary Response) : Prop :=
@@ -43,19 +47,21 @@ def decision (r : Request) (effect : Reglur.Effect Summary Response) : Prop :=
 
 @[rule "Add every requested seat or leave the total unchanged"]
 def total (r : Request) (effect : Reglur.Effect Summary Response) : Prop :=
-  effect.after.total = match effect.returned with
-    | .added .. => r.before.total + r.amount
-    | _ => r.before.total
+  effect.after.total
+    = match effect.returned with
+      | .added .. => r.before.total + r.amount
+      | _ => r.before.total
 
 @[invariant "From four seats, the group rate applies to every seat in the order"]
 def pricing (r : Register) : Prop :=
-  ∀ s ∈ r.seats, s.price = if (r.seats.filter (·.orderNumber == s.orderNumber)).length ≥ 4 then 4000 else 5000
+  ∀ s ∈ r.seats,
+    s.price = if (r.seats.filter (·.orderNumber == s.orderNumber)).length ≥ 4 then 4000 else 5000
 
 def additions := rules_for% [decision, total]
 
 example : additions.permits ⟨⟨3⟩, ⟨2, false⟩⟩ ⟨.added 5 true, ⟨5, false⟩⟩ := by decide
 example : additions.permits ⟨⟨2⟩, ⟨19, false⟩⟩ ⟨.full, ⟨19, false⟩⟩ := by decide
-example : ¬additions.permits ⟨⟨2⟩, ⟨19, false⟩⟩ ⟨.full, ⟨20, false⟩⟩ := by decide
+example : ¬ additions.permits ⟨⟨2⟩, ⟨19, false⟩⟩ ⟨.full, ⟨20, false⟩⟩ := by decide
 
 @[lifecycle Order.status]
 def checkout : Reglur.Lifecycle Status where
@@ -85,14 +91,16 @@ def Request.response (r : Request) : Response :=
     | .submitted, _ => .alreadySubmitted
     | .draft, _ => .notSubmitted
 
-def Request.accepted (r : Request) : Bool :=
-  r.response == .submitted || r.response == .paid
+def Request.accepted (r : Request) : Bool := r.response == .submitted || r.response == .paid
 
 def Request.result (r : Request) : Register :=
-  if r.accepted then
-    { r.before with orders := r.before.orders.map fun o =>
-        if o.number = r.number then { o with status := r.target } else o }
-  else r.before
+  if r.accepted then {
+    r.before with
+    orders :=
+      r.before.orders.map fun o => if o.number = r.number then { o with status := r.target } else o
+  }
+  else
+    r.before
 
 @[rule "Accept submission and payment in order and at most once"]
 def decision (r : Request) (effect : Reglur.Effect Register Response) : Prop :=

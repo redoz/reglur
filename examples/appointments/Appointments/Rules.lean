@@ -43,8 +43,10 @@ def time (hour minute : Nat) : Time := hour * 60 + minute
 def opens : Time := time 9 0
 def closes : Time := time 17 0
 
-/-- Appointments start on the quarter hour, and last a whole number of quarter
-hours. -/
+/--
+Appointments start on the quarter hour, and last a whole number of quarter
+hours.
+-/
 def quarter : Nat := 15
 
 /-- The longest appointment, in minutes. -/
@@ -68,11 +70,13 @@ def days (count : Nat) : Nat := count * hours 24
 /-- How long before an appointment its reminder goes out, in minutes. -/
 def reminderNotice : Nat := hours 24
 
-/-- A stretch of one day: which day, when it starts and how many minutes it
-lasts. Day 0 is the day the system started, day 1 the day after. -/
+/--
+A stretch of one day: which day, when it starts and how many minutes it
+lasts. Day 0 is the day the system started, day 1 the day after.
+-/
 structure Slot where
-  day      : Nat
-  start    : Time
+  day : Nat
+  start : Time
   duration : Nat
 deriving Repr, DecidableEq, Inhabited
 
@@ -83,9 +87,11 @@ def finish (slot : Slot) : Time := slot.start + slot.duration
 /-- The moment the slot starts. -/
 def begins (slot : Slot) : Moment := days slot.day + slot.start
 
-/-- Two slots overlap when they are on the same day and each starts before the
+/--
+Two slots overlap when they are on the same day and each starts before the
 other has finished. Slots that only touch, one ending as the other starts, do
-not. -/
+not.
+-/
 def overlaps (one other : Slot) : Bool :=
   one.day == other.day && one.start < other.finish && other.start < one.finish
 
@@ -97,48 +103,54 @@ def startTimes : List Time :=
 
 /-! ## 2. The model: the rules' record of what the system remembers -/
 
-/-- A booking's number. The system picks it, so the rules cannot know what it
+/--
+A booking's number. The system picks it, so the rules cannot know what it
 will be. They count instead: the first booking made is 1, the next is 2. The
-runner works out which of the system's numbers goes with which. -/
+runner works out which of the system's numbers goes with which.
+-/
 abbrev BookingNumber := Reglur.Handle "booking"
 
-/-- A customer's name. Each run of a scenario has customers of its own: "Jane"
+/--
+A customer's name. Each run of a scenario has customers of its own: "Jane"
 in one run is not "Jane" in another, even on a system they share. The runner
-sees to that, so a scenario just writes `"Jane"`. -/
+sees to that, so a scenario just writes `"Jane"`.
+-/
 abbrev Customer := Reglur.OwnName "customer"
 
 @[entity number]
 structure Booking where
-  number   : BookingNumber
+  number : BookingNumber
   customer : Customer
-  slot     : Slot
+  slot : Slot
 deriving Repr, DecidableEq
 
-/-- What the rules say one calendar holds. The value after each `:=` is what a
+/--
+What the rules say one calendar holds. The value after each `:=` is what a
 new calendar has: no bookings, and a clock that reads eight in the morning on
 day 0. Every scenario starts from a fresh model of its own, so on a system
-that many scenarios share, each has a calendar to itself. -/
+that many scenarios share, each has a calendar to itself.
+-/
 structure Model where
-  bookings   : List Booking := []   -- in the order they were made
-  nextNumber : Nat := 1             -- how the rules will count the next booking
-  clock      : Moment := time 8 0   -- what time it is now
+  bookings : List Booking := [] -- in the order they were made
+  nextNumber : Nat := 1 -- how the rules will count the next booking
+  clock : Moment := time 8 0 -- what time it is now
 deriving Repr, DecidableEq
 
 /-! ## 3. What an action hands back and announces -/
 
 inductive Refusal where
-  | invalidDuration  -- not a whole number of quarter hours, or too long
-  | offTheGrid       -- does not start on a quarter hour
-  | outsideHours     -- starts before opening or ends after closing
-  | inThePast        -- has already started
-  | taken            -- overlaps a booking that is already there
+  | invalidDuration -- not a whole number of quarter hours, or too long
+  | offTheGrid -- does not start on a quarter hour
+  | outsideHours -- starts before opening or ends after closing
+  | inThePast -- has already started
+  | taken -- overlaps a booking that is already there
   | unknownBooking
-  | notYours         -- the booking belongs to another customer
-  | alreadyStarted   -- too late to cancel
+  | notYours -- the booking belongs to another customer
+  | alreadyStarted -- too late to cancel
 deriving Repr, DecidableEq
 
 inductive Returned where
-  | offered (slots : List Slot)   -- the openings found, earliest first
+  | offered (slots : List Slot) -- the openings found, earliest first
   | booked (number : BookingNumber)
   | cancelled
   | waited
@@ -156,8 +168,11 @@ deriving Repr, DecidableEq
 abbrev Outcome := Reglur.Outcome Model Returned Notice
 
 /-- A refusal changes nothing and announces nothing. -/
-def refuse (model : Model) (reason : Refusal) : Outcome :=
-  { returned := .refused reason, announced := [], model := model }
+def refuse (model : Model) (reason : Refusal) : Outcome := {
+  returned := .refused reason
+  announced := []
+  model := model
+}
 
 namespace Model
 
@@ -169,86 +184,118 @@ def timeOfDay (model : Model) : Time := model.clock % days 1
 
 /-- Whether nothing that is booked overlaps the slot. -/
 def free (model : Model) (slot : Slot) : Bool :=
-  model.bookings.all fun booking => !booking.slot.overlaps slot
+  model.bookings.all fun booking => ! booking.slot.overlaps slot
 
 def find (model : Model) (number : BookingNumber) : Option Booking :=
   model.bookings.find? fun booking => booking.number == number
 
-/-- Why a slot cannot be booked, if it cannot. The reasons are tried in this
-order, and the first that applies is the one given. -/
+/--
+Why a slot cannot be booked, if it cannot. The reasons are tried in this
+order, and the first that applies is the one given.
+-/
 def problemWith (model : Model) (slot : Slot) : Option Refusal :=
-  if !validDuration slot.duration then some .invalidDuration
-  else if slot.start % quarter != 0 then some .offTheGrid
-  else if slot.start < opens || slot.finish > closes then some .outsideHours
-  else if slot.begins < model.clock then some .inThePast
-  else if !model.free slot then some .taken
-  else none
+  if ! validDuration slot.duration then
+    some .invalidDuration
+  else if slot.start % quarter != 0 then
+    some .offTheGrid
+  else if slot.start < opens || slot.finish > closes then
+    some .outsideHours
+  else if slot.begins < model.clock then
+    some .inThePast
+  else if ! model.free slot then
+    some .taken
+  else
+    none
 
-/-- Every slot of the given duration on the given day that could be booked right
-now and does not start before `notBefore`, earliest first. -/
+/--
+Every slot of the given duration on the given day that could be booked right
+now and does not start before `notBefore`, earliest first.
+-/
 def openings (model : Model) (day : Nat) (duration : Nat) (notBefore : Time) : List Slot :=
-  (startTimes.map fun start => ({ day, start, duration } : Slot)).filter
-    fun slot => slot.start ≥ notBefore && (model.problemWith slot).isNone
+  (startTimes.map fun start => ({ day, start, duration } : Slot)).filter fun slot =>
+    slot.start ≥ notBefore && (model.problemWith slot).isNone
 
-/-- A reminder is due 24 hours before the appointment starts. A booking made at
+/--
+A reminder is due 24 hours before the appointment starts. A booking made at
 or after that point gets no reminder. Reminders due during this interval appear
-in order of appointment time, earliest first. -/
+in order of appointment time, earliest first.
+-/
 def remindersDue (model : Model) (minutes : Nat) : List Booking :=
   (model.bookings.filter fun booking =>
       model.clock + reminderNotice < booking.slot.begins
-        && booking.slot.begins ≤ model.clock + minutes + reminderNotice).mergeSort
-    fun one other => one.slot.begins ≤ other.slot.begins
+        && booking.slot.begins ≤ model.clock + minutes + reminderNotice).mergeSort fun one other =>
+    one.slot.begins ≤ other.slot.begins
 
 end Model
 
 /-! ## 4. The actions -/
 
-/-- Look for openings on one day. The earliest few are offered. Looking changes
-nothing, so an offer is not a promise: someone else may book the slot first. -/
+/--
+Look for openings on one day. The earliest few are offered. Looking changes
+nothing, so an offer is not a promise: someone else may book the slot first.
+-/
 @[action "search day {day} for {duration} minutes, not before {notBefore}"]
 def Model.search (model : Model) (day : Nat) (duration : Nat) (notBefore : Time) : Outcome :=
-  if !validDuration duration then refuse model .invalidDuration
-  else
-    { returned := .offered ((model.openings day duration notBefore).take offers),
-      announced := [], model := model }
+  if ! validDuration duration then
+    refuse model .invalidDuration
+  else {
+    returned := .offered ((model.openings day duration notBefore).take offers)
+    announced := []
+    model := model
+  }
 
-/-- Book a slot as the given customer. It need not be one that was offered:
+/--
+Book a slot as the given customer. It need not be one that was offered:
 any slot that is still free, has not started, is inside opening hours and on
-the quarter hour will do. -/
+the quarter hour will do.
+-/
 @[action "{as} books an appointment"]
 def Model.book (model : Model) (as : Customer) (slot : Slot) : Outcome :=
   match model.problemWith slot with
   | some reason => refuse model reason
   | none =>
     let booking : Booking := { number := ⟨model.nextNumber⟩, customer := as, slot := slot }
-    { returned := .booked booking.number,
-      announced := [.confirmationSent booking.number as],
-      model := { model with
-        bookings := model.bookings ++ [booking], nextNumber := model.nextNumber + 1 } }
+    {
+      returned := .booked booking.number
+      announced := [.confirmationSent booking.number as]
+      model := {
+        model with
+        bookings := model.bookings ++ [booking]
+        nextNumber := model.nextNumber + 1
+      }
+    }
 
-/-- Cancel a booking as the given customer. Only the customer who made a
+/--
+Cancel a booking as the given customer. Only the customer who made a
 booking can cancel it, and only before it starts. Its slot can be booked
-again. Its number is not given out again. -/
+again. Its number is not given out again.
+-/
 @[action "{as} cancels booking {number}"]
 def Model.cancel (model : Model) (as : Customer) (number : BookingNumber) : Outcome :=
   match model.find number with
   | none => refuse model .unknownBooking
   | some booking =>
-    if booking.customer != as then refuse model .notYours
-    else if booking.slot.begins ≤ model.clock then refuse model .alreadyStarted
-    else
-      { returned := .cancelled,
-        announced := [.cancellationSent number booking.customer],
-        model := { model with bookings := model.bookings.filter fun other => other.number != number } }
+    if booking.customer != as then
+      refuse model .notYours
+    else if booking.slot.begins ≤ model.clock then
+      refuse model .alreadyStarted
+    else {
+      returned := .cancelled
+      announced := [.cancellationSent number booking.customer]
+      model := { model with bookings := model.bookings.filter fun other => other.number != number }
+    }
 
-/-- Let time pass. Nobody does anything meanwhile, but the system sends every
-reminder that falls due. -/
+/--
+Let time pass. Nobody does anything meanwhile, but the system sends every
+reminder that falls due.
+-/
 @[event "time passes: {minutes} min"]
-def Model.wait (model : Model) (minutes : Nat) : Outcome :=
-  { returned := .waited,
-    announced := (model.remindersDue minutes).map fun booking =>
-      .reminderSent booking.number booking.customer,
-    model := { model with clock := model.clock + minutes } }
+def Model.wait (model : Model) (minutes : Nat) : Outcome := {
+  returned := .waited
+  announced :=
+    (model.remindersDue minutes).map fun booking => .reminderSent booking.number booking.customer
+  model := { model with clock := model.clock + minutes }
+}
 
 /-- Everything that can be done to the system. Scenarios are made of these, and
 every driver must be able to carry out each one on the real thing. -/
@@ -267,37 +314,43 @@ def participants : Reglur.Participants Action Notice where
     | .cancellationSent number who => ⟨customer who, s!"Cancellation for booking {number.index}"⟩
     | .reminderSent number who => ⟨customer who, s!"Reminder for booking {number.index}"⟩
 
-/-! ## 5. Who can see what
+/-!
+## 5. Who can see what
 
 What the system remembers cannot be seen from outside. Each observer below says what
-can, and every driver has to report it after each step. -/
+can, and every driver has to report it after each step.
+-/
 
 /-- The practitioner's calendar: every booking, earliest first. -/
 structure Calendar where
   bookings : List Booking
 deriving Repr, DecidableEq
 
-@[observer] def calendar : Reglur.Observer Model Calendar where
+@[observer]
+def calendar : Reglur.Observer Model Calendar where
   name := "the calendar"
-  sees model :=
-    { bookings := model.bookings.mergeSort fun one other => one.slot.begins ≤ other.slot.begins }
+  sees model := {
+    bookings := model.bookings.mergeSort fun one other => one.slot.begins ≤ other.slot.begins
+  }
 
 /-- What the front desk sees at a glance. -/
 structure FrontDesk where
-  day           : Nat           -- which day it is
-  time          : Time          -- what time of day it is
-  bookings      : Nat           -- how many there are, on any day
+  day : Nat -- which day it is
+  time : Time -- what time of day it is
+  bookings : Nat -- how many there are, on any day
   bookedMinutes : Nat
-  nextOpening   : Option Time   -- when today's earliest free quarter hour starts, if there is one
+  nextOpening : Option Time -- when today's earliest free quarter hour starts, if there is one
 deriving Repr, DecidableEq
 
-@[observer] def frontDesk : Reglur.Observer Model FrontDesk where
+@[observer]
+def frontDesk : Reglur.Observer Model FrontDesk where
   name := "the front desk"
-  sees model :=
-    { day := model.today,
-      time := model.timeOfDay,
-      bookings := model.bookings.length,
-      bookedMinutes := (model.bookings.map fun booking => booking.slot.duration).sum,
-      nextOpening := (model.openings model.today quarter opens).head?.map fun slot => slot.start }
+  sees model := {
+    day := model.today
+    time := model.timeOfDay
+    bookings := model.bookings.length
+    bookedMinutes := (model.bookings.map fun booking => booking.slot.duration).sum
+    nextOpening := (model.openings model.today quarter opens).head?.map fun slot => slot.start
+  }
 
 end Appointments

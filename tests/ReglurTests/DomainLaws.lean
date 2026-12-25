@@ -19,8 +19,8 @@ def inventory : Reglur.Observer Store Store where
 def derived : List Reglur.Law := domain_laws% inventory [fulfilment]
 def keys : List Reglur.Law := domain_laws% inventory []
 
-#guard derived.map (·.binding) == [
-  .domain ``inventory ``Order.number .key, .domain ``inventory ``fulfilment .lifecycle]
+#guard derived.map (·.binding)
+  == [.domain ``inventory ``Order.number .key, .domain ``inventory ``fulfilment .lifecycle]
 
 def before : Store := ⟨[⟨1, .submitted⟩, ⟨2, .shipped⟩]⟩
 def reordered : Store := ⟨[⟨2, .delivered⟩, ⟨1, .approved⟩, ⟨3, .draft⟩]⟩
@@ -29,12 +29,16 @@ def wrongStart : Store := ⟨[⟨3, .approved⟩]⟩
 
 example : domain_step% before reordered [fulfilment] := by decide
 example : domain_step% before before [fulfilment] := by decide
-example : ¬domain_step% before skippedApproval [fulfilment] := by decide
-example : ¬domain_step% before wrongStart [fulfilment] := by decide
+example : ¬ domain_step% before skippedApproval [fulfilment] := by decide
+example : ¬ domain_step% before wrongStart [fulfilment] := by decide
 
-def observations (after : Store) : Reglur.Seen :=
-  { action := none, returned := .null, announced := .null,
-    before := [("inventory", toJson before)], after := [("inventory", toJson after)] }
+def observations (after : Store) : Reglur.Seen := {
+  action := none
+  returned := .null
+  announced := .null
+  before := [("inventory", toJson before)]
+  after := [("inventory", toJson after)]
+}
 
 def results (laws : List Reglur.Law) (seen : Reglur.Seen) : Except String (List (Option Bool)) :=
   laws.mapM fun law => law.check seen

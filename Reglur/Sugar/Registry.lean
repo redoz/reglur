@@ -13,15 +13,19 @@ namespace Reglur.Sugar
 
 open Lean
 
-/-- One piece of an action's title: words to show as they are, or the name of
-an input whose value goes there. -/
+/--
+One piece of an action's title: words to show as they are, or the name of
+an input whose value goes there.
+-/
 inductive TitlePiece where
   | words (text : String)
   | input (name : Name)
 deriving Inhabited, Repr, BEq
 
-/-- Split a title such as `"restock slot {slot} with {count} items"` into its
-pieces. -/
+/--
+Split a title such as `"restock slot {slot} with {count} items"` into its
+pieces.
+-/
 def titlePieces (title : String) : Except String (Array TitlePiece) := do
   let mut pieces : Array TitlePiece := #[]
   let mut words := ""
@@ -29,10 +33,12 @@ def titlePieces (title : String) : Except String (Array TitlePiece) := do
   for character in title.toList do
     match character, input with
     | '{', none =>
-      unless words.isEmpty do pieces := pieces.push (.words words)
+      unless words.isEmpty do
+        pieces := pieces.push (.words words)
       words := ""
       input := some ""
-    | '{', some _ => throw "a `{` inside `{...}`"
+    | '{', some _ =>
+      throw "a `{` inside `{...}`"
     | '}', some name =>
       if name.isEmpty then throw "an empty `{}`"
       pieces := pieces.push (.input (Name.mkSimple name))
@@ -41,7 +47,8 @@ def titlePieces (title : String) : Except String (Array TitlePiece) := do
     | other, some name => input := some (name.push other)
     | other, none => words := words.push other
   if input.isSome then throw "a `{` that is never closed"
-  unless words.isEmpty do pieces := pieces.push (.words words)
+  unless words.isEmpty do
+    pieces := pieces.push (.words words)
   return pieces
 
 /-- One scenario step. Actions and events share the same handler machinery. -/
@@ -77,8 +84,10 @@ initialize observerExt : SimplePersistentEnvExtension Name (Array Name) ←
     addImportedFn := fun imported => imported.flatten
   }
 
-/-- The scenarios tagged `@[scenario "..."]`, each with its title, in the order
-they were written. -/
+/--
+The scenarios tagged `@[scenario "..."]`, each with its title, in the order
+they were written.
+-/
 initialize scenarioExt : SimplePersistentEnvExtension (Name × String) (Array (Name × String)) ←
   registerSimplePersistentEnvExtension {
     addEntryFn := Array.push
@@ -87,11 +96,11 @@ initialize scenarioExt : SimplePersistentEnvExtension (Name × String) (Array (N
 
 /-- What `declare_actions` made for one model. -/
 structure Declared where
-  steps   : Array TaggedAction
-  model   : Name   -- the type of the model
-  action  : Name   -- the type with one case for each action
-  perform : Name   -- the function that carries an action out
-  start   : Name   -- the model every scenario starts from
+  steps : Array TaggedAction
+  model : Name -- the type of the model
+  action : Name -- the type with one case for each action
+  perform : Name -- the function that carries an action out
+  start : Name -- the model every scenario starts from
 deriving Inhabited
 
 initialize declaredExt : SimplePersistentEnvExtension Declared (Array Declared) ←
@@ -106,8 +115,10 @@ def inputNames : Expr → List Name
   | .mdata _ inner => inputNames inner
   | _ => []
 
-/-- `@[action]`, or `@[action "restock slot {slot} with {count} items"]` to say
-how the action reads in a report. Each `{...}` names one of the rule's inputs. -/
+/--
+`@[action]`, or `@[action "restock slot {slot} with {count} items"]` to say
+how the action reads in a report. Each `{...}` names one of the rule's inputs.
+-/
 syntax (name := action) "action" (ppSpace str)? : attr
 syntax (name := event) &"event" (ppSpace str)? : attr
 syntax (name := fixture) &"fixture" (ppSpace str)? : attr
@@ -117,10 +128,12 @@ syntax (name := fixture) &"fixture" (ppSpace str)? : attr
 private def lowerInitials : Std.HashMap Char String := Id.run do
   let mut table : Std.HashMap Char String := {}
   for row in (include_str "../../unicode/identifiers.txt").splitOn "\n" do
-    let [first,last,_,_,_,lower] := row.trimAscii.toString.splitOn " " | continue
+    let [first, last, _, _, _, lower] := row.trimAscii.toString.splitOn " "
+      | continue
     if lower == "0" then continue
     for n in [first.toNat!:last.toNat! + 1] do
-      let chars := match lower.splitOn "," with
+      let chars :=
+        match lower.splitOn "," with
         | [delta] => [Char.ofNat (Int.ofNat n + delta.toInt!).toNat]
         | values => values.map fun v => Char.ofNat v.toNat!
       table := table.insert (Char.ofNat n) (String.ofList chars)
@@ -131,94 +144,110 @@ private def requestName (name : String) : Name :=
   | c :: rest => Name.mkSimple (lowerInitials.getD c (String.singleton c) ++ String.ofList rest)
   | [] => Name.anonymous
 
-private def registerStep (purpose : StepKind) (rule : Name) (stx : Syntax)
-    (kind : AttributeKind) : CoreM Unit := do
-    unless kind == .global do
-      throwError "scenario steps cannot be local or scoped"
-    if (handlerExt.getState (← getEnv)).any (·.2 == rule) then
-      throwError "a handler cannot also be a scenario step"
-    if let some previous := (actionExt.getState (← getEnv)).find? (·.declaration == rule) then
-      if previous.kind != purpose then
-        if previous.kind == .event || purpose == .event then
-          throwError "`{rule}` cannot be both an event and another kind of step"
-        throwError "`{rule}` cannot be both an action and a fixture"
-      throwError "`{rule}` is already registered as a step"
-    let title := match stx with
-      | `(attr| action $title:str) => some title.getString
-      | `(attr| event $title:str) => some title.getString
-      | `(attr| fixture $title:str) => some title.getString
-      | _ => none
-    let info ← getConstInfo rule
-    let (short, inputs, requestCtor) ← match info with
-      | .inductInfo ind => do
-        if purpose == .fixture then throwError "a fixture needs a setup function"
-        unless isStructure (← getEnv) rule && ind.numParams == 0 && ind.levelParams.isEmpty do
-          throwError "an {purpose.label} declaration needs a structure without parameters"
-        let ctor := ind.ctors.head!
-        pure (requestName rule.getString!, inputNames (← getConstInfo ctor).type, some ctor)
-      | _ => pure (Name.mkSimple rule.getString!, (inputNames info.type).drop 1, none)
-    if let some title := title then
-      match titlePieces title with
-      | .error problem => throwError "the title {repr title} has {problem}"
-      | .ok pieces =>
-        for piece in pieces do
-          if let .input name := piece then
-            unless inputs.contains name do
-              throwError "the title mentions `{name}`, which is not an input of this rule: \
-                its inputs are {inputs}"
-    assignAnnotation `step rule
-    modifyEnv (actionExt.addEntry · { declaration := rule, short, inputs, requestCtor, title, kind := purpose })
+private def registerStep (purpose : StepKind) (rule : Name) (stx : Syntax) (kind : AttributeKind)
+    : CoreM Unit := do
+  unless kind == .global do
+    throwError "scenario steps cannot be local or scoped"
+  if (handlerExt.getState (← getEnv)).any (·.2 == rule) then
+    throwError "a handler cannot also be a scenario step"
+  if let some previous := (actionExt.getState (← getEnv)).find? (·.declaration == rule) then
+    if previous.kind != purpose then
+      if previous.kind == .event || purpose == .event then
+        throwError "`{rule}` cannot be both an event and another kind of step"
+      throwError "`{rule}` cannot be both an action and a fixture"
+    throwError "`{rule}` is already registered as a step"
+  let title :=
+    match stx with
+    | `(attr| action $title:str) => some title.getString
+    | `(attr| event $title:str) => some title.getString
+    | `(attr| fixture $title:str) => some title.getString
+    | _ => none
+  let info ← getConstInfo rule
+  let (short, inputs, requestCtor) ←
+    match info with
+    | .inductInfo ind => do
+      if purpose == .fixture then throwError "a fixture needs a setup function"
+      unless isStructure (← getEnv) rule && ind.numParams == 0 && ind.levelParams.isEmpty do
+        throwError "an {purpose.label} declaration needs a structure without parameters"
+      let ctor := ind.ctors.head!
+      pure (requestName rule.getString!, inputNames (← getConstInfo ctor).type, some ctor)
+    | _ => pure (Name.mkSimple rule.getString!, (inputNames info.type).drop 1, none)
+  if let some title := title then
+    match titlePieces title with
+    | .error problem => throwError "the title {repr title} has {problem}"
+    | .ok pieces =>
+      for piece in pieces do
+        if let .input name := piece then
+          unless inputs.contains name do
+            throwError "the title mentions `{name}`, which is not an input of this rule: \
+              its inputs are {inputs}"
+  assignAnnotation `step rule
+  modifyEnv (actionExt.addEntry · {
+    declaration := rule
+    short
+    inputs
+    requestCtor
+    title
+    kind := purpose
+  })
 
-initialize registerBuiltinAttribute {
-  name := `action
-  descr := "an action's request structure, or its model function in the combined form"
-  applicationTime := .afterCompilation
-  add := registerStep .action
-}
+initialize
+  registerBuiltinAttribute {
+    name := `action
+    descr := "an action's request structure, or its model function in the combined form"
+    applicationTime := .afterCompilation
+    add := registerStep .action
+  }
 
-initialize registerBuiltinAttribute {
-  name := `event
-  descr := "an occurrence without a requester, handled by the model"
-  applicationTime := .afterCompilation
-  add := registerStep .event
-}
+initialize
+  registerBuiltinAttribute {
+    name := `event
+    descr := "an occurrence without a requester, handled by the model"
+    applicationTime := .afterCompilation
+    add := registerStep .event
+  }
 
-initialize registerBuiltinAttribute {
-  name := `handler
-  descr := "the model function for an action's request structure"
-  applicationTime := .afterCompilation
-  add := fun handler _ kind => do
-    unless kind == .global do throwError "`@[handler]` cannot be local or scoped"
-    let .defnInfo info ← getConstInfo handler | throwError "a handler must be a definition"
-    let .forallE _ _ (.forallE _ (.const request _) _ .default) .default := info.type
-      | throwError "a handler takes the model and an `@[action]` request or `@[event]` occurrence"
-    let steps := actionExt.getState (← getEnv)
-    unless steps.any (fun s => s.declaration == request && s.requestCtor.isSome) do
-      throwError "`{request}` must be a structure tagged `@[action]` or `@[event]`"
-    if steps.any (·.declaration == handler) then
-      throwError "a handler cannot also be a scenario step"
-    if let some (_, other) := (handlerExt.getState (← getEnv)).find? (·.1 == request) then
-      throwError "`{request}` already has a handler: `{other}`"
-    assignAnnotation `step handler
-    assignAnnotation `handler request
-    modifyEnv (handlerExt.addEntry · (request, handler))
-}
+initialize
+  registerBuiltinAttribute {
+    name := `handler
+    descr := "the model function for an action's request structure"
+    applicationTime := .afterCompilation
+    add := fun handler _ kind => do
+      unless kind == .global do
+        throwError "`@[handler]` cannot be local or scoped"
+      let .defnInfo info ← getConstInfo handler
+        | throwError "a handler must be a definition"
+      let .forallE _ _ (.forallE _ (.const request _) _ .default) .default := info.type
+        | throwError "a handler takes the model and an `@[action]` request or `@[event]` occurrence"
+      let steps := actionExt.getState (← getEnv)
+      unless steps.any (fun s => s.declaration == request && s.requestCtor.isSome) do
+        throwError "`{request}` must be a structure tagged `@[action]` or `@[event]`"
+      if steps.any (·.declaration == handler) then
+        throwError "a handler cannot also be a scenario step"
+      if let some (_, other) := (handlerExt.getState (← getEnv)).find? (·.1 == request) then
+        throwError "`{request}` already has a handler: `{other}`"
+      assignAnnotation `step handler
+      assignAnnotation `handler request
+      modifyEnv (handlerExt.addEntry · (request, handler))
+  }
 
-initialize registerBuiltinAttribute {
-  name := `fixture
-  descr := "scenario setup implemented in the model and by the driver"
-  applicationTime := .afterCompilation
-  add := registerStep .fixture
-}
+initialize
+  registerBuiltinAttribute {
+    name := `fixture
+    descr := "scenario setup implemented in the model and by the driver"
+    applicationTime := .afterCompilation
+    add := registerStep .fixture
+  }
 
-initialize registerBuiltinAttribute {
-  name := `observer
-  descr := "someone who sees part of the model from outside; `declare_rulebook` gathers them"
-  add := fun observer _ kind => do
-    unless kind == .global do
-      throwError "`@[observer]` cannot be local or scoped"
-    assignAnnotation `observer observer
-    modifyEnv (observerExt.addEntry · observer)
-}
+initialize
+  registerBuiltinAttribute {
+    name := `observer
+    descr := "someone who sees part of the model from outside; `declare_rulebook` gathers them"
+    add := fun observer _ kind => do
+      unless kind == .global do
+        throwError "`@[observer]` cannot be local or scoped"
+      assignAnnotation `observer observer
+      modifyEnv (observerExt.addEntry · observer)
+  }
 
 end Reglur.Sugar

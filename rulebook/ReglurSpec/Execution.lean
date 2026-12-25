@@ -6,11 +6,18 @@ chapter "Running a script" where
   description := "A driver runs a script against the system under test. Each run starts fresh. Reglur distinguishes a disagreement from an interruption. It also reports scripts that never started."
 
 inductive Status where
-  | waiting | running | passed | failed | cutShort | notRun
+  | waiting
+  | running
+  | passed
+  | failed
+  | cutShort
+  | notRun
 deriving DecidableEq, Inhabited
 
-/-- A run is one attempt to replay a script against the system under test. A disagreement
-fails the run. An interruption can leave it incomplete without establishing a disagreement. -/
+/--
+A run is one attempt to replay a script against the system under test. A disagreement
+fails the run. An interruption can leave it incomplete without establishing a disagreement.
+-/
 @[entity number]
 structure Run where
   number : Nat
@@ -22,15 +29,16 @@ deriving DecidableEq
 
 /-- A driver can run the same script against different systems or repeat it against one system. -/
 @[relationship .manyToOne]
-def replays (run : Run) (script : Recording.Script) : Prop :=
-  run.scenario = script.scenario
+def replays (run : Run) (script : Recording.Script) : Prop := run.scenario = script.scenario
 
 @[lifecycle Run.status]
 def progress : Reglur.Lifecycle Status where
   initial := .waiting
   terminal := [.passed, .failed, .cutShort, .notRun]
-  transitions := [(.waiting, .running), (.waiting, .notRun), (.running, .passed),
-    (.running, .failed), (.running, .cutShort)]
+  transitions := [
+    (.waiting, .running), (.waiting, .notRun), (.running, .passed),
+    (.running, .failed), (.running, .cutShort)
+  ]
 
 @[invariant "If a script never started, its completed step count must be zero."]
 def unstarted (run : Run) : Prop :=
@@ -40,15 +48,20 @@ def unstarted (run : Run) : Prop :=
 def complete (run : Run) : Prop :=
   requirement% run "If the status is Passed, the completed step count must be the planned step count."
 
-/-- Replay begins when the runner attempts to start the script. An interruption
-at this point can cut the run short before the first step. -/
+/--
+Replay begins when the runner attempts to start the script. An interruption
+at this point can cut the run short before the first step.
+-/
 @[rule "When replay begins, the runner must change a waiting run to Running before it counts any steps."]
 def startReplay (before after : Run) : Prop :=
-  before.status = .waiting ∧ before.completedStepCount = 0 ∧
-  after = { before with status := .running }
+  before.status = .waiting ∧ before.completedStepCount = 0
+    ∧ after = { before with status := .running }
 
 inductive Finding where
-  | neverStarted | interrupted | disagreement | agreement
+  | neverStarted
+  | interrupted
+  | disagreement
+  | agreement
 deriving DecidableEq
 
 structure Result where
@@ -56,20 +69,29 @@ structure Result where
   completedStepCount : Nat
   finding : Finding
 
-/-- If replay stops without a known disagreement, the run is cut short.
-If the results agree so far, replay continues until all steps finish. -/
+/--
+If replay stops without a known disagreement, the run is cut short.
+If the results agree so far, replay continues until all steps finish.
+-/
 @[rule "A disagreement fails the run. A run passes only if every planned step agrees with the model."]
 def verdict (result : Result) (status : Status) : Prop :=
-  status = if result.finding = .neverStarted then .notRun
-    else if result.finding = .interrupted then .cutShort
-    else if result.finding = .disagreement then .failed
-    else if result.completedStepCount = result.plannedStepCount then .passed
-    else .running
+  status
+    = if result.finding = .neverStarted then
+        .notRun
+      else if result.finding = .interrupted then
+        .cutShort
+      else if result.finding = .disagreement then
+        .failed
+      else if result.completedStepCount = result.plannedStepCount then
+        .passed
+      else
+        .running
 
 @[evidence "A passing verdict requires every planned step to be complete."]
-theorem passingRun (result : Result) (status : Status) (judged : verdict result status)
-    (number : Nat) (scenario : String) :
-    complete ⟨number, scenario, status, result.plannedStepCount, result.completedStepCount⟩ := by
+theorem passingRun
+    (result : Result) (status : Status) (judged : verdict result status)
+    (number : Nat) (scenario : String)
+    : complete ⟨number, scenario, status, result.plannedStepCount, result.completedStepCount⟩ := by
   unfold verdict at judged
   subst status
   unfold complete
@@ -78,26 +100,26 @@ theorem passingRun (result : Result) (status : Status) (judged : verdict result 
   all_goals simp_all
 
 @[evidence "Replay starts with zero completed steps and keeps the same script and run number."]
-theorem replayStarts (number : Nat) (scenario : String) (planned : Nat) :
-    progress.Allows .waiting .running ∧
-    startReplay ⟨number, scenario, .waiting, planned, 0⟩ ⟨number, scenario, .running, planned, 0⟩ :=
+theorem replayStarts (number : Nat) (scenario : String) (planned : Nat)
+    : progress.Allows .waiting .running ∧ startReplay ⟨number, scenario, .waiting, planned, 0⟩
+      ⟨number, scenario, .running, planned, 0⟩ :=
   ⟨by decide, rfl, rfl, rfl⟩
 
 @[evidence "If every planned step agrees with the model, the run passes."]
-theorem allStepsAgree (number : Nat) (scenario : String) (planned : Nat) :
-    progress.Allows .running .passed ∧ verdict ⟨planned, planned, .agreement⟩ .passed ∧
-    complete ⟨number, scenario, .passed, planned, planned⟩ := by
+theorem allStepsAgree (number : Nat) (scenario : String) (planned : Nat)
+    : progress.Allows .running .passed ∧ verdict ⟨planned, planned, .agreement⟩ .passed
+      ∧ complete ⟨number, scenario, .passed, planned, planned⟩ := by
   have judged : verdict ⟨planned, planned, .agreement⟩ .passed := by simp [verdict]
   exact ⟨by decide, judged, passingRun _ _ judged number scenario⟩
 
 @[evidence "A disagreement with the model fails the run, even on the last step."]
-theorem disagreement (planned completed : Nat) :
-    progress.Allows .running .failed ∧ verdict ⟨planned, completed, .disagreement⟩ .failed :=
+theorem disagreement (planned completed : Nat)
+    : progress.Allows .running .failed ∧ verdict ⟨planned, completed, .disagreement⟩ .failed :=
   ⟨by decide, rfl⟩
 
 @[evidence "An interruption without a known disagreement cuts the run short."]
-theorem interrupted (planned completed : Nat) :
-    progress.Allows .running .cutShort ∧ verdict ⟨planned, completed, .interrupted⟩ .cutShort :=
+theorem interrupted (planned completed : Nat)
+    : progress.Allows .running .cutShort ∧ verdict ⟨planned, completed, .interrupted⟩ .cutShort :=
   ⟨by decide, rfl⟩
 
 structure Budget where
@@ -110,10 +132,11 @@ def timeAvailable (budget : Budget) (allowed : Nat) : Prop :=
   allowed = min budget.step (min budget.scenarioRemaining budget.runRemaining)
 
 @[evidence "Even when no time remains, the runner respects all three time limits."]
-theorem deadline (budget : Budget) (now : Nat) :
-    timeAvailable budget
+theorem deadline (budget : Budget) (now : Nat)
+    : timeAvailable budget
       ((Reglur.Limits.deadline { step := budget.step, runBy := some (now + budget.runRemaining) }
-        now (now + budget.scenarioRemaining)).due - now) := by
+          now (now + budget.scenarioRemaining)).due
+        - now) := by
   simp only [timeAvailable, Reglur.Limits.deadline]
   split <;> split <;> simp_all <;> omega
 
@@ -146,8 +169,10 @@ def responses (expected : ExpectedOutcome) (report : Report) : Prop :=
 def announcements (expected : ExpectedOutcome) (report : Report) : Prop :=
   ∀ supplied ∈ report.announcements.toList, supplied = expected.announcements
 
-/-- Missing and null both mean unknown. An empty list confirms silence.
-Still report a disagreement in a response or observation when announcements are unknown. -/
+/--
+Missing and null both mean unknown. An empty list confirms silence.
+Still report a disagreement in a response or observation when announcements are unknown.
+-/
 @[rule "If announcements are unknown, the runner must report an incomplete comparison."]
 def announcementComparison (reported : Option (List String)) (complete : Bool) : Prop :=
   complete = reported.isSome
@@ -157,9 +182,9 @@ def announcementComparison (reported : Option (List String)) (complete : Bool) :
 
 @[rule "For each requested observer, the driver must report the expected value exactly once. It must not report other observers."]
 def observations (expected : ExpectedOutcome) (report : Report) : Prop :=
-  (report.observations.map (·.observer)).Nodup ∧
-  (∀ view ∈ expected.observations, view ∈ report.observations) ∧
-  (∀ view ∈ report.observations, view ∈ expected.observations)
+  (report.observations.map (·.observer)).Nodup
+    ∧ (∀ view ∈ expected.observations, view ∈ report.observations)
+    ∧ (∀ view ∈ report.observations, view ∈ expected.observations)
 
 def agreement := rules_for% [responses, announcements, observations]
 
@@ -183,14 +208,17 @@ structure Replay where
   reports : List Report
 
 def explains (reports : List Report) (history : List ExpectedOutcome) : Prop :=
-  history.length = reports.length ∧
-    ∀ pair ∈ history.zip reports, agreement.permits pair.1 pair.2 = true
+  history.length = reports.length
+    ∧ ∀ pair ∈ history.zip reports, agreement.permits pair.1 pair.2 = true
 
-instance (reports : List Report) (history : List ExpectedOutcome) : Decidable (explains reports history) := by
+instance (reports : List Report) (history : List ExpectedOutcome)
+    : Decidable (explains reports history) := by
   unfold explains
   infer_instance
 
-/-- If no single order explains the whole run, explanations for separate parts of the run are insufficient. -/
+/--
+If no single order explains the whole run, explanations for separate parts of the run are insufficient.
+-/
 @[rule "Reglur must retain exactly the candidate histories that explain all reports so far."]
 def consistent (replay : Replay) (remaining : List (List ExpectedOutcome)) : Prop :=
   ∀ history ∈ replay.histories, history ∈ remaining ↔ explains replay.reports history
@@ -216,8 +244,7 @@ def distinct (bindings : List Binding) : Prop :=
   ∀ a ∈ bindings, ∀ b ∈ bindings, a.kind = b.kind → (a.handle = b.handle ↔ a.name = b.name)
 
 @[transition "Once the system under test names a handle, Reglur must retain the binding for the rest of the script."]
-def retained (before after : List Binding) : Prop :=
-  ∀ binding ∈ before, binding ∈ after
+def retained (before after : List Binding) : Prop := ∀ binding ∈ before, binding ∈ after
 
 end Identity
 end ReglurSpec.Execution

@@ -22,8 +22,8 @@ def Coin.cents : Coin → Nat
 
 /-- A handful of coins: how many of each kind. -/
 structure Coins where
-  nickels  : Nat
-  dimes    : Nat
+  nickels : Nat
+  dimes : Nat
   quarters : Nat
 deriving Repr, DecidableEq
 
@@ -32,8 +32,7 @@ def noCoins : Coins := { nickels := 0, dimes := 0, quarters := 0 }
 namespace Coins
 
 /-- What the coins are worth together. -/
-def value (coins : Coins) : Nat :=
-  5 * coins.nickels + 10 * coins.dimes + 25 * coins.quarters
+def value (coins : Coins) : Nat := 5 * coins.nickels + 10 * coins.dimes + 25 * coins.quarters
 
 /-- How many there are of one kind. -/
 def count (coins : Coins) : Coin → Nat
@@ -48,25 +47,33 @@ def plus (coins : Coins) : Coin → Coins
   | .quarter => { coins with quarters := coins.quarters + 1 }
 
 /-- The coins with some taken out. -/
-def without (coins taken : Coins) : Coins :=
-  { nickels := coins.nickels - taken.nickels,
-    dimes := coins.dimes - taken.dimes,
-    quarters := coins.quarters - taken.quarters }
+def without (coins taken : Coins) : Coins := {
+  nickels := coins.nickels - taken.nickels
+  dimes := coins.dimes - taken.dimes
+  quarters := coins.quarters - taken.quarters
+}
 
 /-- The numbers from `most` down to 0. -/
 def downFrom (most : Nat) : List Nat := (List.range (most + 1)).reverse
 
-/-- Every handful that could be taken out of these coins. The ones with the
-most quarters come first, and among those the ones with the most dimes. -/
+/--
+Every handful that could be taken out of these coins. The ones with the
+most quarters come first, and among those the ones with the most dimes.
+-/
 def handfuls (coins : Coins) : List Coins :=
   (downFrom coins.quarters).flatMap fun quarters =>
-  (downFrom coins.dimes).flatMap fun dimes =>
-  (downFrom coins.nickels).map fun nickels =>
-    { nickels := nickels, dimes := dimes, quarters := quarters }
+    (downFrom coins.dimes).flatMap fun dimes =>
+      (downFrom coins.nickels).map fun nickels => {
+        nickels := nickels
+        dimes := dimes
+        quarters := quarters
+      }
 
-/-- The coins to pay out for an amount: the first handful worth exactly that
+/--
+The coins to pay out for an amount: the first handful worth exactly that
 much. So as many quarters as possible, then as many dimes as possible, as long
-as the rest can still be paid. `none` when no handful adds up. -/
+as the rest can still be paid. `none` when no handful adds up.
+-/
 def makeChange (coins : Coins) (amount : Nat) : Option Coins :=
   coins.handfuls.find? fun handful => handful.value == amount
 

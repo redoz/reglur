@@ -4,8 +4,10 @@ import ReglurSpec.Reading
 import ReglurSpec.Evidence
 import ReglurSpec.Commands
 
-/-! Read back what Reglur made. The definitions of a book, a recording
-and a publication live in Rulebooks.lean and know nothing about JSON. -/
+/-!
+Read back what Reglur made. The definitions of a book, a recording
+and a publication live in Rulebooks.lean and know nothing about JSON.
+-/
 
 namespace ReglurSpec
 open Lean Authoring
@@ -19,48 +21,66 @@ private abbrev Inspection := StateT Inspections (Except String)
 private def recordInspection (name : Name) : Inspection Unit :=
   modify fun counts => counts.insert name (counts.getD name 0 + 1)
 
-private def checkRules (rules : Reglur.Rules α β) (input : α) (output : β) (problem : String) :
-    Inspection Unit := do
-  unless rules.permits input output do throw problem
-  for rule in rules.requirements do recordInspection rule.name
+private def checkRules (rules : Reglur.Rules α β) (input : α) (output : β) (problem : String)
+    : Inspection Unit := do
+  unless rules.permits input output do
+    throw problem
+  for rule in rules.requirements do
+    recordInspection rule.name
 
 private def request (action : Action) : Except String Recording.Request := do
   if let .str name := toJson action then return ⟨name, []⟩
-  let [(name, fields)] := (← (toJson action).getObj?).toList | throw "expected one request"
+  let [(name, fields)] := (← (toJson action).getObj?).toList
+    | throw "expected one request"
   return ⟨name, (← fields.getObj?).toList.map fun (k, v) => (k, v.compress)⟩
 
 private def steps (script : List (Reglur.Step Action)) : Except String (List Recording.Step) :=
   script.mapM fun step => return ⟨← step.actions.mapM request, step.thorough⟩
 
-private def readBook (chapters : List Reglur.Chapter) (catalog : Array Json) :
-    Except String Authoring.Rulebook := do
+private def readBook (chapters : List Reglur.Chapter) (catalog : Array Json)
+    : Except String Authoring.Rulebook := do
   let mut requirements := []
   let mut scenarios := []
   for item in catalog do
     let kind ← item.getObjValAs? String "kind"
     let name ← item.getObjValAs? String "id"
     if kind == "scenario" then
-      scenarios := scenarios ++ [ScenarioDefinition.mk name (← item.getObjValAs? String "title")
-        (← item.getObjValAs? (List String) "targets")]
+      scenarios :=
+        scenarios ++ [
+          ScenarioDefinition.mk name (← item.getObjValAs? String "title")
+            (← item.getObjValAs? (List String) "targets")
+        ]
     if ["rule", "invariant", "transition"].contains kind then
       let owner ← item.getObjValAs? (Option String) "chapter"
-      let category := if kind == "rule" then Kind.rule else if kind == "invariant" then .invariant else .transition
-      requirements := Requirement.mk name (← item.getObjValAs? String "title") category
-        (owner.map String.toName) :: requirements
+      let category :=
+        if kind == "rule" then
+          Kind.rule
+        else if kind == "invariant" then
+          .invariant
+        else
+          .transition
+      requirements :=
+        Requirement.mk name (← item.getObjValAs? String "title") category (owner.map String.toName)
+          :: requirements
   return ⟨Composition.describe chapters, declared_steps% Model, requirements, scenarios⟩
 
-private def readEdition (catalog : Array Json) (vocabulary : Json) (examples : List Json) :
-    Except String Publication.Edition := do
+private def readEdition (catalog : Array Json) (vocabulary : Json) (examples : List Json)
+    : Except String Publication.Edition := do
   let published (kind : String) (purpose : Purpose) : Except String (List StepDefinition) :=
     (catalog.toList.filter (·.getObjValD "kind" == .str kind)).mapM fun item => do
       return StepDefinition.mk (← item.getObjValAs? String "title")
         (← item.getObjValAs? (List String) "inputs") purpose
-  let driver ← (← vocabulary.getObjValAs? (List Json) "actions").mapM fun item => do
-    let inputs ← (← item.getObjValAs? (List Json) "inputs").mapM (·.getObjValAs? String "name")
-    return StepDefinition.mk (← item.getObjValAs? String "name") inputs
-      (if item.getObjValD "fixture" == .bool true then .fixture else .action)
-  return ⟨← published "action" .action, ← published "event" .event, driver,
-    ← examples.mapM (·.getObjValAs? String "title")⟩
+  let driver ←
+    (← vocabulary.getObjValAs? (List Json) "actions").mapM fun item => do
+      let inputs ← (← item.getObjValAs? (List Json) "inputs").mapM (·.getObjValAs? String "name")
+      return StepDefinition.mk (← item.getObjValAs? String "name") inputs
+        (if item.getObjValD "fixture" == .bool true then .fixture else .action)
+  return ⟨
+    ← published "action" .action,
+    ← published "event" .event,
+    driver,
+    ← examples.mapM (·.getObjValAs? String "title")
+  ⟩
 
 -- Inspect the semantic nodes before escaping text or adding browser behaviour.
 private def elements (tag : String) : Html → List Html
@@ -77,7 +97,8 @@ private def content : Html → String
 
 private def proofLinks (book : Reglur.Reader.Book) (panel : Html) : List Name :=
   (elements "a" panel).filterMap fun link => do
-    let .element _ attrs _ := link | none
+    let .element _ attrs _ := link
+      | none
     let href ← attrs.toList.lookup "href"
     let proof ← (book.items "proof").find? (fun p => href == "#" ++ book.code p)
     return (Reglur.Reader.text proof "id").toName
@@ -89,19 +110,23 @@ private def inspectActionMaps (data : Json) : Inspection Unit := do
     (``Commands.scenarioDetermined, Commands.scenarioRules.requirements.map (·.name)),
     (``Commands.lawDetermined, Commands.lawRules.requirements.map (·.name)),
     (``Decisions.answer_is_forced, Decisions.rules.requirements.map (·.name)),
-    (``Validation.answer_is_forced, Validation.rules.requirements.map (·.name))]
+    (``Validation.answer_is_forced, Validation.rules.requirements.map (·.name))
+  ]
   for action in index.items "action" do
     let id ← action.getObjValAs? String "id"
     let occurrence := (data.getObjValD "occurrences").getObjValD id
     let checked ← occurrence.getObjValAs? (List String) "requirements"
     if checked.isEmpty then throw s!"missing action checks for {id}"
     let diagram := Reglur.Reader.actionMap index action
-    let shown := (elements "details" diagram).filterMap fun
-      | .element _ attrs _ => attrs.toList.lookup "data-rule"
-      | _ => none
+    let shown :=
+      (elements "details" diagram).filterMap fun
+        | .element _ attrs _ => attrs.toList.lookup "data-rule"
+        | _ => none
     let expected := checked.map fun name => (index.codes.getD name "", true)
-    checkRules (rules_for% [Publication.actionMap]) expected shown s!"incomplete action map for {id}"
-    let [caption] := elements "figcaption" diagram | throw s!"missing caption for {id}"
+    checkRules (rules_for% [Publication.actionMap]) expected shown
+      s!"incomplete action map for {id}"
+    let [caption] := elements "figcaption" diagram
+      | throw s!"missing caption for {id}"
     let links := proofLinks index caption
     checkRules (rules_for% [Publication.exhaustiveMap]) (checked.map String.toName, decisions) links
       s!"incorrect exhaustiveness evidence for {id}"
@@ -109,18 +134,21 @@ private def inspectActionMaps (data : Json) : Inspection Unit := do
       throw s!"missing proof of exhaustiveness for {id}"
 
 private def inspectEvidence (book : Reglur.Reader.Book) : Inspection Unit := do
-  let targetsOf := fun kind => (book.items kind).toList.flatMap fun entry =>
-    (Reglur.Reader.entries entry "targets").toList.map (fun t => (Reglur.Reader.str t).toName)
+  let targetsOf := fun kind =>
+    (book.items kind).toList.flatMap fun entry =>
+      (Reglur.Reader.entries entry "targets").toList.map (fun t => (Reglur.Reader.str t).toName)
   let illustrated := targetsOf "scenario"
   let concluded := targetsOf "proof"
-  let checked := (Reglur.Reader.entries book.data "checkSources").toList.filterMap fun source =>
-    source.getStr?.toOption.map String.toName
+  let checked :=
+    (Reglur.Reader.entries book.data "checkSources").toList.filterMap fun source =>
+      source.getStr?.toOption.map String.toName
   for item in book.requirements do
     let id ← item.getObjValAs? String "id"
     let panel := Reglur.Reader.evidenceFor book id (showMissing := true)
-    let targets := (elements "a" panel).filterMap fun
-      | .element _ attrs _ => attrs.toList.lookup "href"
-      | _ => none
+    let targets :=
+      (elements "a" panel).filterMap fun
+        | .element _ attrs _ => attrs.toList.lookup "href"
+        | _ => none
     let has := fun kind => targets.any (·.startsWith ("#" ++ kind))
     let links : Evidence.Links := ⟨has "S", has "C", has "P"⟩
     unless (elements "dt" panel).map content == Evidence.headings links do
@@ -128,7 +156,8 @@ private def inspectEvidence (book : Reglur.Reader.Book) : Inspection Unit := do
     let sources : Evidence.Sources := ⟨id.toName, illustrated, checked, concluded⟩
     let notice := (content panel).contains "No linked scenario, check or proof."
     checkRules Evidence.rules sources links s!"incorrect evidence for {id}"
-    checkRules (rules_for% [Evidence.missingLinks]) links notice s!"incorrect evidence notice for {id}"
+    checkRules (rules_for% [Evidence.missingLinks]) links notice
+      s!"incorrect evidence notice for {id}"
 
 private def scenarioLayers : Html → List Publication.Layer
   | .seq nodes => nodes.attach.toList.flatMap fun ⟨node, _⟩ => scenarioLayers node
@@ -141,7 +170,8 @@ private def scenarioLayers : Html → List Publication.Layer
     | _ => nested
   | _ => []
 
-private def inspectStepReferences (book : Reglur.Reader.Book) (written : List Json) : Inspection Unit := do
+private def inspectStepReferences (book : Reglur.Reader.Book) (written : List Json)
+    : Inspection Unit := do
   let mut steps := #[]
   for (scenario, i) in written.zipIdx 1 do
     for (step, j) in (Reglur.Reader.entries scenario "steps").zipIdx 1 do
@@ -150,14 +180,18 @@ private def inspectStepReferences (book : Reglur.Reader.Book) (written : List Js
   for item in book.items "action" ++ book.items "event" do
     let id ← item.getObjValAs? String "id"
     let panel := Reglur.Reader.occurrences book item
-    let checked := Reglur.Reader.entries ((book.data.getObjValD "occurrences").getObjValD id) "requirements"
+    let checked :=
+      Reglur.Reader.entries ((book.data.getObjValD "occurrences").getObjValD id) "requirements"
     let used := steps.any (·.declarations.contains id)
     checkRules (rules_for% [Publication.stepReferences]) (!checked.isEmpty, used)
       ((elements "dt" panel).map content) s!"incorrect reference headings for {id}"
-    let positions := (elements "a" panel).filterMap fun link => do
-      let .element _ attrs _ := link | none
-      let ["#step", i, j] := (← attrs.toList.lookup "href").splitOn "-" | none
-      return (← i.toNat?, ← j.toNat?)
+    let positions :=
+      (elements "a" panel).filterMap fun link => do
+        let .element _ attrs _ := link
+          | none
+        let ["#step", i, j] := (← attrs.toList.lookup "href").splitOn "-"
+          | none
+        return (← i.toNat?, ← j.toNat?)
     checkRules (rules_for% [Publication.occurrences]) (id, steps.toList) positions
       s!"incorrect scenario step links for {id}"
 
@@ -165,39 +199,52 @@ private def inspectNumbers (data : Json) : Inspection Unit := do
   let book := Reglur.Reader.Book.index data
   let scenarios := Reglur.Reader.examples book
   let declarations := elements "details" (Reglur.Reader.grouped book "actions")
-  let numbers := fun kind => declarations.filterMap fun node => do
-    let .element _ attrs _ := node | none
-    let id ← attrs.toList.lookup "data-source"
-    let item ← book.declarations[id]?
-    guard (item.getObjValD "kind" == .str kind)
-    attrs.toList.lookup "id"
+  let numbers := fun kind =>
+    declarations.filterMap fun node => do
+      let .element _ attrs _ := node
+        | none
+      let id ← attrs.toList.lookup "data-source"
+      let item ← book.declarations[id]?
+      guard (item.getObjValD "kind" == .str kind)
+      attrs.toList.lookup "id"
   let mut ids := #[]
   for node in elements "details" scenarios do
-    let .element _ attrs body := node | continue
-    unless attrs.toList.lookup "class" == some "example" do continue
-    let some id := attrs.toList.lookup "id" | throw "missing scenario number"
+    let .element _ attrs body := node
+      | continue
+    unless attrs.toList.lookup "class" == some "example" do
+      continue
+    let some id := attrs.toList.lookup "id"
+      | throw "missing scenario number"
     ids := ids.push id
     checkRules (rules_for% [Publication.readingLayers]) ⟨id, true, false, true, .lean⟩
       ((scenarioLayers body).map (·, id)) s!"unexpected scenario disclosures for {id}"
   let written ← data.getObjValAs? (List Json) "examples"
   inspectStepReferences book written
   let counts := ((book.items "action").size, (book.items "event").size, written.length)
-  checkRules (rules_for% [Publication.itemNumbers]) counts (numbers "action", numbers "event", ids.toList)
-    "incorrect action, event or scenario numbering"
-  let rows := (elements "div" scenarios).filterMap fun
-    | .element _ attrs children => if attrs.toList.lookup "class" == some "step-heading" then some children else none
-    | _ => none
-  let steps := written.flatMap fun ex => (Reglur.Reader.entries ex "steps").toList
-  unless rows.length == steps.length do throw "missing scenario step"
-  for row in rows, step in steps do
-    let .seq #[links, .element "span" attrs _] := row | throw "missing step title"
-    unless attrs.toList.lookup "class" == some "step-title" do throw "expected numbers before the title"
-    let shown := (elements "a" links).filterMap fun
-      | .element _ attrs body => some (content body, ((attrs.toList.lookup "href").getD "").dropPrefix "#" |>.toString)
+  checkRules (rules_for% [Publication.itemNumbers]) counts
+    (numbers "action", numbers "event", ids.toList) "incorrect action, event or scenario numbering"
+  let rows :=
+    (elements "div" scenarios).filterMap fun
+      | .element _ attrs children =>
+        if attrs.toList.lookup "class" == some "step-heading" then some children else none
       | _ => none
+  let steps := written.flatMap fun ex => (Reglur.Reader.entries ex "steps").toList
+  unless rows.length == steps.length do
+    throw "missing scenario step"
+  for row in rows, step in steps do
+    let .seq #[links, .element "span" attrs _] := row
+      | throw "missing step title"
+    unless attrs.toList.lookup "class" == some "step-title" do
+      throw "expected numbers before the title"
+    let shown :=
+      (elements "a" links).filterMap fun
+        | .element _ attrs body =>
+          some (content body, ((attrs.toList.lookup "href").getD "").dropPrefix "#" |>.toString)
+        | _ => none
     let sources ← step.getObjValAs? (List String) "sources"
     let codes := sources.map fun id => book.codes.getD id ""
-    checkRules (rules_for% [Publication.stepNumbers]) codes shown s!"incorrect step links for {sources}"
+    checkRules (rules_for% [Publication.stepNumbers]) codes shown
+      s!"incorrect step links for {sources}"
 
 private def statements : Html → List Name
   | .seq nodes => nodes.attach.toList.flatMap fun ⟨node, _⟩ => statements node
@@ -210,21 +257,27 @@ private def statements : Html → List Name
 private def visibleDescription : Html → Option String
   | .seq nodes => nodes.attach.toList.findSome? fun ⟨node, _⟩ => visibleDescription node
   | .element "details" _ _ => none
-  | .element "span" attrs (.text s) => if attrs.toList.lookup "data-note" |>.isSome then some s else none
+  | .element "span" attrs (.text s) =>
+    if attrs.toList.lookup "data-note" |>.isSome then some s else none
   | .element _ _ children => visibleDescription children
   | _ => none
 
 private def sourcePopover? (subject note : Html) : Option Publication.DomainSource := do
   let buttons := (elements "h4" subject ++ elements "b" subject).flatMap (elements "button")
-  let [.element _ attrs _] := buttons | none
+  let [.element _ attrs _] := buttons
+    | none
   let target ← attrs.toList.lookup "popovertarget"
-  let panel ← (elements "div" note).findSome? fun
-    | .element _ props children =>
-      if props.toList.lookup "id" == some target && props.toList.lookup "popover" == some "auto" then
-        some children
-      else none
-    | _ => none
-  let [decl] := statements panel | none
+  let panel ←
+    (elements "div" note).findSome? fun
+      | .element _ props children =>
+        if props.toList.lookup "id" == some target
+            && props.toList.lookup "popover" == some "auto" then
+          some children
+        else
+          none
+      | _ => none
+  let [decl] := statements panel
+    | none
   return .popover decl
 
 private structure Note where
@@ -235,15 +288,18 @@ private structure Note where
   source : Option Publication.DomainSource
 
 private def noteConnection? (children : Html) : Option Note := do
-  let .seq #[.element _ subject body, .element "div" attrs note] := children | none
+  let .seq #[.element _ subject body, .element "div" attrs note] := children
+    | none
   guard (attrs.toList.lookup "class" == some "domain-detail")
   let id ← subject.toList.lookup "data-domain"
   let visible := visibleDescription note
-  let onDemand := (elements "h4" body ++ elements "b" body).findSome? fun heading =>
-    (elements "span" heading).findSome? fun
-      | .element _ props _ => props.toList.lookup "data-tip"
-      | _ => none
-  let [decl] := statements note | return ⟨id.toName, .anonymous, visible, onDemand, none⟩
+  let onDemand :=
+    (elements "h4" body ++ elements "b" body).findSome? fun heading =>
+      (elements "span" heading).findSome? fun
+        | .element _ props _ => props.toList.lookup "data-tip"
+        | _ => none
+  let [decl] := statements note
+    | return ⟨id.toName, .anonymous, visible, onDemand, none⟩
   return ⟨id.toName, decl, visible, onDemand, sourcePopover? body note⟩
 
 private def noteConnections : Html → List Note
@@ -256,43 +312,58 @@ private def noteConnections : Html → List Note
 
 private def inspectDomainViews (index : Reglur.Reader.Book) (domain : Html) : Inspection Unit := do
   let map := index.data.getObjValD "conceptMap"
-  let declared := ourDomain.relationships.map fun r => Publication.ConceptLink.mk r.source r.name r.target
+  let declared :=
+    ourDomain.relationships.map fun r => Publication.ConceptLink.mk r.source r.name r.target
   let links ← map.getObjValAs? (List Publication.ConceptLink) "links"
   checkRules (rules_for% [Publication.conceptMap]) declared links "incorrect concept map"
-  let .str svg := map.getObjValD "svg" | throw "missing concept drawing for Reglur"
+  let .str svg := map.getObjValD "svg"
+    | throw "missing concept drawing for Reglur"
   unless (svg.splitOn "data-link=\"").length == links.length + 1 && domain.render.contains svg do
     throw "the concept map lost an arrow or was omitted from the domain model"
   let ids ← map.getObjValAs? (Array String) "entities"
-  let compact ← ((svg.splitOn "data-concept=\"").drop 1).mapM fun part => do
-    let some i := (part.takeWhile Char.isDigit).toString.toNat? | throw "missing entity index"
-    let some id := ids[i]? | throw "unknown entity index"
-    return (id, [])
+  let compact ←
+    ((svg.splitOn "data-concept=\"").drop 1).mapM fun part => do
+      let some i := (part.takeWhile Char.isDigit).toString.toNat?
+        | throw "missing entity index"
+      let some id := ids[i]?
+        | throw "unknown entity index"
+      return (id, [])
   let mut full := []
   let mut arrows := []
   for el in elements "div" domain do
-    let .element _ attrs children := el | continue
+    let .element _ attrs children := el
+      | continue
     if attrs.toList.lookup "class" == some "node" then
-      let some id := attrs.toList.lookup "data-domain" | throw "missing entity identity"
-      let fields := (elements "div" children).filterMap fun
-        | .element _ props _ => props.toList.lookup "data-domain"
-        | _ => none
+      let some id := attrs.toList.lookup "data-domain"
+        | throw "missing entity identity"
+      let fields :=
+        (elements "div" children).filterMap fun
+          | .element _ props _ => props.toList.lookup "data-domain"
+          | _ => none
       full := (id, fields) :: full
     if attrs.toList.lookup "class" == some "association" then
-      let some source := attrs.toList.lookup "data-from" | throw "missing source"
-      let some target := attrs.toList.lookup "data-to" | throw "missing target"
-      let some note := noteConnection? children | throw "missing relationship"
+      let some source := attrs.toList.lookup "data-from"
+        | throw "missing source"
+      let some target := attrs.toList.lookup "data-to"
+        | throw "missing target"
+      let some note := noteConnection? children
+        | throw "missing relationship"
       arrows := Publication.ConceptLink.mk source note.subject.toString target :: arrows
       let some relationship := ourDomain.relationships.find? (·.name == note.subject.toString)
         | throw s!"unknown relationship {note.subject}"
-      let ends := (elements "small" children).filterMap fun
-        | .element _ props (.text label) => (props.toList.lookup "data-end").map (·, label)
-        | _ => none
-      let [("source", left), ("target", right)] := ends | throw s!"missing cardinality for {note.subject}"
+      let ends :=
+        (elements "small" children).filterMap fun
+          | .element _ props (.text label) => (props.toList.lookup "data-end").map (·, label)
+          | _ => none
+      let [("source", left), ("target", right)] := ends
+        | throw s!"missing cardinality for {note.subject}"
       checkRules (rules_for% [Publication.associationEnds]) relationship (left, right)
         s!"wrong association ends for {note.subject}"
   let entities := ourDomain.entities.map fun e => (e.name, e.fields.map (e.name ++ "." ++ ·))
-  checkRules (rules_for% [Publication.domainViews]) entities (compact, full) "incorrect domain entities or fields"
-  checkRules (rules_for% [Publication.conceptMap]) declared arrows "incorrect full domain relationships"
+  checkRules (rules_for% [Publication.domainViews]) entities (compact, full)
+    "incorrect domain entities or fields"
+  checkRules (rules_for% [Publication.conceptMap]) declared arrows
+    "incorrect full domain relationships"
 
 private def inspectDomainNotes (data : Json) (selected : List Name) : Inspection Unit := do
   let index := Reglur.Reader.Book.index data
@@ -302,33 +373,43 @@ private def inspectDomainNotes (data : Json) (selected : List Name) : Inspection
   let subjects := shown.map (·.subject)
   for item in index.items "entity" ++ index.items "relationship" do
     let id ← item.getObjValAs? String "id"
-    unless subjects.contains id.toName do throw s!"missing domain declaration for {id}"
-  checkRules (rules_for% [Publication.domainNotes]) subjects (shown.map fun n => (n.subject, n.declaration))
+    unless subjects.contains id.toName do
+      throw s!"missing domain declaration for {id}"
+  checkRules (rules_for% [Publication.domainNotes]) subjects
+    (shown.map fun n => (n.subject, n.declaration))
     "a domain note or source icon is attached to the wrong declaration"
   for ⟨id, decl, visible, onDemand, source⟩ in shown do
     checkRules (rules_for% [Publication.domainSource]) (false, some decl) source
       s!"incorrect domain source for {id}"
-    let some item := index.declarations[id.toString]? | throw s!"missing declaration for {id}"
+    let some item := index.declarations[id.toString]?
+      | throw s!"missing declaration for {id}"
     checkRules (rules_for% [Publication.visibleNote])
       (selected.contains id, ← item.getObjValAs? String "description") (visible, onDemand)
       s!"incorrect diagram note or on-demand definition for {id}"
-  let rows := (elements "div" domain).filterMap fun
-    | .element _ attrs _ => do
-      let field ← attrs.toList.lookup "data-domain"
-      guard (attrs.toList.lookup "tabindex" == some "0")
-      return (field, ← attrs.toList.lookup "data-preview")
-    | _ => none
-  for (field, type) in [(``Authoring.Requirement.kind, some ``Authoring.Kind),
-      (``RelationshipDefinition.source, none)] do
+  let rows :=
+    (elements "div" domain).filterMap fun
+      | .element _ attrs _ => do
+        let field ← attrs.toList.lookup "data-domain"
+        guard (attrs.toList.lookup "tabindex" == some "0")
+        return (field, ← attrs.toList.lookup "data-preview")
+      | _ => none
+  for (field, type)
+      in [
+        (``Authoring.Requirement.kind, some ``Authoring.Kind),
+        (``RelationshipDefinition.source, none)
+      ] do
     let preview := rows.lookup field.toString
     checkRules (rules_for% [Publication.typePreview])
       (type.map Name.toString, some field.getPrefix.toString) preview s!"wrong preview for {field}"
-    let some item := index.declarations[preview.getD ""]? | throw s!"missing preview for {field}"
-    let .ok code := item.getObjValAs? String "preview" <|>
-        (item.getObjValD "sourceView").getObjValAs? String "statement"
+    let some item := index.declarations[preview.getD ""]?
+      | throw s!"missing preview for {field}"
+    let .ok code :=
+        item.getObjValAs? String "preview"
+          <|> (item.getObjValD "sourceView").getObjValAs? String "statement"
       | throw s!"missing declaration for {field}"
     let source := if type.isSome then include_str "Rulebooks.lean" else include_str "Domain.lean"
-    unless !code.isEmpty && source.crlfToLf.contains code do throw s!"incorrect declaration for {field}"
+    unless !code.isEmpty && source.crlfToLf.contains code do
+      throw s!"incorrect declaration for {field}"
 
 -- Compare the published window with the actual protocol declaration. A moved
 -- declaration must update the gutter without changing the check.
@@ -342,16 +423,21 @@ private def inspectSource (catalog : Array Json) : Inspection Unit := do
   let file := (include_str "Protocol.lean").crlfToLf.splitOn "\n"
   let source := some ("ReglurSpec/Protocol.lean", first, (file.drop (first - 1)).take lines.length)
   let shown := (lines.zipIdx first).map fun (line, i) => (path, i, line)
-  unless lines.any (·.startsWith "def readable ") do throw "missing readable declaration"
+  unless lines.any (·.startsWith "def readable ") do
+    throw "missing readable declaration"
   checkRules (rules_for% [Publication.sourceLines]) source shown
     "the readable reply rule lost its original source lines"
   let window := Reglur.Reader.inspectLean (Reglur.Reader.statement item)
   let last := first + lines.length - 1
-  let expected := Reglur.generatorRevision.map fun rev =>
-    s!"https://github.com/redoz/reglur/blob/{rev}/rulebook/ReglurSpec/Protocol.lean#L{first}-L{last}"
-  let links := (elements "a" window).filterMap fun a => do
-    let .element _ attrs _ := a | none
-    return (content a, first, last, ← attrs.toList.lookup "href")
+  let expected :=
+    Reglur.generatorRevision.map fun rev =>
+      s!"https://github.com/redoz/reglur/blob/{rev}/rulebook/ReglurSpec/Protocol.lean#L{first}-L\
+        {last}"
+  let links :=
+    (elements "a" window).filterMap fun a => do
+      let .element _ attrs _ := a
+        | none
+      return (content a, first, last, ← attrs.toList.lookup "href")
   checkRules (rules_for% [Publication.sourceLink]) (source, expected) links
     "the readable reply file link lost its source range"
   let original ← view.getObjValAs? String "statement"
@@ -361,13 +447,17 @@ private def inspectSource (catalog : Array Json) : Inspection Unit := do
   checkRules (rules_for% [Publication.leanSource]) (some original, checked)
     ((elements "pre" window).map content) "expected the original declaration"
   let hovers ← view.getObjValAs? (Array Json) "hovers"
-  for (before, word, type) in [("(", "reply", "Json"), ("let ", "body", "Json"),
-      ("let ", "views", "Option (List Json)"), ("(", "notices.isNull", "Bool")] do
+  for (before, word, type)
+      in [
+        ("(", "reply", "Json"), ("let ", "body", "Json"),
+        ("let ", "views", "Option (List Json)"), ("(", "notices.isNull", "Bool")
+      ] do
     let offset := Lean.String.utf16Length (((original.splitOn (before ++ word)).headD "") ++ before)
     let stop := offset + Lean.String.utf16Length word
-    unless hovers.any (fun h => match h with
-      | .arr #[a, b, _, .str ty] => a == toJson offset && b == toJson stop && ty == type
-      | _ => false) do
+    unless hovers.any (fun h =>
+        match h with
+        | .arr #[a, b, _, .str ty] => a == toJson offset && b == toJson stop && ty == type
+        | _ => false) do
       throw s!"missing inferred type for {word}"
   let getter := (``Json.getObjValD).toString
   for code in [item, view] do
@@ -385,50 +475,74 @@ private def inspectRunDiagram (book : Reglur.Reader.Book) : Inspection Unit := d
   let shown : Reglur.Lifecycle Execution.Status := {
     initial := ← item.getObjValAs? _ "initial"
     transitions := ← item.getObjValAs? _ "edges"
-    terminal := ← item.getObjValAs? _ "terminal" }
+    terminal := ← item.getObjValAs? _ "terminal"
+  }
   checkRules (rules_for% [Publication.runDiagram]) Execution.progress (some shown)
     "the run status diagram differs from its lifecycle"
-  unless (svg.splitOn "data-edge=\"").length == shown.transitions.length + 1 &&
-      (svg.splitOn "class=\"terminal\"").length == shown.terminal.length + 1 do
+  unless (svg.splitOn "data-edge=\"").length == shown.transitions.length + 1
+      && (svg.splitOn "class=\"terminal\"").length == shown.terminal.length + 1 do
     throw "the run status diagram lost a transition or terminal state"
   let claims : List (Name × Publication.LifecycleEdge) := [
-    (``Execution.replayStarts, ⟨``Execution.progress, ``Execution.Status.waiting, ``Execution.Status.running⟩),
-    (``Commands.scriptSkipped, ⟨``Execution.progress, ``Execution.Status.waiting, ``Execution.Status.notRun⟩),
-    (``Execution.allStepsAgree, ⟨``Execution.progress, ``Execution.Status.running, ``Execution.Status.passed⟩),
-    (``Execution.disagreement, ⟨``Execution.progress, ``Execution.Status.running, ``Execution.Status.failed⟩),
-    (``Execution.interrupted, ⟨``Execution.progress, ``Execution.Status.running, ``Execution.Status.cutShort⟩)]
+    (
+      ``Execution.replayStarts,
+      ⟨``Execution.progress, ``Execution.Status.waiting, ``Execution.Status.running⟩
+    ),
+    (
+      ``Commands.scriptSkipped,
+      ⟨``Execution.progress, ``Execution.Status.waiting, ``Execution.Status.notRun⟩
+    ),
+    (
+      ``Execution.allStepsAgree,
+      ⟨``Execution.progress, ``Execution.Status.running, ``Execution.Status.passed⟩
+    ),
+    (
+      ``Execution.disagreement,
+      ⟨``Execution.progress, ``Execution.Status.running, ``Execution.Status.failed⟩
+    ),
+    (
+      ``Execution.interrupted,
+      ⟨``Execution.progress, ``Execution.Status.running, ``Execution.Status.cutShort⟩
+    )
+  ]
   let edges ← item.getObjValAs? (List (String × String)) "edges"
   let drawing := Reglur.Reader.lifecycle book item 1
-  unless scenarioLayers drawing == [.visual, .lean] do throw "unexpected run diagram disclosures"
-  let panels := (elements "details" drawing).filter fun
-    | .element _ attrs _ => attrs.toList.lookup "class" == some "edge-info"
-    | _ => false
-  unless edges.length == panels.length do throw "missing transition explanations"
+  unless scenarioLayers drawing == [.visual, .lean] do
+    throw "unexpected run diagram disclosures"
+  let panels :=
+    (elements "details" drawing).filter fun
+      | .element _ attrs _ => attrs.toList.lookup "class" == some "edge-info"
+      | _ => false
+  unless edges.length == panels.length do
+    throw "missing transition explanations"
   for (before, after) in edges, panel in panels do
-    let edge := Publication.LifecycleEdge.mk ``Execution.progress
-      (``Execution.Status ++ before.toName) (``Execution.Status ++ after.toName)
+    let edge :=
+      Publication.LifecycleEdge.mk ``Execution.progress (``Execution.Status ++ before.toName)
+        (``Execution.Status ++ after.toName)
     let links := proofLinks book panel
     checkRules (rules_for% [Publication.transitionProofs]) (edge, claims) links
       s!"incorrect proofs for {before} → {after}"
     for proof in links do
       let caption := (Reglur.Reading.words proof).capitalize
-      unless svg.contains s!">{caption}</text>" do throw s!"missing run diagram caption: {caption}"
+      unless svg.contains s!">{caption}</text>" do
+        throw s!"missing run diagram caption: {caption}"
 
-private def checkEdition (actual : Reglur.Rulebook Model Action Response Reglur.Silent) :
-    Inspection Unit := do
+private def checkEdition (actual : Reglur.Rulebook Model Action Response Reglur.Silent)
+    : Inspection Unit := do
   let data ← actual.reportData
   let index := Reglur.Reader.Book.index data
   inspectEvidence index
   inspectDomainNotes data actual.diagramNotes
   inspectNumbers data
   for file in [none, some "index.pdf"] do
-    let links := (elements "a" (Reglur.Reader.pdfLink file)).filterMap fun
-      | .element _ attrs _ => (attrs.toList.lookup "href").map fun href => (href.dropPrefix "./").toString
-      | _ => none
+    let links :=
+      (elements "a" (Reglur.Reader.pdfLink file)).filterMap fun
+        | .element _ attrs _ =>
+          (attrs.toList.lookup "href").map fun href => (href.dropPrefix "./").toString
+        | _ => none
     checkRules (rules_for% [Publication.pdfLink]) file links "incorrect link to the print edition"
   inspectActionMaps data
-  checkRules (rules_for% [Publication.printEdition]) (toJson data.compress).compress [← actual.typstReport]
-    "the print edition lost publication data"
+  checkRules (rules_for% [Publication.printEdition]) (toJson data.compress).compress
+    [← actual.typstReport] "the print edition lost publication data"
   let catalog ← (data.getObjValD "catalog").getArr?
   inspectSource catalog
   inspectRunDiagram index
@@ -436,12 +550,16 @@ private def checkEdition (actual : Reglur.Rulebook Model Action Response Reglur.
   recordInspection ``Publication.English.concise
   recordInspection ``Publication.English.priority
   let book ← readBook actual.chapters catalog
-  unless decide (domain_valid% book []) do throw "duplicate declaration"
-  unless decide (namedInputs book) do throw "invalid input name"
+  unless decide (domain_valid% book []) do
+    throw "duplicate declaration"
+  unless decide (namedInputs book) do
+    throw "invalid input name"
   recordInspection ``namedInputs
-  unless decide (knownRequirements book) do throw "unknown requirement"
+  unless decide (knownRequirements book) do
+    throw "unknown requirement"
   recordInspection ``knownRequirements
-  unless decide (knownChapters book) do throw "unknown chapter"
+  unless decide (knownChapters book) do
+    throw "unknown chapter"
   recordInspection ``knownChapters
   for requirement in book.requirements do
     let input := (book.chapters, requirement.name.toName)
@@ -451,7 +569,8 @@ private def checkEdition (actual : Reglur.Rulebook Model Action Response Reglur.
     unless decide (Composition.ownership input requirement.owner) do
       throw s!"incorrect owner for {requirement.name}"
     recordInspection ``Composition.ownership
-  let some vocabulary := actual.vocabulary | throw "no vocabulary"
+  let some vocabulary := actual.vocabulary
+    | throw "no vocabulary"
   let file ← Json.parse vocabulary
   let edition ← readEdition catalog file (← actual.examples)
   checkRules Publication.rules book edition "publication disagrees with declarations"
@@ -459,27 +578,33 @@ private def checkEdition (actual : Reglur.Rulebook Model Action Response Reglur.
   recordInspection ``Protocol.Vocabulary.header
   recordInspection ``Protocol.Vocabulary.definitions
   recordInspection ``Protocol.Vocabulary.interfaceShape
-  unless actual.scenarios.length == book.scenarios.length do throw "scenario count differs"
+  unless actual.scenarios.length == book.scenarios.length do
+    throw "scenario count differs"
   let titles := actual.scripts.map (·.name)
   checkRules (rules_for% [Recording.scriptTitles]) book.scenarios titles "script titles differ"
   let mut scripts := []
-  for scenario in book.scenarios, (title, body) in actual.scenarios, (_, result) in actual.recorded do
-    let .ok script := result | throw s!"could not record {title}"
-    unless title == scenario.title && title == script.name do throw "scenario order differs"
+  for scenario in book.scenarios, (title, body) in actual.scenarios,
+      (_, result) in actual.recorded do
+    let .ok script := result
+      | throw s!"could not record {title}"
+    unless title == scenario.title && title == script.name do
+      throw "scenario order differs"
     let recorded : Recording.Script := ⟨scenario.name, ← steps script.steps⟩
     checkRules Recording.scriptRules book recorded s!"invalid requests in {title}"
-    let .ok paths := body actual.perform { model := actual.start } | throw s!"failed expectation in {title}"
-    let paths ← paths.mapM fun (_, path) => do
-      return Recording.Path.mk (← steps path.steps.toList) true
+    let .ok paths := body actual.perform { model := actual.start }
+      | throw s!"failed expectation in {title}"
+    let paths ←
+      paths.mapM fun (_, path) => do return Recording.Path.mk (← steps path.steps.toList) true
     if paths.isEmpty then throw s!"no common script for {title}"
     checkRules Recording.recordingRules paths recorded s!"no common script for {title}"
     scripts := recorded :: scripts
   let published : Recording.Edition := ⟨book.scenarios, scripts⟩
-  unless decide (Recording.correspondence published) do throw "script correspondence failed"
+  unless decide (Recording.correspondence published) do
+    throw "script correspondence failed"
   recordInspection ``Recording.correspondence
 
-def inspectEdition (actual : Reglur.Rulebook Model Action Response Reglur.Silent) :
-    Except String Inspections := do
+def inspectEdition (actual : Reglur.Rulebook Model Action Response Reglur.Silent)
+    : Except String Inspections := do
   return (← (checkEdition actual).run {}).2
 
 end ReglurSpec

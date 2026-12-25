@@ -14,35 +14,41 @@ def chooseStep (m : Model) : Reglur.Gen Action := do
 
 def enrolment : Reglur.Process Model Action Response where
   title := "Give Jo access to a course"
-  flow := .andThen (.step "Order one seat" (.add 1)) <|
-    .andThen (.step "Submit the order" (.submit 1)) <|
-    .andThen (.step "Payment is confirmed" (.paymentReceived 1)) <|
-    .request "Invite Jo" (.invite "Jo") fun
-      | .invited code => .step "Jo claims the seat" (.claim 1 code)
-      | _ => .finish
+  flow :=
+    .andThen (.step "Order one seat" (.add 1)) <| .andThen (.step "Submit the order" (.submit 1)) <|
+      .andThen (.step "Payment is confirmed" (.paymentReceived 1)) <|
+        .request "Invite Jo" (.invite "Jo") fun
+          | .invited code => .step "Jo claims the seat" (.claim 1 code)
+          | _ => .finish
 
 def choices (m : Model) : List (String × Action) :=
-  [("Add two seats", .add 2), ("Add ten seats", .add 10)] ++
-  if m.register.orders.isEmpty then [] else [("Submit the order", .submit 1)]
+  [("Add two seats", .add 2), ("Add ten seats", .add 10)]
+    ++ if m.register.orders.isEmpty then [] else [("Submit the order", .submit 1)]
 
 def totalChecks :=
-  laws_for% summary [Orders.capacity, Orders.monotone] ++
-  (laws_for% summary [Orders.batchSize]).map fun law =>
-    { law with check := fun seen => do
-        let some action := seen.action | return none
-        let .add _ ← Lean.fromJson? (α := Action) action | return none
-        law.check seen }
+  laws_for% summary [Orders.capacity, Orders.monotone]
+    ++ (laws_for% summary [Orders.batchSize]).map fun law => {
+      law with
+      check := fun seen => do
+        let some action := seen.action
+          | return none
+        let .add _ ← Lean.fromJson? (α := Action) action
+          | return none
+        law.check seen
+    }
 
-def additionChecks := Orders.additions.onAction summary fun (action : Action) before =>
-  match action with
-  | .add amount => some ⟨⟨amount⟩, before⟩
-  | _ => none
+def additionChecks :=
+  Orders.additions.onAction summary fun (action : Action) before =>
+    match action with
+    | .add amount => some ⟨⟨amount⟩, before⟩
+    | _ => none
 
-def paymentChecks := Orders.Payment.rules.onAction orders fun (action : Action) before =>
-  match action with
-  | .submit number => some ⟨before, number, .submitted⟩
-  | .paymentReceived number => some ⟨before, number, .paid⟩
-  | _ => none
+def paymentChecks :=
+  Orders.Payment.rules.onAction orders fun (action : Action) before =>
+    match action with
+    | .submit number => some ⟨before, number, .submitted⟩
+    | .paymentReceived number => some ⟨before, number, .paid⟩
+    | _ => none
 
 declare_rulebook "Online courses" where
   sourceLink := fun s => Reglur.generatorRevision.map fun rev => s.github "redoz/reglur" rev "rulebook"
@@ -61,6 +67,7 @@ declare_rulebook "Online courses" where
 #eval rulebook.check
 #guard rulebook.rulesBreakLaws.isEmpty
 #guard (rulebook.accepts enrolment
-  [.add 1, .submit 1, .paymentReceived 1, .invite "Jo", .claim 1 1]).toOption == some true
+    [.add 1, .submit 1, .paymentReceived 1, .invite "Jo", .claim 1 1]).toOption
+  == some true
 
 end Courses

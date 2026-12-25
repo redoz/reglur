@@ -33,17 +33,17 @@ deriving instance FromJson for Slot, Booking, Calendar, FrontDesk, Refusal, Retu
 
 /-- What the observers show at one moment. -/
 structure Seen where
-  calendar  : Calendar
+  calendar : Calendar
   frontDesk : FrontDesk
 deriving DecidableEq
 
 /-- One step, as seen from outside. -/
 structure Step where
-  action    : Action
-  returned  : Returned
+  action : Action
+  returned : Returned
   announced : List Notice
-  before    : Seen
-  after     : Seen
+  before : Seen
+  after : Seen
 
 namespace Seen
 
@@ -52,8 +52,10 @@ def read (views : List (String × Json)) : Except String Seen := do
     match views.lookup observer with
     | some view => .ok view
     | none => .error s!"nothing seen by {observer}"
-  return { calendar := ← fromJson? (← view "the calendar"),
-           frontDesk := ← fromJson? (← view "the front desk") }
+  return {
+    calendar := ← fromJson? (← view "the calendar")
+    frontDesk := ← fromJson? (← view "the front desk")
+  }
 
 /-- The moment it is. -/
 def now (seen : Seen) : Moment := days seen.frontDesk.day + seen.frontDesk.time
@@ -62,7 +64,7 @@ def bookings (seen : Seen) : List Booking := seen.calendar.bookings
 
 /-- Whether nothing on the calendar overlaps the slot. -/
 def free (seen : Seen) (slot : Slot) : Bool :=
-  seen.bookings.all fun booking => !booking.slot.overlaps slot
+  seen.bookings.all fun booking => ! booking.slot.overlaps slot
 
 def find (seen : Seen) (number : BookingNumber) : Option Booking :=
   seen.bookings.find? fun booking => booking.number == number
@@ -76,11 +78,16 @@ def stateLaw (title : String) (holds : Seen → Bool) : Reglur.Law :=
 /-- A law about one step. It has nothing to say about steps taken together. -/
 def stepLaw (title : String) (holds : Step → Option Bool) : Reglur.Law :=
   (Reglur.Law.ofCheck title fun seen => do
-    let some action := seen.action | return none
+    let some action := seen.action
+      | return none
     let announced ← if seen.announced.isNull then pure [] else fromJson? seen.announced
-    let step : Step :=
-      { action := ← fromJson? action, returned := ← fromJson? seen.returned,
-        announced := announced, before := ← Seen.read seen.before, after := ← Seen.read seen.after }
+    let step : Step := {
+      action := ← fromJson? action
+      returned := ← fromJson? seen.returned
+      announced := announced
+      before := ← Seen.read seen.before
+      after := ← Seen.read seen.after
+    }
     return holds step)
 
 /-- Whether every pair in a list, earlier and later, is as it should be. -/
@@ -92,7 +99,7 @@ def allPairs {α : Type} (holds : α → α → Bool) : List α → Bool
 
 def alwaysLaws : List Reglur.Law := [
   stateLaw "always: no two bookings overlap" fun seen =>
-    allPairs (fun one other => !one.slot.overlaps other.slot) seen.bookings,
+    allPairs (fun one other => ! one.slot.overlaps other.slot) seen.bookings,
 
   stateLaw "always: every booking fits the day" fun seen =>
     seen.bookings.all fun booking =>
@@ -129,29 +136,28 @@ def alwaysLaws : List Reglur.Law := [
       step.after.bookings.contains booking
         || (step.action == .cancel booking.customer booking.number && step.returned == .cancelled),
 
-  stepLaw "always: a booking appears only when it is booked, as asked, with a number not in use" fun step =>
-    step.after.bookings.all fun booking =>
-      step.before.bookings.contains booking
-        || (step.action == .book booking.customer booking.slot
-              && step.returned == .booked booking.number
-              && (step.before.find booking.number).isNone),
+  stepLaw "always: a booking appears only when it is booked, as asked, with a number not in use"
+    fun step =>
+      step.after.bookings.all fun booking =>
+        step.before.bookings.contains booking
+          || (step.action == .book booking.customer booking.slot
+            && step.returned == .booked booking.number && (step.before.find booking.number).isNone),
 
-  stepLaw "always: what is offered is free, as long as asked, in order, and at most three" fun step =>
-    match step.action, step.returned with
-    | .search day duration notBefore, .offered slots =>
-      slots.length ≤ offers
-        && allPairs (fun one other => one.start < other.start) slots
-        && slots.all fun slot =>
+  stepLaw "always: what is offered is free, as long as asked, in order, and at most three"
+    fun step =>
+      match step.action, step.returned with
+      | .search day duration notBefore, .offered slots =>
+        slots.length ≤ offers && allPairs (fun one other => one.start < other.start) slots
+          && slots.all fun slot =>
             slot.day == day && slot.duration == duration && notBefore ≤ slot.start
               && slot.start % quarter == 0 && opens ≤ slot.start && slot.finish ≤ closes
               && step.before.now ≤ slot.begins && step.before.free slot
-    | _, _ => none,
+      | _, _ => none,
 
   stepLaw "always: a notice is about a booking that is there, and goes to its customer" fun step =>
     step.announced.all fun notice =>
       match notice with
-      | .confirmationSent number customer =>
-        (step.after.find number).any (·.customer == customer)
+      | .confirmationSent number customer => (step.after.find number).any (·.customer == customer)
       | .cancellationSent number customer | .reminderSent number customer =>
         (step.before.find number).any (·.customer == customer)
 ]
@@ -160,64 +166,80 @@ def alwaysLaws : List Reglur.Law := [
 
 /-- Why a slot cannot be booked, if it cannot: the first reason that applies. -/
 def Seen.problemWith (seen : Seen) (slot : Slot) : Option Refusal :=
-  if !validDuration slot.duration then some .invalidDuration
-  else if slot.start % quarter != 0 then some .offTheGrid
-  else if slot.start < opens || slot.finish > closes then some .outsideHours
-  else if slot.begins < seen.now then some .inThePast
-  else if !seen.free slot then some .taken
-  else none
+  if ! validDuration slot.duration then
+    some .invalidDuration
+  else if slot.start % quarter != 0 then
+    some .offTheGrid
+  else if slot.start < opens || slot.finish > closes then
+    some .outsideHours
+  else if slot.begins < seen.now then
+    some .inThePast
+  else if ! seen.free slot then
+    some .taken
+  else
+    none
 
 /-- Every slot of a duration that could be booked on a day, earliest first. -/
 def Seen.openings (seen : Seen) (day duration : Nat) (notBefore : Time) : List Slot :=
-  (startTimes.map fun start => ({ day, start, duration } : Slot)).filter
-    fun slot => slot.start ≥ notBefore && (seen.problemWith slot).isNone
+  (startTimes.map fun start => ({ day, start, duration } : Slot)).filter fun slot =>
+    slot.start ≥ notBefore && (seen.problemWith slot).isNone
 
 def exactlyLaws : List Reglur.Law := [
   stepLaw "exactly: a search offers the three earliest openings" fun step =>
     match step.action with
     | .search day duration notBefore =>
-      if !validDuration duration then step.returned == .refused .invalidDuration
-      else step.returned == .offered ((step.before.openings day duration notBefore).take offers)
+      if ! validDuration duration then
+        step.returned == .refused .invalidDuration
+      else
+        step.returned == .offered ((step.before.openings day duration notBefore).take offers)
     | _ => none,
 
-  stepLaw "exactly: a slot is booked when nothing is wrong with it, and refused for the first thing that is" fun step =>
-    match step.action with
-    | .book customer slot =>
-      match step.before.problemWith slot, step.returned with
-      | some reason, returned => returned == .refused reason
-      | none, .booked number =>
-        step.announced == [.confirmationSent number customer]
-          && step.after.bookings.length == step.before.bookings.length + 1
-      | none, _ => false
-    | _ => none,
+  stepLaw
+    "exactly: a slot is booked when nothing is wrong with it, and refused for the first thing that \
+      is"
+    fun step =>
+      match step.action with
+      | .book customer slot =>
+        match step.before.problemWith slot, step.returned with
+        | some reason, returned => returned == .refused reason
+        | none, .booked number =>
+          step.announced == [.confirmationSent number customer]
+            && step.after.bookings.length == step.before.bookings.length + 1
+        | none, _ => false
+      | _ => none,
 
-  stepLaw "exactly: a booking is cancelled by its customer before it starts, and refused otherwise" fun step =>
-    match step.action with
-    | .cancel customer number =>
-      match step.before.find number with
-      | none => step.returned == .refused .unknownBooking
-      | some booking =>
-        if booking.customer != customer then step.returned == .refused .notYours
-        else if booking.slot.begins ≤ step.before.now then step.returned == .refused .alreadyStarted
-        else
-          step.returned == .cancelled
-            && step.announced == [.cancellationSent number customer]
-            && step.after.bookings == step.before.bookings.filter (·.number != number)
-    | _ => none,
+  stepLaw "exactly: a booking is cancelled by its customer before it starts, and refused otherwise"
+    fun step =>
+      match step.action with
+      | .cancel customer number =>
+        match step.before.find number with
+        | none => step.returned == .refused .unknownBooking
+        | some booking =>
+          if booking.customer != customer then
+            step.returned == .refused .notYours
+          else if booking.slot.begins ≤ step.before.now then
+            step.returned == .refused .alreadyStarted
+          else
+            step.returned == .cancelled && step.announced == [.cancellationSent number customer]
+              && step.after.bookings == step.before.bookings.filter (·.number != number)
+      | _ => none,
 
-  stepLaw "exactly: waiting sends the reminders that fall due, earliest appointment first" fun step =>
-    match step.action with
-    | .wait minutes =>
-      let due := step.before.bookings.filter fun booking =>
-        step.before.now + reminderNotice < booking.slot.begins
-          && booking.slot.begins ≤ step.before.now + minutes + reminderNotice
-      step.returned == .waited
-        && step.announced == due.map fun booking => .reminderSent booking.number booking.customer
-    | _ => none,
+  stepLaw "exactly: waiting sends the reminders that fall due, earliest appointment first"
+    fun step =>
+      match step.action with
+      | .wait minutes =>
+        let due :=
+          step.before.bookings.filter fun booking =>
+            step.before.now + reminderNotice < booking.slot.begins
+              && booking.slot.begins ≤ step.before.now + minutes + reminderNotice
+        step.returned == .waited
+          && step.announced == due.map fun booking => .reminderSent booking.number booking.customer
+      | _ => none,
 
-  stateLaw "exactly: the front desk shows today's earliest quarter hour that can still be booked" fun seen =>
-    seen.frontDesk.nextOpening
-      == (seen.openings seen.frontDesk.day quarter opens).head?.map (·.start)
+  stateLaw "exactly: the front desk shows today's earliest quarter hour that can still be booked"
+    fun seen =>
+      seen.frontDesk.nextOpening
+        == (seen.openings seen.frontDesk.day quarter opens).head?.map (·.start)
 ]
 
 /-- Every law stated over what can be seen from outside. -/

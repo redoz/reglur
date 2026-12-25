@@ -31,7 +31,9 @@ def scenarioRules := rules_for% [matchesTotal, differsFromTotal]
 def lawRules := rules_for% [nondecreasing, decreased]
 
 def Publish.answer (request : Publish) : Response :=
-  match request.format with | .html => .htmlReport | .typst => .typstSource
+  match request.format with
+  | .html => .htmlReport
+  | .typst => .typstSource
 
 def RunScenario.answer (request : RunScenario) : Response :=
   if request.finalTotal = 5 then .scenarioPassed else .scenarioFailed
@@ -40,24 +42,28 @@ def CheckLaw.answer (request : CheckLaw) : Response :=
   if request.finalTotal < 2 then .lawBroken else .lawKept
 
 @[evidence "For each format, only the requested edition is permitted."]
-theorem editionDetermined (request : Publish) (response : Response) :
-    (htmlEdition request response ∧ typstEdition request response) ↔ response = request.answer := by
+theorem editionDetermined (request : Publish) (response : Response)
+    : (htmlEdition request response ∧ typstEdition request response)
+      ↔ response = request.answer := by
   rcases request with ⟨_ | _⟩ <;> simp [htmlEdition, typstEdition, Publish.answer]
 
 @[evidence "Only the expected final total passes Add twice."]
-theorem scenarioDetermined (request : RunScenario) (response : Response) :
-    (matchesTotal request response ∧ differsFromTotal request response) ↔ response = request.answer := by
-  by_cases h : request.finalTotal = 5 <;> simp [matchesTotal, differsFromTotal, RunScenario.answer, h]
+theorem scenarioDetermined (request : RunScenario) (response : Response)
+    : (matchesTotal request response ∧ differsFromTotal request response)
+      ↔ response = request.answer := by
+  by_cases h : request.finalTotal = 5
+    <;> simp [matchesTotal, differsFromTotal, RunScenario.answer, h]
 
 @[evidence "The order total law permits every final total at least as large as the first total."]
-theorem lawDetermined (request : CheckLaw) (response : Response) :
-    (nondecreasing request response ∧ decreased request response) ↔ response = request.answer := by
+theorem lawDetermined (request : CheckLaw) (response : Response)
+    : (nondecreasing request response ∧ decreased request response)
+      ↔ response = request.answer := by
   by_cases h : request.finalTotal < 2
   · simp [nondecreasing, decreased, CheckLaw.answer, h, Nat.not_le_of_lt h]
   · simp [nondecreasing, decreased, CheckLaw.answer, h, Nat.le_of_not_lt h]
 
 #guard publicationRules.permits ⟨.typst⟩ .typstSource
 #guard scenarioRules.permits ⟨4⟩ .scenarioFailed && lawRules.permits ⟨4⟩ .lawKept
-#guard !lawRules.permits ⟨1⟩ .lawKept
+#guard ! lawRules.permits ⟨1⟩ .lawKept
 
 end ReglurSpec.Commands

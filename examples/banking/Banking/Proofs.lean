@@ -2,10 +2,12 @@ import Banking.Model
 
 namespace Banking
 
-private theorem other_account (accounts : List Account) (source destination : AccountNumber)
-    (different : source ≠ destination) (change : EuroCents → EuroCents) :
-    (adjust source change accounts).find? (·.accountNumber == destination) =
-      accounts.find? (·.accountNumber == destination) := by
+private theorem other_account
+    (accounts : List Account)
+    (source destination : AccountNumber) (different : source ≠ destination)
+    (change : EuroCents → EuroCents)
+    : (adjust source change accounts).find? (·.accountNumber == destination)
+      = accounts.find? (·.accountNumber == destination) := by
   induction accounts with
   | nil => rfl
   | cons a rest ih =>
@@ -15,10 +17,11 @@ private theorem other_account (accounts : List Account) (source destination : Ac
 
 private def sum (accounts : List Account) := (accounts.map (·.balance)).sum
 
-private theorem change_in_total (accounts : List Account) (accountNumber : AccountNumber)
-    (change : EuroCents → EuroCents) (a : Account)
-    (found : accounts.find? (·.accountNumber == accountNumber) = some a) :
-    sum (adjust accountNumber change accounts) + a.balance = sum accounts + change a.balance := by
+private theorem change_in_total
+    (accounts : List Account) (accountNumber : AccountNumber)
+    (change : EuroCents → EuroCents)
+    (a : Account) (found : accounts.find? (·.accountNumber == accountNumber) = some a)
+    : sum (adjust accountNumber change accounts) + a.balance = sum accounts + change a.balance := by
   induction accounts with
   | nil => simp at found
   | cons first rest ih =>
@@ -32,8 +35,8 @@ private theorem change_in_total (accounts : List Account) (accountNumber : Accou
       simpa [sum, adjust, h, Nat.add_assoc] using congrArg (first.balance + ·) ih
 
 @[evidence "In the Lean model, a transfer preserves the total balance, whatever the response"]
-theorem transfer_conserves_money (book : Ledger) (request : Transfers.Transfer) :
-    conservesMoney book (book.send request).model := by
+theorem transfer_conserves_money (book : Ledger) (request : Transfers.Transfer)
+    : conservesMoney book (book.send request).model := by
   unfold Ledger.send
   split
   · rfl
@@ -53,38 +56,46 @@ theorem transfer_conserves_money (book : Ledger) (request : Transfers.Transfer) 
       have enough := Nat.le_of_not_lt short
       unfold Ledger.account at sourceFound destinationFound
       have debit := change_in_total _ _ (· - request.amount) _ sourceFound
-      have credit := change_in_total (adjust request.source (· - request.amount) book.accounts)
-        request.destination (· + request.amount) recipient
-        (by rw [other_account _ _ _ same, destinationFound])
+      have credit :=
+        change_in_total (adjust request.source (· - request.amount) book.accounts)
+          request.destination (· + request.amount) recipient
+          (by rw [other_account _ _ _ same, destinationFound])
       rw [Nat.add_comm recipient.balance request.amount, ← Nat.add_assoc] at credit
       have credited := Nat.add_right_cancel credit
       simp only [conservesMoney, answer, Ledger.total, sum, EuroCents] at credited debit enough ⊢
       omega
     all_goals contradiction
 
-theorem transfer_idempotent (book : Ledger) (request : Transfers.Transfer) :
-    (book.send request).model.send request = book.send request := by
+theorem transfer_idempotent (book : Ledger) (request : Transfers.Transfer)
+    : (book.send request).model.send request = book.send request := by
   unfold Ledger.send
   cases h : book.receipt request.reference with
   | some original => simp [answer, h]
   | none => simp [answer, Ledger.receipt]
 
 @[evidence "In the Lean model, refusing a transfer leaves customers, accounts and transactions unchanged"]
-theorem refusal_preserves_finances (book : Ledger) (request : Transfers.Transfer) :
-    let result := book.send request
-    Transfers.refusalIsHarmless ⟨request, book⟩ ⟨result.returned, result.model⟩ := by
+theorem refusal_preserves_finances (book : Ledger) (request : Transfers.Transfer)
+    : let result := book.send request
+      Transfers.refusalIsHarmless ⟨request, book⟩ ⟨result.returned, result.model⟩ := by
   simp only [Transfers.refusalIsHarmless, Ledger.send]
   split
   · simp [answer]
   · unfold Ledger.firstTransfer
     split <;> simp [answer]
 
-theorem transaction_history (book : Ledger) (request : Transfers.Transfer) :
-    (book.send request).model.transactions =
-      if (book.receipt request.reference).isNone ∧ (book.send request).returned = .transferred then
-        book.transactions ++ [⟨book.transactions.length + 1, request.source, request.destination,
-          request.amount, request.reference⟩]
-      else book.transactions := by
+theorem transaction_history (book : Ledger) (request : Transfers.Transfer)
+    : (book.send request).model.transactions
+      = if (book.receipt request.reference).isNone
+            ∧ (book.send request).returned = .transferred then
+          book.transactions ++ [⟨
+            book.transactions.length + 1,
+            request.source,
+            request.destination,
+            request.amount,
+            request.reference
+          ⟩]
+        else
+          book.transactions := by
   unfold Ledger.send
   cases h : book.receipt request.reference
   case some => simp [answer]
@@ -103,14 +114,14 @@ theorem transaction_history (book : Ledger) (request : Transfers.Transfer) :
       simp [answer, h]
   · simp [answer]
 
-theorem status_preserves_history (request : Accounts.Request) :
-    request.outcome.model.transactions = request.before.transactions := by
+theorem status_preserves_history (request : Accounts.Request)
+    : request.outcome.model.transactions = request.before.transactions := by
   simp only [Accounts.Request.outcome, answer, Accounts.Request.result]
   split <;> rfl
 
 @[evidence "In the Lean model, holding, releasing or closing an account preserves the total balance"]
-theorem status_change_conserves_money (request : Accounts.Request) :
-    conservesMoney request.before request.outcome.model := by
+theorem status_change_conserves_money (request : Accounts.Request)
+    : conservesMoney request.before request.outcome.model := by
   simp only [Accounts.Request.outcome, answer, Accounts.Request.result]
   split
   · unfold conservesMoney

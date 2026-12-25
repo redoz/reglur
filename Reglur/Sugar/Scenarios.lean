@@ -65,14 +65,17 @@ def scenarioProblem? (scenario : Name) : MetaM (Option String) := do
   let some declared := (declaredExt.getState (← getEnv)).find? (·.model == model)
     | throwError "no actions are declared for `{model}`: `declare_actions` must come before \
         the scenarios"
-  let problem ← mkAppM ``Reglur.Scenario.problem?
-    #[mkConst scenario, mkConst declared.perform, mkConst declared.start]
+  let problem ←
+    mkAppM ``Reglur.Scenario.problem?
+      #[mkConst scenario, mkConst declared.perform, mkConst declared.start]
   evalProblem problem
 
 syntax (name := scenario) "scenario " str : attr
 
-/-- Lean may apply attributes even after recovering from an error in a helper.
-Only follow definitions in this module: imported modules have already compiled. -/
+/--
+Lean may apply attributes even after recovering from an error in a helper.
+Only follow definitions in this module: imported modules have already compiled.
+-/
 private def recoveredBody (env : Environment) (scenario : Name) : Bool := Id.run do
   let mut pending := [scenario]
   let mut seen : NameSet := {}
@@ -80,39 +83,46 @@ private def recoveredBody (env : Environment) (scenario : Name) : Bool := Id.run
     pending := rest
     if seen.contains name || (env.getModuleIdxFor? name).isSome then continue
     seen := seen.insert name
-    let some body := (env.find? name).bind (·.value? true) | continue
+    let some body := (env.find? name).bind (·.value? true)
+      | continue
     if body.hasSyntheticSorry then return true
     pending := body.getUsedConstants.toList ++ pending
   return false
 
-initialize registerBuiltinAttribute {
-  name := `scenario
-  descr := "a scenario with its title: checked against the rules here, and gathered by \
-    `declare_rulebook`"
-  applicationTime := .afterCompilation
-  add := fun declaration stx kind => do
-    unless kind == .global do
-      throwError "`@[scenario]` cannot be local or scoped"
-    let `(attr| scenario $title:str) := stx
-      | throwError "`@[scenario]` needs a title: `@[scenario \"what this shows\"]`"
-    if recoveredBody (← getEnv) declaration then return
-    if let some problem ← (scenarioProblem? declaration).run' then
-      throwError "the rules do not meet the scenario \"{title.getString}\"\n{problem}"
-    assignAnnotation `scenario declaration
-    modifyEnv (scenarioExt.addEntry · (declaration, title.getString))
-}
+initialize
+  registerBuiltinAttribute {
+    name := `scenario
+    descr :=
+      "a scenario with its title: checked against the rules here, and gathered by \
+        `declare_rulebook`"
+    applicationTime := .afterCompilation
+    add := fun declaration stx kind => do
+      unless kind == .global do
+        throwError "`@[scenario]` cannot be local or scoped"
+      let `(attr| scenario $title:str) := stx
+        | throwError "`@[scenario]` needs a title: `@[scenario \"what this shows\"]`"
+      if recoveredBody (← getEnv) declaration then return
+      if let some problem ← (scenarioProblem? declaration).run' then
+        throwError "the rules do not meet the scenario \"{title.getString}\"\
+          \n{problem}"
+      assignAnnotation `scenario declaration
+      modifyEnv (scenarioExt.addEntry · (declaration, title.getString))
+  }
 
 /-! ## `expect` -/
 
 syntax (name := expectCheck) "expect_check% " str term : term
 
-/-- The answer to an expectation, as an `Option String`: nothing when it
-holds, or the line it was written on with what is wrong. -/
+/--
+The answer to an expectation, as an `Option String`: nothing when it
+holds, or the line it was written on with what is wrong.
+-/
 elab_rules : term <= expectedType
   | `(expect_check% $source $condition) => do
     let fileName := (System.FilePath.mk (← getFileName)).fileName.getD (← getFileName)
     let fileMap ← getFileMap
-    let line := match condition.raw.getPos? <|> (← getRef).getPos? with
+    let line :=
+      match condition.raw.getPos? <|> (← getRef).getPos? with
       | some position => (fileMap.toPosition position).line
       | none => 0
     let what := s!"{fileName}:{line}: expect {source.getString}"

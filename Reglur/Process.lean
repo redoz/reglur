@@ -1,7 +1,9 @@
 namespace Reglur
 
-/-- A request selects its continuation from the model's response. The flow
-does not compute a second response or inspect the history of the run. -/
+/--
+A request selects its continuation from the model's response. The flow
+does not compute a second response or inspect the history of the run.
+-/
 inductive Flow (Model Action Returned : Type) where
   | finish
   | inputs (select : Model → List (String × Action))
@@ -17,8 +19,8 @@ structure Process (Model Action Returned : Type) where
 variable {Model Action Returned : Type}
 
 /-- Explore inputs afresh at every state, without prescribing a journey. -/
-def Process.explore (title : String) (select : Model → List (String × Action)) :
-    Process Model Action Returned :=
+def Process.explore (title : String) (select : Model → List (String × Action))
+    : Process Model Action Returned :=
   ⟨title, .many (.inputs select)⟩
 
 namespace Flow
@@ -38,15 +40,20 @@ structure Position (Model Action Returned : Type) where
   canEnd : Bool
   choices : List (Choice Model Action Returned)
 
-private def beforeFlow (choices : List (Choice Model Action Returned)) (tail : Flow Model Action Returned) :=
+private def beforeFlow
+    (choices : List (Choice Model Action Returned)) (tail : Flow Model Action Returned) :=
   choices.map fun c => { c with next := fun response => (c.next response).andThen tail }
 
-/-- Only unfold a repetition after consuming an action. In particular,
-repeating an optional flow cannot spin while skipping empty occurrences. -/
+/--
+Only unfold a repetition after consuming an action. In particular,
+repeating an optional flow cannot spin while skipping empty occurrences.
+-/
 def position (model : Model) : Flow Model Action Returned → Position Model Action Returned
   | .finish => ⟨true, []⟩
-  | .inputs select => ⟨false, (select model).map fun (label, action) => ⟨label, action, fun _ => .finish⟩⟩
-  | .request label action next => ⟨false, [⟨label, action, next⟩]⟩
+  | .inputs select =>
+    ⟨false, (select model).map fun (label, action) => ⟨label, action, fun _ => .finish⟩⟩
+  | .request label action next =>
+    ⟨false, [⟨label, action, next⟩]⟩
   | .either left right =>
     let a := left.position model
     let b := right.position model
@@ -57,7 +64,8 @@ def position (model : Model) : Flow Model Action Returned → Position Model Act
     if a.canEnd then
       let b := second.position model
       ⟨b.canEnd, choices ++ b.choices⟩
-    else ⟨false, choices⟩
+    else
+      ⟨false, choices⟩
   | .many body => ⟨true, beforeFlow (body.position model).choices (.many body)⟩
 
 end Flow

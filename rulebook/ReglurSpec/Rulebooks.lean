@@ -7,23 +7,28 @@ chapter "Writing a rulebook" where
   description := "A rulebook describes a domain and the expected behaviour of the system under test. Authors name the actions people can take, the rules that govern them and the laws that must hold. Scenarios show how these requirements apply in specific circumstances.\n\nThis book specifies Reglur itself. The chapter “A complete example” follows two requests from the written scenario to the driver’s responses.\n\nThe checked Lean statements give the exact requirements. A proof establishes its conclusion under its assumptions. A driver run supplies evidence for the scripts it executes."
 
 inductive Purpose where
-  | action | event | fixture
+  | action
+  | event
+  | fixture
 deriving DecidableEq, Lean.ToExpr
 
-/-- Choose the purpose by meaning. A fixture establishes circumstances. An action is a request.
+/--
+Choose the purpose by meaning. A fixture establishes circumstances. An action is a request.
 An event occurs without a requester. The passage of time can trigger reminders, for example.
 Use `@[fixture]`, `@[action]` or `@[event]` exactly once per step declaration.
-An expectation checks a result. It does not introduce another step. -/
+An expectation checks a result. It does not introduce another step.
+-/
 @[rule "Each step declaration must have one purpose. A missing requester must not turn an action into an event."]
-def stepPurpose (tags : List Purpose) (purpose : Purpose) : Prop :=
-  tags = [purpose]
+def stepPurpose (tags : List Purpose) (purpose : Purpose) : Prop := tags = [purpose]
 
 #guard (rules_for% [stepPurpose]).permits [.event] .event
-#guard !(rules_for% [stepPurpose]).permits [.action, .event] .event
-#guard !(rules_for% [stepPurpose]).permits [.fixture, .event] .fixture
+#guard ! (rules_for% [stepPurpose]).permits [.action, .event] .event
+#guard ! (rules_for% [stepPurpose]).permits [.fixture, .event] .fixture
 
-/-- A step tells a scenario what it can do. A fixture sets up the starting conditions,
-an action makes a request and an event records an occurrence without a requester. -/
+/--
+A step tells a scenario what it can do. A fixture sets up the starting conditions,
+an action makes a request and an event records an occurrence without a requester.
+-/
 @[entity name]
 structure StepDefinition where
   name : String
@@ -32,12 +37,16 @@ structure StepDefinition where
 deriving DecidableEq, Lean.ToExpr
 
 inductive Kind where
-  | rule | invariant | transition
+  | rule
+  | invariant
+  | transition
 deriving DecidableEq, Lean.ToExpr
 
-/-- A requirement states what the system must do. A rule relates an input to an answer.
+/--
+A requirement states what the system must do. A rule relates an input to an answer.
 An invariant constrains each observation. A transition law compares two successive observations.
-Scenarios illustrate requirements; proofs establish them under stated assumptions. -/
+Scenarios illustrate requirements; proofs establish them under stated assumptions.
+-/
 @[entity name]
 structure Requirement where
   name : String
@@ -46,8 +55,10 @@ structure Requirement where
   owner : Option Lean.Name
 deriving DecidableEq
 
-/-- A scenario describes one example, starting from a fresh model. The author can name
-the requirements it illustrates. Other requirements can still apply to its steps. -/
+/--
+A scenario describes one example, starting from a fresh model. The author can name
+the requirements it illustrates. Other requirements can still apply to its steps.
+-/
 @[entity name]
 structure ScenarioDefinition where
   name : String
@@ -55,12 +66,16 @@ structure ScenarioDefinition where
   illustrates : List String
 deriving DecidableEq
 
-/-- A requirement outside a chapter belongs directly to the rulebook. Its owner does not restrict where it applies. -/
+/--
+A requirement outside a chapter belongs directly to the rulebook. Its owner does not restrict where it applies.
+-/
 @[relationship (per requirement := .atMost 1) (per sectionOwner := .any)]
 def belongsTo (requirement : Requirement) (sectionOwner : Composition.ChapterDefinition) : Prop :=
   requirement.owner = some sectionOwner.name
 
-/-- One scenario can illustrate several requirements, even across chapters. A requirement can have several examples. -/
+/--
+One scenario can illustrate several requirements, even across chapters. A requirement can have several examples.
+-/
 @[relationship (per scenario := .any) (per requirement := .any)]
 def illustrates (scenario : ScenarioDefinition) (requirement : Requirement) : Prop :=
   requirement.name ∈ scenario.illustrates
@@ -74,21 +89,22 @@ structure Rulebook where
 
 @[invariant "Each scenario must name only requirements in its own rulebook."]
 def knownRequirements (book : Rulebook) : Prop :=
-  ∀ scenario ∈ book.scenarios, ∀ name ∈ scenario.illustrates,
-    name ∈ book.requirements.map (·.name)
+  ∀ scenario ∈ book.scenarios, ∀ name ∈ scenario.illustrates, name ∈ book.requirements.map (·.name)
 
 @[invariant "Each requirement must belong to a chapter in the book or directly to the book."]
 def knownChapters (book : Rulebook) : Prop :=
   ∀ requirement ∈ book.requirements, ∀ name ∈ requirement.owner.toList,
     name ∈ book.chapters.map (·.name)
 
-/-- Use the request field names or the names of the parameters that follow the model. A trailing question mark changes Lean's JSON encoding. When assembling the vocabulary, reject step input names that end in a question mark. -/
+/--
+Use the request field names or the names of the parameters that follow the model. A trailing question mark changes Lean's JSON encoding. When assembling the vocabulary, reject step input names that end in a question mark.
+-/
 @[invariant "Within a step, each input must have a distinct, nonempty name without a trailing question mark."]
 def namedInputs (book : Rulebook) : Prop :=
-  ∀ step ∈ book.steps, step.inputs.Nodup ∧ ∀ name ∈ step.inputs, name ≠ "" ∧ name.endsWith "?" = false
+  ∀ step ∈ book.steps,
+    step.inputs.Nodup ∧ ∀ name ∈ step.inputs, name ≠ "" ∧ name.endsWith "?" = false
 
-instance (book : Rulebook) : Decidable (namedInputs book) := by
-  unfold namedInputs; infer_instance
+instance (book : Rulebook) : Decidable (namedInputs book) := by unfold namedInputs; infer_instance
 instance (book : Rulebook) : Decidable (knownRequirements book) := by
   unfold knownRequirements; infer_instance
 instance (book : Rulebook) : Decidable (knownChapters book) := by
@@ -112,20 +128,26 @@ structure Step where
   thorough : Bool
 deriving DecidableEq
 
-/-- A script fixes the requests and their order after the model has run a scenario.
-The driver replays those requests even if the system under test gives a different answer. -/
+/--
+A script fixes the requests and their order after the model has run a scenario.
+The driver replays those requests even if the system under test gives a different answer.
+-/
 @[entity scenario]
 structure Script where
   scenario : String
   steps : List Step
 deriving DecidableEq
 
-/-- The declaration's qualified name identifies the scenario in the catalog. The title appears in list and start. If two declarations have the same title, record both. Give each script its own number. Never combine scripts by title. -/
+/--
+The declaration's qualified name identifies the scenario in the catalog. The title appears in list and start. If two declarations have the same title, record both. Give each script its own number. Never combine scripts by title.
+-/
 @[rule "Reglur must list script titles in scenario declaration order, preserving repeated scenario titles."]
 def scriptTitles (scenarios : List ScenarioDefinition) (titles : List String) : Prop :=
   titles = scenarios.map (·.title)
 
-/-- Even if the actions in a step can occur in several orders, Reglur records one script per written scenario. -/
+/--
+Even if the actions in a step can occur in several orders, Reglur records one script per written scenario.
+-/
 @[relationship (per script := .exactly 1) (per scenario := .exactly 1)]
 def records (script : Script) (scenario : ScenarioDefinition) : Prop :=
   script.scenario = scenario.name
@@ -139,8 +161,7 @@ structure Edition where
   scripts : List Script
 
 @[invariant "In a finished book, each written scenario must have exactly one script. Each such script must correspond to exactly one scenario."]
-def correspondence (edition : Edition) : Prop :=
-  domain_valid% edition [records]
+def correspondence (edition : Edition) : Prop := domain_valid% edition [records]
 
 instance (edition : Edition) : Decidable (correspondence edition) := by
   unfold correspondence; infer_instance
@@ -152,16 +173,18 @@ def uses (script : Script) (declaration : StepDefinition) : Prop :=
 
 @[rule "Each request must name a declared step. It must supply exactly the named inputs for that step."]
 def completeRequests (book : Rulebook) (script : Script) : Prop :=
-  ∀ step ∈ script.steps, ∀ request ∈ step.requests,
-    ∃ declaration ∈ book.steps, declaration.name = request.step ∧
-      (request.arguments.map Prod.fst).mergeSort = declaration.inputs.mergeSort
+  ∀ step ∈ script.steps, ∀ request ∈ step.requests, ∃ declaration ∈ book.steps,
+    declaration.name = request.step
+      ∧ (request.arguments.map Prod.fst).mergeSort = declaration.inputs.mergeSort
 
 /-- A fixture establishes circumstances. It is not evidence that a business action works. -/
 @[rule "Each step must contain at least one request. Only actions and events may occur together."]
 def separateSetup (book : Rulebook) (script : Script) : Prop :=
-  ∀ step ∈ script.steps, step.requests ≠ [] ∧
-    (step.requests.length > 1 → ∀ request ∈ step.requests,
-      ∃ declaration ∈ book.steps, declaration.name = request.step ∧ declaration.purpose ≠ .fixture)
+  ∀ step ∈ script.steps,
+    step.requests ≠ []
+      ∧ (step.requests.length > 1
+        → ∀ request ∈ step.requests, ∃ declaration ∈ book.steps,
+          declaration.name = request.step ∧ declaration.purpose ≠ .fixture)
 
 def scriptRules := rules_for% [completeRequests, separateSetup]
 
@@ -181,9 +204,10 @@ def oneScript (paths : List Path) (script : Script) : Prop :=
 
 def recordingRules := rules_for% [expectations, oneScript]
 
-theorem determined (paths : List Path) (path : Path) (possible : path ∈ paths)
-    (first second : Script) (a : oneScript paths first) (b : oneScript paths second) :
-    first.steps = second.steps :=
+theorem determined
+    (paths : List Path) (path : Path) (possible : path ∈ paths)
+    (first second : Script) (a : oneScript paths first) (b : oneScript paths second)
+    : first.steps = second.steps :=
   (a path possible).symm.trans (b path possible)
 
 end Recording
@@ -200,19 +224,24 @@ structure Edition where
   vocabulary : List StepDefinition
   examples : List String
 
-/-- In both editions, number actions (A), events (E) and written scenarios (S) separately.
-Show fixtures as setup. Identify events even when the book does not name any participants. -/
+/--
+In both editions, number actions (A), events (E) and written scenarios (S) separately.
+Show fixtures as setup. Identify events even when the book does not name any participants.
+-/
 @[rule "The reading edition must list actions as capabilities and events separately. It must exclude fixtures from both lists."]
 def capabilities (book : Rulebook) (edition : Edition) : Prop :=
-  edition.actions = book.steps.filter (·.purpose == .action) ∧
-    edition.events = book.steps.filter (·.purpose == .event)
+  edition.actions = book.steps.filter (·.purpose == .action)
+    ∧ edition.events = book.steps.filter (·.purpose == .event)
 
-/-- Events use the same action cases, inputs and responses as requests. Changing an action into an event
-does not change the driver contract or fingerprint. Only a fixture carries the setup flag. -/
+/--
+Events use the same action cases, inputs and responses as requests. Changing an action into an event
+does not change the driver contract or fingerprint. Only a fixture carries the setup flag.
+-/
 @[rule "The driver vocabulary must list each step in declaration order. It must encode events as ordinary actions."]
 def vocabulary (book : Rulebook) (edition : Edition) : Prop :=
-  edition.vocabulary = book.steps.map fun step =>
-    if step.purpose == .event then { step with purpose := .action } else step
+  edition.vocabulary
+    = book.steps.map fun step =>
+      if step.purpose == .event then { step with purpose := .action } else step
 
 @[rule "The reading edition must number the written scenarios in declaration order and retain their titles."]
 def examples (book : Rulebook) (edition : Edition) : Prop :=
@@ -220,7 +249,8 @@ def examples (book : Rulebook) (edition : Edition) : Prop :=
 
 def rules := rules_for% [capabilities, vocabulary, examples]
 
-/-- In print, place checked statements, theorem types, definitions and fenced Lean samples in the Lean reference appendix.
+/--
+In print, place checked statements, theorem types, definitions and fenced Lean samples in the Lean reference appendix.
 Keep each requirement, its explanation, its decision tables and its evidence links together in the main text.
 Link each statement and Lean sample to its source in both directions. Include page numbers for readers of paper copies.
 Lean statements, definitions, proofs and examples must retain their indentation and use syntax highlighting.
@@ -229,7 +259,8 @@ In prose and tables, monospace text must have a light background that follows th
 Use monospace for literal values in generated readings, decision tables and example responses. Keep double quotes around strings. Omit the quotation marks around enumeration labels.
 For JSON examples, inputs and expected responses, the edition must indent nested values and distinguish keys from literals.
 When a line exceeds the available width, it must wrap without clipping or changing any literal.
-For both languages, the edition must distinguish syntax with contrasting colours and work offline. -/
+For both languages, the edition must distinguish syntax with contrasting colours and work offline.
+-/
 @[rule "For offline printing, the Typst source must contain the same publication data as the HTML edition in one file."]
 def printEdition (publication : String) (files : List String) : Prop :=
   files.length = 1 ∧ files.any (·.contains publication) = true
@@ -248,12 +279,11 @@ def scope (reading : Reading) (visible : List Requirement) : Prop :=
   visible = reading.requirements.filter reading.includes
 
 @[evidence "Returning to the whole book restores every requirement."]
-theorem whole (requirements : List Requirement) :
-    scope ⟨requirements, none⟩ requirements := by
+theorem whole (requirements : List Requirement) : scope ⟨requirements, none⟩ requirements := by
   change requirements = requirements.filter (fun _ => true)
   induction requirements with
   | nil => rfl
-  | cons _ rest ih => simp only [List.filter_cons, ↓reduceIte, ← ih]
+  | cons _ rest ih => simp only [List.filter_cons, ↓ reduceIte, ← ih]
 
 end Publication
 end ReglurSpec

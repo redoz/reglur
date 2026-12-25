@@ -15,11 +15,14 @@ open Lean
 private def generatorBuild : String × Option String := by
   run_tac
     let metadata := include_str "../lakefile.toml"
-    let some version := (metadata.splitOn "\n").findSome? (fun line => do
-      let [key, value] := line.splitOn "=" | none
-      guard (key.trimAscii == "version".toSlice)
-      let [_, version, _] := value.splitOn "\"" | none
-      return version)
+    let some version :=
+        (metadata.splitOn "\n").findSome? (fun line => do
+          let [key, value] := line.splitOn "="
+            | none
+          guard (key.trimAscii == "version".toSlice)
+          let [_, version, _] := value.splitOn "\""
+            | none
+          return version)
       | throwError "missing Reglur package version"
     let mut metadata := s!"lean.{Lean.versionString}"
     let mut revision : Option String := none
@@ -32,12 +35,15 @@ private def generatorBuild : String × Option String := by
           try
             let output ← IO.Process.output { cmd := "git", cwd := some root, args }
             return if output.exitCode == 0 then some output.stdout.trimAscii.toString else none
-          catch _ => return none
+          catch _ =>
+            return none
         if let some sha ← git #["rev-parse", "--short=7", "HEAD"] then
           metadata := metadata ++ ".sha." ++ sha
           if let some status ← git #["status", "--porcelain", "--untracked-files=normal"] then
-            if status.isEmpty then revision ← git #["rev-parse", "HEAD"]
-            else metadata := metadata ++ ".dirty"
+            if status.isEmpty then
+              revision ← git #["rev-parse", "HEAD"]
+            else
+              metadata := metadata ++ ".dirty"
     Elab.Tactic.closeMainGoal `generatorBuild (toExpr (s!"{version}+{metadata}", revision))
 
 /-- Clean commit of the generator, for books shipped in Reglur's own repository. -/
@@ -48,41 +54,52 @@ variable [BEq Action] [ToJson Action] [ToJson Returned] [ToJson Announced]
 
 private def exampleChecks (laws : List Law) (seen : Seen) : List Json :=
   laws.zipIdx.filterMap fun (law, i) => do
-    let status ← match law.check seen with
+    let status ←
+      match law.check seen with
       | .ok none => none
       | .ok (some true) => some "kept"
       | .ok (some false) => some "broken"
       | .error _ => some "unreadable"
     return Json.mkObj [("index", toJson i), ("status", status)]
 
-private def interactionData (people : Participants Action Announced) (kind : StepKind) (action : Action)
-    (notices : List Announced) : Json :=
+private def interactionData
+    (people : Participants Action Announced) (kind : StepKind) (action : Action)
+    (notices : List Announced)
+    : Json :=
   let requester := if kind == .action then people.requester action else none
-  Json.mkObj [("system", people.system), ("kind", kind.label), ("requester", toJson requester),
-    ("notifications", toJson (people.notifications notices))]
+  Json.mkObj [
+    ("system", people.system), ("kind", kind.label), ("requester", toJson requester),
+    ("notifications", toJson (people.notifications notices))
+  ]
 
 private def stringListInputs (actions : List Json) (name : String) : List String := Id.run do
-  let some action := actions.find? (·.getObjValD "name" == .str name) | return []
-  let .ok inputs := action.getObjValAs? (List Json) "inputs" | return []
+  let some action := actions.find? (·.getObjValD "name" == .str name)
+    | return []
+  let .ok inputs := action.getObjValAs? (List Json) "inputs"
+    | return []
   return inputs.filterMap fun input => do
     guard ((input.getObjValD "type").getObjValD "list" == .str "string")
     (input.getObjValAs? String "name").toOption
 
-private def structuredInputs (actions : List Json) (action : Json) (title : Option String) :
-    Json := Id.run do
-  let .obj cases := action | return Json.mkObj []
-  let [(name, .obj args)] := cases.toList | return Json.mkObj []
-  let inputs := args.toList.filter fun (_, input) =>
-    (input.getArr?.isOk || input.getObj?.isOk) && !title.any (·.contains input.compress)
+private def structuredInputs (actions : List Json) (action : Json) (title : Option String)
+    : Json := Id.run do
+  let .obj cases := action
+    | return Json.mkObj []
+  let [(name, .obj args)] := cases.toList
+    | return Json.mkObj []
+  let inputs :=
+    args.toList.filter fun (_, input) =>
+      (input.getArr?.isOk || input.getObj?.isOk) && ! title.any (·.contains input.compress)
   if inputs.isEmpty then return Json.mkObj []
   let data := Json.mkObj [("inputs", Json.mkObj inputs)]
   let strings := stringListInputs actions name
   if strings.isEmpty then return data
   return data.setObjVal! "stringLists" (toJson strings)
 
-private def Rulebook.exampleEvidence (book : Rulebook Model Action Returned Announced)
-    (thorough : Bool) (before : Model) (action : Action) (outcome : Outcome Model Returned Announced) :
-    Json := Id.run do
+private def Rulebook.exampleEvidence
+    (book : Rulebook Model Action Returned Announced) (thorough : Bool) (before : Model)
+    (action : Action) (outcome : Outcome Model Returned Announced)
+    : Json := Id.run do
   let mut views := #[]
   let mut prior := #[]
   let mut following := #[]
@@ -104,28 +121,33 @@ private def Rulebook.exampleEvidence (book : Rulebook Model Action Returned Anno
   }
   return Json.mkObj [("modelChecks", toJson (exampleChecks book.laws seen)), ("views", .arr views)]
 
-private def Rulebook.stepSummary (book : Rulebook Model Action Returned Announced)
-    (step : Step Action) : Json :=
-  let kind := match step.actions with
+private def Rulebook.stepSummary
+    (book : Rulebook Model Action Returned Announced) (step : Step Action)
+    : Json :=
+  let kind :=
+    match step.actions with
     | [action] => (book.stepKind action).label
     | _ => "together"
-  let sources := step.actions.filterMap fun action => do
-    guard (!book.isFixture action)
-    return (← book.stepSource action).toString
+  let sources :=
+    step.actions.filterMap fun action => do
+      guard (! book.isFixture action)
+      return (← book.stepSource action).toString
   Json.mkObj [
     ("text", book.describeStep step),
     ("sources", toJson sources.eraseDups),
     ("kind", kind),
-    ("setup", toJson (step.actions.any book.isFixture))]
+    ("setup", toJson (step.actions.any book.isFixture))
+  ]
 
 /-- After a simultaneous step, the written order no longer determines a single prediction. -/
-def Rulebook.examples (book : Rulebook Model Action Returned Announced) :
-    Except String (List Json) := do
+def Rulebook.examples (book : Rulebook Model Action Returned Announced)
+    : Except String (List Json) := do
   let vocabulary := book.vocabularyJson
   let stringResponse := vocabulary.getObjValD "returned" == .str "string"
   let actions := (vocabulary.getObjValAs? (List Json) "actions").toOption.getD []
   book.recorded.mapM fun (title, result) => do
-    let .ok script := result | throw s!"cannot publish a failing scenario: {title}"
+    let .ok script := result
+      | throw s!"cannot publish a failing scenario: {title}"
     let mut model := some book.start
     let mut steps := #[]
     for step in script.steps do
@@ -138,7 +160,8 @@ def Rulebook.examples (book : Rulebook Model Action Returned Announced) :
         if stringResponse then data := data.setObjVal! "stringResponse" true
         unless book.isFixture action do
           if let some people := book.participants then
-            let interaction := interactionData people (book.stepKind action) action outcome.announced
+            let interaction :=
+              interactionData people (book.stepKind action) action outcome.announced
             data := data.setObjVal! "interaction" interaction
           data := data.mergeObj (structuredInputs actions (toJson action) (book.title action))
           data := data.mergeObj (book.exampleEvidence step.thorough before action outcome)
@@ -148,24 +171,27 @@ def Rulebook.examples (book : Rulebook Model Action Returned Announced) :
 
 -- Use the common subset of JavaScript and Typst regular expressions.
 -- Match complete spans before individual identifiers; never rewrite the source.
-private def inlineCodePattern : String := String.intercalate "|" [
-  r#"`[^`\n]+`"#,
-  r#"@\[[^\]\n]+\]"#,
-  r#"\([\p{L}_][\p{L}\p{N}_ ]*:[^()\n]+\)"#,
-  r#""(?:[^"\\\n]|\\.)*""#,
-  r#"--[a-z][a-z0-9-]*"#,
-  r#"\b(?:List|Array|Option|Scenario|Gen|StateM) +(?:[\p{Lu}αβγ][\p{L}\p{N}_]*(?:\.\w+)*|\([^()\n]+\))"#,
-  r#"[\p{L}_][\p{L}\p{N}_]*(?:\.[\p{L}_][\p{L}\p{N}_]*)+[?!%]?"#,
-  r#"\.[a-z][\w]*"#,
-  r#"\b[a-zA-Z][a-zA-Z0-9]*_\w+[?!%]?"#,
-  r#"\b(?:[a-z][a-z0-9]*|[A-Z][a-z0-9]+)[A-Z]\w*[?!%]?"#,
-  r#"\b(?:Nat|Int|UInt(?:8|16|32|64)|Float|Bool|String|Char|Unit|Prop|BEq|Repr|Decidable|true|false|null)\b"#,
-  r#"[-−]?\b\d+(?:\.\d+)?(?:[eE][+-]?\d+)?\b"#]
+private def inlineCodePattern : String :=
+  String.intercalate "|" [
+    r#"`[^`\n]+`"#,
+    r#"@\[[^\]\n]+\]"#,
+    r#"\([\p{L}_][\p{L}\p{N}_ ]*:[^()\n]+\)"#,
+    r#""(?:[^"\\\n]|\\.)*""#,
+    r#"--[a-z][a-z0-9-]*"#,
+    r#"\b(?:List|Array|Option|Scenario|Gen|StateM) +(?:[\p{Lu}αβγ][\p{L}\p{N}_]*(?:\.\w+)*|\([^()\n]+\))"#,
+    r#"[\p{L}_][\p{L}\p{N}_]*(?:\.[\p{L}_][\p{L}\p{N}_]*)+[?!%]?"#,
+    r#"\.[a-z][\w]*"#,
+    r#"\b[a-zA-Z][a-zA-Z0-9]*_\w+[?!%]?"#,
+    r#"\b(?:[a-z][a-z0-9]*|[A-Z][a-z0-9]+)[A-Z]\w*[?!%]?"#,
+    r#"\b(?:Nat|Int|UInt(?:8|16|32|64)|Float|Bool|String|Char|Unit|Prop|BEq|Repr|Decidable|true|false|null)\b"#,
+    r#"[-−]?\b\d+(?:\.\d+)?(?:[eE][+-]?\d+)?\b"#
+  ]
 
 private def responseCases (vocabulary : Json) : List Json :=
   (do
     let ref ← (vocabulary.getObjValD "returned").getObjValAs? String "ref"
-    (vocabulary.getObjValD "types" |>.getObjValD ref).getObjValAs? (List Json) "choice").toOption.getD []
+    (vocabulary.getObjValD "types" |>.getObjValD ref).getObjValAs? (List Json)
+      "choice").toOption.getD []
 
 private abbrev Publish := StateT Nat (Except String)
 
@@ -173,16 +199,22 @@ private abbrev Publish := StateT Nat (Except String)
 private def reserveChoices (title : String) (budget count : Nat) : Publish Unit := do
   let left ← get
   if count > left then
-    throw s!"{title}: report exceeds processBudget ({budget} choices); reduce processDepth or the number of inputs"
+    throw s!"{title}: report exceeds processBudget ({budget} choices); reduce processDepth or the \
+      number of inputs"
   set (left - count)
 
-private def processData (book : Rulebook Model Action Returned Announced)
-    (process : Process Model Action Returned) (index : Nat) : Publish Json := do
-  let some people := book.participants | throw s!"{process.title}: a process needs participants"
-  if book.processDepth == 0 then throw s!"{process.title}: a process needs a positive exploration depth"
+private def processData
+    (book : Rulebook Model Action Returned Announced) (process : Process Model Action Returned)
+    (index : Nat)
+    : Publish Json := do
+  let some people := book.participants
+    | throw s!"{process.title}: a process needs participants"
+  if book.processDepth == 0 then
+    throw s!"{process.title}: a process needs a positive exploration depth"
   -- Reject an oversized menu before comparing its inputs for duplicates.
-  let positionAt (context : String) (model : Model) (flow : Flow Model Action Returned)
-      (visible : Bool) : Publish (Flow.Position Model Action Returned) := do
+  let positionAt
+      (context : String) (model : Model) (flow : Flow Model Action Returned) (visible : Bool)
+      : Publish (Flow.Position Model Action Returned) := do
     let position := flow.position model
     if visible then reserveChoices process.title book.processBudget position.choices.length
     return ← book.validatePosition context position
@@ -190,9 +222,10 @@ private def processData (book : Rulebook Model Action Returned Announced)
   let vocabulary := book.vocabularyJson
   let returned := vocabulary.getObjValD "returned"
   let literal := if returned == .str "string" then [("stringResponse", toJson true)] else []
-  let rec branches (model : Model) (position : Flow.Position Model Action Returned) (remaining : Nat)
-      (matchesSoFar : List (Nat × List (Step Action))) (path : String) (steps : List String) :
-       Publish (List Json) := do
+  let rec branches
+      (model : Model) (position : Flow.Position Model Action Returned) (remaining : Nat)
+      (matchesSoFar : List (Nat × List (Step Action))) (path : String) (steps : List String)
+      : Publish (List Json) := do
     match remaining with
     | 0 => return []
     | n + 1 =>
@@ -202,40 +235,67 @@ private def processData (book : Rulebook Model Action Returned Announced)
         let out := book.perform model action
         let text := book.describeStep (.one action true)
         let seen : Seen := {
-          action := some (toJson action), returned := toJson out.returned, announced := toJson out.announced
-          before := observe model, after := observe out.model }
+          action := some (toJson action)
+          returned := toJson out.returned
+          announced := toJson out.announced
+          before := observe model
+          after := observe out.model
+        }
         let checks ← book.checkModelStep context text seen
-        let matched := matchesSoFar.filterMap fun (i, steps) => do
-          let step :: rest := steps | none
-          guard (step.actions == [action])
-          return (i, rest)
+        let matched :=
+          matchesSoFar.filterMap fun (i, steps) => do
+            let step :: rest := steps
+              | none
+            guard (step.actions == [action])
+            return (i, rest)
         let following ← positionAt context out.model (resume out.returned) (n > 0)
         let id := s!"{path}_{i}"
         let requests := Reach.step vocabulary (toJson action) :: steps
-        let draft := if following.canEnd && !vocabulary.isNull then
-            [("draft", toJson (Reach.scenario vocabulary s!"{process.title} · {label}"
-              id requests.reverse seen.returned))]
-          else []
+        let draft :=
+          if following.canEnd && !vocabulary.isNull then [(
+            "draft",
+            toJson (Reach.scenario vocabulary s!"{process.title} · {label}" id requests.reverse
+              seen.returned)
+          )]
+          else
+            []
         let next ← branches out.model following n matched id requests
-        results := Json.mkObj (draft ++ literal ++ [("label", toJson label), ("text", toJson text), ("action", toJson action),
-          ("source", toJson ((book.stepSource action).map Name.toString)),
-          ("response", seen.returned), ("interaction", interactionData people (book.stepKind action) action out.announced),
-          ("checks", toJson checks), ("examples", toJson (matched.map Prod.fst)),
-          ("canEnd", toJson following.canEnd), ("cutoff", toJson (n == 0 && !following.choices.isEmpty)),
-          ("choices", toJson next)]) :: results
+        results :=
+          Json.mkObj
+              (draft ++ literal
+                ++ [
+                  ("label", toJson label), ("text", toJson text), ("action", toJson action),
+                  ("source", toJson ((book.stepSource action).map Name.toString)),
+                  ("response", seen.returned),
+                  (
+                    "interaction",
+                    interactionData people (book.stepKind action) action out.announced
+                  ),
+                  ("checks", toJson checks), ("examples", toJson (matched.map Prod.fst)),
+                  ("canEnd", toJson following.canEnd),
+                  ("cutoff", toJson (n == 0 && !following.choices.isEmpty)),
+                  ("choices", toJson next)
+                ])
+            :: results
       return results.reverse
-  let scripts ← book.recorded.zipIdx.mapM fun ((name, result), i) => do
-    let .ok script := result | throw s!"cannot publish a failing scenario: {name}"
-    return (i + 1, script.steps)
+  let scripts ←
+    book.recorded.zipIdx.mapM fun ((name, result), i) => do
+      let .ok script := result
+        | throw s!"cannot publish a failing scenario: {name}"
+      return (i + 1, script.steps)
   let initial ← positionAt process.title book.start process.flow true
   let choices ← branches book.start initial book.processDepth scripts s!"process{index + 1}" []
   if choices.isEmpty then throw s!"{process.title}: a process needs an initial choice"
-  let repeatsInputs := match process.flow with
+  let repeatsInputs :=
+    match process.flow with
     | .many (.inputs _) => true
     | _ => false
-  return Json.mkObj [("title", process.title), ("depth", toJson book.processDepth), ("canEnd", toJson initial.canEnd),
+  return Json.mkObj [
+    ("title", process.title), ("depth", toJson book.processDepth),
+    ("canEnd", toJson initial.canEnd),
     ("repeatsInputs", toJson repeatsInputs),
-    ("responseCases", toJson (responseCases vocabulary)), ("choices", toJson choices)]
+    ("responseCases", toJson (responseCases vocabulary)), ("choices", toJson choices)
+  ]
 
 /-- Both editions publish the same declarations, evidence and model replay. -/
 def Rulebook.reportData (book : Rulebook Model Action Returned Announced) : Except String Json := do
@@ -243,35 +303,50 @@ def Rulebook.reportData (book : Rulebook Model Action Returned Announced) : Exce
   let entries ← catalog.mapM (Reading.linkSource book.sourceLink)
   let notes := book.diagramNotes.map Name.toString
   for id in notes do
-    unless entries.any (fun item => item.getObjValD "id" == .str id &&
-        [.str "entity", .str "relationship"].contains (item.getObjValD "kind")) do
+    unless entries.any (fun item =>
+        item.getObjValD "id" == .str id
+          && [.str "entity", .str "relationship"].contains (item.getObjValD "kind")) do
       throw s!"diagramNotes: {id} is not an entity or relationship in this rulebook"
   let examples ← book.examples
   let formats := Reading.fieldReadings book.fieldFormats entries examples
-  let processes ← (book.processes.zipIdx.mapM fun (p, i) => processData book p i).run' book.processBudget
-  let useCases := match book.participants with
+  let processes ←
+    (book.processes.zipIdx.mapM fun (p, i) => processData book p i).run' book.processBudget
+  let useCases :=
+    match book.participants with
     | none => []
     | some people => Diagram.useCases people.system entries
-  let chapters := book.chapters.map fun c =>
-    Json.mkObj [("id", c.name.toString), ("title", c.title), ("description", c.description),
-      ("parent", toJson (c.parent.map Name.toString))]
-  return Json.mkObj [("name", book.name), ("generatorVersion", generatorBuild.1), ("chapters", toJson chapters),
+  let chapters :=
+    book.chapters.map fun c =>
+      Json.mkObj [
+        ("id", c.name.toString), ("title", c.title), ("description", c.description),
+        ("parent", toJson (c.parent.map Name.toString))
+      ]
+  return Json.mkObj [
+    ("name", book.name), ("generatorVersion", generatorBuild.1), ("chapters", toJson chapters),
     ("inlineCodePattern", inlineCodePattern),
-    ("catalog", .arr entries), ("useCases", toJson useCases), ("checks", toJson (book.laws.map (·.title))),
+    ("catalog", .arr entries), ("useCases", toJson useCases),
+    ("checks", toJson (book.laws.map (·.title))),
     ("checkSources", toJson (book.laws.map fun law => law.source.map Name.toString)),
-    ("examples", toJson examples), ("occurrences", Reading.stepOccurrences examples book.laws entries),
-    ("fieldReadings", toJson formats), ("diagramNotes", toJson notes), ("conceptMap", Diagram.Concepts.overview entries),
+    ("examples", toJson examples),
+    ("occurrences", Reading.stepOccurrences examples book.laws entries),
+    ("fieldReadings", toJson formats), ("diagramNotes", toJson notes),
+    ("conceptMap", Diagram.Concepts.overview entries),
     ("objects", toJson (Diagram.objectDiagrams entries examples formats)),
     ("responseCases", toJson (responseCases book.vocabularyJson)),
-    ("processes", toJson processes)]
-def Rulebook.report (book : Rulebook Model Action Returned Announced) (companion : Option String := none) :
-    Except String String := do
+    ("processes", toJson processes)
+  ]
+def Rulebook.report
+    (book : Rulebook Model Action Returned Announced) (companion : Option String := none)
+    : Except String String := do
   let data ← book.reportData
   return Reader.render data companion
 
-/-- Quote the JSON a second time for the Typst string literal. The inner JSON
-already escapes control characters; only quotes and backslashes need escaping. -/
-def Rulebook.typstReport (book : Rulebook Model Action Returned Announced) : Except String String := do
+/--
+Quote the JSON a second time for the Typst string literal. The inner JSON
+already escapes control characters; only quotes and backslashes need escaping.
+-/
+def Rulebook.typstReport (book : Rulebook Model Action Returned Announced)
+    : Except String String := do
   let data ← book.reportData
   let template := include_str "Report.typ"
   return "#let book = json(bytes(" ++ (toJson data.compress).compress ++ "))\n" ++ template

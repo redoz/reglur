@@ -3,12 +3,12 @@ import ReglurSpec.Chapters
 namespace ReglurSpec.Composition
 
 @[invariant "Chapter names must be unique."]
-def uniqueNames (contents : Contents) : Prop :=
-  (contents.map (·.name)).Nodup
+def uniqueNames (contents : Contents) : Prop := (contents.map (·.name)).Nodup
 
 @[evidence "Correct placement guarantees unique chapter names."]
-theorem placement_implies_unique_names (input : Assembly) (contents : Contents)
-    (placed : placeChapters input contents) : uniqueNames contents := by
+theorem placement_implies_unique_names
+    (input : Assembly) (contents : Contents) (placed : placeChapters input contents)
+    : uniqueNames contents := by
   simp only [placeChapters, wellFormed, Bool.and_eq_true, decide_eq_true_eq] at placed
   exact placed.1
 
@@ -19,9 +19,13 @@ def table : Reglur.Observer Contents Contents where
 def assemblyLaws := laws_for% table [uniqueNames, preservesTitles]
 
 def checkAssembly (before after : Contents) : Except String (List String) := do
-  let seen : Reglur.Seen :=
-    { action := none, returned := .null, announced := .null,
-      before := [(table.name, Lean.toJson before)], after := [(table.name, Lean.toJson after)] }
+  let seen : Reglur.Seen := {
+    action := none
+    returned := .null
+    announced := .null
+    before := [(table.name, Lean.toJson before)]
+    after := [(table.name, Lean.toJson after)]
+  }
   let mut broken := []
   for law in assemblyLaws do
     match ← law.check seen with

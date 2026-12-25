@@ -25,26 +25,31 @@ structure Notification where
   message : String
 deriving DecidableEq, Repr, Lean.ToJson
 
-/-- Project the same actions and announcements used in replay onto business
-participants. An event such as time passing has no requester. -/
+/--
+Project the same actions and announcements used in replay onto business
+participants. An event such as time passing has no requester.
+-/
 structure Participants (Action Announced : Type) where
   system : String
   requester : Action → Option Participant
   notification : Announced → Notification
 
-def Participants.notifications (people : Participants Action Announced)
-    (notices : List Announced) : List Notification :=
+def Participants.notifications (people : Participants Action Announced) (notices : List Announced)
+    : List Notification :=
   notices.map people.notification
 
-/-- The declaration shown in a source window. Paths are relative to the Lean
-source root. Both line numbers are one-based and inclusive. -/
+/--
+The declaration shown in a source window. Paths are relative to the Lean
+source root. Both line numbers are one-based and inclusive.
+-/
 structure SourceLocation where
   declaration : Lean.Name
   file : String
   firstLine : Nat
   lastLine : Nat
 
-/-- A rulebook describes how a system should behave, apart from the code that
+/--
+A rulebook describes how a system should behave, apart from the code that
 implements it. The real system is the system under test, or SUT. The author supplies four types:
 
 * `Model`: the rules' own record of what the SUT should be remembering.
@@ -57,8 +62,10 @@ structure Rulebook (Model Action Returned Announced : Type) where
   name : String
   /-- Organisation only. Chapters do not select or order executable laws. -/
   chapters : List Chapter := []
-  /-- The model every scenario starts from. Each scenario has its own, and
-  nothing of it is shared. -/
+  /--
+  The model every scenario starts from. Each scenario has its own, and
+  nothing of it is shared.
+  -/
   start : Model
   /-- What each action does. -/
   perform : Model → Action → Outcome Model Returned Announced
@@ -70,8 +77,10 @@ structure Rulebook (Model Action Returned Announced : Type) where
   observers : List (AnyObserver Model) := []
   /-- The scenarios, each with its name. -/
   scenarios : List (String × Scenario Model Action Returned Announced Unit) := []
-  /-- How to pick the next action of a random scenario, given the model so
-  far. Without it there are no random scenarios. -/
+  /--
+  How to pick the next action of a random scenario, given the model so
+  far. Without it there are no random scenarios.
+  -/
   pickAction : Option (Model → Gen Action) := none
   /-- How many random scenarios to make. -/
   randomScenarios : Nat := 0
@@ -79,15 +88,21 @@ structure Rulebook (Model Action Returned Announced : Type) where
   shortest : Nat := 5
   /-- A random scenario has fewer than this many steps. -/
   longest : Nat := 35
-  /-- How an action reads in a report, such as "restock slot 1 with 2 items".
-  An action without a title is shown as the JSON that is sent to the driver. -/
+  /--
+  How an action reads in a report, such as "restock slot 1 with 2 items".
+  An action without a title is shown as the JSON that is sent to the driver.
+  -/
   title : Action → Option String := fun _ => none
-  /-- Laws stated over what can be seen from outside, to hold the SUT itself
-  to. See `Seen.lean`. -/
+  /--
+  Laws stated over what can be seen from outside, to hold the SUT itself
+  to. See `Seen.lean`.
+  -/
   laws : List Law := []
-  /-- The rulebook's vocabulary as JSON, for the tools that write drivers: its
+  /--
+  The rulebook's vocabulary as JSON, for the tools that write drivers: its
   actions, what they hand back and announce, and what each observer sees.
-  `declare_rulebook` fills this in. -/
+  `declare_rulebook` fills this in.
+  -/
   vocabulary : Option String := none
   /-- Reader-facing metadata captured while the Lean environment is available. -/
   catalog : String := "[]"
@@ -111,65 +126,80 @@ variable {Model Action Returned Announced : Type}
 def Rulebook.isFixture (book : Rulebook Model Action Returned Announced) (step : Action) : Bool :=
   book.stepKind step == .fixture
 
-def Rulebook.validatePosition [BEq Action] (book : Rulebook Model Action Returned Announced)
-    (context : String) (position : Flow.Position Model Action Returned) :
-    Except String (Flow.Position Model Action Returned) := do
-  if !position.canEnd && position.choices.isEmpty then throw s!"{context}: no action can complete this flow"
+def Rulebook.validatePosition
+    [BEq Action]
+    (book : Rulebook Model Action Returned Announced) (context : String)
+    (position : Flow.Position Model Action Returned)
+    : Except String (Flow.Position Model Action Returned) := do
+  if !position.canEnd && position.choices.isEmpty then
+    throw s!"{context}: no action can complete this flow"
   let mut actions := []
   for choice in position.choices do
-    if book.isFixture choice.action then throw s!"{context}: {choice.label}: setup is not a process choice"
-    if actions.contains choice.action then throw s!"{context}: {choice.label}: repeated action at the same fork"
+    if book.isFixture choice.action then
+      throw s!"{context}: {choice.label}: setup is not a process choice"
+    if actions.contains choice.action then
+      throw s!"{context}: {choice.label}: repeated action at the same fork"
     actions := choice.action :: actions
   return position
 
-def Rulebook.processPosition [BEq Action] (book : Rulebook Model Action Returned Announced)
-    (context : String) (model : Model) (flow : Flow Model Action Returned) :=
+def Rulebook.processPosition
+    [BEq Action]
+    (book : Rulebook Model Action Returned Announced) (context : String) (model : Model)
+    (flow : Flow Model Action Returned) :=
   book.validatePosition context (flow.position model)
 
 /-- Does this sequence form a complete path? A matching prefix need not be complete. -/
-def Rulebook.accepts [BEq Action] (book : Rulebook Model Action Returned Announced)
-    (process : Process Model Action Returned) (actions : List Action) : Except String Bool := do
+def Rulebook.accepts
+    [BEq Action]
+    (book : Rulebook Model Action Returned Announced) (process : Process Model Action Returned)
+    (actions : List Action)
+    : Except String Bool := do
   let mut model := book.start
   let mut position ← book.processPosition process.title model process.flow
   for action in actions do
-    let some choice := position.choices.find? (·.action == action) | return false
+    let some choice := position.choices.find? (·.action == action)
+      | return false
     let out := book.perform model action
     model := out.model
     position ← book.processPosition process.title model (choice.next out.returned)
   return position.canEnd
 
-def Rulebook.ownerOf (book : Rulebook Model Action Returned Announced) (decl : Lean.Name) :
-    Option Lean.Name :=
+def Rulebook.ownerOf (book : Rulebook Model Action Returned Announced) (decl : Lean.Name)
+    : Option Lean.Name :=
   Chapter.ownerOf book.chapters decl
 
-def Rulebook.randomActions (book : Rulebook Model Action Returned Announced)
-    (pick : Model → Gen Action) : Nat → Model → Gen (List Action)
+def Rulebook.randomActions
+    (book : Rulebook Model Action Returned Announced) (pick : Model → Gen Action)
+    : Nat → Model → Gen (List Action)
   | 0, _ => return []
   | count + 1, model => do
     let action ← pick model
     let rest ← randomActions book pick count (book.perform model action).model
     return action :: rest
 
-def Rulebook.randomScript (book : Rulebook Model Action Returned Announced)
-    (pick : Model → Gen Action) (seed : Nat) : Script Action :=
-  let actions := Gen.run (seed := seed) do
-    let extra ← Gen.below (max 1 (book.longest - book.shortest))
-    randomActions book pick (book.shortest + extra) book.start
-  { name := s!"random {seed}",
-    steps := actions.map fun action => .one action true }
+def Rulebook.randomScript
+    (book : Rulebook Model Action Returned Announced) (pick : Model → Gen Action) (seed : Nat)
+    : Script Action :=
+  let actions :=
+    Gen.run (seed := seed) do
+      let extra ← Gen.below (max 1 (book.longest - book.shortest))
+      randomActions book pick (book.shortest + extra) book.start
+  { name := s!"random {seed}", steps := actions.map fun action => .one action true }
 
 variable [BEq Action]
 
 /-- Each scenario run against the rules: its script, or why it stopped. -/
-def Rulebook.recorded (book : Rulebook Model Action Returned Announced) :
-    List (String × Except Scenario.Failure (Script Action)) :=
-  book.scenarios.map fun (name, scenario) =>
-    (name, do
+def Rulebook.recorded (book : Rulebook Model Action Returned Announced)
+    : List (String × Except Scenario.Failure (Script Action)) :=
+  book.scenarios.map fun (name, scenario) => (
+    name,
+    do
       let steps ← scenario.record book.perform book.start
       for step in steps, index in [:steps.length] do
         if step.isTogether && step.actions.any book.isFixture then
           throw { afterSteps := index, message := "run fixtures separately, outside `together`" }
-      return { name, steps })
+      return { name, steps }
+  )
 
 /-- One entry for each scenario whose expectations the rules do not meet. -/
 def Rulebook.problems (book : Rulebook Model Action Returned Announced) : List String :=
@@ -177,24 +207,31 @@ def Rulebook.problems (book : Rulebook Model Action Returned Announced) : List S
     match result with
     | .ok _ => none
     | .error failure =>
-      some s!"scenario \"{name}\", after {failure.afterSteps} steps:\n{failure.message}"
+      some s!"scenario \"{name}\", after {failure.afterSteps} steps:\
+        \n{failure.message}"
 
-/-- Everything to replay against the SUT: the scripts the scenarios
-left, then the random ones. -/
+/--
+Everything to replay against the SUT: the scripts the scenarios
+left, then the random ones.
+-/
 def Rulebook.scripts (book : Rulebook Model Action Returned Announced) : List (Script Action) :=
   let written := book.recorded.filterMap fun (_, result) => result.toOption
   match book.pickAction with
   | none => written
   | some pick => written ++ (List.range book.randomScenarios).map (book.randomScript pick)
 
-/-- A short name for the rulebook's vocabulary, which changes whenever the
-vocabulary does. A driver built from an older vocabulary carries an older one. -/
+/--
+A short name for the rulebook's vocabulary, which changes whenever the
+vocabulary does. A driver built from an older vocabulary carries an older one.
+-/
 def Rulebook.fingerprint (book : Rulebook Model Action Returned Announced) : Option String := do
   let vocabulary ← (Lean.Json.parse (← book.vocabulary)).toOption
   (vocabulary.getObjValAs? String "fingerprint").toOption
 
-/-- Fail unless the rules meet every scenario's expectations. Put
-`#eval rulebook.check` after a rulebook to have the build do this. -/
+/--
+Fail unless the rules meet every scenario's expectations. Put
+`#eval rulebook.check` after a rulebook to have the build do this.
+-/
 def Rulebook.check (book : Rulebook Model Action Returned Announced) : IO Unit :=
   match book.problems with
   | [] => pure ()

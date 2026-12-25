@@ -50,12 +50,12 @@ inductive Page where
 #end
 
 mutual
-  inductive Route (α : Type) where
-    | finish
-    | travel (leg : Leg α)
-    | pause (rest : Route α)
-  inductive Leg (α : Type) where
-    | via (port : α) (next : Route α)
+inductive Route (α : Type) where
+  | finish
+  | travel (leg : Leg α)
+  | pause (rest : Route α)
+inductive Leg (α : Type) where
+  | via (port : α) (next : Route α)
 end
 
 structure Contents (α : Type) where
@@ -75,7 +75,8 @@ structure Report where
   sensor : Series (Tagged String) Bool
   samples : Option (List (Option Int))
 
-@[action] def Model.read (m : Model) : Reglur.Outcome Model Nat Report := ⟨0, [], m⟩
+@[action]
+def Model.read (m : Model) : Reglur.Outcome Model Nat Report := ⟨0, [], m⟩
 
 declare_actions
 declare_rulebook "Recursive notices"
@@ -86,20 +87,22 @@ private def types : Json :=
   ((Json.parse (rulebook.vocabulary.getD "")).toOption.getD .null).getObjValD "types"
 
 #guard (types.getObj?.toOption.map (·.size)) == some 10
-#guard (types.getObjValD "SeriesOfTaggedOfStringBool").compress ==
-  r#"{"record":[{"name":"readings","type":{"ref":"TaggedOfStringBool"}}]}"#
+#guard (types.getObjValD "SeriesOfTaggedOfStringBool").compress
+  == r#"{"record":[{"name":"readings","type":{"ref":"TaggedOfStringBool"}}]}"#
 #guard ["String", "OptionOfNat"].all fun label =>
   let leg := types.getObjValD ("LegOf" ++ label)
   let route := types.getObjValD ("RouteOf" ++ label)
-  leg.compress.contains ("\"ref\":\"RouteOf" ++ label ++ "\"") &&
-    route.compress.contains ("\"ref\":\"LegOf" ++ label ++ "\"")
+  leg.compress.contains ("\"ref\":\"RouteOf" ++ label ++ "\"")
+    && route.compress.contains ("\"ref\":\"LegOf" ++ label ++ "\"")
 
-#guard (toJson (Route.travel (.via "Dover" (.pause .finish)))).compress ==
-  r#"{"travel":{"leg":{"via":{"next":{"pause":{"rest":"finish"}},"port":"Dover"}}}}"#
-#guard (toJson (Entry.folder ⟨[.link ⟨none⟩, .link ⟨some (.folder ⟨[]⟩)⟩]⟩)).compress ==
-  r#"{"folder":{"items":{"children":[{"link":{"destination":{"target":null}}},{"link":{"destination":{"target":{"folder":{"items":{"children":[]}}}}}}]}}}"#
+#guard (toJson (Route.travel (.via "Dover" (.pause .finish)))).compress
+  == r#"{"travel":{"leg":{"via":{"next":{"pause":{"rest":"finish"}},"port":"Dover"}}}}"#
+#guard (toJson (Entry.folder ⟨[.link ⟨none⟩, .link ⟨some (.folder ⟨[]⟩)⟩]⟩)).compress
+  == r#"{"folder":{"items":{"children":[{"link":{"destination":{"target":null}}},{"link":{"destination":{"target":{"folder":{"items":{"children":[]}}}}}}]}}}"#
 #guard ([none, some [], some [none], some [some 0]] : List (Option (List (Option Int)))).map
-  (fun samples => (toJson (Report.mk .finish .finish (.link ⟨none⟩) ⟨⟨"north", true⟩⟩ samples)
-    |>.getObjValD "samples").compress) == ["null", "[]", "[null]", "[0]"]
+    (fun samples =>
+      (toJson (Report.mk .finish .finish (.link ⟨none⟩) ⟨⟨"north", true⟩⟩ samples)
+        |>.getObjValD "samples").compress)
+  == ["null", "[]", "[null]", "[0]"]
 
 end ReglurTests.Vocabulary

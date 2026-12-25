@@ -20,13 +20,13 @@ deriving Repr, DecidableEq, Inhabited
 
 /-- Two of the same thing. A type with an input of its own. -/
 structure Pair (α : Type) where
-  first  : α
+  first : α
   second : α
 deriving Repr, DecidableEq
 
 structure Model where
   count : Int := 0
-  log   : List String := []
+  log : List String := []
 deriving Repr, DecidableEq
 
 inductive Returned where
@@ -39,39 +39,55 @@ abbrev Outcome := Reglur.Outcome Model Returned String
 
 /-- Add to the count, and maybe leave a note. -/
 @[action "add {amount}, {size}, with the note {note}"]
-def Model.add (model : Model) (amount : Int) (size : Size) (note : Option String) :
-    Outcome :=
-  if amount = 0 then { returned := .refused "nothing to add", announced := [], model := model }
+def Model.add (model : Model) (amount : Int) (size : Size) (note : Option String) : Outcome :=
+  if amount = 0 then {
+    returned := .refused "nothing to add"
+    announced := []
+    model := model
+  }
   else
     let step := if size = .large then amount * 10 else amount
-    { returned := .ok, announced := [s!"added {step}"],
-      model := { count := model.count + step, log := model.log ++ note.toList } }
+    {
+      returned := .ok
+      announced := [s!"added {step}"]
+      model := { count := model.count + step, log := model.log ++ note.toList }
+    }
 
-@[action] def Model.reset (model : Model) : Outcome :=
-  { returned := .ok, announced := if model.count = 0 then [] else ["reset"], model := {} }
+@[action]
+def Model.reset (model : Model) : Outcome := {
+  returned := .ok
+  announced := if model.count = 0 then [] else ["reset"]
+  model := {}
+}
 
 /-- Everything that can be done to the counter. -/
 declare_actions
 
 structure Shown where
-  count  : Int
-  last   : Option String
-  log    : List String
-  sizes  : Pair Size
-  grid   : List (List Nat)
+  count : Int
+  last : Option String
+  log : List String
+  sizes : Pair Size
+  grid : List (List Nat)
 deriving Repr, DecidableEq
 
-@[observer] def screen : Reglur.Observer Model Shown where
+@[observer]
+def screen : Reglur.Observer Model Shown where
   name := "the screen"
-  sees model :=
-    { count := model.count, last := model.log.getLast?, log := model.log,
-      sizes := { first := .small, second := .large }, grid := [[1], []] }
+  sees model := {
+    count := model.count
+    last := model.log.getLast?
+    log := model.log
+    sizes := { first := .small, second := .large }
+    grid := [[1], []]
+  }
 
 structure Summary where
   count : Int
 deriving Repr, DecidableEq
 
-@[observer] def archive : Reglur.Observer Model Summary where
+@[observer]
+def archive : Reglur.Observer Model Summary where
   name := "the archive"
   slow := true
   sees model := { count := model.count }
@@ -93,7 +109,7 @@ def adding : Scenario Unit := do
   expect (← see screen).count = 2
   expect (← see screen).count > 1 ∧ (← see screen).log = []
   expect (← see screen).last.isNone
-  expect !(← see screen).log.contains "x"
+  expect ! (← see screen).log.contains "x"
   let result ← add 0 .large (some "x")
   expect result = .refused "nothing to add"
   expect (← announced) = []
@@ -117,9 +133,10 @@ declare_rulebook "counter" where
   randomScenarios := 0
 
 #guard rulebook.name == "counter"
-#guard rulebook.scenarios.map (·.1) == ["adding, and what can be expected", "a quick setup, then a reset"]
+#guard rulebook.scenarios.map (·.1)
+  == ["adding, and what can be expected", "a quick setup, then a reset"]
 #guard rulebook.observers.map (fun observer => (observer.name, observer.slow))
-         == [("the screen", false), ("the archive", true)]
+  == [("the screen", false), ("the archive", true)]
 #guard rulebook.problems == []
 
 -- An action reads as its title, with its inputs written the way a driver sees them.
@@ -130,7 +147,7 @@ declare_rulebook "counter" where
 
 -- A scenario leaves a script: its actions, with the quick ones marked.
 #guard (rulebook.scripts.map fun script => script.steps.map (·.thorough))
-         == [[true, true, true], [false, false, false, true]]
+  == [[true, true, true], [false, false, false, true]]
 
 /-! ## The vocabulary -/
 
@@ -144,36 +161,38 @@ def part (json : Json) (path : List String) : String :=
 #guard rulebook.fingerprint == (vocabulary.getObjValAs? String "fingerprint").toOption
 #guard rulebook.fingerprint.isSome
 
-#guard part vocabulary ["actions"] ==
-  "[{\"inputs\":[{\"name\":\"amount\",\"type\":\"int\"},{\"name\":\"size\",\"type\":{\"ref\":\"Size\"}}," ++
-  "{\"name\":\"note\",\"type\":{\"option\":\"string\"}}],\"name\":\"add\"},{\"inputs\":[],\"name\":\"reset\"}]"
+#guard part vocabulary ["actions"]
+  == "[{\"inputs\":[{\"name\":\"amount\",\"type\":\"int\"},{\"name\":\"size\",\"type\":{\"ref\":\"Size\"}},"
+    ++ "{\"name\":\"note\",\"type\":{\"option\":\"string\"}}],\"name\":\"add\"},{\"inputs\":[],\"name\":\"reset\"}]"
 #guard part vocabulary ["returned"] == "{\"ref\":\"Returned\"}"
 #guard part vocabulary ["announced"] == "\"string\""
-#guard part vocabulary ["observers"] ==
-  "[{\"name\":\"screen\",\"shownAs\":\"the screen\",\"slow\":false,\"view\":{\"ref\":\"Shown\"}}," ++
-  "{\"name\":\"archive\",\"shownAs\":\"the archive\",\"slow\":true,\"view\":{\"ref\":\"Summary\"}}]"
+#guard part vocabulary ["observers"]
+  == "[{\"name\":\"screen\",\"shownAs\":\"the \
+      screen\",\"slow\":false,\"view\":{\"ref\":\"Shown\"}},"
+    ++ "{\"name\":\"archive\",\"shownAs\":\"the \
+      archive\",\"slow\":true,\"view\":{\"ref\":\"Summary\"}}]"
 
 -- The type of an action is not listed: the actions are.
 #guard part vocabulary ["types", "Action"] == "null"
-#guard part vocabulary ["types", "Size"] ==
-  "{\"choice\":[{\"fields\":[],\"name\":\"small\"},{\"fields\":[],\"name\":\"large\"}]}"
-#guard part vocabulary ["types", "Returned"] ==
-  "{\"choice\":[{\"fields\":[],\"name\":\"ok\"}," ++
-  "{\"fields\":[{\"name\":\"reason\",\"type\":\"string\"}],\"name\":\"refused\"}]}"
-#guard part vocabulary ["types", "PairOfSize"] ==
-  "{\"record\":[{\"name\":\"first\",\"type\":{\"ref\":\"Size\"}},{\"name\":\"second\",\"type\":{\"ref\":\"Size\"}}]}"
-#guard part vocabulary ["types", "Shown"] ==
-  "{\"record\":[{\"name\":\"count\",\"type\":\"int\"},{\"name\":\"last\",\"type\":{\"option\":\"string\"}}," ++
-  "{\"name\":\"log\",\"type\":{\"list\":\"string\"}},{\"name\":\"sizes\",\"type\":{\"ref\":\"PairOfSize\"}}," ++
-  "{\"name\":\"grid\",\"type\":{\"list\":{\"list\":\"nat\"}}}]}"
+#guard part vocabulary ["types", "Size"]
+  == "{\"choice\":[{\"fields\":[],\"name\":\"small\"},{\"fields\":[],\"name\":\"large\"}]}"
+#guard part vocabulary ["types", "Returned"]
+  == "{\"choice\":[{\"fields\":[],\"name\":\"ok\"},"
+    ++ "{\"fields\":[{\"name\":\"reason\",\"type\":\"string\"}],\"name\":\"refused\"}]}"
+#guard part vocabulary ["types", "PairOfSize"]
+  == "{\"record\":[{\"name\":\"first\",\"type\":{\"ref\":\"Size\"}},{\"name\":\"second\",\"type\":{\"ref\":\"Size\"}}]}"
+#guard part vocabulary ["types", "Shown"]
+  == "{\"record\":[{\"name\":\"count\",\"type\":\"int\"},{\"name\":\"last\",\"type\":{\"option\":\"string\"}},"
+    ++ "{\"name\":\"log\",\"type\":{\"list\":\"string\"}},{\"name\":\"sizes\",\"type\":{\"ref\":\"PairOfSize\"}},"
+    ++ "{\"name\":\"grid\",\"type\":{\"list\":{\"list\":\"nat\"}}}]}"
 
 -- What travels is what Lean writes for these types. docs/vocabulary.md promises it.
 #guard (Lean.toJson (Action.add (-2) .large none)).compress
-         == "{\"add\":{\"amount\":-2,\"note\":null,\"size\":\"large\"}}"
+  == "{\"add\":{\"amount\":-2,\"note\":null,\"size\":\"large\"}}"
 #guard (Lean.toJson Action.reset).compress == "\"reset\""
 #guard (Lean.toJson (Returned.refused "no")).compress == "{\"refused\":{\"reason\":\"no\"}}"
-#guard (Lean.toJson (screen.sees { count := 3, log := ["a"] })).compress ==
-  "{\"count\":3,\"grid\":[[1],[]],\"last\":\"a\",\"log\":[\"a\"],\"sizes\":{\"first\":\"small\",\"second\":\"large\"}}"
+#guard (Lean.toJson (screen.sees { count := 3, log := ["a"] })).compress
+  == "{\"count\":3,\"grid\":[[1],[]],\"last\":\"a\",\"log\":[\"a\"],\"sizes\":{\"first\":\"small\",\"second\":\"large\"}}"
 
 /-! ## Scenarios the rules do not meet -/
 
@@ -246,7 +265,8 @@ def givingBack : Scenario Unit := do
   add 1 .small none
   let result ← add 0 .small none
   expect result = .refused "nothing to add"
-  let .refused reason ← add 0 .small none | fail "expected a refusal"
+  let .refused reason ← add 0 .small none
+    | fail "expected a refusal"
   expect reason = "nothing to add"
   expect (← add 2 .small none) = .ok
   times 2 (add 1 .small none)

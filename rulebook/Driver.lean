@@ -10,13 +10,12 @@ The driver never imports `ReglurSpec.Validation` or its expected response functi
 
 open ReglurSpec Reglur.Domain
 
-def checkBounds (c : Cardinality) : Bool :=
-  (Bounds.mk c.minimum c.maximum).wellFormed
+def checkBounds (c : Cardinality) : Bool := (Bounds.mk c.minimum c.maximum).wellFormed
 
 def validateDefinition (book : DomainDefinition) : Bool :=
-  decide (domain_valid% book [sourceEntity, targetEntity]) &&
-  book.entities.all (fun e => hasIdentityField e.fields.toArray e.identity) &&
-  book.relationships.all (fun r => checkBounds r.perSource && checkBounds r.perTarget)
+  decide (domain_valid% book [sourceEntity, targetEntity])
+    && book.entities.all (fun e => hasIdentityField e.fields.toArray e.identity)
+    && book.relationships.all (fun r => checkBounds r.perSource && checkBounds r.perTarget)
 
 -- These two rules are inputs to the resolver, not requirements on Reglur.
 @[rule "Include the chapter"]
@@ -26,9 +25,10 @@ def includeIt (_ : Unit) (included : Bool) : Prop := included = true
 def omitIt (_ : Unit) (included : Bool) : Prop := included = false
 
 def resolveChapter (requirements : List Decisions.Requirement) : Response :=
-  let selected : Reglur.Rules Unit Bool := ⟨requirements.flatMap fun
-    | .includeChapter => (rules_for% [includeIt]).requirements
-    | .omitChapter => (rules_for% [omitIt]).requirements⟩
+  let selected : Reglur.Rules Unit Bool :=
+    ⟨requirements.flatMap fun
+      | .includeChapter => (rules_for% [includeIt]).requirements
+      | .omitChapter => (rules_for% [omitIt]).requirements⟩
   match selected.resolve () [true, false] with
   | .unique true => .includeChapter
   | .unique false => .omitChapter
@@ -54,7 +54,8 @@ def main (args : List String) : IO Unit := do
         return Response.htmlReport
       | .typst =>
         let edition ← Courses.rulebook.typstReport
-        unless edition.startsWith ("#let book = json(bytes(" ++ (Lean.toJson data.compress).compress ++ "))") do
+        unless edition.startsWith
+            ("#let book = json(bytes(" ++ (Lean.toJson data.compress).compress ++ "))") do
           throw "missing online course Typst edition"
         return Response.typstSource
     if let .ok request := action.getObjVal? "runScenario" then
@@ -68,7 +69,8 @@ def main (args : List String) : IO Unit := do
       return if valid then Response.accepted else .rejected
     let request ← action.getObjVal? "resolve"
     let requirements ← request.getObjValAs? (List Decisions.Requirement) "requirements"
-    return resolveChapter (if args.contains "--first-only" then requirements.take 1 else requirements)
+    return resolveChapter
+      (if args.contains "--first-only" then requirements.take 1 else requirements)
   -- Exercise the runner's supervision after the last successful reply.
   if args.contains "--stall-on-stop" then IO.sleep 30000
   if args.contains "--fail-on-stop" then throw (IO.userError "failed during disposal")

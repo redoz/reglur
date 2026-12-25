@@ -23,46 +23,54 @@ deriving instance Lean.FromJson for Action
 private def responseChecks (rules : Reglur.Rules Input Response) (select : Action → Option Input) :=
   rules.requirements.flatMap fun rule =>
     ((Reglur.Rules.mk [rule]).laws fun seen => do
-      let some json := seen.action | return none
-      let some input := select (← fromJson? json) | return none
-      unless Evidence.constrainsResponse (rule.permits input) do return none
+      let some json := seen.action
+        | return none
+      let some input := select (← fromJson? json)
+        | return none
+      unless Evidence.constrainsResponse (rule.permits input) do
+        return none
       return some (input, ← fromJson? seen.returned)).map Reglur.Law.forAction
 
-def validationChecks := responseChecks Validation.rules fun
-  | .validate book => some book
-  | _ => none
+def validationChecks :=
+  responseChecks Validation.rules fun
+    | .validate book => some book
+    | _ => none
 
-def decisionChecks := responseChecks Decisions.rules fun
-  | .resolve requirements => some ⟨requirements⟩
-  | _ => none
+def decisionChecks :=
+  responseChecks Decisions.rules fun
+    | .resolve requirements => some ⟨requirements⟩
+    | _ => none
 
-def publicationChecks := responseChecks Commands.publicationRules fun
-  | .publish format => some ⟨format⟩
-  | _ => none
+def publicationChecks :=
+  responseChecks Commands.publicationRules fun
+    | .publish format => some ⟨format⟩
+    | _ => none
 
-def scenarioChecks := responseChecks Commands.scenarioRules fun
-  | .runScenario total => some ⟨total⟩
-  | _ => none
+def scenarioChecks :=
+  responseChecks Commands.scenarioRules fun
+    | .runScenario total => some ⟨total⟩
+    | _ => none
 
-def lawChecks := responseChecks Commands.lawRules fun
-  | .checkLaw total => some ⟨total⟩
-  | _ => none
+def lawChecks :=
+  responseChecks Commands.lawRules fun
+    | .checkLaw total => some ⟨total⟩
+    | _ => none
 
 namespace Validation.Relationships.Endpoints
 
 open Reglur.Scenario
 
-@[scenario "Reglur rejects an optional relationship with an unknown source.", illustrates [endpoints]]
+@[scenario "Reglur rejects an optional relationship with an unknown source.",
+  illustrates [endpoints]]
 def missingSource : Scenario Unit := do
-  let broken := ourDomain.relationships.map fun r =>
-    { r with source := "Unknown", perSource := ⟨0, none⟩ }
+  let broken :=
+    ourDomain.relationships.map fun r => { r with source := "Unknown", perSource := ⟨0, none⟩ }
   let response ← validate { ourDomain with relationships := broken }
   expect response = .rejected
 
 end Validation.Relationships.Endpoints
 
-def assembly : Composition.Assembly :=
-  ⟨`ReglurSpec, Composition.describe declared_chapters%⟩
+def assembly : Composition.Assembly := ⟨`ReglurSpec, Composition.describe declared_chapters%⟩
 
 declare_rulebook "Reglur" where
   diagramNotes := [``Recording.records, ``Authoring.belongsTo]
@@ -70,9 +78,14 @@ declare_rulebook "Reglur" where
   laws := validationChecks ++ decisionChecks ++ publicationChecks ++ scenarioChecks ++ lawChecks
 
 private def totalChecks (total : Nat) (response : Response) :=
-  scenarioChecks.mapM fun law => law.check {
-    action := some (toJson (Action.runScenario total)), returned := toJson response
-    before := [], after := [], announced := .arr #[] }
+  scenarioChecks.mapM fun law =>
+    law.check {
+      action := some (toJson (Action.runScenario total))
+      returned := toJson response
+      before := []
+      after := []
+      announced := .arr #[]
+    }
 
 #guard (totalChecks 5 .scenarioPassed).toOption == some [some true, none]
 #guard (totalChecks 2 .scenarioFailed).toOption == some [none, some true]
@@ -84,16 +97,16 @@ run_meta Publication.English.checkPreview rulebook.catalog
 #eval show IO Unit from do
   if let .error reason := inspectEdition rulebook then throw (IO.userError reason)
   let missingSteps := { rulebook with vocabulary := some "{\"actions\":[]}" }
-  let .error "publication disagrees with declarations" := inspectEdition missingSteps |
-    throw (IO.userError "the driver vocabulary lost its actions without breaking the publication rules")
+  let .error "publication disagrees with declarations" := inspectEdition missingSteps
+    | throw (IO.userError
+        "the driver vocabulary lost its actions without breaking the publication rules")
 
 -- A driver check must have a readable counterpart in our own published book.
 -- Match by declaration, so reusing a title cannot hide a missing rule.
 private def hasReading (catalog : Array Json) (name : Name) : Bool :=
   catalog.any fun entry =>
-    entry.getObjValD "id" == .str name.toString &&
-    entry.getObjValD "kind" == .str "rule" &&
-    (entry.getObjValD "reading").getArr?.toOption.any (!·.isEmpty)
+    entry.getObjValD "id" == .str name.toString && entry.getObjValD "kind" == .str "rule"
+      && (entry.getObjValD "reading").getArr?.toOption.any (!·.isEmpty)
 
 private def checkedRules := rulebook.laws.filterMap (·.source)
 
@@ -103,24 +116,30 @@ private def checkedRules := rulebook.laws.filterMap (·.source)
 -- Check the published links themselves. Placement is an assumption of the
 -- uniqueness proof; neither it nor the build-only law is a driver check.
 private def published (catalog : Array Json) (name : Name) : Evidence.Links :=
-  let linked := fun kind => catalog.any fun entry =>
-    entry.getObjValD "kind" == .str kind &&
-    (entry.getObjValD "targets").getArr?.toOption.any (·.contains (.str name.toString))
+  let linked := fun kind =>
+    catalog.any fun entry =>
+      entry.getObjValD "kind" == .str kind
+        && (entry.getObjValD "targets").getArr?.toOption.any (·.contains (.str name.toString))
   ⟨linked "scenario", rulebook.laws.any (·.source == some name), linked "proof"⟩
 
 #guard ((Json.parse rulebook.catalog).bind Json.getArr?).toOption.any fun catalog =>
-  let sources := fun name => Evidence.Sources.mk name [``Decisions.conflict] [``Decisions.conflict]
-    [``Decisions.conflict, ``Composition.uniqueNames]
+  let sources := fun name =>
+    Evidence.Sources.mk name [``Decisions.conflict] [``Decisions.conflict]
+      [``Decisions.conflict, ``Composition.uniqueNames]
   [``Decisions.conflict, ``Composition.uniqueNames, ``Composition.placeChapters].all fun name =>
     Evidence.rules.permits (sources name) (published catalog name)
 
 -- A chapter is a place to find a requirement, not a filter on its behaviour.
-#guard rulebook.chapters.map (·.title) ==
-  ["Writing a rulebook", "Actions, events, rules and laws", "Using a rulebook", "Rulebook composition", "Combining rules", "Evidence",
-   "Running a script", "Exploring behaviour", "Building scenarios", "Talking to a driver", "The reading edition and the driver", "From scenario to script",
-   "Domain validation", "A complete example", "Taking actions together", "Names and identities",
+#guard rulebook.chapters.map (·.title)
+  == [
+    "Writing a rulebook", "Actions, events, rules and laws", "Using a rulebook",
+    "Rulebook composition", "Combining rules", "Evidence",
+    "Running a script", "Exploring behaviour", "Building scenarios", "Talking to a driver",
+    "The reading edition and the driver", "From scenario to script",
+    "Domain validation", "A complete example", "Taking actions together", "Names and identities",
     "What counts as agreement", "Generating a driver", "Reading checked statements",
-    "Lifecycles", "Relationships", "Laws derived from a domain"]
+    "Lifecycles", "Relationships", "Laws derived from a domain"
+  ]
 def contents := Composition.describe rulebook.chapters
 private def assemblyFailure (source : Name) : Option (List String) := do
   let law ← Composition.assemblyLaws.find? (·.source == some source)
@@ -133,14 +152,16 @@ private def assemblyFailure (source : Name) : Option (List String) := do
   (Composition.checkAssembly assembly.inScope contents.tail).toOption == some expected
 #guard Composition.assemblyRules.permits assembly contents
 #guard Composition.assemblyRules.permits assembly contents.reverse
-#guard !Composition.assemblyRules.permits assembly contents.tail
-#guard !Composition.assemblyRules.permits assembly (contents ++ contents)
-#guard !Composition.assemblyRules.permits assembly (contents.map fun c => { c with parent := none })
-#guard !Composition.assemblyRules.permits assembly (contents.map fun c => { c with title := "Changed" })
-#guard !Composition.assemblyRules.permits assembly (⟨`ReglurSpec.Extra, none, "Extra"⟩ :: contents)
+#guard ! Composition.assemblyRules.permits assembly contents.tail
+#guard ! Composition.assemblyRules.permits assembly (contents ++ contents)
+#guard ! Composition.assemblyRules.permits assembly
+  (contents.map fun c => { c with parent := none })
+#guard ! Composition.assemblyRules.permits assembly
+  (contents.map fun c => { c with title := "Changed" })
+#guard ! Composition.assemblyRules.permits assembly (⟨`ReglurSpec.Extra, none, "Extra"⟩ :: contents)
 #guard rulebook.ownerOf ``Validation.missingField == some `ReglurSpec.Validation
-#guard rulebook.ownerOf ``Validation.Relationships.Endpoints.missingSource ==
-  some `ReglurSpec.Validation.Relationships
+#guard rulebook.ownerOf ``Validation.Relationships.Endpoints.missingSource
+  == some `ReglurSpec.Validation.Relationships
 #guard rulebook.ownerOf ``reordered == none
 
 -- Check the final namespace, including declarations added after the examples.

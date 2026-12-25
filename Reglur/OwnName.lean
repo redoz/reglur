@@ -43,36 +43,45 @@ instance {kind : String} : Repr (OwnName kind) := ⟨fun name _ => repr name.tex
 
 instance {kind : String} : ToString (OwnName kind) := ⟨fun name => name.text⟩
 
-/-- How an own name is written before the runner has marked it. A driver never
-sees this. -/
+/--
+How an own name is written before the runner has marked it. A driver never
+sees this.
+-/
 instance {kind : String} : ToJson (OwnName kind) where
   toJson name := Json.mkObj [("$own", Json.mkObj [("kind", kind), ("text", name.text)])]
 
 private def ownMarker (json : Json) : Option (String × String) := do
-  let .obj parts := json | none
+  let .obj parts := json
+    | none
   guard (parts.size == 1)
-  let some (.obj body) := parts.get? "$own" | none
+  let some (.obj body) := parts.get? "$own"
+    | none
   guard (body.size == 2)
-  let .str kind ← body.get? "kind" | none
-  let .str text ← body.get? "text" | none
+  let .str kind ← body.get? "kind"
+    | none
+  let .str text ← body.get? "text"
+    | none
   return (kind, text)
 
-/-- Reading an own name back from what the SUT shows: the marked text, as it
-is. Two read this way are equal exactly when the SUT's names are. -/
+/--
+Reading an own name back from what the SUT shows: the marked text, as it
+is. Two read this way are equal exactly when the SUT's names are.
+-/
 instance {kind : String} : FromJson (OwnName kind) where
   fromJson?
     | .str text => .ok ⟨text⟩
     | other =>
       match ownMarker other with
-      | some (k,text) => if k == kind then .ok ⟨text⟩ else .error s!"expected a {kind}, got a {k}"
+      | some (k, text) => if k == kind then .ok ⟨text⟩ else .error s!"expected a {kind}, got a {k}"
       | none => .error s!"expected the name of a {kind}, got {other.compress}"
 
 /-- The text, if this piece of JSON is an own name not yet marked. -/
-def ownNameIn (json : Json) : Option String :=
-  (ownMarker json).map Prod.snd
+def ownNameIn (json : Json) : Option String := (ownMarker json).map Prod.snd
 
-/-- Mark every own name with the run's text: "Jane" in run `k7f3q2-014` is
-`Jane-k7f3q2-014`. With no run, as in a report, the name stays as written. -/
+/--
+Mark every own name with the run's text: "Jane" in run `k7f3q2-014` is
+`Jane-k7f3q2-014`. With no run, as in a report, the name stays as written.
+-/
 partial def markOwnNames (run : String) : Json → Json
   | .arr items => .arr (items.map (markOwnNames run))
   | json@(.obj parts) =>

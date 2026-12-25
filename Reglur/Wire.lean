@@ -32,7 +32,8 @@ namespace Reglur
 
 open Lean
 
-/-- What the runner asks of a driver.
+/--
+What the runner asks of a driver.
 
 * `start`: let go of whatever the previous scenario had, and get ready for a
   new one. `scenario` is the scenario's name. `run` is a short text that no
@@ -52,7 +53,8 @@ open Lean
   .., "sightings": [..]}}`, where `returned` has what each action handed back,
   in the order the actions were listed, `announced` is everything announced
   meanwhile, and the sightings are taken once all of them are done.
-* `stop`: the run is over. The driver exits without answering. -/
+* `stop`: the run is over. The driver exits without answering.
+-/
 inductive Request (Action : Type) where
   | start (scenario : String) (run : String)
   | perform (action : Action) (thorough : Bool)
@@ -66,10 +68,12 @@ instance : ToJson Silent where
 /-- The version of the conversation between runner and driver described here. -/
 def protocol : Nat := 2
 
-/-- A value as it reads in a report: the way it is sent to a driver, without
+/--
+A value as it reads in a report: the way it is sent to a driver, without
 the quotes around text. So a coin is `dime` and a slot is `1`. A handle reads
 as the rules count it: the first booking is `1`. An own name reads as the
-scenario wrote it: `Jane`. -/
+scenario wrote it: `Jane`.
+-/
 def shown {α : Type} [ToJson α] (value : α) : String :=
   match Names.fill [] (fun _ index => toJson index) (markOwnNames "" (toJson value)) with
   | .str text => text

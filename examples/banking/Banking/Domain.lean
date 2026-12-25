@@ -12,7 +12,9 @@ structure Customer where
 deriving Repr, DecidableEq, Lean.FromJson
 
 inductive Status where
-  | active | hold | closed
+  | active
+  | hold
+  | closed
 deriving Repr, DecidableEq, Lean.FromJson
 
 @[entity accountNumber]
@@ -25,8 +27,7 @@ deriving Repr, DecidableEq, Lean.FromJson
 
 /-- Each account belongs to one customer. A customer can own any number of accounts. -/
 @[relationship .manyToOne]
-def ownership (account : Account) (customer : Customer) : Prop :=
-  account.owner = customer.name
+def ownership (account : Account) (customer : Customer) : Prop := account.owner = customer.name
 
 instance (a : Account) (c : Customer) : Decidable (ownership a c) :=
   inferInstanceAs (Decidable (a.owner = c.name))
@@ -63,13 +64,23 @@ def accountLife : Reglur.Lifecycle Status where
   terminal := [.closed]
 
 example : accountLife.ValidHistory [.active, .hold, .active, .closed] := by decide
-example : ¬accountLife.ValidHistory [.active, .hold, .closed] := by decide
+example : ¬ accountLife.ValidHistory [.active, .hold, .closed] := by decide
 
 inductive Response where
-  | ready | transferred | closed | referenceConflict
-  | unknownAccount | sameAccount | zeroAmount | accountClosed
-  | insufficientFunds | balanceRemaining
-  | holdPlaced | holdReleased | accountOnHold | notOnHold
+  | ready
+  | transferred
+  | closed
+  | referenceConflict
+  | unknownAccount
+  | sameAccount
+  | zeroAmount
+  | accountClosed
+  | insufficientFunds
+  | balanceRemaining
+  | holdPlaced
+  | holdReleased
+  | accountOnHold
+  | notOnHold
 deriving Repr, DecidableEq, Lean.FromJson
 
 @[entity reference]
@@ -83,8 +94,7 @@ deriving Repr, DecidableEq, Lean.FromJson
 
 /-- A receipt names the requested source account, which may be unknown. -/
 @[relationship (per receipt := .atMost 1) (per account := .any)]
-def source (receipt : Receipt) (account : Account) : Prop :=
-  receipt.source = account.accountNumber
+def source (receipt : Receipt) (account : Account) : Prop := receipt.source = account.accountNumber
 
 /-- The requested destination may also be unknown. -/
 @[relationship (per receipt := .atMost 1) (per account := .any)]
@@ -116,8 +126,7 @@ deriving Repr, DecidableEq, Lean.FromJson
 def Ledger.account (book : Ledger) (accountNumber : AccountNumber) : Option Account :=
   book.accounts.find? (·.accountNumber == accountNumber)
 
-def Ledger.total (book : Ledger) : EuroCents :=
-  (book.accounts.map (·.balance)).sum
+def Ledger.total (book : Ledger) : EuroCents := (book.accounts.map (·.balance)).sum
 
 def Ledger.receipt (book : Ledger) (reference : Nat) : Option Receipt :=
   book.receipts.find? (·.reference == reference)

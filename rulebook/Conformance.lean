@@ -30,12 +30,12 @@ def Model.register (m : Model) (number : Nat) : Outcome :=
   ⟨true, [], { m with registered := number :: m.registered }⟩
 
 @[action "run callbacks"]
-def Model.schedule (m : Model) : Outcome :=
-  ⟨true, [], { m with history.callbacks := m.registered }⟩
+def Model.schedule (m : Model) : Outcome := ⟨true, [], { m with history.callbacks := m.registered }⟩
 
 declare_actions
 
-@[observer] def execution : Reglur.Observer Model History where
+@[observer]
+def execution : Reglur.Observer Model History where
   name := "execution"
   sees := (·.history)
 
@@ -43,8 +43,7 @@ declare_actions
 def unique (view : History) : Prop := view.callbacks.Nodup
 
 @[invariant "Run the three callbacks in reverse registration order."]
-def unwind (view : History) : Prop :=
-  view.callbacks = [] ∨ view.callbacks = [3,2,1]
+def unwind (view : History) : Prop := view.callbacks = [] ∨ view.callbacks = [3, 2, 1]
 
 @[invariant "Callback numbers start at one."]
 def positive (view : History) : Prop := 0 ∉ view.callbacks
@@ -74,31 +73,38 @@ declare_rulebook "Conformance controls" where
   longest := 6
 
 #guard Id.run do
-  let .ok plan := rulebook.plan { scenarios := ["Admission.race"] } | return false
-  let [item] := plan.cases | return false
+  let .ok plan := rulebook.plan { scenarios := ["Admission.race"] }
+    | return false
+  let [item] := plan.cases
+    | return false
   let draft := rulebook.writeSteps ["race"] item.script.steps
-  return item.position == 1 && draft.contains "quickly do" && draft.contains "together do" &&
-    draft.contains "\"C\"" && (rulebook.plan { tags := ["race"] }).toOption.any (·.cases.length == 1) &&
-    !(rulebook.plan { scenarios := ["Competing requests"] }).isOk &&
-    !(rulebook.plan { tags := ["unknown"] }).isOk &&
-    !(rulebook.plan { tags := ["race"], exclude := ["race"] }).isOk &&
-    !(rulebook.plan { scenarios := ["Admission.single"], seeds := [1] }).isOk
+  return item.position == 1 && draft.contains "quickly do" && draft.contains "together do"
+    && draft.contains "\"C\""
+    && (rulebook.plan { tags := ["race"] }).toOption.any (·.cases.length == 1)
+    && !(rulebook.plan { scenarios := ["Competing requests"] }).isOk
+    && !(rulebook.plan { tags := ["unknown"] }).isOk
+    && !(rulebook.plan { tags := ["race"], exclude := ["race"] }).isOk
+    && !(rulebook.plan { scenarios := ["Admission.single"], seeds := [1] }).isOk
 
 #guard Id.run do
-  let .ok plan := rulebook.plan { seeds := [1], laws := ["Admission.unwind"] } | return false
-  let [item] := plan.cases | return false
+  let .ok plan := rulebook.plan { seeds := [1], laws := ["Admission.unwind"] }
+    | return false
+  let [item] := plan.cases
+    | return false
   let edition : Reglur.Edition := ⟨rulebook.fingerprint, "original", none⟩
-  let .ok saved := Reglur.Replay.save edition .compare [] item rulebook.isFixture ⟨"old", #[], .passed⟩
+  let .ok saved :=
+      Reglur.Replay.save edition .compare [] item rulebook.isFixture ⟨"old", #[], .passed⟩
     | return false
   let changed := { rulebook with pickAction := some fun _ => pure .schedule }
-  let .ok (_, replay) := Reglur.Replay.load changed edition saved false | return false
+  let .ok (_, replay) := Reglur.Replay.load changed edition saved false
+    | return false
   let newBuild := { edition with book := "different" }
-  return item.position == 4 && plan.checks.map (·.position) == [2] &&
-    replay.cases.head?.any (·.script.steps == item.script.steps) &&
-    !(Reglur.Replay.load changed newBuild saved false).isOk &&
-    (Reglur.Replay.load changed newBuild saved true).isOk &&
-    !(Reglur.Replay.load changed edition (saved.setObjVal! "digest" "wrong") true).isOk &&
-    !(Reglur.Replay.load changed { edition with vocabulary := some "different" } saved true).isOk
+  return item.position == 4 && plan.checks.map (·.position) == [2]
+    && replay.cases.head?.any (·.script.steps == item.script.steps)
+    && !(Reglur.Replay.load changed newBuild saved false).isOk
+    && (Reglur.Replay.load changed newBuild saved true).isOk
+    && !(Reglur.Replay.load changed edition (saved.setObjVal! "digest" "wrong") true).isOk
+    && !(Reglur.Replay.load changed { edition with vocabulary := some "different" } saved true).isOk
 
 end Admission
 

@@ -7,26 +7,28 @@ open Lean
 chapter "Generating a driver" where
   description := "Generate a typed driver from vocabulary version 1. The vocabulary describes the interface, not the model or rules. The driver connects the interface types to the system under test. Vocabulary version 1 and driver protocol 2 are independent."
 
-private def text (j : Json) (key : String) : Option String :=
-  (j.getObjValAs? String key).toOption
+private def text (j : Json) (key : String) : Option String := (j.getObjValAs? String key).toOption
 
 private def entries (j : Json) (key : String) : Option (List Json) :=
   (j.getObjValAs? (List Json) key).toOption
 
-/-- Sort object keys as Lean.Json does. Before adding fingerprint, compute the Lean UInt64 hash of the compact JSON object. Use the decimal representation of this hash. The generator copies this string into the driver's hello reply without recalculating it. -/
+/--
+Sort object keys as Lean.Json does. Before adding fingerprint, compute the Lean UInt64 hash of the compact JSON object. Use the decimal representation of this hash. The generator copies this string into the driver's hello reply without recalculating it.
+-/
 @[invariant "The vocabulary must identify its version, rulebook and exact contents."]
 def header (file : Json) : Prop :=
   let contents := file.getObj?.toOption.map fun obj => Json.obj (obj.erase "fingerprint")
-  (file.getObjValD "reglur" == toJson (1 : Nat)) ∧ (text file "rulebook").isSome ∧
-    text file "fingerprint" = contents.map (fun body => toString (hash body.compress))
+  (file.getObjValD "reglur" == toJson (1 : Nat)) ∧ (text file "rulebook").isSome
+    ∧ text file "fingerprint" = contents.map (fun body => toString (hash body.compress))
 
-private def distinctFromNull (item : Json) : Bool :=
-  !(item.getObjVal? "option").isOk
+private def distinctFromNull (item : Json) : Bool := !(item.getObjVal? "option").isOk
 
-/-- The reference {"ref":"Booking"} looks up Booking under types. Use the unqualified type name. For applied types, append Of followed by the argument labels in order. Reject distinct types with the same label. Lists and arrays share {"list":T}. The shape {"option":T} adds null. A {"handle":"booking"} travels as text. OwnName is string. -/
+/--
+The reference {"ref":"Booking"} looks up Booking under types. Use the unqualified type name. For applied types, append Of followed by the argument labels in order. Reject distinct types with the same label. Lists and arrays share {"list":T}. The shape {"option":T} adds null. A {"handle":"booking"} travels as text. OwnName is string.
+-/
 private partial def typeShape (types : Option Json) (value : Json) : Bool :=
   match value with
-  | .str name => ["nat","int","bool","string"].contains name
+  | .str name => ["nat", "int", "bool", "string"].contains name
   | .obj fields =>
     match fields.toList with
     | [("handle", .str _)] => true
@@ -42,7 +44,8 @@ structure AppliedType where
   head : String
   arguments : List String
 
-/-- Expand reducible aliases. Use the unqualified Lean name. For a type with arguments, append Of once. Then
+/--
+Expand reducible aliases. Use the unqualified Lean name. For a type with arguments, append Of once. Then
 append the recursively formed argument labels without separators. Use Nat, String, List, Array and
 Option in labels. This also applies when the JSON shape is a number, text, an array or null. The driver
 generator treats each label as a single name. Do not split it at Of. Do not emit a generic native type.
@@ -53,18 +56,21 @@ interface. Even within its own definition, reuse the type's reference. Supply mi
 the concrete types. Retain the usual container encodings.
 
 Support types and named type constructors as parameters. At declare_rulebook, reject indexed inductives
-and value parameters before deriving encoders or expanding fields. -/
+and value parameters before deriving encoders or expanding fields.
+-/
 @[rule "Each concrete type must have one name. Its argument labels must follow declaration order."]
 def specialization (concrete : AppliedType) (label : String) : Prop :=
-  label = concrete.head ++
-    (if concrete.arguments.isEmpty then "" else "Of" ++ String.join concrete.arguments)
+  label
+    = concrete.head
+      ++ (if concrete.arguments.isEmpty then "" else "Of" ++ String.join concrete.arguments)
 
 structure ConstructorArgument where
   constructor : AppliedType
   remaining : Nat
   supplied : List String
 
-/-- A parameter such as F : Type → Type takes a type constructor, not a value or a callback. After expanding
+/--
+A parameter such as F : Type → Type takes a type constructor, not a value or a callback. After expanding
 reducible aliases, accept List, Array or Option. Also accept a named unindexed record or choice with at
 least one type argument still to supply. Each remaining input must be a type. Keep a partial
 constructor's existing arguments in its label. Do not list the partial constructor under types. Only
@@ -83,32 +89,33 @@ constructor in a vocabulary.
 Even if an anonymous function would produce a supported field, reject it. This includes an alias that
 expands to a lambda. There is no constructor label to publish. Reject functions as data. After
 substitution, recheck all field requirements. For example, Series Option (Option Nat) has adjacent
-options. -/
+options.
+-/
 @[rule "Each field must complete the named type constructor it uses. It must retain the constructor's existing arguments."]
 def completeConstructor (input : ConstructorArgument) (field : AppliedType) : Prop :=
-  input.supplied.length = input.remaining ∧
-  field.head = input.constructor.head ∧
-  field.arguments = input.constructor.arguments ++ input.supplied
+  input.supplied.length = input.remaining ∧ field.head = input.constructor.head
+    ∧ field.arguments = input.constructor.arguments ++ input.supplied
 
 private def canBuild (known : List String) (definition : Json) : Bool :=
-  let possible := fun (fields : List Json) => fields.all fun field =>
-    (text (field.getObjValD "type") "ref").all known.contains
-  (entries definition "record").any possible ||
-    (entries definition "choice").any fun cases =>
-      cases.any fun c => (entries c "fields").any possible
+  let possible := fun (fields : List Json) =>
+    fields.all fun field => (text (field.getObjValD "type") "ref").all known.contains
+  (entries definition "record").any possible || (entries definition "choice").any fun cases =>
+    cases.any fun c => (entries c "fields").any possible
 
 def constructible (types : Json) : Bool := Id.run do
-  let some table := types.getObj?.toOption | return false
+  let some table := types.getObj?.toOption
+    | return false
   let mut known : List String := []
   for _ in [:table.size] do
-    let next := table.toList.filterMap fun (name, entry) =>
-      if canBuild known entry then some name else none
+    let next :=
+      table.toList.filterMap fun (name, entry) => if canBuild known entry then some name else none
     if next.length == known.length then break
     known := next
   return table.toList.all fun (name, entry) =>
     known.contains name || entries entry "choice" == some []
 
-/-- At declare_rulebook and when reading a vocabulary, check all definitions, even unused ones. Start with
+/--
+At declare_rulebook and when reading a vocabulary, check all definitions, even unused ones. Start with
 no known named values. A record needs a value for every field. A choice needs one case with values for
 all its fields. An empty record and a fieldless case qualify immediately. Primitive values, handles,
 empty lists and absent options suffice without following any references inside them. A direct reference
@@ -119,14 +126,14 @@ An empty choice is legal but supplies no value. For example, an optional Never c
 Never cannot complete a record or end a recursion.
 
 A Rust box provides storage indirection. It cannot end a chain. Check the notice type even if no action
-sends notices. For no notices, use Silent. It produces announced:null and no named definition. -/
+sends notices. For no notices, use Silent. It produces announced:null and no named definition.
+-/
 @[invariant "Every record and every choice with cases must have at least one finite value."]
-def finiteValues (file : Json) : Prop :=
-  constructible (file.getObjValD "types") = true
+def finiteValues (file : Json) : Prop := constructible (file.getObjValD "types") = true
 
 def named (items : List Json) : Bool :=
-  (items.all fun item => (text item "name").any fun n => !n.isEmpty && !n.endsWith "?") &&
-    decide (items.map (text · "name")).Nodup
+  (items.all fun item => (text item "name").any fun n => !n.isEmpty && ! n.endsWith "?")
+    && decide (items.map (text · "name")).Nodup
 
 private def validFields (names : List Json → Bool) (types owner : Json) (key : String) : Bool :=
   (entries owner key).any fun items =>
@@ -135,56 +142,71 @@ private def validFields (names : List Json → Bool) (types owner : Json) (key :
 def fields := validFields named
 
 private def validDefinitions (names : List Json → Bool) (types : Json) : Bool :=
-  types.getObj?.toOption.any fun table => table.toList.all fun (_,entry) =>
-    match entry.getObj?.toOption.map (·.toList) with
-    | some [("record", _)] => validFields names types entry "record"
-    | some [("choice", _)] => (entries entry "choice").any fun cases =>
-        names cases && cases.all fun c => validFields names types c "fields"
-    | _ => false
+  types.getObj?.toOption.any fun table =>
+    table.toList.all fun (_, entry) =>
+      match entry.getObj?.toOption.map (·.toList) with
+      | some [("record", _)] => validFields names types entry "record"
+      | some [("choice", _)] =>
+        (entries entry "choice").any fun cases =>
+          names cases && cases.all fun c => validFields names types c "fields"
+      | _ => false
 
-/-- Each type is {"record":[fields]} or {"choice":[cases]}. A case has name and fields. Each field has name and type. Preserve declaration order. Reject anonymous fields and names ending in ?. Recursive references name the type instead of expanding it again. -/
+/--
+Each type is {"record":[fields]} or {"choice":[cases]}. A case has name and fields. Each field has name and type. Preserve declaration order. Reject anonymous fields and names ending in ?. Recursive references name the type instead of expanding it again.
+-/
 @[invariant "Every named type must be a record or choice. Every field type must resolve, including nested references."]
-def definitions (file : Json) : Prop :=
-  validDefinitions named (file.getObjValD "types") = true
+def definitions (file : Json) : Prop := validDefinitions named (file.getObjValD "types") = true
 
-/-- An actions entry has name and inputs (a list of fields). Include fixture:true only for setup. The returned field gives the common response type. The announced field gives one notice type, or null for Silent. Each observers entry has name for code, shownAs for sightings, slow for scheduling and view for the record reference. Even for a single value, an @[observer] must return a structure. For example, use a record with a total field rather than Nat. At rulebook assembly, reject a scalar view. -/
+/--
+An actions entry has name and inputs (a list of fields). Include fixture:true only for setup. The returned field gives the common response type. The announced field gives one notice type, or null for Silent. Each observers entry has name for code, shownAs for sightings, slow for scheduling and view for the record reference. Even for a single value, an @[observer] must return a structure. For example, use a record with a total field rather than Nat. At rulebook assembly, reject a scalar view.
+-/
 @[invariant "The generator must produce a method for every action, fixture and observer. Each observer method must return a record."]
 def interfaceShape (file : Json) : Prop :=
   let types := file.getObjValD "types"
-  shape types (file.getObjValD "returned") ∧
-    (file.getObjVal? "announced").toOption.any (fun t => t.isNull || shape types t) ∧
-    (entries file "actions").any (fun actions => named actions && actions.all fun a =>
-      fields types a "inputs" && (a.getObjVal? "fixture").toOption.all (· == .bool true)) ∧
-    (entries file "observers").any (fun observers => named observers && observers.all fun o =>
-      (text o "shownAs").isSome && ((o.getObjValD "slow").getBool?).isOk &&
-      (text (o.getObjValD "view") "ref").any fun name => ((types.getObjValD name).getObjVal? "record").isOk)
+  shape types (file.getObjValD "returned")
+    ∧ (file.getObjVal? "announced").toOption.any (fun t => t.isNull || shape types t)
+    ∧ (entries file "actions").any (fun actions =>
+      named actions && actions.all fun a =>
+        fields types a "inputs" && (a.getObjVal? "fixture").toOption.all (· == .bool true))
+    ∧ (entries file "observers").any (fun observers =>
+      named observers && observers.all fun o =>
+        (text o "shownAs").isSome && ((o.getObjValD "slow").getBool?).isOk
+          && (text (o.getObjValD "view") "ref").any fun name =>
+            ((types.getObjValD name).getObjVal? "record").isOk)
 
 inductive Target where
-  | csharp | rust
+  | csharp
+  | rust
 
 inductive IdentityKind where
   | ownName
   | handle (literal : Option String)
 
-/-- At declare_rulebook, reduce the kind of Reglur.Handle to weak head normal form with Lean's default transparency. The result must be a string literal, including the empty string. A definition of a literal works. Concatenation is not a literal. Do not evaluate arbitrary code to obtain a literal. At assembly, reject a missing literal. Reglur.OwnName erases its kind without this check. Apply these rules inside containers and fields too. -/
+/--
+At declare_rulebook, reduce the kind of Reglur.Handle to weak head normal form with Lean's default transparency. The result must be a string literal, including the empty string. A definition of a literal works. Concatenation is not a literal. Do not evaluate arbitrary code to obtain a literal. At assembly, reject a missing literal. Reglur.OwnName erases its kind without this check. Apply these rules inside containers and fields too.
+-/
 @[rule "The vocabulary must retain a handle's kind. It must describe an own name as text."]
 def identityShape (kind : IdentityKind) (shape : Option Json) : Prop :=
-  shape == match kind with
-    | .ownName => some (.str "string")
-    | .handle literal => literal.map fun k => Json.mkObj [("handle", .str k)]
+  shape
+    == match kind with
+      | .ownName => some (.str "string")
+      | .handle literal => literal.map fun k => Json.mkObj [("handle", .str k)]
 
 structure DriverIdentity where
   target : Target
   wire : Json
 
-/-- The runner owns the bindings. The generated driver gets neither an index nor a binding table. Use the
+/--
+The runner owns the bindings. The generated driver gets neither an index nor a binding table. Use the
 same text type for inputs, responses, notices and observations. The codec must not add or remove a
 suffix. It must not interpret a leading question mark. It must not substitute a name. The driver looks
 up the supplied string in the system under test. Actions called lookup, bind and handles use the
-ordinary method naming rules. -/
+ordinary method naming rules.
+-/
 @[rule "The codec must pass the exact identity text to the driver. Before calling the driver, it must reject nontext identities."]
 def driverIdentity (input : DriverIdentity) (argument : Option (String × String)) : Prop :=
-  let native := match input.target with
+  let native :=
+    match input.target with
     | .csharp => "string"
     | .rust => "String"
   argument = input.wire.getStr?.toOption.map (native, ·)
@@ -193,11 +215,13 @@ structure RunText where
   id : String
   name : String
 
-/-- The start factory receives the exact run and scenario strings. In C#, Reglur.Driver.Run is a public sealed class with constructor (string id, string scenario). Its read-only string properties are Id and Scenario. Its string methods are Name(string plain) and Plain(string name). For null, throw ArgumentNullException with the parameter name. Equality is reference identity.
+/--
+The start factory receives the exact run and scenario strings. In C#, Reglur.Driver.Run is a public sealed class with constructor (string id, string scenario). Its read-only string properties are Id and Scenario. Its string methods are Name(string plain) and Plain(string name). For null, throw ArgumentNullException with the parameter name. Equality is reference identity.
 
 In Rust, reglur_driver::Run implements Debug, Clone, PartialEq and Eq. Equality compares both strings. Run::new(id: impl Into<String>, scenario: impl Into<String>) constructs it. All four methods borrow self. The methods id() and scenario() return &str. The method name(plain: &str) returns String. The method plain(name: &str) returns a slice borrowed from name, independent of the run's lifetime.
 
-The two results below apply Name and Plain separately to the same input. Even an empty run id adds a hyphen. Plain removes one exact suffix, without case folding or Unicode normalization. These are explicit helpers, not automatic transformations. -/
+The two results below apply Name and Plain separately to the same input. Even an empty run id adds a hyphen. Plain removes one exact suffix, without case folding or Unicode normalization. These are explicit helpers, not automatic transformations.
+-/
 @[rule "On request, Name must append the run suffix. Plain must remove only one exact trailing copy."]
 def runText (input : RunText) (results : String × String) : Prop :=
   let suffix := "-" ++ input.id
@@ -214,23 +238,28 @@ private def inlineReference (t : Json) : Option String :=
 
 private def inlineChildren (types : Json) (name : String) : List String :=
   let definition := types.getObjValD name
-  let fields := (entries definition "record").getD [] ++
-    ((entries definition "choice").getD []).flatMap fun c => (entries c "fields").getD []
+  let fields :=
+    (entries definition "record").getD []
+      ++ ((entries definition "choice").getD []).flatMap fun c => (entries c "fields").getD []
   fields.filterMap fun f => inlineReference (f.getObjValD "type")
 
 -- A shortest return path visits each named definition at most once.
 private def containsInline (types : Json) (owner : String) (pending : List String) : Nat → Bool
   | 0 => false
-  | fuel + 1 => pending.contains owner ||
-    containsInline types owner (pending.flatMap (inlineChildren types) |>.eraseDups) fuel
+  | fuel + 1 =>
+    pending.contains owner
+      || containsInline types owner (pending.flatMap (inlineChildren types) |>.eraseDups) fuel
 
 def needsBox (field : FieldLayout) : Bool :=
   match field.target with
-    | .csharp => false
-    | .rust => (inlineReference field.fieldType).any fun name =>
-        containsInline field.types field.owner [name] (field.types.getObj?.toOption.map (·.size) |>.getD 0)
+  | .csharp => false
+  | .rust =>
+    (inlineReference field.fieldType).any fun name =>
+      containsInline field.types field.owner [name]
+        (field.types.getObj?.toOption.map (·.size) |>.getD 0)
 
-/-- Even if a named type refers to itself, describe it once. For every record field and every case field,
+/--
+Even if a named type refers to itself, describe it once. For every record field and every case field,
 follow references directly or through an option. Stop at a list. If this path reaches the owner from the
 referenced type, use Box<T> in Rust. A path of zero steps counts. Apply this rule to every link on a
 cycle, including cycles between different types. Put the box inside Option. Do not box top-level
@@ -239,10 +268,10 @@ not Copy.
 
 Decode a finite value to its full depth. A repeated type name does not mark the end. Keep the standard
 list and option encoders when deriving an enclosing type. Lean may need an explicit DecidableEq for
-nested recursive action inputs. -/
+nested recursive action inputs.
+-/
 @[rule "The Rust generator must box a field reference exactly when it closes a cycle without a list. The C# generator must use ordinary record references."]
-def recursiveLayout (field : FieldLayout) (boxed : Bool) : Prop :=
-  boxed = needsBox field
+def recursiveLayout (field : FieldLayout) (boxed : Bool) : Prop := boxed = needsBox field
 
 structure TypeReferences where
   roots : List String
@@ -253,11 +282,12 @@ def reachableTypes (graph : TypeReferences) : List String := Id.run do
   for _ in graph.fields do
     let before := names.length
     for (owner, child) in graph.fields do
-      if names.contains owner && !names.contains child then names := child :: names
+      if names.contains owner && ! names.contains child then names := child :: names
     if names.length == before then break
   return names
 
-/-- Start from action and fixture inputs, responses, notices and observer views. Follow fields of every case
+/--
+Start from action and fixture inputs, responses, notices and observer views. Follow fields of every case
 or record, including through lists, arrays and options. Count only named definitions, not the
 containers. A mutual block does not make all its members reachable. Ignore unreachable siblings, even
 ones with unsupported fields. Validate every reachable field, including ones behind an existing encoder.
@@ -268,7 +298,8 @@ completed fields. When encoding a member inside another member, preserve its sup
 generate a replacement. Do not require an encoder for an unrelated sibling.
 
 A cycle through required fields needs a case that ends the cycle. An optional reference can end it with
-null. -/
+null.
+-/
 @[rule "The vocabulary must include exactly the concrete named types reachable from the interface."]
 def mutualTypes (graph : TypeReferences) (definitions : List String) : Prop :=
   let names := reachableTypes graph
@@ -279,7 +310,8 @@ structure TypePair where
   first : String
   second : String
 
-/-- Follow the completed fields, not just the declarations in one mutual block. A user-defined container is
+/--
+Follow the completed fields, not just the declarations in one mutual block. A user-defined container is
 an ordinary named record or choice. Keep its fields and tags in JSON. Do not follow a type argument that
 is never used in a field. Supply missing encoders for a recursive group together. Keep an existing
 encoder, including a generic one that becomes available with the item encoder. A list breaks an inline
@@ -287,30 +319,33 @@ storage cycle, but its items still need encoders.
 
 A wrapper alone provides neither an empty value nor storage indirection. A choice with a fieldless case
 can provide a finite value. After substitution, check for adjacent options, including inside the
-wrapper. -/
+wrapper.
+-/
 @[rule "Two concrete types share a recursive group exactly when each can reach the other through fields, including list items."]
 def recursiveGroup (pair : TypePair) (together : Bool) : Prop :=
-  let reaches := fun start finish =>
-    (reachableTypes ⟨[start], pair.fields⟩).contains finish
+  let reaches := fun start finish => (reachableTypes ⟨[start], pair.fields⟩).contains finish
   together = (reaches pair.first pair.second && reaches pair.second pair.first)
 
-/-- Apply this test to every option in inputs, responses, notices and views, including inside lists and
+/--
+Apply this test to every option in inputs, responses, notices and views, including inside lists and
 named definitions. At declare_rulebook and when reading a vocabulary, reject an option whose immediate
 item is another option. Both none and some none would be null. Do not flatten them. Do not invent a tag.
 For three distinct states, use a named choice.
 
 A list, record or choice between options keeps them distinct. For `Option (List (Option Int))`, use
 `IReadOnlyList<int?>?` in C# and `Option<Vec<Option<i32>>>` in Rust. Preserve null, [], [null] and [0]
-as four different values. -/
+as four different values.
+-/
 @[rule "A present optional value must differ from absence. Options must not directly contain other options."]
-def optionalItem (item : Json) (accepted : Bool) : Prop :=
-  accepted = distinctFromNull item
+def optionalItem (item : Json) (accepted : Bool) : Prop := accepted = distinctFromNull item
 
-#guard !shape .null (Json.mkObj [("option", Json.mkObj [("option", .str "nat")])])
-#guard shape .null (Json.mkObj [("option", Json.mkObj [("list", Json.mkObj [("option", .str "nat")])])])
+#guard ! shape .null (Json.mkObj [("option", Json.mkObj [("option", .str "nat")])])
+#guard shape .null
+  (Json.mkObj [("option", Json.mkObj [("list", Json.mkObj [("option", .str "nat")])])])
 
 inductive NumberKind where
-  | natural | signed
+  | natural
+  | signed
 
 structure IntegerInput where
   target : Target
@@ -326,17 +361,18 @@ def integerValue (input : IntegerInput) : Option Int := do
   | .natural, .rust => guard (0 ≤ value && value ≤ 4294967295)
   return value
 
-/-- Use one UTF-8 JSON value per line. A number token consists of an optional minus and decimal digits.
+/--
+Use one UTF-8 JSON value per line. A number token consists of an optional minus and decimal digits.
 Reject leading zeros except for zero itself. Read -0 as zero. Write zero as 0. Never coerce text, a
 Boolean, a fraction or an exponent to an integer. In requests, every number must fit a signed 64-bit
 integer, even in an extra field.
 
 Check the vocabulary type on both input and output. Signed integers range from -2147483648 to
 2147483647. Naturals start at zero. The maximum is 2147483647 in C# and 4294967295 in Rust. In C#, the
-driver must not write a negative int for a natural. Never wrap, clamp or round. -/
+driver must not write a negative int for a natural. Never wrap, clamp or round.
+-/
 @[rule "The driver must accept a whole number only if its spelling and range are valid for the target type."]
-def numberReading (input : IntegerInput) (result : Option Int) : Prop :=
-  result = integerValue input
+def numberReading (input : IntegerInput) (result : Option Int) : Prop := result = integerValue input
 
 #guard integerValue ⟨.rust, .natural, "-0"⟩ == some 0
 #guard integerValue ⟨.csharp, .natural, "2147483648"⟩ == none
@@ -347,7 +383,8 @@ structure ObjectKeys where
   required : List String
   supplied : List String
 
-/-- Before reading the declared fields, check the entire request. Permit at most 128 nested objects and
+/--
+Before reading the declared fields, check the entire request. Permit at most 128 nested objects and
 arrays, including the outer request. Before comparing keys, decode escapes. Reject duplicate keys in
 every object, including unrecognized objects. Accept literal Unicode or equivalent escapes. Combine
 surrogate pairs. Reject isolated surrogates. Preserve the decoded text without case folding or
@@ -356,19 +393,26 @@ normalization.
 Read record and case fields by exact name in any order. Ignore extra valid fields. When writing, omit
 them. A choice still needs exactly one tag. Null represents an absent option. A present option uses the
 unwrapped item. An empty list, an empty string and a fieldless case are present values. Do not treat a
-missing key as null. -/
+missing key as null.
+-/
 @[rule "Each declared key must occur once, even for an optional field. Before ignoring extra fields, the driver must validate the JSON."]
 def recordKeys (keys : ObjectKeys) (accepted : Bool) : Prop :=
   accepted = true ↔ keys.supplied.Nodup ∧ ∀ key ∈ keys.required, key ∈ keys.supplied
 
-/-- This status describes the driver's exit, not the runner's verdict. If the request is invalid, do not call the action. If the actual response or a notice is invalid, do not report partial results. The scenario may already have changed the system under test. -/
+/--
+This status describes the driver's exit, not the runner's verdict. If the request is invalid, do not call the action. If the actual response or a notice is invalid, do not report partial results. The scenario may already have changed the system under test.
+-/
 @[rule "On a codec error, the driver must explain the error on standard error. It must not reply to that request. It must exit with status 1."]
 def codecFailure (error : String) (exitAndReply : Nat × Option Json) : Prop :=
   error ≠ "" ∧ exitAndReply.1 = 1 ∧ exitAndReply.2.isNone
 
 inductive Construction where
-  | positionalRecord | initializedRecord | enumeration | closedRecord
-  | namedStruct | variants
+  | positionalRecord
+  | initializedRecord
+  | enumeration
+  | closedRecord
+  | namedStruct
+  | variants
 deriving DecidableEq
 
 structure DataType where
@@ -376,7 +420,8 @@ structure DataType where
   caseSizes : Option (List Nat)
   soleFieldReferencesOwner : Bool := false
 
-/-- Take the type name from the types table. A record has a record entry, not a list of case sizes. For a
+/--
+Take the type name from the types table. A record has a record entry, not a list of case sizes. For a
 choice count the fields of each case in order. Preserve field and case order. At declare_actions Lean
 derives Repr, DecidableEq and Inhabited for Action. At least one action must supply a constructor Lean
 can inhabit.
@@ -393,20 +438,24 @@ properties and cases. If a nested record would have its enclosing type's name, a
 fieldless nested record with new and empty parentheses.
 
 For example, Ticket.ticket becomes Ticket.TicketCase. The wire tag remains ticket. Priority.next_day
-becomes Priority.NextDay. -/
+becomes Priority.NextDay.
+-/
 @[rule "If any case has fields, the C# generator must use a closed record. The Rust generator must use an enum for every choice."]
 def construction (input : DataType) (shape : Construction) : Prop :=
-  shape = match input.target, input.caseSizes with
-    | .csharp, none => if input.soleFieldReferencesOwner then .initializedRecord else .positionalRecord
-    | .csharp, some sizes => if sizes.all (· == 0) then .enumeration else .closedRecord
-    | .rust, none => .namedStruct
-    | .rust, some _ => .variants
+  shape
+    = match input.target, input.caseSizes with
+      | .csharp, none =>
+        if input.soleFieldReferencesOwner then .initializedRecord else .positionalRecord
+      | .csharp, some sizes => if sizes.all (· == 0) then .enumeration else .closedRecord
+      | .rust, none => .namedStruct
+      | .rust, some _ => .variants
 
 structure SelectedCase where
   tag : String
   parts : List (String × Json)
 
-/-- A record is an object. Read by original field name, not position. Write every field. Option.none is
+/--
+A record is an object. Read by original field name, not position. Write every field. Option.none is
 null, never a missing key. Read lists in order. Reject missing fields, wrong types, unknown or
 differently cased tags and multiple tags. Reject an object for a fieldless case, even with an empty or
 null payload. Actions use the same encoding. Apply these rules recursively to requests, responses,
@@ -417,30 +466,39 @@ with PascalCase variants. For empty cases, use unit variants. Otherwise, use nam
 field. Escape keywords such as type with r#. Where Rust disallows raw identifiers, append an underscore
 to self, Self, super or crate. Derive Debug, Clone, PartialEq and Eq. Add Copy only when every field of
 every case permits it. Numbers and booleans permit Copy. Options follow their item. Named types follow
-their fields. Text, handles, lists and recursive cycles prevent Copy. -/
+their fields. Text, handles, lists and recursive cycles prevent Copy.
+-/
 @[rule "For a fieldless case, the encoder must write a string. Otherwise, it must put the named fields under exactly one original case name."]
 def choiceEncoding (selected : SelectedCase) (encoded : Json) : Prop :=
-  (encoded == if selected.parts.isEmpty then Json.str selected.tag
-    else Json.mkObj [(selected.tag, Json.mkObj selected.parts)]) = true
+  (encoded
+      == if selected.parts.isEmpty then
+           Json.str selected.tag
+         else
+           Json.mkObj [(selected.tag, Json.mkObj selected.parts)])
+    = true
 
 inductive EncoderSource where
-  | existing | derived
+  | existing
+  | derived
 deriving DecidableEq
 
 structure EncoderAvailability where
   beforeParts : Bool
   afterParts : Bool
 
-/-- At declare_rulebook, first validate the complete vocabulary from the Lean declarations. A ToJson instance cannot make a function, adjacent options or any other unsupported type valid. Do not inspect sample output to infer types, field names, case tags or the fingerprint.
+/--
+At declare_rulebook, first validate the complete vocabulary from the Lean declarations. A ToJson instance cannot make a function, adjacent options or any other unsupported type valid. Do not inspect sample output to infer types, field names, case tags or the fingerprint.
 
 Start with Action, the response, the notice and each observer's view. Use ordinary Lean instance resolution for the concrete type, including local instances and priorities. If it succeeds, stop there. A supplied encoder for a whole value need not use the encoders of its fields. Do not generate instances for its parts unless needed separately.
 
-Otherwise, supply the missing encoders for the parts, including list and option items. Try resolution again. A generic encoder may now apply. Only then derive a missing encoder. Reuse an existing encoder for Action too. An action encoder supplied after declare_actions and before declare_rulebook takes precedence over derivation. -/
+Otherwise, supply the missing encoders for the parts, including list and option items. Try resolution again. A generic encoder may now apply. Only then derive a missing encoder. Reuse an existing encoder for Action too. An action encoder supplied after declare_actions and before declare_rulebook takes precedence over derivation.
+-/
 @[rule "The rulebook must use an available JSON encoder. After resolving the parts' encoders, it must derive only missing encoders."]
 def encoderSelection (available : EncoderAvailability) (source : EncoderSource) : Prop :=
   source = if available.beforeParts || available.afterParts then .existing else .derived
 
-/-- Compare JSON values, not the order of object members or the spelling of escapes. Preserve every declared
+/--
+Compare JSON values, not the order of object members or the spelling of escapes. Preserve every declared
 field and its value, list order, choice tags and the action envelope. Write null for an absent option.
 This obligation also applies to responses, notices and views.
 
@@ -455,12 +513,14 @@ the action. Exit with status 1 without a reply to that request.
 
 Readers ignore additional valid record fields, but a writer adding one has changed the JSON value. A
 driver receiving zone north instead of east reads north. It cannot infer the original zone. Successful
-decoding alone does not establish that the encoder preserved the value. -/
+decoding alone does not establish that the encoder preserved the value.
+-/
 @[rule "An author's encoder must write the declared JSON representation of the original value."]
-def faithfulEncoding (declared written : Json) : Prop :=
-  (written == declared) = true
+def faithfulEncoding (declared written : Json) : Prop := (written == declared) = true
 
-/-- At any nesting depth, reject an unknown type reference. Reject a definition with more than one shape. Reserve Driver for the generated class or trait. Reject anonymous fields and trailing question marks. Within a record or case, require distinct generated field names. Within a choice, require distinct generated case names, even after adding a suffix. Do not silently drop, merge or number them. -/
+/--
+At any nesting depth, reject an unknown type reference. Reject a definition with more than one shape. Reserve Driver for the generated class or trait. Reject anonymous fields and trailing question marks. Within a record or case, require distinct generated field names. Within a choice, require distinct generated case names, even after adding a suffix. Do not silently drop, merge or number them.
+-/
 @[rule "After conversion to the target language, field and case names must remain distinct within their scopes."]
 def distinctMembers (generated : List String) (accepted : Bool) : Prop :=
   accepted = decide generated.Nodup
@@ -476,36 +536,56 @@ def methodStem (target : Target) (name : String) : String :=
   | .rust => String.ofList (Unicode.snake "" name.toList)
 
 inductive NameUse where
-  | typeName | method | input | field | variant
+  | typeName
+  | method
+  | input
+  | field
+  | variant
 deriving DecidableEq
 
-def csharpKeywords := ("abstract as base bool break byte case catch char checked class const continue " ++
-  "decimal default delegate do double else enum event explicit extern false finally fixed float for foreach " ++
-  "goto if implicit in int interface internal is lock long namespace new null object operator out override " ++
-  "params private protected public readonly ref return sbyte sealed short sizeof stackalloc static string " ++
-  "struct switch this throw true try typeof uint ulong unchecked unsafe ushort using virtual void volatile " ++
-  "while __arglist __makeref __reftype __refvalue").splitOn " "
+def csharpKeywords :=
+  ("abstract as base bool break byte case catch char checked class const continue "
+    ++ "decimal default delegate do double else enum event explicit extern false finally fixed \
+      float for foreach "
+    ++ "goto if implicit in int interface internal is lock long namespace new null object operator \
+      out override "
+    ++ "params private protected public readonly ref return sbyte sealed short sizeof stackalloc \
+      static string "
+    ++ "struct switch this throw true try typeof uint ulong unchecked unsafe ushort using virtual \
+      void volatile "
+    ++ "while __arglist __makeref __reftype __refvalue").splitOn " "
 
-def rustKeywords := ("abstract as async await become box break const continue do dyn else enum extern " ++
-  "false final fn for gen if impl in let loop macro match mod move mut override priv pub ref return " ++
-  "static struct trait true try type typeof unsafe unsized use virtual where while yield").splitOn " "
+def rustKeywords :=
+  ("abstract as async await become box break const continue do dyn else enum extern "
+    ++ "false final fn for gen if impl in let loop macro match mod move mut override priv pub ref \
+      return "
+    ++ "static struct trait true try type typeof unsafe unsized use virtual where while \
+      yield").splitOn " "
 
 def nativeStem (target : Target) (role : NameUse) (name : String) : String :=
   match target, role with
-    | _, .typeName | .csharp, .input => name
-    | _, .variant => methodStem .csharp name
-    | _, _ => methodStem target name
+  | _, .typeName
+  | .csharp, .input =>
+    name
+  | _, .variant => methodStem .csharp name
+  | _, _ => methodStem target name
 
 def identifier (target : Target) (role : NameUse) (name : String) : String :=
   let stem := nativeStem target role name
   match target with
-    | .csharp =>
-      if csharpKeywords.contains stem ||
-        (role == .typeName && ["record", "file", "required", "scoped"].contains stem)
-      then "@" ++ stem else stem
-    | .rust =>
-      if ["self", "Self", "crate", "super"].contains stem then stem ++ "_"
-      else if rustKeywords.contains stem then "r#" ++ stem else stem
+  | .csharp =>
+    if csharpKeywords.contains stem
+        || (role == .typeName && ["record", "file", "required", "scoped"].contains stem) then
+      "@" ++ stem
+    else
+      stem
+  | .rust =>
+    if ["self", "Self", "crate", "super"].contains stem then
+      stem ++ "_"
+    else if rustKeywords.contains stem then
+      "r#" ++ stem
+    else
+      stem
 
 structure NativeName where
   target : Target
@@ -514,10 +594,14 @@ structure NativeName where
 
 def validName (input : NativeName) : Bool :=
   let stem := nativeStem input.target input.role input.original
-  let csharp := match input.target with | .csharp => true | .rust => false
+  let csharp :=
+    match input.target with
+    | .csharp => true
+    | .rust => false
   Unicode.valid input.original csharp && Unicode.valid stem csharp && (csharp || stem != "_")
 
-/-- Use Unicode 15.1. Take the decoded identifier from Lean: «港» names 港. Lean quotation marks are syntax.
+/--
+Use Unicode 15.1. Take the decoded identifier from Lean: «港» names 港. Lean quotation marks are syntax.
 Preserve the exact scalar sequence in the vocabulary and JSON. Do not normalize wire keys. Do not impose
 native identifier restrictions on display names or data. Reject invalid names in the target generator,
 not at rulebook assembly.
@@ -536,20 +620,25 @@ neighbouring scalars. Lowercase every scalar. For example, ΣΟΣ becomes σοσ
 U+0307. Uncased letters such as 港 leave word boundaries unchanged.
 
 Compare final names exactly within their scope. For example, Þing and þing collide in both languages.
-The names ßeta and sSeta collide as C# methods only. -/
+The names ßeta and sSeta collide as C# methods only.
+-/
 @[rule "Both the original and converted identifiers must be valid and already in canonical form."]
-def unicodeName (input : NativeName) (accepted : Bool) : Prop :=
-  accepted = validName input
+def unicodeName (input : NativeName) (accepted : Bool) : Prop := accepted = validName input
 
 @[rule "After converting a name for its role, the generator must apply keyword escapes. JSON must retain the original spelling."]
 def escaping (input : NativeName) (nativeName : String) : Prop :=
   nativeName = identifier input.target input.role input.original
 
-/-- Jetty: removing underscores can shorten a C# method name. Adding underscores can lengthen a Rust method name. In both cases, preserve the complete wire key. Do not truncate or hash a name solely for its length. Rust has no Reglur byte budget. Native compilation is a separate step. -/
+/--
+Jetty: removing underscores can shorten a C# method name. Adding underscores can lengthen a Rust method name. In both cases, preserve the complete wire key. Do not truncate or hash a name solely for its length. Rust has no Reglur byte budget. Native compilation is a separate step.
+-/
 @[rule "The generator must not reject an identifier solely because of its length."]
 def generatorSpelling (input : NativeName) (emitted : Option (String × String)) : Prop :=
-  emitted = if validName input then
-    some (identifier input.target input.role input.original, input.original) else none
+  emitted
+    = if validName input then
+        some (identifier input.target input.role input.original, input.original)
+      else
+        none
 
 structure MetadataName where
   role : NameUse
@@ -558,13 +647,16 @@ structure MetadataName where
   /-- Effective generated namespace, including Rulebook. -/
   generatedNamespace : String
 
-/-- At .NET 11 compilation, measure the final metadata spelling in UTF-8 bytes. Character counts, UTF-16 units and byte counts in the JSON file do not apply. Exclude source escapes. For a top-level type, count the namespace and separating dot. For a method, input, enum member or nested choice case, count only its own name. For a record property, include its compiler-generated backing field. The angle brackets and k__BackingField add 17 bytes. This also covers fields of a mixed choice case. Private dispatch details must not impose the property limit on action parameters.
+/--
+At .NET 11 compilation, measure the final metadata spelling in UTF-8 bytes. Character counts, UTF-16 units and byte counts in the JSON file do not apply. Exclude source escapes. For a top-level type, count the namespace and separating dot. For a method, input, enum member or nested choice case, count only its own name. For a record property, include its compiler-generated backing field. The angle brackets and k__BackingField add 17 bytes. This also covers fields of a mixed choice case. Private dispatch details must not impose the property limit on action parameters.
 
-Jetty: a method name can contain 341 copies of 港 but not 342. In Sample.Rulebook, a type name can occupy 1007 bytes. A property name can use 1006 bytes, but a parameter name can use all 1023. An oversized emitted name causes compiler error CS7013, not generator diagnostic REGLUR001. Check every name, including Driver and Codec. Do not count display text or wire keys. -/
+Jetty: a method name can contain 341 copies of 港 but not 342. In Sample.Rulebook, a type name can occupy 1007 bytes. A property name can use 1006 bytes, but a parameter name can use all 1023. An oversized emitted name causes compiler error CS7013, not generator diagnostic REGLUR001. Check every name, including Driver and Codec. Do not count display text or wire keys.
+-/
 @[rule "Each C# metadata name must fit in 1023 UTF-8 bytes."]
 def metadataLength (input : MetadataName) (fits : Bool) : Prop :=
   let name := (input.spelling.dropPrefix "@").toString
-  let longest := match input.role with
+  let longest :=
+    match input.role with
     | .typeName => input.generatedNamespace.replace "@" "" ++ "." ++ name
     | .field => "<" ++ name ++ ">k__BackingField"
     | _ => name
@@ -575,23 +667,33 @@ structure CSharpProject where
   additionalFiles : List String
 
 inductive NamespaceSelection where
-  | none | invalid | generated (name : String)
+  | none
+  | invalid
+  | generated (name : String)
 deriving DecidableEq
 
 def namespacePart (part : String) : Bool :=
-  if part.startsWith "@" then Unicode.valid (part.drop 1).toString true
-  else Unicode.valid part true && !csharpKeywords.contains part
+  if part.startsWith "@" then
+    Unicode.valid (part.drop 1).toString true
+  else
+    Unicode.valid part true && ! csharpKeywords.contains part
 
 def selectedNamespace (project : CSharpProject) : NamespaceSelection :=
   let files := project.additionalFiles.filter (·.toLower.endsWith ".rulebook.json")
   let root := project.rootNamespace.getD ""
-  if files.isEmpty then .none
-  else if files.length > 1 then .invalid
-  else if root.isEmpty then .generated "Rulebook"
-  else if (root.splitOn ".").all namespacePart then .generated (root ++ ".Rulebook")
-  else .invalid
+  if files.isEmpty then
+    .none
+  else if files.length > 1 then
+    .invalid
+  else if root.isEmpty then
+    .generated "Rulebook"
+  else if (root.splitOn ".").all namespacePart then
+    .generated (root ++ ".Rulebook")
+  else
+    .invalid
 
-/-- Select AdditionalFiles by the suffix .rulebook.json, ignoring ASCII case. Ignore other files. Without a
+/--
+Select AdditionalFiles by the suffix .rulebook.json, ignoring ASCII case. Ignore other files. Without a
 match, emit nothing. Two matches in one compilation would both declare Driver. Even if their paths
 differ, reject multiple matches. Use separate projects for separate rulebooks.
 
@@ -605,7 +707,8 @@ report REGLUR001. Even North.Rulebook becomes North.Rulebook.Rulebook.
 The generated Driver and vocabulary types are internal to the compilation. Derive from Driver in that
 project. Driver.Fingerprint is the vocabulary fingerprint as a public const string. The factory
 parameter type is Reglur.Driver.Run from the runtime. Neither the file name, the Lean namespace nor the
-rulebook title selects a namespace. -/
+rulebook title selects a namespace.
+-/
 @[rule "For one vocabulary, the C# generator must append Rulebook to the project's root namespace. Without a root, it must use Rulebook alone."]
 def driverNamespace (project : CSharpProject) (selection : NamespaceSelection) : Prop :=
   selection = selectedNamespace project
@@ -619,7 +722,8 @@ def exportedPaths (input : RustModule) : List String :=
   (types ++ ["Driver", "FINGERPRINT", "session", "serve"]).map fun item =>
     String.intercalate "::" (input.path ++ [item])
 
-/-- Use a single string literal for the path relative to the Cargo manifest. When the vocabulary changes,
+/--
+Use a single string literal for the path relative to the Cargo manifest. When the vocabulary changes,
 regenerate the driver. The invocation can be at the crate root or inside a module. It adds no enclosing
 module. It does not change the visibility of its parents. For access from another crate, use public
 parents. Separate modules may contain identical names. The path here consists of the caller's crate name
@@ -635,52 +739,96 @@ Session::perform(&mut self, action: &Json, thorough: bool, limit: Option<std::ti
 Result<Performed, String> takes the action itself without the protocol envelope. Before decoding the
 action, pass the limit to Driver. Reject an unknown or malformed action without dispatch. On success,
 return the same returned: Json, announced: Vec<Json> and sightings: Vec<Sighting> as for one served
-step. Each sighting has observer: String and view: Json. -/
+step. Each sighting has observer: String and view: Json.
+-/
 @[rule "The module that invokes rulebook! must directly export the Rust types, Driver, FINGERPRINT, session and serve."]
 def moduleExports (input : RustModule) (paths : List String) : Prop :=
   paths.all (exportedPaths input).contains = true ∧ (exportedPaths input).all paths.contains = true
 
 inductive PathLiteral where
-  | other | raw | quoted (escapes : List Char)
+  | other
+  | raw
+  | quoted (escapes : List Char)
 
-/-- After Rust tokenisation, count tokens inside the rulebook! invocation. Only an unsuffixed string literal qualifies. A raw string uses its contents unchanged, with any valid number of delimiter hashes. For a quoted string, list the character after each escape introducer. Consume both characters together. Decode an escaped backslash or double quote to that character. Reject other escapes, including hexadecimal and Unicode escapes and line continuations. A byte string, parenthesised expression or nested macro is not a string literal. A trailing comma is another token. -/
+/--
+After Rust tokenisation, count tokens inside the rulebook! invocation. Only an unsuffixed string literal qualifies. A raw string uses its contents unchanged, with any valid number of delimiter hashes. For a quoted string, list the character after each escape introducer. Consume both characters together. Decode an escaped backslash or double quote to that character. Reject other escapes, including hexadecimal and Unicode escapes and line continuations. A byte string, parenthesised expression or nested macro is not a string literal. A trailing comma is another token.
+-/
 @[rule "The rulebook! macro must take one raw or quoted path literal. Quoted paths may escape only backslashes and double quotes."]
 def macroArgument (tokens : List PathLiteral) (accepted : Bool) : Prop :=
-  accepted = match tokens with
-    | [.raw] => true
-    | [.quoted escapes] => escapes.all fun c => c == '\\' || c == '"'
-    | _ => false
+  accepted
+    = match tokens with
+      | [.raw] => true
+      | [.quoted escapes] => escapes.all fun c => c == '\\' || c == '"'
+      | _ => false
 
 inductive MacroIssue where
-  | argument | manifest | read | json | version | types | rulebook | fingerprint
-  | actions | returned | announced | observers | definitions | finite | generation
+  | argument
+  | manifest
+  | read
+  | json
+  | version
+  | types
+  | rulebook
+  | fingerprint
+  | actions
+  | returned
+  | announced
+  | observers
+  | definitions
+  | finite
+  | generation
 deriving DecidableEq
 
-/-- If invocation fails, issue one compile error at the macro call. Emit no driver items. State the reason without a panic or traceback. For argument errors, explain that the macro expects one quoted path relative to Cargo.toml. Next, require CARGO_MANIFEST_DIR. Join the path to that directory with Rust Path::join. An absolute path replaces the base. The file name needs no extension. For every later error, name the resolved file. Distinguish a UTF-8 read failure from invalid contents. Wording and operating-system details can vary.
+/--
+If invocation fails, issue one compile error at the macro call. Emit no driver items. State the reason without a panic or traceback. For argument errors, explain that the macro expects one quoted path relative to Cargo.toml. Next, require CARGO_MANIFEST_DIR. Join the path to that directory with Rust Path::join. An absolute path replaces the base. The file name needs no extension. For every later error, name the resolved file. Distinguish a UTF-8 read failure from invalid contents. Wording and operating-system details can vary.
 
 Before inspecting the vocabulary, parse the whole file under the JSON restrictions. Require numeric reglur version 1. Next, require a types object to resolve forward references. Check the rulebook and fingerprint strings, actions, returned, announced (null allowed), observers and definitions under types in that order. Identify the failing field or name. Visit array entries in order with zero-based indices. Check name before inputs. Check each field name before its type. For observers, check name, shownAs, slow and view in that order. Require a definition for each named reference. Before Rust generation, check finite values. At generation, reject an empty actions array. Identify conflicting converted names. Empty observers are valid.
 
-For example, rulebook!("absent",) fails on the comma before any file access. rulebook!(r#"rain"#) reads rain beside Cargo.toml. With {"reglur":1,"actions":[]} report missing types, not the empty action list. -/
+For example, rulebook!("absent",) fails on the comma before any file access. rulebook!(r#"rain"#) reads rain beside Cargo.toml. With {"reglur":1,"actions":[]} report missing types, not the empty action list.
+-/
 @[rule "The Rust macro must report the first error in this order: invocation, file access, JSON, vocabulary, generation."]
 def macroDiagnostic (problems : List MacroIssue) (first : Option MacroIssue) : Prop :=
-  first = [MacroIssue.argument, .manifest, .read, .json, .version, .types, .rulebook,
-    .fingerprint, .actions, .returned, .announced, .observers, .definitions, .finite,
-    .generation].find? problems.contains
+  first
+    = [
+      MacroIssue.argument, .manifest, .read, .json, .version, .types, .rulebook,
+      .fingerprint, .actions, .returned, .announced, .observers, .definitions, .finite,
+      .generation
+    ].find? problems.contains
 
 inductive GeneratorIssue where
-  | multiple | root | unreadable | json | object | version | types | definitions
-  | rulebook | fingerprint | actions | returned | announced | observers
-  | reference | recordView | finite | methods | members | inputs
+  | multiple
+  | root
+  | unreadable
+  | json
+  | object
+  | version
+  | types
+  | definitions
+  | rulebook
+  | fingerprint
+  | actions
+  | returned
+  | announced
+  | observers
+  | reference
+  | recordView
+  | finite
+  | methods
+  | members
+  | inputs
 deriving DecidableEq
 
 inductive GeneratorOutput where
-  | ignored | source | error (file : String) (reason : GeneratorIssue)
+  | ignored
+  | source
+  | error (file : String) (reason : GeneratorIssue)
 deriving DecidableEq
 
-def csharpOrder : List GeneratorIssue :=
-  [.multiple, .root, .unreadable, .json, .object, .version, .types, .definitions,
-   .rulebook, .fingerprint, .actions, .returned, .announced, .observers,
-   .reference, .recordView, .finite, .methods, .members, .inputs]
+def csharpOrder : List GeneratorIssue := [
+  .multiple, .root, .unreadable, .json, .object, .version, .types, .definitions,
+  .rulebook, .fingerprint, .actions, .returned, .announced, .observers,
+  .reference, .recordView, .finite, .methods, .members, .inputs
+]
 
 def generatorResult (project : CSharpProject) (issues : List GeneratorIssue) : GeneratorOutput :=
   let files := project.additionalFiles.filter (·.toLower.endsWith ".rulebook.json")
@@ -688,64 +836,87 @@ def generatorResult (project : CSharpProject) (issues : List GeneratorIssue) : G
   | [] => .ignored
   | first :: rest =>
     let file := (first.splitToList fun c => c == '/' || c == '\\').getLast?.getD ""
-    if !rest.isEmpty then .error file .multiple
-    else if selectedNamespace project = .invalid then .error file .root
-    else match csharpOrder.find? issues.contains with
+    if !rest.isEmpty then
+      .error file .multiple
+    else if selectedNamespace project = .invalid then
+      .error file .root
+    else
+      match csharpOrder.find? issues.contains with
       | some issue => .error file issue
       | none => .source
 
-/-- Take the matching additional files in analyzer order. If no file matches, ignore the project. On success, emit one source file. On failure, report one REGLUR001 of severity Error at Location.None. Name the first matching file without its directory. Explain the first cause. Emit no source on failure. Before diagnosing missing text or invalid contents, check the file count and RootNamespace.
+/--
+Take the matching additional files in analyzer order. If no file matches, ignore the project. On success, emit one source file. On failure, report one REGLUR001 of severity Error at Location.None. Name the first matching file without its directory. Explain the first cause. Emit no source on failure. Before diagnosing missing text or invalid contents, check the file count and RootNamespace.
 
 Parse all text as JSON, including ignored fields. Require unique decoded keys. Require paired surrogates and standard escapes and whitespace. Accept only signed 64-bit integers without leading zeros. Allow at most 128 nested containers. Reject decimal fractions and exponents. Preserve arbitrary text in generated literals and comments. Even a newline in a title, display name or fingerprint must not split a source line. Diagnostic wording can vary.
 
-Lake: the file east/Lake.rulebook.json contains {"reglur":1,"types":{"Depth":{}}}. The generator reports REGLUR001 with Lake.rulebook.json and the invalid definition Depth. This error takes precedence over the missing rulebook title. -/
+Lake: the file east/Lake.rulebook.json contains {"reglur":1,"types":{"Depth":{}}}. The generator reports REGLUR001 with Lake.rulebook.json and the invalid definition Depth. This error takes precedence over the missing rulebook title.
+-/
 @[rule "The C# generator must report only the first failure. It must identify the vocabulary by file name. It must not emit partial source."]
-def csharpDiagnostic (request : CSharpProject × List GeneratorIssue) (result : GeneratorOutput) : Prop :=
+def csharpDiagnostic (request : CSharpProject × List GeneratorIssue) (result : GeneratorOutput)
+    : Prop :=
   result = generatorResult request.1 request.2
 
 private def csharpShape := typeShape none
 
 private def csharpFields (owner : Json) (key : String) : Bool :=
-  (entries owner key).any fun items => items.all fun f =>
-    (text f "name").isSome && csharpShape (f.getObjValD "type")
+  (entries owner key).any fun items =>
+    items.all fun f => (text f "name").isSome && csharpShape (f.getObjValD "type")
 
 def csharpFileIssue (file : Json) : Option GeneratorIssue := Id.run do
-  unless file.getObj?.isOk do return some .object
+  unless file.getObj?.isOk do
+    return some .object
   if file.getObjValD "reglur" != toJson (1 : Nat) then return some .version
   let types := file.getObjValD "types"
-  let .ok table := types.getObj? | return some .types
+  let .ok table := types.getObj?
+    | return some .types
   for (_, entry) in table.toList do
     match entry.getObj?.toOption.map (·.toList) with
     | some [("record", _)] =>
-      unless csharpFields entry "record" do return some .definitions
+      unless csharpFields entry "record" do
+        return some .definitions
     | some [("choice", _)] =>
-      unless (entries entry "choice").any (fun cases => cases.all fun c =>
-          (text c "name").isSome && csharpFields c "fields") do return some .definitions
+      unless (entries entry "choice").any
+          (fun cases => cases.all fun c => (text c "name").isSome && csharpFields c "fields") do
+        return some .definitions
     | _ => return some .definitions
   if (text file "rulebook").isNone then return some .rulebook
   if (text file "fingerprint").isNone then return some .fingerprint
-  let some actions := entries file "actions" | return some .actions
-  unless actions.all (fun a => (text a "name").isSome && csharpFields a "inputs") do return some .actions
+  let some actions := entries file "actions"
+    | return some .actions
+  unless actions.all (fun a => (text a "name").isSome && csharpFields a "inputs") do
+    return some .actions
   let returned := file.getObjValD "returned"
-  unless csharpShape returned do return some .returned
+  unless csharpShape returned do
+    return some .returned
   let notices := file.getObjValD "announced"
-  unless notices.isNull || csharpShape notices do return some .announced
-  let some observers := entries file "observers" | return some .observers
-  unless observers.all (fun o => (text o "name").isSome &&
-      (text (o.getObjValD "view") "ref").isSome && csharpShape (o.getObjValD "view") &&
-      (text o "shownAs").isSome && (o.getObjValD "slow").getBool?.isOk) do return some .observers
-  unless actions.all (fun a => validFields (fun _ => true) types a "inputs") &&
-      validDefinitions (fun _ => true) types &&
-      observers.all (fun o => shape types (o.getObjValD "view")) &&
-      shape types returned && (notices.isNull || shape types notices) do return some .reference
-  unless observers.all (fun o => (text (o.getObjValD "view") "ref").any fun name =>
-      ((types.getObjValD name).getObjVal? "record").isOk) do return some .recordView
-  unless constructible types do return some .finite
+  unless notices.isNull || csharpShape notices do
+    return some .announced
+  let some observers := entries file "observers"
+    | return some .observers
+  unless observers.all (fun o =>
+      (text o "name").isSome && (text (o.getObjValD "view") "ref").isSome
+        && csharpShape (o.getObjValD "view") && (text o "shownAs").isSome
+        && (o.getObjValD "slow").getBool?.isOk) do
+    return some .observers
+  unless actions.all (fun a => validFields (fun _ => true) types a "inputs")
+      && validDefinitions (fun _ => true) types
+      && observers.all (fun o => shape types (o.getObjValD "view")) && shape types returned
+      && (notices.isNull || shape types notices) do
+    return some .reference
+  unless observers.all (fun o =>
+      (text (o.getObjValD "view") "ref").any fun name =>
+        ((types.getObjValD name).getObjVal? "record").isOk) do
+    return some .recordView
+  unless constructible types do
+    return some .finite
   return none
 
-/-- Before converting any C# identifiers, check the parsed JSON. Require a version 1 object. Read type definitions in file order before the rulebook title, fingerprint and interface. Accept empty actions and observers. Copy the fingerprint string. Ignore fixture metadata. Missing or null announced means silence. Check each name before its fields or inputs. Check each field name before its type. For observers, check name, a named view reference, shownAs text and Boolean slow in that order.
+/--
+Before converting any C# identifiers, check the parsed JSON. Require a version 1 object. Read type definitions in file order before the rulebook title, fingerprint and interface. Accept empty actions and observers. Copy the fingerprint string. Ignore fixture metadata. Missing or null announced means silence. Check each name before its fields or inputs. Check each field name before its type. For observers, check name, a named view reference, shownAs text and Boolean slow in that order.
 
-After reading every shape, resolve references in action inputs, definition fields, observer views, returned and announced in that order. For definition fields, visit type keys in ordinal UTF-16 order. Strip list and option wrappers. Report the first absent type by name. Next, require a record view for each observer. Then check finite values. Throughout these checks, visit arrays in file order. -/
+After reading every shape, resolve references in action inputs, definition fields, observer views, returned and announced in that order. For definition fields, visit type keys in ordinal UTF-16 order. Strip list and option wrappers. Report the first absent type by name. Next, require a record view for each observer. Then check finite values. Throughout these checks, visit arrays in file order.
+-/
 @[rule "Before resolving references, the C# generator must read all vocabulary shapes. Before checking native names, it must check observer records and finite values."]
 def csharpVocabulary (file : Json) (issue : Option GeneratorIssue) : Prop :=
   issue = csharpFileIssue file
@@ -753,26 +924,37 @@ def csharpVocabulary (file : Json) (issue : Option GeneratorIssue) : Prop :=
 def rustFileIssue (file : Json) (nativeNamesValid : Bool) : Option MacroIssue := Id.run do
   if file.getObjValD "reglur" != toJson (1 : Nat) then return some .version
   let types := file.getObjValD "types"
-  unless types.getObj?.isOk do return some .types
+  unless types.getObj?.isOk do
+    return some .types
   if (text file "rulebook").isNone then return some .rulebook
   if (text file "fingerprint").isNone then return some .fingerprint
   let labelled := fun (xs : List Json) => xs.all fun x => (text x "name").isSome
-  let some actions := entries file "actions" | return some .actions
+  let some actions := entries file "actions"
+    | return some .actions
   unless labelled actions && actions.all (fun a => validFields labelled types a "inputs") do
     return some .actions
-  unless shape types (file.getObjValD "returned") do return some .returned
-  let .ok notices := file.getObjVal? "announced" | return some .announced
-  unless notices.isNull || shape types notices do return some .announced
-  let some observers := entries file "observers" | return some .observers
-  unless labelled observers && observers.all (fun o => (text o "shownAs").isSome &&
-      (o.getObjValD "slow").getBool?.isOk && shape types (o.getObjValD "view")) do
+  unless shape types (file.getObjValD "returned") do
+    return some .returned
+  let .ok notices := file.getObjVal? "announced"
+    | return some .announced
+  unless notices.isNull || shape types notices do
+    return some .announced
+  let some observers := entries file "observers"
+    | return some .observers
+  unless labelled observers && observers.all (fun o =>
+      (text o "shownAs").isSome && (o.getObjValD "slow").getBool?.isOk
+        && shape types (o.getObjValD "view")) do
     return some .observers
-  unless validDefinitions labelled types do return some .definitions
-  unless constructible types do return some .finite
+  unless validDefinitions labelled types do
+    return some .definitions
+  unless constructible types do
+    return some .finite
   if actions.isEmpty || !nativeNamesValid then return some .generation
   return none
 
-/-- Use the parsed vocabulary JSON and the Rust naming result to identify the first failure. The producer checks the fingerprint. It requires observers to return records. The macro copies the supplied fingerprint string. It accepts any supported view type. It ignores extra metadata such as fixture. -/
+/--
+Use the parsed vocabulary JSON and the Rust naming result to identify the first failure. The producer checks the fingerprint. It requires observers to return records. The macro copies the supplied fingerprint string. It accepts any supported view type. It ignores extra metadata such as fixture.
+-/
 @[rule "Before rejecting an empty action list or an unusable Rust name, the macro must read the entire vocabulary."]
 def rustVocabulary (input : Json × Bool) (issue : Option MacroIssue) : Prop :=
   issue = rustFileIssue input.1 input.2
@@ -782,19 +964,28 @@ structure RustImport where
   parentsPublic : Bool
   requestedPath : String
 
-/-- For a caller in a different crate, follow the direct path from the library root. This includes a binary that uses its package's library. A private enclosing module prevents this import. Explicit Rust re-exports can provide other paths. -/
+/--
+For a caller in a different crate, follow the direct path from the library root. This includes a binary that uses its package's library. A private enclosing module prevents this import. Explicit Rust re-exports can provide other paths.
+-/
 @[rule "For a direct import from another crate, the path to the generated item must pass through public modules only."]
 def directImport (request : RustImport) (available : Bool) : Prop :=
-  available = (request.parentsPublic && (exportedPaths request.generated).contains request.requestedPath)
+  available
+    = (request.parentsPublic && (exportedPaths request.generated).contains request.requestedPath)
 
-def objectMembers := ["Equals", "ReferenceEquals", "GetHashCode", "GetType", "ToString",
-  "MemberwiseClone", "Finalize"]
+def objectMembers := [
+  "Equals", "ReferenceEquals", "GetHashCode", "GetType", "ToString",
+  "MemberwiseClone", "Finalize"
+]
 
 def hostMembers (target : Target) (notices : Bool) : List String :=
   match target with
-    | .csharp => ["Driver", "Serve", "Fingerprint", "Cancellation", "BindAction", "TakeAnnounced",
-        "AskObservers"] ++ objectMembers ++ if notices then ["Announce"] else []
-    | .rust => (if notices then ["announced"] else []) ++ ["limit"]
+  | .csharp =>
+    [
+      "Driver", "Serve", "Fingerprint", "Cancellation", "BindAction", "TakeAnnounced",
+      "AskObservers"
+    ] ++ objectMembers
+      ++ if notices then ["Announce"] else []
+  | .rust => (if notices then ["announced"] else []) ++ ["limit"]
 
 structure MethodSet where
   target : Target
@@ -804,8 +995,9 @@ structure MethodSet where
 @[rule "An action, fixture or observer must not hide another driver method or a reserved host member."]
 def availableMethods (input : MethodSet) (accepted : Bool) : Prop :=
   let generated := input.names.map (identifier input.target .method)
-  accepted = (input.names.all (fun n => validName ⟨input.target, .method, n⟩) &&
-    decide (generated ++ hostMembers input.target input.notices).Nodup)
+  accepted
+    = (input.names.all (fun n => validName ⟨input.target, .method, n⟩)
+      && decide (generated ++ hostMembers input.target input.notices).Nodup)
 
 inductive CSharpScope where
   | methods (notices : Bool)
@@ -822,8 +1014,10 @@ deriving DecidableEq
 private def recordReserved (owner : String) :=
   [owner, "Clone", "EqualityContract", "PrintMembers", "Deconstruct"] ++ objectMembers
 
-def csharpScopeIssue (scope : CSharpScope) (names : List String) : Option CSharpNameIssue := Id.run do
-  let (role, reserved, immediate) := match scope with
+def csharpScopeIssue (scope : CSharpScope) (names : List String)
+    : Option CSharpNameIssue := Id.run do
+  let (role, reserved, immediate) :=
+    match scope with
     | .methods notices => (NameUse.method, hostMembers .csharp notices, true)
     | .inputs => (.input, [], false)
     | .fields owner => (.field, recordReserved owner, false)
@@ -831,9 +1025,11 @@ def csharpScopeIssue (scope : CSharpScope) (names : List String) : Option CSharp
   let mut seen := []
   let mut repeated := none
   for original in names do
-    unless validName ⟨.csharp,role,original⟩ do return some (.invalid original)
+    unless validName ⟨.csharp, role, original⟩ do
+      return some (.invalid original)
     let stem := identifier .csharp role original
-    let member := match scope with
+    let member :=
+      match scope with
       | .cases owner false => if stem == owner then stem ++ "Case" else stem
       | _ => stem
     if reserved.contains member then return some (.reserved member)
@@ -843,7 +1039,9 @@ def csharpScopeIssue (scope : CSharpScope) (names : List String) : Option CSharp
     seen := member :: seen
   return repeated
 
-/-- Check action methods followed by observer methods as one list. For each method, check spelling, reservation and collision immediately. Next, process each type in ordinal UTF-16 key order. Reserve Driver, Codec and var. Check the type identifier before its members. Apply the Case suffix only for mixed choices. As you visit each choice tag, check its spelling and collisions. After all tags pass, treat each mixed case as a nested record. Check its name against reserved record members before checking its fields. For record fields, check spelling and reservation together. Delay duplicate reports until all names pass. Check action input lists last, in action order. Within each list, check all spellings before duplicates. -/
+/--
+Check action methods followed by observer methods as one list. For each method, check spelling, reservation and collision immediately. Next, process each type in ordinal UTF-16 key order. Reserve Driver, Codec and var. Check the type identifier before its members. Apply the Case suffix only for mixed choices. As you visit each choice tag, check its spelling and collisions. After all tags pass, treat each mixed case as a nested record. Check its name against reserved record members before checking its fields. For record fields, check spelling and reservation together. Delay duplicate reports until all names pass. Check action input lists last, in action order. Within each list, check all spellings before duplicates.
+-/
 @[rule "The C# generator must check method and case collisions immediately. Before reporting duplicate fields or inputs, it must check every spelling in that scope."]
 def csharpScope (request : CSharpScope × List String) (issue : Option CSharpNameIssue) : Prop :=
   issue = csharpScopeIssue request.1 request.2
@@ -855,9 +1053,9 @@ inductive RustNameIssue where
   | noActions
 deriving DecidableEq
 
-def scopeIssue (role : NameUse) (names : List String) (reserved : List String := []) :
-    Option RustNameIssue := Id.run do
-  if let some bad := names.find? (fun n => !validName ⟨.rust, role, n⟩) then
+def scopeIssue (role : NameUse) (names : List String) (reserved : List String := [])
+    : Option RustNameIssue := Id.run do
+  if let some bad := names.find? (fun n => ! validName ⟨.rust, role, n⟩) then
     return some (.invalid bad)
   let mut seen : List (String × String) := []
   for original in names ++ reserved do
@@ -867,7 +1065,9 @@ def scopeIssue (role : NameUse) (names : List String) (reserved : List String :=
     seen := (converted, original) :: seen
   return none
 
-/-- In one scope, check spelling from left to right, including the converted stem. Only if every spelling is legal, compare final Rust identifiers in order. Report the first repeated identifier, naming both original spellings and the shared Rust name. For example, loadBatch, load_batch, bad-name fails at bad-name. Without that last entry the collision is load_batch. -/
+/--
+In one scope, check spelling from left to right, including the converted stem. Only if every spelling is legal, compare final Rust identifiers in order. Report the first repeated identifier, naming both original spellings and the shared Rust name. For example, loadBatch, load_batch, bad-name fails at bad-name. Without that last entry the collision is load_batch.
+-/
 @[rule "Within a Rust scope, the generator must report an invalid spelling before a collision."]
 def rustScope (input : NameUse × List String) (issue : Option RustNameIssue) : Prop :=
   issue = scopeIssue input.1 input.2
@@ -885,15 +1085,19 @@ structure NativeNames where
 private def ordinalKey (name : String) : List Nat :=
   name.toList.flatMap fun c =>
     let n := c.toNat
-    if n < 65536 then [n]
-    else [0xd800 + (n - 65536) / 1024, 0xdc00 + (n - 65536) % 1024]
+    if n < 65536 then
+      [n]
+    else
+      [0xd800 + (n - 65536) / 1024, 0xdc00 + (n - 65536) % 1024]
 
 def firstCSharpNameIssue (book : NativeNames) : Option CSharpNameIssue := Id.run do
   let methods := book.actions.map Prod.fst ++ book.observers
   if let some issue := csharpScopeIssue (.methods book.notices) methods then return some issue
-  for (owner, members) in book.types.mergeSort (fun a b => decide (ordinalKey a.1 ≤ ordinalKey b.1)) do
+  for (owner, members)
+      in book.types.mergeSort (fun a b => decide (ordinalKey a.1 ≤ ordinalKey b.1)) do
     if ["Driver", "Codec", "var"].contains owner then return some (.reserved owner)
-    unless validName ⟨.csharp, .typeName, owner⟩ do return some (.invalid owner)
+    unless validName ⟨.csharp, .typeName, owner⟩ do
+      return some (.invalid owner)
     match members with
     | .record fields =>
       if let some issue := csharpScopeIssue (.fields owner) fields then return some issue
@@ -911,7 +1115,9 @@ def firstCSharpNameIssue (book : NativeNames) : Option CSharpNameIssue := Id.run
     if let some issue := csharpScopeIssue .inputs inputs then return some issue
   return none
 
-/-- A method named serve takes precedence over any invalid field name. If all methods are valid, an invalid field in Area takes precedence over one in Zone. This applies even if Zone comes first in the file. For a mixed choice, check that final case names are distinct before checking any payload. -/
+/--
+A method named serve takes precedence over any invalid field name. If all methods are valid, an invalid field in Area takes precedence over one in Zone. This applies even if Zone comes first in the file. For a mixed choice, check that final case names are distinct before checking any payload.
+-/
 @[rule "The C# generator must check names in this order: methods, types in ordinal name order, action inputs."]
 def csharpNaming (book : NativeNames) (issue : Option CSharpNameIssue) : Prop :=
   issue = firstCSharpNameIssue book
@@ -922,8 +1128,7 @@ def firstRustNameIssue (book : NativeNames) : Option RustNameIssue := Id.run do
   if types.contains "Driver" then return some .driverType
   for (_, members) in book.types do
     match members with
-    | .record names =>
-      if let some issue := scopeIssue .field names then return some issue
+    | .record names => if let some issue := scopeIssue .field names then return some issue
     | .choice cases =>
       if let some issue := scopeIssue .variant (cases.map Prod.fst) then return some issue
       for (_, names) in cases do
@@ -935,11 +1140,13 @@ def firstRustNameIssue (book : NativeNames) : Option RustNameIssue := Id.run do
     if let some issue := scopeIssue .input inputs then return some issue
   return if book.actions.isEmpty then some .noActions else none
 
-/-- After checking vocabulary structure and finite values, keep type keys in JSON file order. Keep every array in order. Check type names together. Then check for the reserved type Driver. Finish one type before visiting the next. Check all cases of a choice before any case fields. Each record, each case payload and each action input list has its own field scope.
+/--
+After checking vocabulary structure and finite values, keep type keys in JSON file order. Keep every array in order. Check type names together. Then check for the reserved type Driver. Finish one type before visiting the next. Check all cases of a choice before any case fields. Each record, each case payload and each action input list has its own field scope.
 
 For methods, start with actions, including fixtures. Next, check observer code names. If notices are possible, check announced next. Check limit last. Thus an action named limit does not conceal a collision between two other actions. After all methods, check inputs. Report an empty action list last.
 
-In Rainfall, suppose Zone has field bad-z and Area has field bad-a. If Zone comes first in the file, the generator reports bad-z even though Area sorts first. Only after both fields pass can an observer named bad-observer cause the first error. -/
+In Rainfall, suppose Zone has field bad-z and Area has field bad-a. If Zone comes first in the file, the generator reports bad-z even though Area sorts first. Only after both fields pass can an observer named bad-observer cause the first error.
+-/
 @[rule "The Rust generator must finish each scope in order: types, their members, driver methods, action inputs."]
 def rustNaming (book : NativeNames) (issue : Option RustNameIssue) : Prop :=
   issue = firstRustNameIssue book
@@ -949,7 +1156,8 @@ def rustNaming (book : NativeNames) (issue : Option RustNameIssue) : Prop :=
 #guard identifier .csharp .input "class" == "@class"
 #guard identifier .csharp .field "class" == "Class"
 
-/-- Generate methods from name, never from shownAs. The runner writes the same vocabulary and sends the same
+/--
+Generate methods from name, never from shownAs. The runner writes the same vocabulary and sends the same
 requests to every language. Only the driver maps them to native calls. For observers report shownAs in
 sightings. Keep input keys, choice tags and record keys unchanged on the wire. Reject two methods with
 the same generated name rather than merging their requests.
@@ -967,24 +1175,51 @@ type for actions and fixtures. An observer takes no inputs and returns its view.
 possible, C# supplies Announce and Rust requires announced. The Rust method returns a Vec of notices
 since the previous call, oldest first.
 
-For example, readHTTPCode calls ReadHTTPCode in C# and read_http_code in Rust. -/
+For example, readHTTPCode calls ReadHTTPCode in C# and read_http_code in Rust.
+-/
 @[rule "The driver generator must convert method names. Messages must retain the original action name or observer display name."]
 def driverNames (member : Member) (methodAndWire : String × String) : Prop :=
   methodAndWire = (identifier member.target .method member.name, member.shownAs.getD member.name)
 
 run_meta do
-  addDocStringCore ``escaping ("Preserve type names and C# input names. Apply PascalCase to cases in both languages and to C# methods and properties. Use snake_case for Rust methods, fields and inputs. Compare keywords case-sensitively. Apply the same escape to every declaration and use, including references inside containers. Neither an escape nor a suffix changes a wire key, case tag or observer display name.\n\n" ++
-    "Prefix these C# keywords with @: " ++ String.intercalate ", " csharpKeywords ++
-    ". When naming a type, also prefix record, file, required and scoped. Leave contextual input names such as async unchanged.\n\n" ++
-    "Prefix these Rust keywords with r#: " ++ String.intercalate ", " rustKeywords ++
-    ". Instead append one underscore for self, Self, super and crate. Thus self as a method becomes self_, but as a variant it becomes Self_.\n\n" ++
-    "Lean quotes such as «match» let the author use a keyword as a name. Preserve the identifier when generating Lean constructors, binders and step functions. The quotation marks are syntax, not part of the name.")
-  addDocStringCore ``availableMethods ("Before escaping the converted identifier, validate it. For ASCII, require a letter or underscore first. Then allow only letters, digits or underscores. Rust rejects a lone underscore. Reject empty names, punctuation, pre-escaped names and leading digits. Report a generator error before compiling invalid source.\n\n" ++
-    "Check final names within each scope. All types share one scope. All methods share another. Each method's inputs, each choice's cases and each record's or case's fields have separate scopes. Even if signatures differ, reject duplicate names. For example, Rust self and self_ both become self_. Never number a collision. After adding Case, check C# cases again. Do not compare display names with method names.\n\n" ++
-    "Reserve Driver as a type in both languages. In C#, also reserve Codec and var as types. Even @var would hide local type inference. Input names occupy a different scope. In Rust, a vocabulary type can have the name bool, i32, u32 or str. Qualify built-in types with ::std::primitive. Vocabulary names must not hide library types such as String and Option.\n\nReserve these C# methods: " ++
-    String.intercalate ", " (hostMembers .csharp false) ++
-    ". Reserve limit in Rust. When notices are possible, also reserve Announce in C# and announced in Rust. A C# property must not have its containing record's name. For properties and nested cases, also reserve Clone, EqualityContract, PrintMembers and Deconstruct. Reserve these object members in the same scopes: " ++
-    String.intercalate ", " objectMembers ++ ". A type and an input can use the same name because they have separate scopes.")
+  addDocStringCore ``escaping
+    ("Preserve type names and C# input names. Apply PascalCase to cases in both languages and to \
+        C# methods and properties. Use snake_case for Rust methods, fields and inputs. Compare \
+        keywords case-sensitively. Apply the same escape to every declaration and use, including \
+        references inside containers. Neither an escape nor a suffix changes a wire key, case tag \
+        or observer display name.\n\n"
+      ++ "Prefix these C# keywords with @: " ++ String.intercalate ", " csharpKeywords
+      ++ ". When naming a type, also prefix record, file, required and scoped. Leave contextual \
+        input names such as async unchanged.\n\n"
+      ++ "Prefix these Rust keywords with r#: " ++ String.intercalate ", " rustKeywords
+      ++ ". Instead append one underscore for self, Self, super and crate. Thus self as a method \
+        becomes self_, but as a variant it becomes Self_.\n\n"
+      ++ "Lean quotes such as «match» let the author use a keyword as a name. Preserve the \
+        identifier when generating Lean constructors, binders and step functions. The quotation \
+        marks are syntax, not part of the name.")
+  addDocStringCore ``availableMethods
+    ("Before escaping the converted identifier, validate it. For ASCII, require a letter or \
+        underscore first. Then allow only letters, digits or underscores. Rust rejects a lone \
+        underscore. Reject empty names, punctuation, pre-escaped names and leading digits. Report \
+        a generator error before compiling invalid source.\n\n"
+      ++ "Check final names within each scope. All types share one scope. All methods share \
+        another. Each method's inputs, each choice's cases and each record's or case's fields have \
+        separate scopes. Even if signatures differ, reject duplicate names. For example, Rust self \
+        and self_ both become self_. Never number a collision. After adding Case, check C# cases \
+        again. Do not compare display names with method names.\n\n"
+      ++ "Reserve Driver as a type in both languages. In C#, also reserve Codec and var as types. \
+        Even @var would hide local type inference. Input names occupy a different scope. In Rust, \
+        a vocabulary type can have the name bool, i32, u32 or str. Qualify built-in types with \
+        ::std::primitive. Vocabulary names must not hide library types such as String and Option.\
+        \n\
+        \nReserve these C# methods: "
+      ++ String.intercalate ", " (hostMembers .csharp false)
+      ++ ". Reserve limit in Rust. When notices are possible, also reserve Announce in C# and \
+        announced in Rust. A C# property must not have its containing record's name. For \
+        properties and nested cases, also reserve Clone, EqualityContract, PrintMembers and \
+        Deconstruct. Reserve these object members in the same scopes: "
+      ++ String.intercalate ", " objectMembers
+      ++ ". A type and an input can use the same name because they have separate scopes.")
 
 #guard methodStem .csharp "load_batch" == "LoadBatch"
 #guard methodStem .rust "readHTTPCode" == "read_http_code"
@@ -994,30 +1229,50 @@ structure DriverType where
   target : Target
   primitive : String
 
-/-- C# uses IReadOnlyList<T>, nullable T?, records and enums or closed record hierarchies. Generate PascalCase methods on the abstract Driver. Rust uses Vec<T>, Option<T>, structs and enums, with snake_case methods on the Driver trait. Wire names retain their original spelling. Reject numbers outside the native type's range. -/
+/--
+C# uses IReadOnlyList<T>, nullable T?, records and enums or closed record hierarchies. Generate PascalCase methods on the abstract Driver. Rust uses Vec<T>, Option<T>, structs and enums, with snake_case methods on the Driver trait. Wire names retain their original spelling. Reject numbers outside the native type's range.
+-/
 @[rule "The generator must map vocabulary primitives to native driver types. Both languages must represent handles as strings."]
 def representation (input : DriverType) (output : Option String) : Prop :=
-  output = match input.target, input.primitive with
-    | .csharp, "nat" | .csharp, "int" => some "int"
-    | .rust, "nat" => some "u32"
-    | .rust, "int" => some "i32"
-    | _, "bool" => some "bool"
-    | .csharp, "string" | .csharp, "handle" => some "string"
-    | .rust, "string" | .rust, "handle" => some "String"
-    | _, _ => none
+  output
+    = match input.target, input.primitive with
+      | .csharp, "nat"
+      | .csharp, "int" =>
+        some "int"
+      | .rust, "nat" =>
+        some "u32"
+      | .rust, "int" =>
+        some "i32"
+      | _, "bool" =>
+        some "bool"
+      | .csharp, "string"
+      | .csharp, "handle" =>
+        some "string"
+      | .rust, "string"
+      | .rust, "handle" =>
+        some "String"
+      | _, _ => none
 
-/-- The start request creates a new driver session. Dispatch actions with their named inputs. Collect announcements since the previous step. Call the requested observers. C# supports together. The Rust host must report that it cannot execute a concurrent group. It must not silently run the actions in sequence. -/
+/--
+The start request creates a new driver session. Dispatch actions with their named inputs. Collect announcements since the previous step. Call the requested observers. C# supports together. The Rust host must report that it cannot execute a concurrent group. It must not silently run the actions in sequence.
+-/
 @[rule "The driver must accept a concurrent request only if it supports concurrent execution."]
 def concurrency (target : Target) (supported : Bool) : Prop :=
-  supported = match target with | .csharp => true | .rust => false
+  supported
+    = match target with
+      | .csharp => true
+      | .rust => false
 
 instance (file : Json) : Decidable (header file) := by unfold header; infer_instance
 instance (file : Json) : Decidable (definitions file) := by unfold definitions; infer_instance
 instance (file : Json) : Decidable (interfaceShape file) := by unfold interfaceShape; infer_instance
 
 def validate (file : Json) : Except String Unit := do
-  unless decide (header file) do throw "wrong vocabulary version, title or fingerprint"
-  unless decide (definitions file) do throw "invalid record or choice"
-  unless decide (interfaceShape file) do throw "invalid driver interface"
+  unless decide (header file) do
+    throw "wrong vocabulary version, title or fingerprint"
+  unless decide (definitions file) do
+    throw "invalid record or choice"
+  unless decide (interfaceShape file) do
+    throw "invalid driver interface"
 
 end ReglurSpec.Protocol.Vocabulary

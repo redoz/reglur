@@ -51,8 +51,7 @@ def sharing : Names := Names.learn [] tickets (Json.arr #["T-70", "T-70"])
 -- Handles of different kinds are told apart, and may have the same name.
 def mixed : Json := Json.mkObj [("ticket", toJson first), ("seat", toJson (1 : Seat))]
 
-def bothKinds : Names :=
-  Names.learn [] mixed (Json.mkObj [("ticket", "A"), ("seat", "A")])
+def bothKinds : Names := Names.learn [] mixed (Json.mkObj [("ticket", "A"), ("seat", "A")])
 
 #guard bothKinds.lookup ("ticket", 1) == some "A"
 #guard bothKinds.lookup ("seat", 1) == some "A"
@@ -63,9 +62,10 @@ def bothKinds : Names :=
 -- Names are found inside structures and lists, wherever the rules expect one.
 def nested : Json := Json.mkObj [("held", Json.arr #[Json.mkObj [("ticket", toJson second)]])]
 
-#guard (Names.learn [] nested
-          (Json.mkObj [("held", Json.arr #[Json.mkObj [("ticket", "T-2")]])])).lookup ("ticket", 2)
-        == some "T-2"
+#guard
+  (Names.learn [] nested (Json.mkObj [("held", Json.arr #[Json.mkObj [("ticket", "T-2")]])])).lookup
+      ("ticket", 2)
+    == some "T-2"
 
 /-! ## What a driver is sent -/
 
@@ -76,10 +76,16 @@ def nested : Json := Json.mkObj [("held", Json.arr #[Json.mkObj [("ticket", toJs
 /-! ## Checking an answer -/
 
 def answer (returned latest : String) : Json :=
-  Json.mkObj [("performed", Json.mkObj [
-    ("returned", returned), ("announced", Json.arr #[]),
-    ("sightings", Json.arr #[Json.mkObj [
-      ("observer", "the desk"), ("view", Json.mkObj [("latest", latest)])]])])]
+  Json.mkObj [(
+    "performed",
+    Json.mkObj [
+      ("returned", returned), ("announced", Json.arr #[]),
+      (
+        "sightings",
+        Json.arr #[Json.mkObj [("observer", "the desk"), ("view", Json.mkObj [("latest", latest)])]]
+      )
+    ]
+  )]
 
 def expectedView : Json := Json.mkObj [("latest", toJson first)]
 
@@ -116,12 +122,18 @@ deriving Repr, DecidableEq
 abbrev Outcome := Reglur.Outcome Model Returned Reglur.Silent
 
 @[action "issue a ticket"]
-def Model.issue (model : Model) : Outcome :=
-  { returned := .issued ⟨model.issued + 1⟩, announced := [], model := { issued := model.issued + 1 } }
+def Model.issue (model : Model) : Outcome := {
+  returned := .issued ⟨model.issued + 1⟩
+  announced := []
+  model := { issued := model.issued + 1 }
+}
 
 @[action "tear up ticket {ticket}"]
-def Model.tearUp (model : Model) (ticket : Ticket) : Outcome :=
-  { returned := .issued ticket, announced := [], model := model }
+def Model.tearUp (model : Model) (ticket : Ticket) : Outcome := {
+  returned := .issued ticket
+  announced := []
+  model := model
+}
 
 declare_actions
 
@@ -129,7 +141,8 @@ structure Desk where
   latest : Option Ticket
 deriving Repr, DecidableEq
 
-@[observer] def desk : Reglur.Observer Model Desk where
+@[observer]
+def desk : Reglur.Observer Model Desk where
   name := "the desk"
   sees model := { latest := if model.issued == 0 then none else some ⟨model.issued⟩ }
 
@@ -150,10 +163,10 @@ def vocabulary : Json := (Json.parse (rulebook.vocabulary.getD "")).toOption.get
 def part (json : Json) (path : List String) : String :=
   (path.foldl (fun inner name => inner.getObjValD name) json).compress
 
-#guard part vocabulary ["types", "Desk"] ==
-  "{\"record\":[{\"name\":\"latest\",\"type\":{\"option\":{\"handle\":\"ticket\"}}}]}"
-#guard part vocabulary ["types", "Returned"] ==
-  "{\"choice\":[{\"fields\":[{\"name\":\"ticket\",\"type\":{\"handle\":\"ticket\"}}],\"name\":\"issued\"}]}"
+#guard part vocabulary ["types", "Desk"]
+  == "{\"record\":[{\"name\":\"latest\",\"type\":{\"option\":{\"handle\":\"ticket\"}}}]}"
+#guard part vocabulary ["types", "Returned"]
+  == "{\"choice\":[{\"fields\":[{\"name\":\"ticket\",\"type\":{\"handle\":\"ticket\"}}],\"name\":\"issued\"}]}"
 
 -- The title of a step shows the handle as the rules count it.
 #guard rulebook.title (.tearUp 2) == some "tear up ticket 2"

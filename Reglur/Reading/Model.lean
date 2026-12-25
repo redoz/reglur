@@ -1,7 +1,9 @@
 import Lean
 
-/-! Shared results of reading a checked expression. Keep declaration identities
-    alongside the text so other views can relate rules without parsing prose. -/
+/-!
+Shared results of reading a checked expression. Keep declaration identities
+alongside the text so other views can relate rules without parsing prose.
+-/
 namespace Reglur.Reading
 
 open Lean
@@ -12,8 +14,7 @@ def series (labels : List α) (separator : String → α) : List α :=
   | [second, first] => [first, separator " and ", second]
   | last :: rest => rest.reverse.intersperse (separator ", ") ++ [separator ", and ", last]
 
-def enumerate (labels : List String) : String :=
-  String.join (series labels id)
+def enumerate (labels : List String) : String := String.join (series labels id)
 
 structure StateUpdate where
   response : Name
@@ -76,9 +77,14 @@ deriving ToJson, Inhabited
 abbrev Clauses := List Clause
 
 def words (name : Name) : String :=
-  name.getString!.toList.foldl (fun s c =>
-    if c == '_' then s ++ " "
-    else if c.isUpper && !s.isEmpty then (s ++ " ").push c.toLower
-    else s.push c.toLower) ""
+  name.getString!.toList.foldl
+    (fun s c =>
+      if c == '_' then
+        s ++ " "
+      else if c.isUpper && !s.isEmpty then
+        (s ++ " ").push c.toLower
+      else
+        s.push c.toLower)
+    ""
 
 end Reglur.Reading

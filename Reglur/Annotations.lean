@@ -14,10 +14,14 @@ deriving Inhabited
 private def Assignments.add (state : Assignments) (assignment : Name × Name) : Assignments :=
   let (role, name) := assignment
   let names := state.roles.getD role {}
-  if names.contains name then
-    { state with conflicts := state.conflicts.push assignment }
-  else
-    { state with roles := state.roles.insert role (names.insert name) }
+  if names.contains name then {
+    state with
+    conflicts := state.conflicts.push assignment
+  }
+  else {
+    state with
+    roles := state.roles.insert role (names.insert name)
+  }
 
 private initialize assignments : SimplePersistentEnvExtension (Name × Name) Assignments ←
   registerSimplePersistentEnvExtension {

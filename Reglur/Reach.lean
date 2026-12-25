@@ -34,19 +34,22 @@ open Lean
 
 namespace Reach
 
-/-- One thing that can be reached, as it reads in the report: who shows it,
-and what. Such as `handed back: reason is tubeFull`. -/
+/--
+One thing that can be reached, as it reads in the report: who shows it,
+and what. Such as `handed back: reason is tubeFull`.
+-/
 def label (who path what : String) : String :=
   if path.isEmpty then s!"{who}: {what}" else s!"{who}: {path} is {what}"
 
-def extend (path part : String) : String :=
-  if path.isEmpty then part else s!"{path}.{part}"
+def extend (path part : String) : String := if path.isEmpty then part else s!"{path}.{part}"
 
-/-- Everything of one type that can be reached, read from the vocabulary:
+/--
+Everything of one type that can be reached, read from the vocabulary:
 each case of a choice, both values of a true-or-false, a list empty and not,
-an optional value there and missing. -/
-partial def everything (types : Json) (inside : List String) (who path : String) (shape : Json) :
-    List String :=
+an optional value there and missing.
+-/
+partial def everything (types : Json) (inside : List String) (who path : String) (shape : Json)
+    : List String :=
   match shape with
   | .str "bool" => [label who path "true", label who path "false"]
   | .str _ => []
@@ -57,7 +60,8 @@ partial def everything (types : Json) (inside : List String) (who path : String)
     else if let .ok item := shape.getObjVal? "option" then
       [label who path "missing", label who path "there"] ++ everything types inside who path item
     else if let .ok (.str name) := shape.getObjVal? "ref" then
-      if inside.contains name then []
+      if inside.contains name then
+        []
       else
         let described := types.getObjValD name
         let ofFields (path : String) (fields : Array Json) : List String :=
@@ -65,15 +69,18 @@ partial def everything (types : Json) (inside : List String) (who path : String)
             everything types (name :: inside) who
               (extend path ((field.getObjValAs? String "name").toOption.getD ""))
               (field.getObjValD "type")
-        if let .ok (.arr fields) := described.getObjVal? "record" then ofFields path fields
+        if let .ok (.arr fields) := described.getObjVal? "record" then
+          ofFields path fields
         else if let .ok (.arr cases) := described.getObjVal? "choice" then
           cases.toList.flatMap fun case =>
             -- What a case holds is named after the case: `refused.reason`.
             let caseName := (case.getObjValAs? String "name").toOption.getD ""
-            label who path caseName
-              :: ofFields (extend path caseName) ((case.getObjValD "fields").getArr?.toOption.getD #[])
-        else []
-    else []
+            label who path caseName :: ofFields (extend path caseName)
+              ((case.getObjValD "fields").getArr?.toOption.getD #[])
+        else
+          []
+    else
+      []
 
 /-- What one value reaches: the same walk, over a value of that type. -/
 partial def reached (types : Json) (who path : String) (shape value : Json) : List String :=
@@ -88,8 +95,10 @@ partial def reached (types : Json) (who path : String) (shape value : Json) : Li
           :: items.toList.flatMap (reached types who s!"{path}[]" item)
       | _ => []
     else if let .ok item := shape.getObjVal? "option" then
-      if value.isNull then [label who path "missing"]
-      else label who path "there" :: reached types who path item value
+      if value.isNull then
+        [label who path "missing"]
+      else
+        label who path "there" :: reached types who path item value
     else if let .ok (.str name) := shape.getObjVal? "ref" then
       let described := types.getObjValD name
       let ofFields (path : String) (fields : Array Json) (holder : Json) : List String :=
@@ -97,26 +106,32 @@ partial def reached (types : Json) (who path : String) (shape value : Json) : Li
           let fieldName := (field.getObjValAs? String "name").toOption.getD ""
           reached types who (extend path fieldName) (field.getObjValD "type")
             (holder.getObjValD fieldName)
-      if let .ok (.arr fields) := described.getObjVal? "record" then ofFields path fields value
+      if let .ok (.arr fields) := described.getObjVal? "record" then
+        ofFields path fields value
       else if let .ok (.arr cases) := described.getObjVal? "choice" then
         match value with
         | .str caseName => [label who path caseName]
         | .obj parts =>
           match parts.toList with
           | [(caseName, holder)] =>
-            let fields := (cases.toList.find? fun case =>
-              (case.getObjValAs? String "name").toOption == some caseName).map fun case =>
+            let fields :=
+              (cases.toList.find? fun case =>
+                  (case.getObjValAs? String "name").toOption == some caseName).map fun case =>
                 (case.getObjValD "fields").getArr?.toOption.getD #[]
             label who path caseName :: ofFields (extend path caseName) (fields.getD #[]) holder
           | _ => []
         | _ => []
-      else []
-    else []
+      else
+        []
+    else
+      []
 
 /-! ## Writing a value the way a scenario would -/
 
-/-- Whether a piece of Lean needs brackets round it when it is one of several
-things in a row. -/
+/--
+Whether a piece of Lean needs brackets round it when it is one of several
+things in a row.
+-/
 def needsBrackets (term : String) : Bool :=
   (term.contains ' ' || term.startsWith "-")
     && !(term.startsWith "[" || term.startsWith "{" || term.startsWith "\"")
@@ -125,41 +140,49 @@ mutual
 
 /-- A value as Lean, read from the JSON that would be sent for it. -/
 partial def term (types : Json) (shape value : Json) : String :=
-  if let some (_, index) := handleIn value then toString index
-  else if let some text := ownNameIn value then (repr text).pretty
-  else match shape with
-  | .str _ => value.compress
-  | _ =>
-    if let .ok item := shape.getObjVal? "list" then
-      match value with
-      | .arr items => "[" ++ ", ".intercalate (items.toList.map (term types item)) ++ "]"
-      | _ => value.compress
-    else if let .ok item := shape.getObjVal? "option" then
-      if value.isNull then "none" else s!"some {inBrackets types item value}"
-    else if let .ok (.str name) := shape.getObjVal? "ref" then
-      let described := types.getObjValD name
-      if let .ok (.arr fields) := described.getObjVal? "record" then
-        let parts := fields.toList.map fun field =>
-          let fieldName := (field.getObjValAs? String "name").toOption.getD ""
-          s!"{fieldName} := {term types (field.getObjValD "type") (value.getObjValD fieldName)}"
-        "{ " ++ ", ".intercalate parts ++ " }"
-      else if let .ok (.arr cases) := described.getObjVal? "choice" then
+  if let some (_, index) := handleIn value then
+    toString index
+  else if let some text := ownNameIn value then
+    (repr text).pretty
+  else
+    match shape with
+    | .str _ => value.compress
+    | _ =>
+      if let .ok item := shape.getObjVal? "list" then
         match value with
-        | .str caseName => s!".{caseName}"
-        | .obj parts =>
-          match parts.toList with
-          | [(caseName, holder)] =>
-            let fields := ((cases.toList.find? fun case =>
-              (case.getObjValAs? String "name").toOption == some caseName).map fun case =>
-                (case.getObjValD "fields").getArr?.toOption.getD #[]).getD #[]
-            let inputs := fields.toList.map fun field =>
-              inBrackets types (field.getObjValD "type")
-                (holder.getObjValD ((field.getObjValAs? String "name").toOption.getD ""))
-            " ".intercalate (s!".{caseName}" :: inputs)
-          | _ => value.compress
+        | .arr items => "[" ++ ", ".intercalate (items.toList.map (term types item)) ++ "]"
         | _ => value.compress
-      else value.compress
-    else value.compress
+      else if let .ok item := shape.getObjVal? "option" then
+        if value.isNull then "none" else s!"some {inBrackets types item value}"
+      else if let .ok (.str name) := shape.getObjVal? "ref" then
+        let described := types.getObjValD name
+        if let .ok (.arr fields) := described.getObjVal? "record" then
+          let parts :=
+            fields.toList.map fun field =>
+              let fieldName := (field.getObjValAs? String "name").toOption.getD ""
+              s!"{fieldName} := {term types (field.getObjValD "type") (value.getObjValD fieldName)}"
+          "{ " ++ ", ".intercalate parts ++ " }"
+        else if let .ok (.arr cases) := described.getObjVal? "choice" then
+          match value with
+          | .str caseName => s!".{caseName}"
+          | .obj parts =>
+            match parts.toList with
+            | [(caseName, holder)] =>
+              let fields :=
+                ((cases.toList.find? fun case =>
+                    (case.getObjValAs? String "name").toOption == some caseName).map fun case =>
+                  (case.getObjValD "fields").getArr?.toOption.getD #[]).getD #[]
+              let inputs :=
+                fields.toList.map fun field =>
+                  inBrackets types (field.getObjValD "type")
+                    (holder.getObjValD ((field.getObjValAs? String "name").toOption.getD ""))
+              " ".intercalate (s!".{caseName}" :: inputs)
+            | _ => value.compress
+          | _ => value.compress
+        else
+          value.compress
+      else
+        value.compress
 
 partial def inBrackets (types : Json) (shape value : Json) : String :=
   let written := term types shape value
@@ -167,33 +190,40 @@ partial def inBrackets (types : Json) (shape value : Json) : String :=
 
 end
 
-/-- An action as the step a scenario takes: `insert .dime`, or with more than
-one input, `restock (slot := 1) (count := 2)`. -/
+/--
+An action as the step a scenario takes: `insert .dime`, or with more than
+one input, `restock (slot := 1) (count := 2)`.
+-/
 def step (vocabulary : Json) (action : Json) : String :=
   let types := vocabulary.getObjValD "types"
-  let (name, holder) := match action with
+  let (name, holder) :=
+    match action with
     | .str name => (name, Json.null)
     | .obj parts =>
       match parts.toList with
       | [(name, holder)] => (name, holder)
       | _ => ("", Json.null)
     | _ => ("", Json.null)
-  let inputs := ((((vocabulary.getObjValD "actions").getArr?.toOption.getD #[]).toList.find?
-    fun entry => (entry.getObjValAs? String "name").toOption == some name).map fun entry =>
+  let inputs :=
+    ((((vocabulary.getObjValD "actions").getArr?.toOption.getD #[]).toList.find? fun entry =>
+        (entry.getObjValAs? String "name").toOption == some name).map fun entry =>
       (entry.getObjValD "inputs").getArr?.toOption.getD #[]).getD #[]
   match inputs.toList with
   | [] => name
   | [only] =>
-    s!"{name} {inBrackets types (only.getObjValD "type")
-      (holder.getObjValD ((only.getObjValAs? String "name").toOption.getD ""))}"
+    s!"{name} \
+      {inBrackets types (only.getObjValD "type")
+        (holder.getObjValD ((only.getObjValAs? String "name").toOption.getD ""))}"
   | several =>
-    " ".intercalate (name :: several.map fun input =>
-      let inputName := (input.getObjValAs? String "name").toOption.getD ""
-      s!"({inputName} := {term types (input.getObjValD "type") (holder.getObjValD inputName)})")
+    " ".intercalate
+      (name :: several.map fun input =>
+        let inputName := (input.getObjValAs? String "name").toOption.getD ""
+        s!"({inputName} := {term types (input.getObjValD "type") (holder.getObjValD inputName)})")
 
 /-- A name for a definition, made from a title: `reachesHandedBackRefused`. -/
 def definitionName (title : String) : String :=
-  let words := (title.map fun character => if character.isAlphanum then character else ' ').splitOn " "
+  let words :=
+    (title.map fun character => if character.isAlphanum then character else ' ').splitOn " "
   let capitalised := words.filter (!·.isEmpty) |>.map fun word => word.capitalize
   "reaches" ++ String.join capitalised
 
@@ -218,34 +248,46 @@ def Rulebook.everythingToReach (book : Rulebook Model Action Returned Announced)
         (observer.getObjValD "view")).eraseDups
 
 /-- What the observers show of one model. -/
-def Rulebook.reachedByModel (book : Rulebook Model Action Returned Announced) (model : Model) :
-    List String :=
+def Rulebook.reachedByModel (book : Rulebook Model Action Returned Announced) (model : Model)
+    : List String :=
   let vocabulary := book.vocabularyJson
   let types := vocabulary.getObjValD "types"
   let observers := ((vocabulary.getObjValD "observers").getArr?.toOption.getD #[]).toList
   book.observers.flatMap fun observer =>
     match observers.find? fun entry =>
-        (entry.getObjValAs? String "shownAs").toOption == some observer.name with
-    | some entry => Reach.reached types observer.name "" (entry.getObjValD "view") (observer.sees model)
+      (entry.getObjValAs? String "shownAs").toOption == some observer.name with
+    | some entry =>
+      Reach.reached types observer.name "" (entry.getObjValD "view") (observer.sees model)
     | none => []
 
-/-- What one action reaches from one model: what it hands back, what it
-announces, and what the observers show afterwards. -/
-def Rulebook.reachedByAction (book : Rulebook Model Action Returned Announced) (model : Model)
-    (action : Action) : List String × Model :=
+/--
+What one action reaches from one model: what it hands back, what it
+announces, and what the observers show afterwards.
+-/
+def Rulebook.reachedByAction
+    (book : Rulebook Model Action Returned Announced) (model : Model) (action : Action)
+    : List String × Model :=
   let vocabulary := book.vocabularyJson
   let types := vocabulary.getObjValD "types"
   let outcome := book.perform model action
-  if book.isFixture action then ([], outcome.model) else
-  (Reach.reached types "handed back" "" (vocabulary.getObjValD "returned") (toJson outcome.returned)
-    ++ outcome.announced.flatMap (fun notice =>
+  if book.isFixture action then
+    ([], outcome.model)
+  else (
+    Reach.reached types "handed back" "" (vocabulary.getObjValD "returned")
+        (toJson outcome.returned)
+      ++ outcome.announced.flatMap (fun notice =>
         Reach.reached types "announced" "" (vocabulary.getObjValD "announced") (toJson notice))
-    ++ book.reachedByModel outcome.model, outcome.model)
+      ++ book.reachedByModel outcome.model,
+    outcome.model
+  )
 
-/-- Everything a list of scripts reaches, from a fresh model each. Steps taken
-together are taken in the order they are written. -/
-def Rulebook.reachedByScripts (book : Rulebook Model Action Returned Announced)
-    (scripts : List (Script Action)) : List String := Id.run do
+/--
+Everything a list of scripts reaches, from a fresh model each. Steps taken
+together are taken in the order they are written.
+-/
+def Rulebook.reachedByScripts
+    (book : Rulebook Model Action Returned Announced) (scripts : List (Script Action))
+    : List String := Id.run do
   let mut found := book.reachedByModel book.start
   for script in scripts do
     let mut model := book.start
@@ -254,15 +296,18 @@ def Rulebook.reachedByScripts (book : Rulebook Model Action Returned Announced)
         let (reached, next) := book.reachedByAction model action
         model := next
         for one in reached do
-          if !found.contains one then found := one :: found
+          if ! found.contains one then found := one :: found
   return found
 
-/-- A cheap number that two equal models share, to keep the search from
-comparing every model with every other. -/
+/--
+A cheap number that two equal models share, to keep the search from
+comparing every model with every other.
+-/
 def Rulebook.sketch (book : Rulebook Model Action Returned Announced) (model : Model) : UInt64 :=
   hash (book.observers.map fun observer => (observer.sees model).compress)
 
-/-- Search for the shortest list of actions that reaches each wanted thing.
+/--
+Search for the shortest list of actions that reaches each wanted thing.
 
 It works outward from a fresh model, nearest first. At each model it tries the
 actions the rulebook's picker suggests there, `draws` of them. It stops when
@@ -272,11 +317,13 @@ at.
 
 Nearest first cannot get to what takes the same action many times over, such
 as a coin tube that is full after ten coins: too many other lists are as
-short. So near the start it also tries each action `repeats` times in a row. -/
-def Rulebook.search (book : Rulebook Model Action Returned Announced)
-    (pick : Model → Gen Action) (wanted : List String) (models : Nat := 5000) (draws : Nat := 40)
-    (repeats : Nat := 60) :
-    List (String × List Action) × Nat := Id.run do
+short. So near the start it also tries each action `repeats` times in a row.
+-/
+def Rulebook.search
+    (book : Rulebook Model Action Returned Announced) (pick : Model → Gen Action)
+    (wanted : List String)
+    (models : Nat := 5000) (draws : Nat := 40) (repeats : Nat := 60)
+    : List (String × List Action) × Nat := Id.run do
   let mut wanted := wanted
   let mut found : List (String × List Action) := []
   -- Each model to look at, with the actions that led to it, latest first.
@@ -285,7 +332,8 @@ def Rulebook.search (book : Rulebook Model Action Returned Announced)
   seen := seen.insert (book.sketch book.start) [book.start]
   let mut next := 0
   while next < queue.size && next < models && !wanted.isEmpty do
-    let some (model, taken) := queue[next]? | break
+    let some (model, taken) := queue[next]?
+      | break
     let mut tried : List Action := []
     for draw in [0:draws] do
       let action := Gen.run (pick model) (next * draws + draw)
@@ -298,7 +346,7 @@ def Rulebook.search (book : Rulebook Model Action Returned Announced)
           found := found ++ [(one, (action :: taken).reverse)]
       let sketch := book.sketch after
       let alike := seen.getD sketch []
-      if !alike.contains after then
+      if ! alike.contains after then
         seen := seen.insert sketch (after :: alike)
         queue := queue.push (after, action :: taken)
       -- The same action again and again, from the models nearest the start.
@@ -317,10 +365,12 @@ def Rulebook.search (book : Rulebook Model Action Returned Announced)
     next := next + 1
   return (found, next)
 
-/-- A found list of actions written out as a scenario. Actions repeated in a
-row become `times`. The last one is asked what it hands back. -/
-def Reach.scenario (vocabulary : Json) (title name : String) (steps : List String)
-    (response : Json) : String := Id.run do
+/--
+A found list of actions written out as a scenario. Actions repeated in a
+row become `times`. The last one is asked what it hands back.
+-/
+def Reach.scenario (vocabulary : Json) (title name : String) (steps : List String) (response : Json)
+    : String := Id.run do
   let types := vocabulary.getObjValD "types"
   let mut lines : List String := []
   -- Everything but the last step, with repeats folded.
@@ -328,7 +378,8 @@ def Reach.scenario (vocabulary : Json) (title name : String) (steps : List Strin
   for written in steps.dropLast do
     match pending with
     | some (same, count) =>
-      if same == written then pending := some (same, count + 1)
+      if same == written then
+        pending := some (same, count + 1)
       else
         lines := lines ++ [if count == 1 then s!"  {same}" else s!"  times {count} ({same})"]
         pending := some (written, 1)
@@ -336,30 +387,40 @@ def Reach.scenario (vocabulary : Json) (title name : String) (steps : List Strin
   if let some (same, count) := pending then
     lines := lines ++ [if count == 1 then s!"  {same}" else s!"  times {count} ({same})"]
   if let some lastStep := steps.getLast? then
-    lines := lines ++ [
-      s!"  let result ← {lastStep}",
-      s!"  expect result = {Reach.term types (vocabulary.getObjValD "returned") response}"]
-  return s!"@[scenario {(repr title).pretty}]\n" ++
-    s!"def {name} : Scenario Unit := do\n" ++ "\n".intercalate lines
+    lines :=
+      lines ++ [
+        s!"  let result ← {lastStep}",
+        s!"  expect result = {Reach.term types (vocabulary.getObjValD "returned") response}"
+      ]
+  return s!"@[scenario {(repr title).pretty}]\n" ++ s!"def {name} : Scenario Unit := do\n"
+    ++ "\n".intercalate lines
 
-def Rulebook.writeScenario (book : Rulebook Model Action Returned Announced)
-    (reaches : List String) (actions : List Action) : String := Id.run do
+def Rulebook.writeScenario
+    (book : Rulebook Model Action Returned Announced) (reaches : List String)
+    (actions : List Action)
+    : String := Id.run do
   let vocabulary := book.vocabularyJson
   let steps := actions.map fun action => Reach.step vocabulary (toJson action)
-  let model := (actions.dropLast).foldl (fun model action => (book.perform model action).model) book.start
+  let model :=
+    (actions.dropLast).foldl (fun model action => (book.perform model action).model) book.start
   let response := actions.getLast?.map fun action => toJson (book.perform model action).returned
   let listed := "\n".intercalate (reaches.map fun one => s!"* {one}")
-  return s!"/-- Found by `reach`. It reaches:\n\n{listed} -/\n" ++
-    Reach.scenario vocabulary s!"reaches {reaches.headD ""}" (Reach.definitionName (reaches.headD ""))
-      steps (response.getD .null)
+  return s!"/-- Found by `reach`. It reaches:\
+      \n\
+      \n{listed} -/\n"
+    ++ Reach.scenario vocabulary s!"reaches {reaches.headD ""}"
+      (Reach.definitionName (reaches.headD "")) steps (response.getD .null)
 
 /-- A concurrent path has no single predicted last response. -/
-def Rulebook.writeSteps (book : Rulebook Model Action Returned Announced)
-    (reaches : List String) (steps : List (Step Action)) : String := Id.run do
+def Rulebook.writeSteps
+    (book : Rulebook Model Action Returned Announced) (reaches : List String)
+    (steps : List (Step Action))
+    : String := Id.run do
   if steps.all (fun s => s.thorough && !s.isTogether) then
     return book.writeScenario reaches (steps.flatMap (·.actions))
   let title := reaches.headD ""
-  let mut lines := [s!"@[scenario {reprStr title}]", s!"def {Reach.definitionName title} : Scenario Unit := do"]
+  let mut lines :=
+    [s!"@[scenario {reprStr title}]", s!"def {Reach.definitionName title} : Scenario Unit := do"]
   for step in steps do
     let mut indent := "  "
     unless step.thorough do
@@ -372,11 +433,15 @@ def Rulebook.writeSteps (book : Rulebook Model Action Returned Announced)
       lines := lines ++ [indent ++ Reach.step book.vocabularyJson (toJson action)]
   return "\n".intercalate lines
 
-/-- The `reach` command: say what the written scenarios reach, search for the
+/--
+The `reach` command: say what the written scenarios reach, search for the
 rest, and write a scenario for each thing found. With `everything` it searches
-as if no scenario had been written yet. -/
-def Rulebook.reach (book : Rulebook Model Action Returned Announced) (models draws : Nat)
-    (everything : Bool := false) : IO UInt32 := do
+as if no scenario had been written yet.
+-/
+def Rulebook.reach
+    (book : Rulebook Model Action Returned Announced) (models draws : Nat)
+    (everything : Bool := false)
+    : IO UInt32 := do
   if book.vocabulary.isNone then
     IO.eprintln "this rulebook has no vocabulary: it was not made with `declare_rulebook`"
     return 2
@@ -386,12 +451,15 @@ def Rulebook.reach (book : Rulebook Model Action Returned Announced) (models dra
   let all := book.everythingToReach
   let written := book.recorded.filterMap fun (_, result) => result.toOption
   let byWritten := book.reachedByScripts (if everything then [] else written)
-  let wanted := all.filter (!byWritten.contains ·)
+  let wanted := all.filter (! byWritten.contains ·)
   let (found, looked) := book.search pick wanted models draws
-  let missing := wanted.filter fun one => !found.any (·.1 == one)
+  let missing := wanted.filter fun one => ! found.any (·.1 == one)
   IO.println s!"rulebook \"{book.name}\": {all.length} things to reach"
-  IO.println (if everything then s!"  {all.length - wanted.length} there from the start"
-    else s!"  {all.length - wanted.length} reached by the written scenarios")
+  IO.println
+    (if everything then
+       s!"  {all.length - wanted.length} there from the start"
+     else
+       s!"  {all.length - wanted.length} reached by the written scenarios")
   IO.println s!"  {found.length} more found by searching {looked} models"
   IO.println s!"  {missing.length} not found"
   if !missing.isEmpty then
@@ -401,7 +469,8 @@ def Rulebook.reach (book : Rulebook Model Action Returned Announced) (models dra
     IO.println "Not found. Either the rules cannot do it, or the search did not go far enough:"
     for one in missing do
       let reachedBy := random.find? fun script => (book.reachedByScripts [script]).contains one
-      let note := match reachedBy with
+      let note :=
+        match reachedBy with
         | some script => s!"   (the scenario \"{script.name}\" reaches it)"
         | none => ""
       IO.println s!"  {one}{note}"
@@ -411,8 +480,9 @@ def Rulebook.reach (book : Rulebook Model Action Returned Announced) (models dra
     for (one, actions) in found do
       match groups.find? (·.1 == actions) with
       | some _ =>
-        groups := groups.map fun (same, reaches) =>
-          if same == actions then (same, reaches ++ [one]) else (same, reaches)
+        groups :=
+          groups.map fun (same, reaches) =>
+            if same == actions then (same, reaches ++ [one]) else (same, reaches)
       | none => groups := groups ++ [(actions, [one])]
     IO.println ""
     IO.println "Scenarios for what was found:"

@@ -16,14 +16,18 @@ namespace Reglur
 structure Step (Action : Type) where
   /-- One action, or several that are sent to the SUT at the same moment. -/
   actions : List Action
-  /-- Also consult the slow observers at this step, such as one that saves and
-  reloads. Switched off only where it would make a long scenario too slow. -/
+  /--
+  Also consult the slow observers at this step, such as one that saves and
+  reloads. Switched off only where it would make a long scenario too slow.
+  -/
   thorough : Bool
 deriving Repr, BEq, Lean.ToJson, Lean.FromJson
 
 /-- A step of one action. -/
-def Step.one {Action : Type} (action : Action) (thorough : Bool) : Step Action :=
-  { actions := [action], thorough }
+def Step.one {Action : Type} (action : Action) (thorough : Bool) : Step Action := {
+  actions := [action]
+  thorough
+}
 
 def Step.isTogether {Action : Type} (step : Step Action) : Bool :=
   match step.actions with
@@ -31,7 +35,7 @@ def Step.isTogether {Action : Type} (step : Step Action) : Bool :=
   | _ => false
 
 structure Script (Action : Type) where
-  name  : String
+  name : String
   steps : List (Step Action)
 deriving Repr, Lean.ToJson, Lean.FromJson
 

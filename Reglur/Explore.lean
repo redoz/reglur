@@ -41,24 +41,27 @@ variable [BEq Model] [BEq Action] [ToJson Action] [ToJson Returned] [ToJson Anno
 /-- What a search of the SUT found. -/
 structure Explored (Action : Type) where
   /-- Every place reached so far. -/
-  places   : Std.HashSet String := {}
+  places : Std.HashSet String := {}
   /-- Lists of actions that reached something new, to build on. -/
-  kept     : Array (List (Step Action)) := #[]
+  kept : Array (List (Step Action)) := #[]
   /-- What the search found: the places, and the actions that reached them. -/
-  finds    : Array (List String × List (Step Action)) := #[]
+  finds : Array (List String × List (Step Action)) := #[]
   failures : Array (Failure × List (Step Action)) := #[]
   cutShort : Nat := 0
-  steps    : Nat := 0
+  steps : Nat := 0
 
 /-- A script of single steps from a list of actions. -/
-def scriptOf (name : String) (actions : List Action) : Script Action :=
-  { name := name, steps := actions.map fun action => .one action true }
+def scriptOf (name : String) (actions : List Action) : Script Action := {
+  name := name
+  steps := actions.map fun action => .one action true
+}
 
 /-- The `reach --with` command. -/
-def Rulebook.explore (book : Rulebook Model Action Returned Announced)
-    (command : String) (arguments : Array String) (tries : Nat) (word : String)
-    (placesFile : Option String := none) (everything : Bool := false) (limits : Limits := {}) :
-    IO UInt32 := do
+def Rulebook.explore
+    (book : Rulebook Model Action Returned Announced) (command : String) (arguments : Array String)
+    (tries : Nat) (word : String)
+    (placesFile : Option String := none) (everything : Bool := false) (limits : Limits := {})
+    : IO UInt32 := do
   if !book.problems.isEmpty then
     IO.eprintln "the rules do not meet every scenario, so nothing was run: see `list`"
     return 2
@@ -70,9 +73,10 @@ def Rulebook.explore (book : Rulebook Model Action Returned Announced)
   -- With `everything`, search as if no scenario had been written.
   let written := if everything then [] else recorded
   -- The shortest way to everything the rules can do, each as a script.
-  let toReach := book.everythingToReach.filter (!(book.reachedByModel book.start).contains ·)
-  let suggested := ((book.search pick toReach).1.map (·.2)).eraseDups.zipIdx.map
-    fun (actions, index) => scriptOf s!"from the rules {index + 1}" actions
+  let toReach := book.everythingToReach.filter (! (book.reachedByModel book.start).contains ·)
+  let suggested :=
+    ((book.search pick toReach).1.map (·.2)).eraseDups.zipIdx.map fun (actions, index) =>
+      scriptOf s!"from the rules {index + 1}" actions
   let scripted := written ++ random ++ suggested
   let mut state : Explored Action := {}
   let mut current : Option Driver := none
@@ -87,19 +91,27 @@ def Rulebook.explore (book : Rulebook Model Action Returned Announced)
     let searching := round >= written.length + random.length
     -- What to run this time: a script as it is, or a kept list with more added.
     let script : Script Action ←
-      if round < scripted.length then pure (scripted[round]?.getD (scriptOf "" []))
+      if round < scripted.length then
+        pure (scripted[round]?.getD (scriptOf "" []))
       else
         let seed := round - scripted.length
-        let base := if state.kept.isEmpty then []
-          else state.kept[Gen.run (Gen.below state.kept.size) seed]?.getD []
-        let model := base.foldl (fun model step =>
-          step.actions.foldl (fun m a => (book.perform m a).model) model) book.start
-        let more := Gen.run (seed := seed * 7919 + 1) do
-          let count ← Gen.below 8
-          book.randomActions pick (count + 1) model
+        let base :=
+          if state.kept.isEmpty then
+            []
+          else
+            state.kept[Gen.run (Gen.below state.kept.size) seed]?.getD []
+        let model :=
+          base.foldl
+            (fun model step => step.actions.foldl (fun m a => (book.perform m a).model) model)
+            book.start
+        let more :=
+          Gen.run (seed := seed * 7919 + 1) do
+            let count ← Gen.below 8
+            book.randomActions pick (count + 1) model
         pure ⟨s!"search {seed + 1}", base ++ more.map (.one · true)⟩
     let reached ← IO.mkRef (#[] : Array (Nat × String))
-    let driver ← try
+    let driver ←
+      try
         match current with
         | some driver => pure driver
         | none => Driver.connect command arguments book.fingerprint limits
@@ -108,7 +120,8 @@ def Rulebook.explore (book : Rulebook Model Action Returned Announced)
         state := { state with cutShort := state.cutShort + 1 }
         break
     current := some driver
-    let (steps, ending) ← try
+    let (steps, ending) ←
+      try
         book.runScript driver script s!"{word}-x{round + 1}" limits (some reached)
       catch problem =>
         driver.dismiss
@@ -121,7 +134,7 @@ def Rulebook.explore (book : Rulebook Model Action Returned Announced)
     let mut fresh : List String := []
     let mut lastStep := 0
     for (step, place) in ← reached.get do
-      if !state.places.contains place then
+      if ! state.places.contains place then
         state := { state with places := state.places.insert place }
         fresh := fresh ++ [place]
         lastStep := max lastStep step
@@ -129,7 +142,10 @@ def Rulebook.explore (book : Rulebook Model Action Returned Announced)
     | .passed => pure ()
     | .broken broken => throw (IO.userError broken.describe)
     | .failed failure =>
-      state := { state with failures := state.failures.push (failure, script.steps.take failure.step) }
+      state := {
+        state with
+        failures := state.failures.push (failure, script.steps.take failure.step)
+      }
     | .cutShort cut =>
       -- The driver has been stopped. A new one starts counting places afresh,
       -- which is harmless: the ones already seen are not new.
@@ -141,7 +157,7 @@ def Rulebook.explore (book : Rulebook Model Action Returned Announced)
       -- Keep the list up to the last step that reached something, without
       -- steps taken together, which the search does not build on.
       let useful := script.steps.take lastStep
-      if useful.length <= 60 && !useful.any Step.isTogether then
+      if useful.length <= 60 && ! useful.any Step.isTogether then
         state := { state with kept := state.kept.push useful }
       if searching then state := { state with finds := state.finds.push (fresh, useful) }
     round := round + 1
@@ -150,22 +166,26 @@ def Rulebook.explore (book : Rulebook Model Action Returned Announced)
     if round == scripted.length then afterSuggested := state.places.size
     if state.failures.size >= 3 || state.cutShort >= 3 then break
   if let some driver := current then
-    try driver.shutdown
+    try
+      driver.shutdown
     catch problem =>
       IO.eprintln (toString problem)
       state := { state with cutShort := state.cutShort + 1 }
 
   if state.places.isEmpty then
-    IO.eprintln ("the driver named no places in the SUT's code: it has to be built with probes. " ++
-      "For a C# driver that is `dotnet build -p:ReglurProbes=true`")
+    IO.eprintln
+      ("the driver named no places in the SUT's code: it has to be built with probes. "
+        ++ "For a C# driver that is `dotnet build -p:ReglurProbes=true`")
     if state.failures.isEmpty then return 2
   IO.println s!"rulebook \"{book.name}\": places reached in the SUT's code"
   IO.println s!"  {afterWritten} by the {written.length} written scenarios"
   IO.println s!"  {afterRandom - afterWritten} more by the {random.length} random scenarios"
-  IO.println (s!"  {afterSuggested - afterRandom} more by the {suggested.length} lists of actions " ++
-    "that the search of the rules suggests")
-  IO.println (s!"  {state.places.size - afterSuggested} more by searching further, in " ++
-    s!"{round - scripted.length} tries")
+  IO.println
+    (s!"  {afterSuggested - afterRandom} more by the {suggested.length} lists of actions "
+      ++ "that the search of the rules suggests")
+  IO.println
+    (s!"  {state.places.size - afterSuggested} more by searching further, in "
+      ++ s!"{round - scripted.length} tries")
   IO.println s!"  {state.steps} steps carried out"
   -- Every place reached, one to a line, to set beside the list of all places
   -- that the probes tool wrote.
@@ -184,6 +204,12 @@ def Rulebook.explore (book : Rulebook Model Action Returned Announced)
     for (places, steps) in state.finds do
       IO.println ""
       IO.println (book.writeSteps (places.map fun place => s!"the SUT's code at {place}") steps)
-  return if !state.failures.isEmpty then 1 else if state.cutShort > 0 then 2 else 0
+  return
+    if !state.failures.isEmpty then
+      1
+    else if state.cutShort > 0 then
+      2
+    else
+      0
 
 end Reglur

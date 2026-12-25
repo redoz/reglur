@@ -17,28 +17,33 @@ open Lean Meta
 initialize illustrations : SimplePersistentEnvExtension (Name × Array Name) (NameMap (Array Name)) ←
   registerSimplePersistentEnvExtension {
     addEntryFn := fun m (n, targets) => m.insert n targets
-    addImportedFn := fun groups => groups.flatten.foldl (fun m (n, targets) => m.insert n targets) {}
+    addImportedFn := fun groups =>
+      groups.flatten.foldl (fun m (n, targets) => m.insert n targets) {}
   }
 
 syntax (name := illustrates) &"illustrates" "[" ident,+ "]" : attr
 
-initialize registerBuiltinAttribute {
-  name := `illustrates
-  descr := "requirements illustrated by this scenario"
-  applicationTime := .afterCompilation
-  add := fun name stx scope => do
-    let `(attr| illustrates [$ids:ident,*]) := stx | throwError "expected requirements"
-    let env ← getEnv
-    unless scope == .global && (scenarioExt.getState env).any (·.1 == name) do
-      throwError "put `illustrates` after `scenario` on a scenario definition"
-    if (illustrations.getState env).contains name then throwError "already annotated `{name}`"
-    let targets ← ids.getElems.mapM fun id => do
-      let target ← Elab.realizeGlobalConstNoOverloadWithInfo id
-      unless requirement env target do throwErrorAt id "expected a rule or law"
-      return target
-    assignAnnotation `illustration name
-    modifyEnv (illustrations.addEntry · (name, targets))
-}
+initialize
+  registerBuiltinAttribute {
+    name := `illustrates
+    descr := "requirements illustrated by this scenario"
+    applicationTime := .afterCompilation
+    add := fun name stx scope => do
+      let `(attr| illustrates [$ids:ident,*]) := stx
+        | throwError "expected requirements"
+      let env ← getEnv
+      unless scope == .global && (scenarioExt.getState env).any (·.1 == name) do
+        throwError "put `illustrates` after `scenario` on a scenario definition"
+      if (illustrations.getState env).contains name then throwError "already annotated `{name}`"
+      let targets ←
+        ids.getElems.mapM fun id => do
+          let target ← Elab.realizeGlobalConstNoOverloadWithInfo id
+          unless requirement env target do
+            throwErrorAt id "expected a rule or law"
+          return target
+      assignAnnotation `illustration name
+      modifyEnv (illustrations.addEntry · (name, targets))
+  }
 
 -- Only positive conclusions. In particular, never search the proof term,
 -- hypotheses, negations or disjunctions for occurrences of a requirement.
@@ -46,8 +51,11 @@ private partial def conclusions (type : Expr) : Array Expr :=
   match type.consumeMData with
   | .forallE _ _ body _ => conclusions body
   | .letE _ _ val body _ => conclusions (body.instantiate1 val)
-  | e => if e.isAppOfArity ``And 2 then conclusions e.appFn!.appArg! ++ conclusions e.appArg!
-         else #[e]
+  | e =>
+    if e.isAppOfArity ``And 2 then
+      conclusions e.appFn!.appArg! ++ conclusions e.appArg!
+    else
+      #[e]
 
 private def requirementName (env : Environment) (claim : Expr) : Option Name :=
   claim.getAppFn.constName?.filter (requirement env)
@@ -56,27 +64,36 @@ private partial def decisionRules (env : Environment) (body : Expr) : Option (Ar
   let e := body.consumeMData
   if e.isAppOfArity ``And 2 then
     return (← decisionRules env e.appFn!.appArg!) ++ (← decisionRules env e.appArg!)
-  let .app (.app (.const rule _) input) response := e | none
+  let .app (.app (.const rule _) input) response := e
+    | none
   guard (input == mkBVar 1 && response == mkBVar 0 && (ruleExt.getState env).contains rule)
   return #[rule]
 
 -- For every input and response, the rules hold iff response = answer(input).
 -- If no row applied, all responses would be allowed. This needs two alternatives.
 private def determinedResponse (type : Expr) : CoreM (Option (Array Name)) := do
-  let .forallE _ _ body _ := type.consumeMData | return none
-  let .forallE _ responseType result _ := body.consumeMData | return none
-  let_expr Iff rules equality := result.consumeMData | return none
-  let_expr Eq _ response answer := equality | return none
-  unless response == mkBVar 0 && !answer.hasLooseBVar 0 do return none
-  let some name := responseType.constName? | return none
-  unless ← isEnumType name do return none
+  let .forallE _ _ body _ := type.consumeMData
+    | return none
+  let .forallE _ responseType result _ := body.consumeMData
+    | return none
+  let_expr Iff rules equality := result.consumeMData
+    | return none
+  let_expr Eq _ response answer := equality
+    | return none
+  unless response == mkBVar 0 && ! answer.hasLooseBVar 0 do
+    return none
+  let some name := responseType.constName?
+    | return none
+  unless ← isEnumType name do
+    return none
   if (← getConstInfoInduct name).ctors.length < 2 then return none
   return decisionRules (← getEnv) rules
 
 private abbrev EdgeProofs := Std.HashMap (Name × Name × Name) (Array Name)
 
 private def provedEdge (claim : Expr) : Option (Name × Name × Name) := do
-  let_expr Lifecycle.Allows _ life before after := claim | none
+  let_expr Lifecycle.Allows _ life before after := claim
+    | none
   return (← life.constName?, ← before.constName?, ← after.constName?)
 
 initialize proofs : SimplePersistentEnvExtension (Name × String) (Array (Name × String)) ←
@@ -84,65 +101,84 @@ initialize proofs : SimplePersistentEnvExtension (Name × String) (Array (Name �
 
 syntax (name := evidence) &"evidence" str : attr
 
-initialize registerBuiltinAttribute {
-  name := `evidence
-  descr := "publish a theorem under the requirements it concludes"
-  applicationTime := .afterCompilation
-  add := fun name stx scope => do
-    let `(attr| evidence $title:str) := stx | throwError "expected a proof title"
-    let .thmInfo info ← getConstInfo name | throwError "evidence must be a theorem"
-    unless scope == .global && !title.getString.trimAscii.isEmpty do
-      throwError "give the proof a global title"
-    if (proofs.getState (← getEnv)).any (·.1 == name) then
-      throwError "`{name}` is already tagged as evidence"
-    let env ← getEnv
-    unless (conclusions info.type).any (fun c => (requirementName env c).isSome) ||
-        (← determinedResponse info.type).isSome do
-      throwError "the theorem must conclude a rule or law"
-    for axiomName in ← collectAxioms name do
-      unless [``propext, ``Classical.choice, ``Quot.sound].contains axiomName do
-        throwError "proof depends on `{axiomName}`"
-    assignAnnotation `proof name
-    modifyEnv (proofs.addEntry · (name, title.getString))
-}
+initialize
+  registerBuiltinAttribute {
+    name := `evidence
+    descr := "publish a theorem under the requirements it concludes"
+    applicationTime := .afterCompilation
+    add := fun name stx scope => do
+      let `(attr| evidence $title:str) := stx
+        | throwError "expected a proof title"
+      let .thmInfo info ← getConstInfo name
+        | throwError "evidence must be a theorem"
+      unless scope == .global && !title.getString.trimAscii.isEmpty do
+        throwError "give the proof a global title"
+      if (proofs.getState (← getEnv)).any (·.1 == name) then
+        throwError "`{name}` is already tagged as evidence"
+      let env ← getEnv
+      unless (conclusions info.type).any (fun c => (requirementName env c).isSome)
+          || (← determinedResponse info.type).isSome do
+        throwError "the theorem must conclude a rule or law"
+      for axiomName in ← collectAxioms name do
+        unless [``propext, ``Classical.choice, ``Quot.sound].contains axiomName do
+          throwError "proof depends on `{axiomName}`"
+      assignAnnotation `proof name
+      modifyEnv (proofs.addEntry · (name, title.getString))
+  }
 
 private def bounds (b : Domain.Bounds) : Json :=
   Json.mkObj [("min", toJson b.lower), ("max", toJson b.upper)]
 
-private def domainEntry (name : Name) (decl : Domain.Declaration)
-    (rules : Array (Name × Reading.Clause)) (edgeProofs : EdgeProofs) (views : Array (String × Name)) : MetaM Json := do
+private def domainEntry
+    (name : Name) (decl : Domain.Declaration) (rules : Array (Name × Reading.Clause))
+    (edgeProofs : EdgeProofs) (views : Array (String × Name))
+    : MetaM Json := do
   match decl with
   | .entity key =>
-    let fields ← (getStructureFields (← getEnv) name).mapM fun field => do
-      let projection ← getConstInfo (name ++ field)
-      forallTelescope projection.type fun _ result => do
-        return Json.mkObj [("name", field.toString), ("type", (← ppExpr result).pretty),
-          ("typeId", toJson ((previewType? result).map Name.toString))]
-    return Json.mkObj [("kind", "entity"), ("key", key.getString!),
-      ("keyLabel", Reading.fieldLabel (← getEnv) key), ("fields", .arr fields)]
+    let fields ←
+      (getStructureFields (← getEnv) name).mapM fun field => do
+        let projection ← getConstInfo (name ++ field)
+        forallTelescope projection.type fun _ result => do
+          return Json.mkObj [
+            ("name", field.toString), ("type", (← ppExpr result).pretty),
+            ("typeId", toJson ((previewType? result).map Name.toString))
+          ]
+    return Json.mkObj [
+      ("kind", "entity"), ("key", key.getString!),
+      ("keyLabel", Reading.fieldLabel (← getEnv) key), ("fields", .arr fields)
+    ]
   | .relationship source target left right =>
     let used := (← getConstInfo name).getUsedConstantsAsSet
     let fields := getStructureFields (← getEnv) source
     let position := fields.findIdx fun field => used.contains (source ++ field)
-    return Json.mkObj [("kind", "relationship"), ("source", source.toString),
+    return Json.mkObj [
+      ("kind", "relationship"), ("source", source.toString),
       ("objectViews", toJson (← Reading.objectProjections name source target views)),
       ("sourceOrder", toJson position),
-      ("target", target.toString), ("perSource", bounds left), ("perTarget", bounds right)]
+      ("target", target.toString), ("perSource", bounds left), ("perTarget", bounds right)
+    ]
   | .lifecycle field =>
     let state := (← getConstInfo name).type.appArg!.constName!
     let graph ← Domain.checkedGraph name state
-    let explanations := graph.transitions.map fun (a,b) => Reading.edgeEvidence rules field a b
-    let proofs := graph.transitions.map fun (a,b) => edgeProofs.getD (name,a,b) #[]
-    let labels := explanations.zipWith (fun reasons links =>
-      if reasons.isEmpty then
-        if let #[proof] := links then { caption := (Reading.words proof).capitalize } else {}
-      else Reading.transitionLabel reasons) proofs
-    return Json.mkObj [("kind", "lifecycle"), ("entity", field.getPrefix.toString),
-      ("field", field.getString!), ("stateType", state.toString), ("initial", graph.initial.getString!),
+    let explanations := graph.transitions.map fun (a, b) => Reading.edgeEvidence rules field a b
+    let proofs := graph.transitions.map fun (a, b) => edgeProofs.getD (name, a, b) #[]
+    let labels :=
+      explanations.zipWith
+        (fun reasons links =>
+          if reasons.isEmpty then
+            if let #[proof] := links then { caption := (Reading.words proof).capitalize } else {}
+          else
+            Reading.transitionLabel reasons)
+        proofs
+    return Json.mkObj [
+      ("kind", "lifecycle"), ("entity", field.getPrefix.toString),
+      ("field", field.getString!), ("stateType", state.toString),
+      ("initial", graph.initial.getString!),
       ("terminal", toJson (graph.terminal.map Name.getString!)),
       ("explanations", toJson explanations), ("proofs", toJson proofs),
       ("svg", toJson (Diagram.lifecycleSvg graph labels)),
-      ("edges", toJson (graph.transitions.map fun (a,b) => [a.getString!, b.getString!]))]
+      ("edges", toJson (graph.transitions.map fun (a, b) => [a.getString!, b.getString!]))
+    ]
   | _ => return .null
 
 private structure Printed where
@@ -153,14 +189,18 @@ private structure Printed where
 
 -- A tag's local context includes the binders introduced by delaboration.
 -- In particular, infer the type of the applied projection, not its generic signature.
-private def recordHover (start : Nat) (ctx : LocalContext) (expr : Expr) (decl : Option Name) :
-    StateT Printed MetaM Unit := do
+private def recordHover (start : Nat) (ctx : LocalContext) (expr : Expr) (decl : Option Name)
+    : StateT Printed MetaM Unit := do
   let stop := (← get).offset
   if start == stop then return
-  let some type ← liftM (m := MetaM) (withLCtx ctx #[] do
-    try
-      return some (← ppExpr (← inferType expr)).pretty
-    catch _ => return none) | return
+  let some type ←
+      liftM (m := MetaM)
+        (withLCtx ctx #[] do
+          try
+            return some (← ppExpr (← inferType expr)).pretty
+          catch _ =>
+            return none)
+    | return
   let name := (decl.map Name.toString).getD ""
   let hover := Json.arr #[toJson start, toJson stop, .str name, .str type]
   modify fun s => { s with hovers := s.hovers.push hover }
@@ -171,11 +211,14 @@ private def recordHover (start : Nat) (ctx : LocalContext) (expr : Expr) (decl :
 
 -- Keep the same UTF-16 coordinates for links and hovers. Visit children
 -- first so that an inner term wins when two printed ranges coincide.
-private partial def references (root : Name) (infos : SubExpr.PosMap Elab.Info)
-    (text : Widget.TaggedText (Nat × Nat)) : StateT Printed MetaM Unit := do
+private partial def references
+    (root : Name) (infos : SubExpr.PosMap Elab.Info) (text : Widget.TaggedText (Nat × Nat))
+    : StateT Printed MetaM Unit := do
   match text with
   | .text s => modify fun p => { p with offset := p.offset + Lean.String.utf16Length s }
-  | .append parts => for part in parts do references root infos part
+  | .append parts =>
+    for part in parts do
+      references root infos part
   | .tag (tag, _) body =>
     let start := (← get).offset
     references root infos body
@@ -186,39 +229,45 @@ private partial def references (root : Name) (infos : SubExpr.PosMap Elab.Info)
         if root.isPrefixOf decl then
           modify fun s => { s with refs := s.refs.push (s.offset, decl) }
       recordHover start term.lctx term.expr name
-    | some (.ofFieldInfo field) =>
-      recordHover start field.lctx field.val (some field.projName)
+    | some (.ofFieldInfo field) => recordHover start field.lctx field.val (some field.projName)
     | _ => pure ()
 
 private def statement (root : Name) (value : Expr) : MetaM (Json × Array Name) := do
-  let ⟨fmt, infos⟩ ← withOptions (·.setBool `pp.funBinderTypes true) do
-    Meta.ppExprWithInfos value
+  let ⟨fmt, infos⟩ ← withOptions (·.setBool `pp.funBinderTypes true) do Meta.ppExprWithInfos value
   -- Break long records at Lean's indentation points before the browser
   -- has to wrap the last field all the way back to the left margin.
   let text := Widget.TaggedText.prettyTagged fmt (w := 88)
   let (_, printed) ← (references root infos text).run {}
-  let docs := printed.docs.toList.filterMap fun (n, doc) =>
-    if doc.isEmpty then none else some (n.toString, Json.str doc)
-  let data := Json.mkObj [("statement", text.stripTags),
-    ("hovers", .arr printed.hovers), ("hoverDocs", Json.mkObj docs),
-    ("refs", toJson (printed.refs.map fun (pos, decl) => (pos, decl.toString)))]
+  let docs :=
+    printed.docs.toList.filterMap fun (n, doc) =>
+      if doc.isEmpty then none else some (n.toString, Json.str doc)
+  let data :=
+    Json.mkObj [
+      ("statement", text.stripTags),
+      ("hovers", .arr printed.hovers), ("hoverDocs", Json.mkObj docs),
+      ("refs", toJson (printed.refs.map fun (pos, decl) => (pos, decl.toString)))
+    ]
   return (data, printed.refs.map Prod.snd)
 
 private def illustratedClause (clause : Reading.Clause) : Json :=
-  let rows := if clause.decisions.isEmpty then
+  let rows :=
+    if clause.decisions.isEmpty then
       clause.meaning.map (·.responseTable) |>.getD []
-    else clause.decisions
+    else
+      clause.decisions
   (toJson clause).setObjVal! "activity" (Reading.activity rows)
 
-private def claim (root name : Name) (kind title : String) :
-    MetaM (Json × Array Name × Reading.Clauses) := do
+private def claim (root name : Name) (kind title : String)
+    : MetaM (Json × Array Name × Reading.Clauses) := do
   let value := (← getConstInfo name).value?.get!
   let (source, refs) ← statement root value
   let reading ← Reading.describe kind value
-  let data := Json.mkObj [
-    ("kind", kind),
-    ("title", title),
-    ("reading", toJson (reading.map (·.map illustratedClause)))]
+  let data :=
+    Json.mkObj [
+      ("kind", kind),
+      ("title", title),
+      ("reading", toJson (reading.map (·.map illustratedClause)))
+    ]
   return (source.mergeObj data, refs, reading.getD [])
 
 private def catalogEntry (chapters : List Chapter) (name : Name) (data : Json) : MetaM Json := do
@@ -228,17 +277,21 @@ private def catalogEntry (chapters : List Chapter) (name : Name) (data : Json) :
     ("id", name.toString),
     ("name", name.getString!),
     ("chapter", toJson (owner.map Name.toString)),
-    ("description", doc.trimAscii.toString)])
+    ("description", doc.trimAscii.toString)
+  ])
 
 private def stepEntry (root : Name) (step : TaggedAction) : MetaM (Json × Array Name) := do
   let handler ← actionHandler step
-  let data := Json.mkObj [
-    ("kind", step.kind.label),
-    ("title", step.short.getString!),
-    ("template", toJson step.title),
-    ("inputs", toJson (step.inputs.map Name.getString!)),
-    ("handler", handler.toString)]
-  let some value := (← getConstInfo handler).value? | return (data, #[])
+  let data :=
+    Json.mkObj [
+      ("kind", step.kind.label),
+      ("title", step.short.getString!),
+      ("template", toJson step.title),
+      ("inputs", toJson (step.inputs.map Name.getString!)),
+      ("handler", handler.toString)
+    ]
+  let some value := (← getConstInfo handler).value?
+    | return (data, #[])
   let (source, refs) ← statement root value
   let reading ← Reading.stepReading value
   return ((data.mergeObj source).mergeObj reading, refs)
@@ -249,15 +302,17 @@ private def linkedEvidence (kind title : String) (targets : Array Name) : Json :
 private def declarationSource (root name : Name) : MetaM Json := do
   let info ← getConstInfo name
   if let .inductInfo type := info then
-    let [constructor] := type.ctors | return Json.mkObj []
+    let [constructor] := type.ctors
+      | return Json.mkObj []
     let (source, _) ← statement root (← getConstInfo constructor).type
     return source.setObjVal! "constructorName" constructor.toString
-  let some value := info.value? | return Json.mkObj []
+  let some value := info.value?
+    | return Json.mkObj []
   let (source, _) ← statement root value
   return source
 
-private def referencedDefinitions (root : Name) (known : NameSet) (references : Array Name) :
-    MetaM (Array Json) := do
+private def referencedDefinitions (root : Name) (known : NameSet) (references : Array Name)
+    : MetaM (Array Json) := do
   let env ← getEnv
   let mut seen := known
   let mut pending := references
@@ -268,17 +323,23 @@ private def referencedDefinitions (root : Name) (known : NameSet) (references : 
     seen := seen.insert name
     if name.isImplementationDetail || (env.getProjectionFnInfo? name).isSome then continue
     if (← getMatcherInfo? name).isSome then continue
-    let some (.defnInfo definition) := env.find? name | continue
+    let some (.defnInfo definition) := env.find? name
+      | continue
     let (source, refs) ← statement root definition.value
     let label := Json.mkObj [("kind", "definition"), ("id", name.toString)]
     definitions := definitions.push (source.mergeObj label)
     pending := pending ++ refs
   return definitions
 
-/-- Use the same names and scope as chapter discovery. No source parsing or
-second list of requirements. The catalog describes declarations, not coverage. -/
-def catalogFor (root : Name) (chapters : List Chapter) (steps : Array TaggedAction)
-    (scenarios : Array (Name × String)) (views : Array (String × Name) := #[]) : MetaM Json := do
+/--
+Use the same names and scope as chapter discovery. No source parsing or
+second list of requirements. The catalog describes declarations, not coverage.
+-/
+def catalogFor
+    (root : Name) (chapters : List Chapter) (steps : Array TaggedAction)
+    (scenarios : Array (Name × String))
+    (views : Array (String × Name) := #[])
+    : MetaM Json := do
   let env ← getEnv
   let entry := catalogEntry chapters
   let mut items := #[]
@@ -294,21 +355,25 @@ def catalogFor (root : Name) (chapters : List Chapter) (steps : Array TaggedActi
     pending := pending ++ refs
 
   let rules := (ruleExt.getState env).toList.map fun (name, title) => (name, "rule", title)
-  let laws := (lawExt.getState env).toList.map fun (name, law) =>
-    let kind := if law.kind == .invariant then "invariant" else "transition"
-    (name, kind, law.title)
+  let laws :=
+    (lawExt.getState env).toList.map fun (name, law) =>
+      let kind := if law.kind == .invariant then "invariant" else "transition"
+      (name, kind, law.title)
   for (name, kind, title) in rules ++ laws do
-    unless root.isPrefixOf name do continue
+    unless root.isPrefixOf name do
+      continue
     let (data, refs, clauses) ← claim root name kind title
     if kind == "rule" then
-      for clause in clauses do readings := readings.push (name, clause)
+      for clause in clauses do
+        readings := readings.push (name, clause)
     items := items.push (← entry name data)
     pending := pending ++ refs
     seen := seen.insert name
 
   let mut edgeProofs : EdgeProofs := {}
   for (name, title) in proofs.getState env do
-    unless root.isPrefixOf name do continue
+    unless root.isPrefixOf name do
+      continue
     let type := (← getConstInfo name).type
     let claims := conclusions type
     let decision ← determinedResponse type
@@ -328,7 +393,8 @@ def catalogFor (root : Name) (chapters : List Chapter) (steps : Array TaggedActi
   for (name, title) in scenarios do
     let targets := ((illustrations.getState env).find? name).getD #[]
     for target in targets do
-      unless root.isPrefixOf target do throwError "`{name}` illustrates `{target}` outside the book"
+      unless root.isPrefixOf target do
+        throwError "`{name}` illustrates `{target}` outside the book"
     let source ← declarationSource root name
     let scenario := linkedEvidence "scenario" title targets
     items := items.push (← entry name (source.mergeObj scenario))
@@ -336,18 +402,22 @@ def catalogFor (root : Name) (chapters : List Chapter) (steps : Array TaggedActi
   let registry := Domain.registry.getState env
   let mut snapshots : NameMap (Array String) := {}
   for (name, decl) in registry do
-    unless root.isPrefixOf name do continue
-    let .domain collections := decl | continue
+    unless root.isPrefixOf name do
+      continue
+    let .domain collections := decl
+      | continue
     for collection in collections do
       let names := (snapshots.find? collection.entity).getD #[]
       snapshots := snapshots.insert collection.entity (names.push name.toString)
   let mut domain := #[]
   for (name, decl) in registry do
-    unless root.isPrefixOf name do continue
+    unless root.isPrefixOf name do
+      continue
     let data ← domainEntry name decl readings edgeProofs views
     if data.isNull then continue
     let source ← declarationSource root name
-    let data := match snapshots.find? name with
+    let data :=
+      match snapshots.find? name with
       | some names => data.setObjVal! "snapshots" (toJson names)
       | none => data
     domain := domain.push (← entry name (data.mergeObj source))

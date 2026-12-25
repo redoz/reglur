@@ -76,29 +76,31 @@ syntax ident " := " term : reglur_step
 syntax reglurParam := "(" ident+ " : " term ")"
 
 syntax (name := rulesFor)
-  "rules " "for " ident " : " term ", " &"handing " &"back " term ", " &"announcing " term : command
-syntax (name := wheneverRule)
-  (docComment)? "whenever " term ", " many1Indent(reglur_step) : command
+  "rules " "for " ident " : " term ", " &"handing " &"back " term ", " &"announcing " term
+  : command
+syntax (name := wheneverRule) (docComment)? "whenever " term ", " many1Indent(reglur_step) : command
 syntax (name := actionRule)
-  (docComment)? "action " ident (ppSpace reglurParam)* many1Indent(reglur_step) : command
-syntax (name := rulesEnd)
-  (docComment)? "end " "rules" : command
+  (docComment)? "action " ident (ppSpace reglurParam)* many1Indent(reglur_step)
+  : command
+syntax (name := rulesEnd) (docComment)? "end " "rules" : command
 
 /-- The rules being written, between `rules for` and `end rules`. -/
 structure OpenRules where
-  owner     : Name
-  header    : Syntax
-  state     : Ident
+  owner : Name
+  header : Syntax
+  state : Ident
   stateType : Term
-  returned  : Term
+  returned : Term
   announced : Term
-  /-- The types whose cases can be named without a prefix inside an action:
-  what is handed back, what is announced, and the reasons for refusing. -/
-  cases     : Array Ident := #[]
+  /--
+  The types whose cases can be named without a prefix inside an action:
+  what is handed back, what is announced, and the reasons for refusing.
+  -/
+  cases : Array Ident := #[]
   /-- What each `whenever` adds to the announcements: lists of `announced`. -/
   whenevers : Array Term := #[]
   /-- Each action so far, with the name and type of each of its inputs. -/
-  actions   : Array (Ident × Array (Ident × Term)) := #[]
+  actions : Array (Ident × Array (Ident × Term)) := #[]
 
 initialize openRules : EnvExtension (Option OpenRules) ← registerEnvExtension (pure none)
 
@@ -110,8 +112,10 @@ def getOpenRules (keyword : String) : CommandElabM OpenRules := do
     return current
   | none => throwError "`{keyword}` belongs between `rules for ...` and `end rules`"
 
-/-- What `before` means inside an action. Written by the author, so it carries
-no macro scope. -/
+/--
+What `before` means inside an action. Written by the author, so it carries
+no macro scope.
+-/
 def beforeIdent : Ident := mkIdent `before
 
 structure StepContext where
@@ -139,7 +143,8 @@ def announcement (announcedType : Term) : TSyntax `reglur_step → CommandElabM 
   | other => throwErrorAt other "only `announce` can be used here"
 
 private def checkBinding (state : Ident) (stx : Syntax) : CommandElabM Unit := do
-  if let some id := stx.find? (fun s => s.isIdent && (s.getId == `before || s.getId == state.getId)) then
+  if let some id :=
+      stx.find? (fun s => s.isIdent && (s.getId == `before || s.getId == state.getId)) then
     throwErrorAt id "`{id.getId}` is reserved for the model"
 
 /-- Turn the lines of an action into one term. -/
@@ -157,7 +162,8 @@ partial def expandSteps (ctx : StepContext) : List (TSyntax `reglur_step) → Co
       let refused ← ctx.refused reason
       let otherwise ← expandSteps ctx rest
       `(if $condition then $refused else $otherwise)
-    | `(reglur_step| hand back $returned) => last (← ctx.finished returned)
+    | `(reglur_step| hand back $returned) =>
+      last (← ctx.finished returned)
     | `(reglur_step| hand back $returned if $condition) =>
       let finished ← ctx.finished returned
       let otherwise ← expandSteps ctx rest
@@ -170,7 +176,8 @@ partial def expandSteps (ctx : StepContext) : List (TSyntax `reglur_step) → Co
         `(match $value:term with | $pattern => $(← expandSteps ctx rest))
     | `(reglur_step| let $pattern := $value else $otherwise) =>
       checkBinding state pattern
-      let otherwise ← match otherwise with
+      let otherwise ←
+        match otherwise with
         | `(reglur_step| refuse $_) | `(reglur_step| hand back $_) => expandSteps ctx [otherwise]
         | _ => throwErrorAt otherwise "expected `refuse ...` or `hand back ...` with no condition"
       `(match $value:term with
@@ -217,13 +224,17 @@ elab_rules : command
     let cases ← typesWithCases returned announced
     let owner ← getCurrNamespace
     let header ← getRef
-    modifyEnv (openRules.setState · (some { owner, header, state, stateType, returned, announced, cases }))
+    modifyEnv (openRules.setState ·
+      (some { owner, header, state, stateType, returned, announced, cases }))
 
-@[command_elab Lean.Parser.Command.eoi] def checkRulesClosed : CommandElab := fun _ => do
+@[command_elab Lean.Parser.Command.eoi]
+def checkRulesClosed : CommandElab := fun _ => do
   let env ← getEnv
   -- The extension is not initialized until this module is imported.
-  unless (env.getModuleIdxFor? ``openRules).isSome do throwUnsupportedSyntax
-  let some current := openRules.getState env | throwUnsupportedSyntax
+  unless (env.getModuleIdxFor? ``openRules).isSome do
+    throwUnsupportedSyntax
+  let some current := openRules.getState env
+    | throwUnsupportedSyntax
   throwErrorAt current.header "missing `end rules`"
 
 elab_rules : command
@@ -235,7 +246,8 @@ elab_rules : command
     for step in steps[1:] do
       announced ← `($announced ++ $(← announcement current.announced step))
     let extra ← `(if $condition then $announced else [])
-    modifyEnv (openRules.setState · (some { current with whenevers := current.whenevers.push extra }))
+    modifyEnv (openRules.setState ·
+      (some { current with whenevers := current.whenevers.push extra }))
 
 elab_rules : command
   | `($[$doc:docComment]? action $name $params:reglurParam* $steps:reglur_step*) => do
@@ -261,17 +273,21 @@ elab_rules : command
     -- Bind completion clauses outside the action inputs and local pattern bindings.
     if let some first := current.whenevers[0]? then
       let mut extra := first
-      for more in current.whenevers[1:] do extra ← `($extra ++ $more)
-      run ← `(let $finish:ident := fun ($(current.state):ident : $(current.stateType)) =>
-                ($extra : List $(current.announced))
-              $run)
-    current.define (← `(
-      set_option autoImplicit false in
-      $[$doc:docComment]?
-      def $name ($(current.state):ident : $(current.stateType)) : $result :=
-        let $beforeIdent:ident := $(current.state)
-        $run))
-    modifyEnv (openRules.setState · (some { current with actions := current.actions.push (name, inputs) }))
+      for more in current.whenevers[1:] do
+        extra ← `($extra ++ $more)
+      run ←
+        `(let $finish:ident := fun ($(current.state):ident : $(current.stateType)) =>
+            ($extra : List $(current.announced))
+          $run)
+    current.define
+      (← `(
+        set_option autoImplicit false in
+        $[$doc:docComment]?
+        def $name ($(current.state):ident : $(current.stateType)) : $result :=
+          let $beforeIdent:ident := $(current.state)
+          $run))
+    modifyEnv (openRules.setState ·
+      (some { current with actions := current.actions.push (name, inputs) }))
 
 elab_rules : command
   | `($[$doc:docComment]? end rules) => do
@@ -280,25 +296,29 @@ elab_rules : command
       throwError "there are no actions between `rules for ...` and `end rules`"
     modifyEnv (openRules.setState · none)
     let actionType := mkIdent `Action
-    let cases ← current.actions.mapM fun (name, inputs) => do
-      let binders ← inputs.mapM fun (input, type) => `(bracketedBinder| ($input : $type))
-      `(Lean.Parser.Command.ctor| | $name:ident $binders*)
-    elabCommand (← `(
-      set_option autoImplicit false in
-      $[$doc:docComment]?
-      inductive $actionType where
-        $cases*
-      deriving Repr, DecidableEq, Inhabited))
+    let cases ←
+      current.actions.mapM fun (name, inputs) => do
+        let binders ← inputs.mapM fun (input, type) => `(bracketedBinder| ($input : $type))
+        `(Lean.Parser.Command.ctor| | $name:ident $binders*)
+    elabCommand
+      (← `(
+        set_option autoImplicit false in
+        $[$doc:docComment]?
+        inductive $actionType where
+          $cases*
+        deriving Repr, DecidableEq, Inhabited))
     let namespaceName ← getCurrNamespace
-    let alternatives ← current.actions.mapM fun (name, inputs) => do
-      let constructor := mkIdent (`Action ++ name.getId)
-      let function := mkCIdent (namespaceName ++ name.getId)
-      let names := inputs.map (·.1)
-      `(Lean.Parser.Term.matchAltExpr| | $constructor $names* => $function $(current.state) $names*)
-    elabCommand (← `(
-      /-- Carry out one action. -/
-      def $(mkIdent `perform) ($(current.state):ident : $(current.stateType)) :
-          $actionType → Reglur.Outcome $(current.stateType) $(current.returned) $(current.announced)
-        $alternatives:matchAlt*))
+    let alternatives ←
+      current.actions.mapM fun (name, inputs) => do
+        let constructor := mkIdent (`Action ++ name.getId)
+        let function := mkCIdent (namespaceName ++ name.getId)
+        let names := inputs.map (·.1)
+        `(Lean.Parser.Term.matchAltExpr| | $constructor $names* => $function $(current.state) $names*)
+    elabCommand
+      (← `(
+        /-- Carry out one action. -/
+        def $(mkIdent `perform) ($(current.state):ident : $(current.stateType)) :
+            $actionType → Reglur.Outcome $(current.stateType) $(current.returned) $(current.announced)
+          $alternatives:matchAlt*))
 
 end Reglur.Syntax

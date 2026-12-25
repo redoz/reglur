@@ -21,8 +21,7 @@ structure Account where
 deriving DecidableEq
 
 @[relationship .manyToOne]
-def ownership (account : Account) (customer : Customer) : Prop :=
-  account.owner = customer.id
+def ownership (account : Account) (customer : Customer) : Prop := account.owner = customer.id
 
 @[domain]
 structure Bank where

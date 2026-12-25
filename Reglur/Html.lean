@@ -6,23 +6,30 @@ namespace Reglur.Reader
 open Lean
 
 private def checks (b : Book) : Html :=
-  let audit := if b.hasAudit then
-    html%{<p><a href="audit.html">View the conformance audit</a></p>} else Html.empty
-  let rows := (entries b.data "checks").zipIdx.map fun (title,i) =>
-    let code := "C" ++ num (i+1)
-    let source := str ((entries b.data "checkSources")[i]?.getD .null)
-    let body := match b.codes[source]? with
-      | some dest => html%{<a href={"#" ++ dest}>{note (str title)} {serial dest}</a>}
-      | none => note (str title)
-    html%{<li id={code}>{serial code}<span>{body}</span></li>}
+  let audit :=
+    if b.hasAudit then
+      html%{<p><a href="audit.html">View the conformance audit</a></p>}
+    else
+      Html.empty
+  let rows :=
+    (entries b.data "checks").zipIdx.map fun (title, i) =>
+      let code := "C" ++ num (i + 1)
+      let source := str ((entries b.data "checkSources")[i]?.getD .null)
+      let body :=
+        match b.codes[source]? with
+        | some dest => html%{<a href={"#" ++ dest}>{note (str title)} {serial dest}</a>}
+        | none => note (str title)
+      html%{<li id={code}>{serial code}<span>{body}</span></li>}
   if rows.isEmpty then audit else html%{{audit}<ol class="box numbered checks">{rows}</ol>}
 
 private def proofs (b : Book) : Html :=
-  let rows := (b.items "proof").map fun x =>
-    let code := b.code x
-    let refs := evidence "Proves" ((entries x "targets").map (b.link ∘ str))
-    let explanation := if (text x "description").isEmpty then Html.empty else note (text x "description")
-    html%{<details class="claim" id={code}><summary>{serial code}{note (text x "title")}</summary>
+  let rows :=
+    (b.items "proof").map fun x =>
+      let code := b.code x
+      let refs := evidence "Proves" ((entries x "targets").map (b.link ∘ str))
+      let explanation :=
+        if (text x "description").isEmpty then Html.empty else note (text x "description")
+      html%{<details class="claim" id={code}><summary>{serial code}{note (text x "title")}</summary>
       <div class="inside">{explanation}{refs}{inspectLean (statement x)}</div></details>}
   if rows.isEmpty then .empty else html%{<div class="box">{rows}</div>}
 
@@ -39,15 +46,44 @@ private def contents (b : Book) : Html × Html := Id.run do
   let hasEvents := !(b.items "event").isEmpty
   let headings := [
     ("domain", "Domain model", "", domain b),
-    ("actions", if hasEvents then "Actions & events" else "Actions",
+    (
+      "actions",
+      if hasEvents then "Actions & events" else "Actions",
       if hasEvents then "Actions are requests. Events happen without a requester." else "",
-      useCases b ++ grouped b "actions"),
-    ("scenarios", "Scenarios", if (entries b.data "examples").isEmpty then "" else
-      "Each scenario starts fresh. Read down the table to follow the steps.", examples b),
+      useCases b ++ grouped b "actions"
+    ),
+    (
+      "scenarios",
+      "Scenarios",
+      if (entries b.data "examples").isEmpty then
+        ""
+      else
+        "Each scenario starts fresh. Read down the table to follow the steps.",
+      examples b
+    ),
     ("rules", "Rules", "", grouped b "rules"),
-    ("laws", "Laws", "An invariant must hold at each observation. A transition law compares the observations before and after a step.", grouped b "laws"),
-    ("checks", "Checks", "Each check states what must be true. The results of a run show whether those requirements were met.", checks b),
-    ("proofs", "Proofs", "Lean proves these statements about the model. Driver runs check the system under test only for the scenarios executed.", proofs b)]
+    (
+      "laws",
+      "Laws",
+      "An invariant must hold at each observation. A transition law compares the observations \
+        before and after a step.",
+      grouped b "laws"
+    ),
+    (
+      "checks",
+      "Checks",
+      "Each check states what must be true. The results of a run show whether those requirements \
+        were met.",
+      checks b
+    ),
+    (
+      "proofs",
+      "Proofs",
+      "Lean proves these statements about the model. Driver runs check the system under test only \
+        for the scenarios executed.",
+      proofs b
+    )
+  ]
   let mut nav := #[]
   let mut sections := #[]
   let mut reference := false
@@ -60,18 +96,25 @@ private def contents (b : Book) : Html × Html := Id.run do
     nav := nav.push (sectionLink id n title)
     let lead := if intro.isEmpty then Html.empty else html%{<p>{intro}</p>}
     let heading := sectionTitle n title
-    let content := if reference then
-      html%{<details class="reference"><summary class="section-title">{heading}</summary>{lead}{body}</details>}
-      else html%{<div class="section-title">{heading}</div>{lead}{body}}
+    let content :=
+      if reference then
+        html%{<details class="reference"><summary class="section-title">{heading}</summary>{lead}{body}</details>}
+      else
+        html%{<div class="section-title">{heading}</div>{lead}{body}}
     sections := sections.push html%{<section id={id}>{content}</section>}
   let helpers := (b.items "definition").map statement
-  return (.ofArray nav, html%{<h1>{text b.data "name"}</h1>{sections}
+  return (
+    .ofArray nav,
+    html%{<h1>{text b.data "name"}</h1>{sections}
     <template id="lean-helpers">{helpers}</template>
-    {credits b.data}})
+    {credits b.data}}
+  )
 
-private def bookFeatures := String.intercalate "\n" [
-  include_str "Html/lean.js", include_str "Html/observations.js", include_str "Html/builder.js",
-  include_str "Html/concepts.js"]
+private def bookFeatures :=
+  String.intercalate "\n" [
+    include_str "Html/lean.js", include_str "Html/observations.js", include_str "Html/builder.js",
+    include_str "Html/concepts.js"
+  ]
 
 def pdfLink (companion : Option String) : Html :=
   match companion with
@@ -82,10 +125,12 @@ def pdfLink (companion : Option String) : Html :=
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9V3h12v6M6 18H3V9h18v9h-3M6 14h12v7H6zM17 11.5h1"></path></svg>
       Print / PDF</a>}
 
-def renderPage (data : Json) (title : String) (nav article tools : Html)
-    (features := "") (styles := "") : String :=
-  let script := String.intercalate "\n" [
-    include_str "Html/reader.js", features, include_str "Html/navigation.js"]
+def renderPage
+    (data : Json) (title : String) (nav article tools : Html) (features := "") (styles := "")
+    : String :=
+  let script :=
+    String.intercalate "\n"
+      [include_str "Html/reader.js", features, include_str "Html/navigation.js"]
   let shell := include_str "Report.html"
   let css := (include_str "Html/book.css") ++ "\n" ++ styles
   let shell := (shell.replace "<!--STYLES-->" css).replace "<!--SCRIPT-->" script

@@ -6,9 +6,11 @@ namespace ReglurSpec.Composition
 chapter "Rulebook composition" where
   description := "Inside a namespace, write chapter \"Title\". You can add where description := \"...\" after the title. Declare the chapter only once. To add material in other files, reopen its namespace. Lean imports determine which declarations are available. The qualified namespace identifies the chapter. Neither the title nor the source file determines its identity."
 
-/-- A chapter groups declarations about one subject. The qualified namespace identifies it,
+/--
+A chapter groups declarations about one subject. The qualified namespace identifies it,
 so two chapters can have the same title. The nearest enclosing chapter is its parent.
-Reopening the namespace adds material to the same chapter. -/
+Reopening the namespace adds material to the same chapter.
+-/
 @[entity name]
 structure ChapterDefinition where
   name : Lean.Name
@@ -20,16 +22,18 @@ deriving DecidableEq, Lean.ToJson, Lean.FromJson
 def describe (chapters : List Reglur.Chapter) : List ChapterDefinition :=
   chapters.map fun c => ⟨c.name, c.parent, c.title⟩
 
-/-- Each chapter belongs to the book. If another chapter encloses it, the nearest enclosing chapter is its parent.
-Strict namespace prefixes cannot form a cycle. -/
+/--
+Each chapter belongs to the book. If another chapter encloses it, the nearest enclosing chapter is its parent.
+Strict namespace prefixes cannot form a cycle.
+-/
 def wellFormed (root : Lean.Name) (chapters : List ChapterDefinition) : Bool :=
   let names := chapters.map (·.name)
   names.Nodup && chapters.all fun c =>
     let ancestors := names.filter fun n => n != c.name && n.isPrefixOf c.name
-    c.name != root && root.isPrefixOf c.name && !c.title.trimAscii.isEmpty &&
-      match c.parent with
-      | none => ancestors.isEmpty
-      | some parent => ancestors.contains parent && ancestors.all (·.isPrefixOf parent)
+    c.name != root && root.isPrefixOf c.name && !c.title.trimAscii.isEmpty
+      && match c.parent with
+        | none => ancestors.isEmpty
+        | some parent => ancestors.contains parent && ancestors.all (·.isPrefixOf parent)
 
 structure Assembly where
   root : Lean.Name
@@ -44,7 +48,8 @@ structure Imports where
   paths : List (List Lean.Name)
   localDeclarations : List Lean.Name
 
-/-- `Courses.Actions` imports `Courses.Orders` and `Courses.Enrolment`. Both import
+/--
+`Courses.Actions` imports `Courses.Orders` and `Courses.Enrolment`. Both import
 `Courses.Domain`. Visit imports from left to right, dependencies first. Include the
 shared domain once. To add declarations to an existing chapter, reopen its namespace.
 Repeating the chapter declaration is an error, even with the same title.
@@ -58,16 +63,30 @@ ordered input names, optional title, kind and any separate request constructor.
 relationships, lifecycles and domains. Collections follow snapshot field order.
 For the validation scenarios, visit the Lean NameMap in order. Prepend each entity
 or relationship to its respective list. Use the final component of the identity
-projection as the field name. -/
+projection as the field name.
+-/
 @[rule "Reglur must include each shared dependency once, at its first occurrence before any dependent declarations."]
 def visible (input : Imports) (declarations : List Lean.Name) : Prop :=
   declarations = input.paths.flatten.eraseDups ++ input.localDeclarations
 
-example : visible ⟨[[`Courses.Domain, `Courses.Orders], [`Courses.Domain, `Courses.Enrolment]], [`Courses.Actions]⟩
-    [`Courses.Domain, `Courses.Orders, `Courses.Enrolment, `Courses.Actions] := by unfold visible; decide
+example
+    : visible
+      ⟨
+        [[`Courses.Domain, `Courses.Orders], [`Courses.Domain, `Courses.Enrolment]],
+        [`Courses.Actions]
+      ⟩
+      [`Courses.Domain, `Courses.Orders, `Courses.Enrolment, `Courses.Actions] := by
+  unfold visible; decide
 
 inductive Role where
-  | requirement | proof | domain | scenario | illustration | observer | step | handler
+  | requirement
+  | proof
+  | domain
+  | scenario
+  | illustration
+  | observer
+  | step
+  | handler
 deriving DecidableEq
 
 structure Annotation where
@@ -82,7 +101,8 @@ def firstConflict (assignments : List Annotation) : Option Annotation := Id.run 
     seen := assignment :: seen
   return none
 
-/-- A global Lean attribute can describe a declaration from another module. Identify the declaration by its
+/--
+A global Lean attribute can describe a declaration from another module. Identify the declaration by its
 resolved Lean name. That name determines its chapter. The module or namespace that adds the annotation
 does not affect ownership. Count a shared import once. Two independent assignments conflict even if the
 annotations are identical. Neither branch overrides the other.
@@ -102,12 +122,15 @@ outside the namespace. A scenario and its illustrates list occupy different role
 within one list do not count as a second assignment.
 
 At assembly, check the conclusions of imported proofs again. Another module can have added a requirement
-annotation since the proof was registered. -/
+annotation since the proof was registered.
+-/
 @[rule "For each declaration, Reglur must reject the first repeated role assignment even if the titles match."]
 def competing (visibleAssignments : List Annotation) (problem : Option Annotation) : Prop :=
   problem = firstConflict visibleAssignments
 
-/-- At assembly, resolve ownership even for declarations that precede their chapter or its parent. All chapters share book-level declarations. A helper namespace does not create a chapter. Ownership determines where an item appears. It does not affect whether a requirement applies. -/
+/--
+At assembly, resolve ownership even for declarations that precede their chapter or its parent. All chapters share book-level declarations. A helper namespace does not create a chapter. Ownership determines where an item appears. It does not affect whether a requirement applies.
+-/
 @[rule "The nearest enclosing chapter owns each declaration. If no chapter encloses it, the book owns it."]
 def ownership (input : Contents × Lean.Name) (owner : Option Lean.Name) : Prop :=
   let candidates := (input.1.map (·.name)).filter fun n => n != input.2 && n.isPrefixOf input.2
@@ -115,7 +138,9 @@ def ownership (input : Contents × Lean.Name) (owner : Option Lean.Name) : Prop 
   | none => candidates = []
   | some name => name ∈ candidates ∧ ∀ ancestor ∈ candidates, ancestor.isPrefixOf name
 
-/-- Inspect the direct Lean references of actions, observers, scenarios, domain declarations (including constructors), rules and laws. Map the referenced declarations to their owners. Do not follow references transitively. An evidence link alone does not add a chapter dependency. -/
+/--
+Inspect the direct Lean references of actions, observers, scenarios, domain declarations (including constructors), rules and laws. Map the referenced declarations to their owners. Do not follow references transitively. An evidence link alone does not add a chapter dependency.
+-/
 @[rule "Reglur must list each referenced chapter once in Lean name order. It must omit shared and same-chapter references."]
 def references (input : Lean.Name × List (Option Lean.Name)) (listed : List Lean.Name) : Prop :=
   listed = ((input.2.filterMap id).filter (· != input.1)).eraseDups.mergeSort Lean.Name.lt
@@ -136,15 +161,16 @@ def includeChapters (input : Assembly) (contents : Contents) : Prop :=
 def onlyDeclared (input : Assembly) (contents : Contents) : Prop :=
   ∀ entry ∈ contents, entry.name ∈ input.inScope.map (·.name)
 
-/-- Each chapter must have a nonblank title. If no chapter encloses it, the chapter belongs directly to the book. -/
+/--
+Each chapter must have a nonblank title. If no chapter encloses it, the chapter belongs directly to the book.
+-/
 @[rule "Each chapter must appear once under its nearest enclosing chapter or, if none exists, directly under the book."]
-def placeChapters (input : Assembly) (contents : Contents) : Prop :=
-  wellFormed input.root contents
+def placeChapters (input : Assembly) (contents : Contents) : Prop := wellFormed input.root contents
 
 def assemblyRules := rules_for% [includeChapters, onlyDeclared, placeChapters]
 
-#guard Courses.rulebook.chapters.map (·.name) ==
-  [`Courses.Enrolment, `Courses.Orders, `Courses.Orders.Payment]
+#guard Courses.rulebook.chapters.map (·.name)
+  == [`Courses.Enrolment, `Courses.Orders, `Courses.Orders.Payment]
 #guard Courses.rulebook.chapters[2]?.bind (·.parent) == some `Courses.Orders
 #guard Courses.rulebook.chapters[2]?.map (·.references) == some [`Courses.Orders]
 #guard Courses.rulebook.ownerOf ``Courses.Enrolment.History.kept == some `Courses.Enrolment
