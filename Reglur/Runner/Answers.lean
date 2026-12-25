@@ -13,6 +13,7 @@ structure Mismatch where
   observer : Option String   -- who saw it, when an observer did
   expected : Json
   actual   : Json
+deriving ToJson
 
 /-- A script that failed, and where. -/
 structure Failure where
@@ -26,6 +27,7 @@ structure Failure where
   them gives what the SUT shows, and the mismatch is from the order they were
   written in. -/
   together : Bool := false
+deriving ToJson
 
 def Failure.describe (failure : Failure) : String :=
   let seenBy := match failure.mismatch.observer with
@@ -69,6 +71,7 @@ structure DriverReport where
   returned : Json
   announced : Json
   sightings : List (String × Json)
+deriving ToJson
 
 /-- Validate the envelope before comparing values or applying outside laws. -/
 def readReport (expected : List String) (answer : Json) (key : String)

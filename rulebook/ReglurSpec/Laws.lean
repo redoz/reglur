@@ -23,11 +23,11 @@ def checkAssembly (before after : Contents) : Except String (List String) := do
     { action := none, returned := .null, announced := .null,
       before := [(table.name, Lean.toJson before)], after := [(table.name, Lean.toJson after)] }
   let mut broken := []
-  for ⟨title, check, _⟩ in assemblyLaws do
-    match ← check seen with
+  for law in assemblyLaws do
+    match ← law.check seen with
     | some true => pure ()
-    | some false => broken := title :: broken
-    | none => throw s!"{title} skipped the assembly"
+    | some false => broken := law.title :: broken
+    | none => throw s!"{law.title} skipped the assembly"
   return broken.reverse
 
 end ReglurSpec.Composition

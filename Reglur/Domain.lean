@@ -176,9 +176,15 @@ def Bounds.description (bounds : Bounds) : String :=
     else if bounds.lower == 0 then s!"at most {hi}"
     else s!"{bounds.lower} to {hi}"
 
+structure Claim where
+  declaration : Name
+  title : String
+  proposition : Expr
+  perSource : Option Bool := none
+
 /-- Snapshot proofs and executable laws use the same claims. -/
 def snapshotClaims (bank : Expr) (relations : Array Ident) :
-    TermElabM (Array (String × Expr)) := do
+    TermElabM (Array Claim) := do
   let type ← whnf (← inferType bank)
   let env ← getEnv
   let some (.domain collections) := lookup env (type.getAppFn.constName?.getD .anonymous)
@@ -187,11 +193,11 @@ def snapshotClaims (bank : Expr) (relations : Array Ident) :
     let some collection := collections.find? (·.entity == entity)
       | throwError "the domain has no collection of `{entity}`"
     pure (mkApp (mkConst collection.field) bank)
-  let mut claims := #[]
+  let mut claims : Array Claim := #[]
   for collection in collections do
     let keys ← mkAppM ``List.map #[mkConst collection.key, ← rows collection.entity]
     let title := s!"{collection.entity.getString!}.{collection.key.getString!} is unique"
-    claims := claims.push (title, ← mkAppM ``List.Nodup #[keys])
+    claims := claims.push { declaration := collection.key, title, proposition := ← mkAppM ``List.Nodup #[keys] }
   for id in relations do
     let name ← resolveGlobalConstNoOverload id
     let some (.relationship source target left right) := lookup env name
@@ -202,14 +208,14 @@ def snapshotClaims (bank : Expr) (relations : Array Ident) :
     let title (bounds : Bounds) (fromType toType : Name) :=
       s!"{name.getString!} requires {bounds.description} {toType.getString!} per {fromType.getString!}"
     if let some claim ← checkSide left rel sources targets then
-      claims := claims.push (title left source target, claim)
+      claims := claims.push ⟨name, title left source target, claim, some true⟩
     let reverse ← whnf (← mkAppM ``flip #[rel])
     if let some claim ← checkSide right reverse targets sources then
-      claims := claims.push (title right target source, claim)
+      claims := claims.push ⟨name, title right target source, claim, some false⟩
   return claims
 
-def conjunction (claims : Array (String × Expr)) : Expr := Id.run do
-  let claims := claims.map Prod.snd
+def conjunction (claims : Array Claim) : Expr := Id.run do
+  let claims := claims.map (·.proposition)
   let first :: rest := claims.toList | return Lean.mkConst ``True
   return rest.foldl mkAnd first
 

@@ -201,8 +201,9 @@ private def processData (book : Rulebook Model Action Returned Announced)
         let context := s!"{process.title}, step {book.processDepth - n}: {label}"
         let out := book.perform model action
         let text := book.describeStep (.one action true)
-        let seen : Seen := ⟨some (toJson action), toJson out.returned, toJson out.announced,
-          observe model, observe out.model⟩
+        let seen : Seen := {
+          action := some (toJson action), returned := toJson out.returned, announced := toJson out.announced
+          before := observe model, after := observe out.model }
         let checks ← book.checkModelStep context text seen
         let matched := matchesSoFar.filterMap fun (i, steps) => do
           let step :: rest := steps | none

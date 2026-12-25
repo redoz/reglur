@@ -75,6 +75,9 @@ elab "laws_for% " observer:term:max " [" ids:ident,+ "]" : term => do
       | .invariant => ``Domain.snapshotLaw
       | .transition => ``Domain.transitionLaw
     let executable ← withRef id <| mkAppM adapter #[obs, toExpr law.title, check]
+    let executable ← match obs.getAppFn.constName? with
+      | none => pure executable
+      | some origin => mkAppM ``Law.forObserver #[toExpr origin, toExpr (adapter == ``Domain.transitionLaw), executable]
     checks := checks.push (← mkAppM ``Law.fromDeclaration #[toExpr name, executable])
   mkListLit (mkConst ``Law) checks.toList
 

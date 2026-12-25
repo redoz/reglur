@@ -311,6 +311,7 @@ function installConceptMap(map) {
     else if (e.key==='ArrowDown') y-=50;
     else if (e.key==='ArrowUp') y+=50;
     else return;
+    hideTip();
     e.preventDefault();
     render();
   };

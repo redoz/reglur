@@ -103,6 +103,8 @@ structure Rulebook (Model Action Returned Announced : Type) where
   diagramNotes : List Lean.Name := []
   /-- Link a source file to a web viewer. Return `none` to keep the path plain. -/
   sourceLink : SourceLocation → Option String := fun _ => none
+  tags : List (Lean.Name × List String) := []
+  decodeAction : Option (Lean.Json → Except String Action) := none
 
 variable {Model Action Returned Announced : Type}
 

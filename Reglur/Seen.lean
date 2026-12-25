@@ -31,6 +31,20 @@ structure Seen where
   before    : List (String × Json)
   /-- What each observer showed after it. -/
   after     : List (String × Json)
+  /-- Inputs of a simultaneous step, in the same order as its responses. -/
+  group     : List Json := []
+deriving ToJson
+
+inductive ObligationKind where
+  | key | perSource | perTarget | lifecycle
+deriving DecidableEq, ToJson
+
+inductive Binding where
+  | general
+  | action
+  | observer (name : Name) (transition : Bool)
+  | domain (observer declaration : Name) (kind : ObligationKind)
+deriving DecidableEq, ToJson
 
 /-- A law with its title. It answers whether the step keeps it: yes, no, or
 that it has nothing to say about this step. A step it cannot read is an
@@ -39,11 +53,29 @@ structure Law where
   title : String
   check : Seen → Except String (Option Bool)
   source : Option Name := none
+  binding : Binding := .general
+  bindingKey : Option Name := none
 
 def Law.ofCheck (title : String) (check : Seen → Except String (Option Bool)) : Law :=
   { title, check }
 
 def Law.fromDeclaration (name : Name) (law : Law) : Law :=
   { law with source := some name }
+
+/-- Distinguish several uses of a requirement, e.g. on two views of the same ledger. -/
+def Law.bindAs (key : Name) (law : Law) : Law := { law with bindingKey := some key }
+
+def Law.forAction (law : Law) : Law := { law with binding := .action }
+
+def Law.forObserver (observer : Name) (transition : Bool) (law : Law) : Law :=
+  { law with binding := .observer observer transition }
+
+def Law.forDomain (observer declaration : Name) (perSource : Option Bool) (transition : Bool)
+    (law : Law) : Law :=
+  let kind := match perSource with
+    | some true => ObligationKind.perSource
+    | some false => .perTarget
+    | none => if transition then .lifecycle else .key
+  { law with binding := .domain observer declaration kind }
 
 end Reglur

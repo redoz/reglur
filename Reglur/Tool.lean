@@ -2,7 +2,7 @@ import Reglur.Runner
 import Reglur.Reach
 import Reglur.Explore
 import Reglur.Hold
-import Reglur.Report
+import Reglur.Audit.Publish
 
 /-!
 # The command line every rulebook gets
@@ -17,6 +17,8 @@ import Reglur.Report
     <rulebook> reach [--tries N] [--places FILE] --with DRIVER [DRIVER ARGUMENTS...]
     <rulebook> laws
     <rulebook> laws [--only TEXT] DRIVER [DRIVER ARGUMENTS...]
+    <rulebook> audit DIRECTORY [SELECTION] DRIVER [DRIVER ARGUMENTS...]
+    <rulebook> replay FILE [--against-current] [--repeat N] DRIVER [DRIVER ARGUMENTS...]
     <rulebook> vocabulary [FILE]
     <rulebook> vocabulary --check FILE
 
@@ -181,6 +183,15 @@ def usage : String :=
   "  laws                                         hold the rules themselves to the laws\n" ++
   "  laws [--only TEXT] [--step-seconds N] DRIVER [ARGS]\n" ++
   "                                               hold the SUT to the laws alone, without comparing answers\n" ++
+  "  audit DIRECTORY [OPTIONS] DRIVER [ARGS]      compare and check laws in separate runs\n" ++
+  "      --plan                                   show selection without a driver\n" ++
+  "      --scenario DECLARATION | --seed N        select a written or generated case\n" ++
+  "      --tag TAG | --exclude-tag TAG            include or exclude tagged scenarios\n" ++
+  "      --law DECLARATION                        select an exact check independently\n" ++
+  "      --mode compare|laws|both                 select driver passes\n" ++
+  "      --require-specific                       require a check per singleton business step\n" ++
+  "      --redact FIELD                           omit a field from exported SUT evidence\n" ++
+  "  replay FILE [--against-current] [--repeat N] DRIVER [ARGS]\n" ++
   "  vocabulary [FILE]                            write out what a driver needs to know\n" ++
   "  vocabulary --check FILE                      fail if FILE is not what would be written now"
 
@@ -214,12 +225,82 @@ def parseReport (args : List String) : Option (ReportFormat × String) := do
   guard (!file.startsWith "--")
   return (format, file)
 
+private def Rulebook.auditCommand (book : Rulebook Model Action Returned Announced)
+    (directory : System.FilePath) (args : List String) : IO UInt32 := do
+  let mut selection : Selection := {}
+  let mut policy : Audit.Policy := {}
+  let mut limits : Limits := {}
+  let mut planOnly := false
+  let mut rest := args
+  while let flag :: tail := rest do
+    unless flag.startsWith "--" do break
+    rest := tail
+    if flag == "--plan" then
+      planOnly := true
+      continue
+    if flag == "--require-specific" then
+      policy := { policy with requireSpecific := true }
+      continue
+    let value :: more := tail | throw (IO.userError s!"missing value for {flag}")
+    rest := more
+    let number := fun () => do
+      let some n := value.toNat? | throw (IO.userError s!"expected a number for {flag}")
+      pure n
+    match flag with
+    | "--scenario" => selection := { selection with scenarios := value :: selection.scenarios }
+    | "--seed" => selection := { selection with seeds := (← number ()) :: selection.seeds }
+    | "--tag" => selection := { selection with tags := value :: selection.tags }
+    | "--exclude-tag" => selection := { selection with exclude := value :: selection.exclude }
+    | "--law" => selection := { selection with laws := value :: selection.laws }
+    | "--mode" => selection := { selection with mode := some (← IO.ofExcept (fromJson? (.str value))) }
+    | "--redact" => policy := { policy with privateFields := value :: policy.privateFields }
+    | "--step-seconds" => limits := { limits with step := (← number ()) * 1000 }
+    | "--scenario-seconds" => limits := { limits with scenario := (← number ()) * 1000 }
+    | "--run-seconds" => limits := { limits with runBy := some ((← IO.monoMsNow) + (← number ()) * 1000) }
+    | _ => throw (IO.userError s!"unknown option: {flag}")
+  if planOnly then
+    unless rest.isEmpty do throw (IO.userError "--plan takes no driver")
+    IO.println (Audit.describePlan (← IO.ofExcept (book.plan selection))).pretty
+    return 0
+  let command :: arguments := rest | throw (IO.userError "missing audit driver")
+  Audit.run book directory command arguments.toArray (← randomWord) { selection, policy, limits }
+
+private def Rulebook.replayCommand (book : Rulebook Model Action Returned Announced)
+    (file : String) (args : List String) : IO UInt32 := do
+  let mut againstCurrent := false
+  let mut tries := 1
+  let mut rest := args
+  while let flag :: tail := rest do
+    unless flag.startsWith "--" do break
+    match flag, tail with
+    | "--against-current", _ => againstCurrent := true; rest := tail
+    | "--repeat", n :: more =>
+      tries := n.toNat?.getD 0
+      if tries == 0 then throw (IO.userError "--repeat needs a positive count")
+      rest := more
+    | _, _ => throw (IO.userError s!"invalid replay option: {flag}")
+  let command :: arguments := rest | throw (IO.userError "missing replay driver")
+  Replay.run book file command arguments.toArray (← randomWord) againstCurrent tries
+
 /-- The command line of a rulebook. -/
 def Rulebook.main (book : Rulebook Model Action Returned Announced) (args : List String) :
     IO UInt32 := do
   match args with
   | ["list"] => list book
   | ["chapters"] => showChapters book
+  | "audit" :: directory :: rest =>
+    try
+      if directory == "--plan" then return ← book.auditCommand "." (directory :: rest)
+      if directory.startsWith "--" then throw (IO.userError "expected audit directory")
+      book.auditCommand directory rest
+    catch problem =>
+      IO.eprintln problem
+      return 2
+  | "replay" :: file :: rest =>
+    try book.replayCommand file rest
+    catch problem =>
+      IO.eprintln s!"could not run: {problem}"
+      return 2
   | "report" :: rest =>
     let some (format, file) := parseReport rest | do
       IO.eprintln usage

@@ -1,5 +1,5 @@
 name = "reglur-spec"
-defaultTargets = ["spec", "subject", "courses", "exchange", "compatibility", "validation", "validator", "audit"]
+defaultTargets = ["spec", "subject", "courses", "exchange", "compatibility", "validation", "validator", "audit", "conformance"]
 
 [[require]]
 name = "reglur"
@@ -35,15 +35,13 @@ root = "Main"
 name = "compatibility"
 root = "Compatibility"
 
-[[input_file]]
-name = "auditStyles"
-path = "Audit.css"
-text = true
+[[lean_exe]]
+name = "conformance"
+root = "Conformance"
 
 [[lean_exe]]
 name = "audit"
 root = "Audit"
-needs = ["auditStyles"]
 
 [[lean_exe]]
 name = "courses"

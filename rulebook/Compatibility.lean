@@ -206,7 +206,73 @@ private def mixedReplies : IO Unit := do
   respond "\"started\""
   respond "malformed"
 
+private def controlDriver (mode : String) : IO Unit := do
+  let input ← IO.getStdin
+  let output ← IO.getStdout
+  let send (message : Json) := do
+    output.putStrLn message.compress
+    output.flush
+  let mut run := ""
+  let mut held := false
+  let mut stack : List Nat := []
+  let mut callbacks : List Nat := []
+  repeat
+    let line ← input.getLine
+    if line.isEmpty then break
+    let message ← IO.ofExcept (Json.parse line)
+    if message == .str "stop" then break
+    if let .ok hello := message.getObjVal? "hello" then
+      send (if mode == "stale" then message.setObjVal! "hello" (hello.setObjVal! "fingerprint" "old")
+        else message)
+      continue
+    if let .ok start := message.getObjVal? "start" then
+      run ← IO.ofExcept (start.getObjValAs? String "run")
+      held := false
+      stack := []
+      callbacks := []
+      send (.str "started")
+      continue
+    if mode == "mixed" && run.endsWith "5" then
+      send .null
+      return
+    let checkName := fun (request : Json) => do
+      let who ← IO.ofExcept ((request.getObjValD "acquire").getObjValAs? String "who")
+      unless who.endsWith ("-" ++ run) do throw (IO.userError "stale participant")
+    let group := message.getObjValD "together"
+    let mut response := Json.bool true
+    if !group.isNull then
+      let requests ← IO.ofExcept (group.getObjValAs? (List Json) "actions")
+      unless requests.length == 2 && group.getObjValD "thorough" == .bool false do
+        throw (IO.userError "expected two simultaneous, quick requests")
+      requests.forM checkName
+      held := true
+      response := toJson [mode != "second", mode == "second" || mode == "double"]
+    else
+      let request := (message.getObjValD "perform").getObjValD "action"
+      if let .ok add := request.getObjVal? "register" then
+        stack := (← IO.ofExcept (add.getObjValAs? Nat "number")) :: stack
+      else if request == .str "schedule" then
+        let wrong := ["wrong", "mixed"].contains mode || (mode == "flaky" && run.endsWith "-0-L4")
+        callbacks := if wrong then [2,3,1] else stack
+      else if let .ok showTicket := request.getObjVal? "present" then
+        response := .bool (showTicket.getObjValD "ticket" == .str ("ticket-" ++ run))
+      else
+        checkName request
+        response := .bool (!held || mode == "late")
+        held := true
+    let view := Json.mkObj [("callbacks", toJson callbacks),
+      ("ticket", if held then .str ("ticket-" ++ run) else .null)]
+    let sighting := Json.mkObj [("observer", "execution"), ("view", view)]
+    let sightings := match mode with
+      | "missing" => #[]
+      | "duplicate" => #[sighting, sighting]
+      | _ => #[sighting]
+    let key := if group.isNull then "performed" else "performedTogether"
+    send (Json.mkObj [(key, Json.mkObj [
+      ("returned", response), ("announced", .arr #[]), ("sightings", .arr sightings)])])
+
 def main (args : List String) : IO Unit := do
+  if let ["--control", mode] := args then return ← controlDriver mode
   if args == ["--mixed"] then return ← mixedReplies
   if let ["--reply", mode] := args then return ← serveOrder mode
   if let ["--exchange", program] := args then return ← checkExchange program

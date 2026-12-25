@@ -84,7 +84,7 @@ elab_rules : command
       let `(reglurField| $name:ident := $_) := field | throwUnsupportedSyntax
       if assigned.contains name.getId then
         throwErrorAt name "field `{name}` has already been specified"
-      unless [`laws, `pickAction, `randomScenarios, `shortest, `longest, `participants,
+      unless [`laws, `pickAction, `randomScenarios, `shortest, `longest, `participants, `tags,
           `processes, `processDepth, `processBudget, `fieldFormats, `diagramNotes, `sourceLink].contains name.getId do
         throwErrorAt name "unknown rulebook field `{name}`"
       assigned := name.getId :: assigned
@@ -105,6 +105,7 @@ elab_rules : command
 
     let vocabulary ← liftTermElabM <| describeRulebook title.getString declared observers
     ensureToJson (mkConst declared.action)
+    let decoder ← actionDecoder (mkConst declared.action)
     ensureToJson returned
     ensureToJson announced
     for view in views do ensureToJson view
@@ -175,6 +176,7 @@ elab_rules : command
       ← `(Lean.Parser.Term.structInstField| perform := $(mkCIdent declared.perform)),
       ← `(Lean.Parser.Term.structInstField| stepKind := $stepKind),
       ← `(Lean.Parser.Term.structInstField| stepSource := $stepSource),
+      ← `(Lean.Parser.Term.structInstField| decodeAction := $decoder),
       ← `(Lean.Parser.Term.structInstField| observers := [$observerTerms,*]),
       ← `(Lean.Parser.Term.structInstField| scenarios := [$scenarioTerms,*]),
       ← `(Lean.Parser.Term.structInstField| vocabulary := some $(quote vocabulary.compress)),

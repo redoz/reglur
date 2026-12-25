@@ -43,10 +43,10 @@ structure Explored (Action : Type) where
   /-- Every place reached so far. -/
   places   : Std.HashSet String := {}
   /-- Lists of actions that reached something new, to build on. -/
-  kept     : Array (List Action) := #[]
+  kept     : Array (List (Step Action)) := #[]
   /-- What the search found: the places, and the actions that reached them. -/
-  finds    : Array (List String × List Action) := #[]
-  failures : Array (Failure × List Action) := #[]
+  finds    : Array (List String × List (Step Action)) := #[]
+  failures : Array (Failure × List (Step Action)) := #[]
   cutShort : Nat := 0
   steps    : Nat := 0
 
@@ -92,12 +92,12 @@ def Rulebook.explore (book : Rulebook Model Action Returned Announced)
         let seed := round - scripted.length
         let base := if state.kept.isEmpty then []
           else state.kept[Gen.run (Gen.below state.kept.size) seed]?.getD []
-        let model := base.foldl (fun model action => (book.perform model action).model) book.start
+        let model := base.foldl (fun model step =>
+          step.actions.foldl (fun m a => (book.perform m a).model) model) book.start
         let more := Gen.run (seed := seed * 7919 + 1) do
           let count ← Gen.below 8
           book.randomActions pick (count + 1) model
-        pure (scriptOf s!"search {seed + 1}" (base ++ more))
-    let actions := script.steps.flatMap (·.actions)
+        pure ⟨s!"search {seed + 1}", base ++ more.map (.one · true)⟩
     let reached ← IO.mkRef (#[] : Array (Nat × String))
     let driver ← try
         match current with
@@ -127,8 +127,9 @@ def Rulebook.explore (book : Rulebook Model Action Returned Announced)
         lastStep := max lastStep step
     match ending with
     | .passed => pure ()
+    | .broken broken => throw (IO.userError broken.describe)
     | .failed failure =>
-      state := { state with failures := state.failures.push (failure, actions.take failure.step) }
+      state := { state with failures := state.failures.push (failure, script.steps.take failure.step) }
     | .cutShort cut =>
       -- The driver has been stopped. A new one starts counting places afresh,
       -- which is harmless: the ones already seen are not new.
@@ -139,8 +140,9 @@ def Rulebook.explore (book : Rulebook Model Action Returned Announced)
     if !fresh.isEmpty then
       -- Keep the list up to the last step that reached something, without
       -- steps taken together, which the search does not build on.
-      let useful := (script.steps.take lastStep).flatMap (·.actions)
-      if useful.length <= 60 then state := { state with kept := state.kept.push useful }
+      let useful := script.steps.take lastStep
+      if useful.length <= 60 && !useful.any Step.isTogether then
+        state := { state with kept := state.kept.push useful }
       if searching then state := { state with finds := state.finds.push (fresh, useful) }
     round := round + 1
     if round == written.length then afterWritten := state.places.size
@@ -169,19 +171,19 @@ def Rulebook.explore (book : Rulebook Model Action Returned Announced)
   -- that the probes tool wrote.
   if let some file := placesFile.filter (fun _ => !state.places.isEmpty) then
     IO.FS.writeFile file ("\n".intercalate (state.places.toList.mergeSort (· ≤ ·)) ++ "\n")
-  for (failure, actions) in state.failures do
+  for (failure, steps) in state.failures do
     IO.println ""
     IO.println failure.describe
     IO.println ""
     IO.println "The steps that lead there, as a scenario:"
     IO.println ""
-    IO.println (book.writeScenario [s!"a failure: {failure.mismatch.what}"] actions)
+    IO.println (book.writeSteps [s!"a failure: {failure.mismatch.what}"] steps)
   if !state.finds.isEmpty then
     IO.println ""
     IO.println "Scenarios for what the search reached:"
-    for (places, actions) in state.finds do
+    for (places, steps) in state.finds do
       IO.println ""
-      IO.println (book.writeScenario (places.map fun place => s!"the SUT's code at {place}") actions)
+      IO.println (book.writeSteps (places.map fun place => s!"the SUT's code at {place}") steps)
   return if !state.failures.isEmpty then 1 else if state.cutShort > 0 then 2 else 0
 
 end Reglur

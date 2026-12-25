@@ -1,5 +1,6 @@
 # Lean build output
 .lake/
+.reglur/
 
 # .NET build output
 bin/

@@ -13,6 +13,14 @@
 .audit-evidence li{display:grid;grid-template-columns:1fr auto;gap:6px 12px}
 .driver-results li :is(table,small){grid-column:1/-1}
 .driver-results small{color:var(--soft)}
+.attempt{border-top:1px solid var(--line);padding:.6rem 0}
+.attempt summary{cursor:pointer;overflow-wrap:anywhere}
+.attempt pre{font-size:.84rem;white-space:pre-wrap;overflow-wrap:anywhere}
+.attempt :target{border-left:2px solid var(--teal);padding-left:12px}
+.attempt>div{margin:14px 0;font-size:.9rem;overflow-wrap:anywhere}
+.attempt table{margin:10px 0}
+.attempt details{margin-top:8px;color:var(--soft)}
+.audit-entry small{overflow-wrap:anywhere}
 .responses{width:100%;table-layout:fixed;border-spacing:0;border:1px solid var(--line);border-radius:3px;
   background:color-mix(in srgb,var(--ink) 4%,transparent);text-align:left}
 .responses th{padding:5px 10px;color:var(--soft);font-size:.8125rem;font-weight:500;vertical-align:bottom}

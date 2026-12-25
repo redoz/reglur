@@ -96,6 +96,84 @@ try {
     if ($LASTEXITCODE) { throw 'The online course model broke a law.' }
     & "$bin/compatibility$ext" --exchange "$bin/exchange$ext"
     if ($LASTEXITCODE) { throw 'Online course interoperability failed.' }
+    $controls = "$bin/conformance$ext"
+    $controlDriver = "$bin/compatibility$ext"
+    $output = '.lake/build/controls'
+    function Audit-Control($expected, $mode, [string[]]$selection) {
+        $log = & $controls audit $output @selection $controlDriver --control $mode
+        if ($LASTEXITCODE -ne $expected) { throw "Unexpected audit status $LASTEXITCODE for $mode. $log" }
+        Get-Content -Raw "$output/audit.json" | ConvertFrom-Json
+    }
+    $race = @('--scenario', 'Admission.race', '--mode', 'compare')
+    $first = Audit-Control 0 first $race
+    $attempt = $first.attempts[0]
+    if ($attempt.observations.Count -ne 2 -or $attempt.observations[0].request.Count -ne 2 -or
+        !$attempt.observations[0].together -or $attempt.observations[1].together) {
+        throw 'The race lost its group boundary.'
+    }
+    $saved = ".reglur/runs/$($first.run)/$($attempt.run).json"
+    $private = Split-Path $saved
+    $journal = @(Get-Content "$private/events.jsonl" | ConvertFrom-Json)
+    $ranges = @(Get-Content "$private/index.json" -Raw | ConvertFrom-Json)
+    $marker = Get-Content "$private/complete.json" -Raw | ConvertFrom-Json
+    $acquired = $journal[2].event.observed
+    if ($ranges.Count -ne 1 -or $ranges[0].run -ne $attempt.run -or $ranges[0].first -ne 1 -or
+        $ranges[0].last -ne $journal.Count -or $marker.events.checksum -ne $journal[-1].cursor.checksum -or
+        $acquired.after.execution -ne $journal[4].event.observed.before.execution -or
+        $acquired.snapshots[$acquired.after.execution].ticket -ne "ticket-$($attempt.run)") {
+        throw 'Private evidence lost the attempt range or a shared snapshot.'
+    }
+    foreach ($case in @(@('second',0), @('double',1), @('late',1))) {
+        $log = & $controls replay $saved $controlDriver --control $case[0]
+        if ($LASTEXITCODE -ne $case[1]) { throw "Incorrect replay of $($case[0]): $log" }
+    }
+    $late = Audit-Control 1 late $race
+    if ($late.attempts[0].observations[1].returned -ne $true) { throw 'Missing second response after race.' }
+    $single = Audit-Control 0 first @('--scenario', 'Admission.single')
+    foreach ($attempt in $single.attempts) {
+        $saved = ".reglur/runs/$($single.run)/$($attempt.run).json"
+        $log = & $controls replay $saved --repeat 2 $controlDriver --control first
+        if ($LASTEXITCODE -ne 0 -or $log[-1] -ne 'reproduced') { throw "Ticket was not rebound: $log" }
+    }
+    foreach ($mode in 'missing','duplicate','stale') {
+        $invalid = Audit-Control 2 $mode $race
+        if ($invalid.attempts[0].observations.Count -ne 0) { throw "Accepted an invalid $mode report." }
+    }
+    $history = Audit-Control 1 mixed @('--seed','1','--seed','2')
+    $row = $history.requirements | Where-Object id -eq 'Admission.unwind'
+    $broken = @($row.evaluations | Where-Object result -eq 'broken')
+    $law = $history.attempts | Where-Object run -eq $broken[0].run
+    $step = $law.observations[3]
+    if ($broken.Count -ne 1 -or $broken[0].step -ne 4 -or $broken[0].scenario -ne 'Seed 1' -or
+        $broken[0].actual -ne $true -or $broken[0].expected -ne $true -or
+        $step.request -ne 'schedule' -or $step.unvisited[0] -ne 'C03' -or
+        ($step.after.execution.callbacks -join ',') -ne '2,3,1' -or
+        ($step.prediction.sightings.execution.callbacks -join ',') -ne '3,2,1' -or
+        $law.unobservedSteps -ne 1 -or $history.attempts[3].outcome -ne 'interrupted') {
+        throw 'Missing observer-only violation, skipped tail, or later interruption.'
+    }
+    $saved = ".reglur/runs/$($history.run)/$($law.run).json"
+    $page = Get-Content -Raw "$output/audit.html"
+    if (!$page.Contains("href=`"#$($law.run)-4`"") -or $page.Contains('index.html#step-eed')) {
+        throw 'A generated check did not link to its observation.'
+    }
+    $log = & $controls replay $saved --repeat 2 $controlDriver --control wrong
+    if ($LASTEXITCODE -ne 1 -or $log[-1] -ne 'reproduced') { throw "Violation did not replay: $log" }
+    $log = & $controls replay $saved --repeat 2 $controlDriver --control flaky
+    if ($LASTEXITCODE -ne 1 -or $log[-1] -ne 'intermittent') { throw "Expected intermittent violation: $log" }
+    $focused = Audit-Control 1 wrong @('--mode','laws','--seed','1','--law','Admission.unwind','--redact','callbacks')
+    if ($focused.checks[1].selected -ne 1 -or $focused.checks[1].code -ne 'C02' -or
+        $null -ne $focused.attempts[0].observations[3].after.execution.callbacks) {
+        throw 'Incorrect original check number or disclosure of a private field.'
+    }
+    $null = Audit-Control 2 first @('--tag','race','--require-specific')
+    foreach ($case in @(@('first',2), @('double',1))) {
+        $log = & $controls audit "$output/audit.json" @race $controlDriver --control $case[0] 2>&1
+        if ($LASTEXITCODE -ne $case[1] -or !($log -match 'Audit incomplete')) {
+            throw "An export failure changed the verdict: $log"
+        }
+    }
+    Write-Host 'Conformance checks passed: grouped replay, observer-only fault, partial run, selection, and redaction.'
     $conflict = & "$bin/spec$ext" laws --only 'report a conflict' "$bin/subject$ext" --first-only
     if ($LASTEXITCODE -ne 1 -or !($conflict -match 'the law: .*must report a conflict\.')) {
         throw "Expected a conflict when the driver ignored the second requirement. Got: $conflict"

@@ -323,7 +323,7 @@ def probeStatus (input : Attempts × List String) (status : Nat) : Prop :=
 #guard (rules_for% [probeStatus]).permits (⟨1, 3, 1, 1⟩, []) 1
 #guard (rules_for% [probeStatus]).permits (⟨1, 3, 0, 0⟩, []) 2
 
-/-- The inputs are actions and one-based positions of new discoveries.
+/-- The inputs are actions from a sequential path and one-based positions of new discoveries.
 Count a reported place even if the response differs. Setup earns no discovery.
 If the first invitation reaches a new probe, keep the setup that created
 the paid order as well as the invitation. -/
@@ -334,6 +334,14 @@ def retained (input : List String × List Nat) (path : Option (List String)) : P
 
 #guard (rules_for% [retained]).permits (["paidOrder", "invite", "claim"], [2])
   (some ["paidOrder", "invite"])
+
+/-- Preserve each group and the choice of observers in a reproducer. The picker
+needs a single model, so extend only sequential paths. -/
+@[rule "A counterexample must include the complete failing step, even when earlier steps were simultaneous."]
+def failingPath (input : List (List String) × Nat) (path : List (List String)) : Prop :=
+  path = input.1.take input.2
+
+#guard (rules_for% [failingPath]).permits ([["a","b"],["c"],["d"]], 2) [["a","b"],["c"]]
 
 structure Extension where
   attempt : Nat

@@ -63,11 +63,11 @@ def onAction {Model View Action Returned : Type}
     [Lean.FromJson View] [Lean.FromJson Action] [Lean.FromJson Returned]
     (rules : Rules Input (Effect View Returned)) (observer : Observer Model View)
     (select : Action → View → Option Input) : List Law :=
-  rules.laws fun seen => do
+  (rules.laws fun seen => do
     let some json := seen.action | return none
     let action ← Lean.fromJson? json
     let some input := select action (← observer.readView seen.before) | return none
-    return some (input, ⟨← Lean.fromJson? seen.returned, ← observer.readView seen.after⟩)
+    return some (input, ⟨← Lean.fromJson? seen.returned, ← observer.readView seen.after⟩)).map Law.forAction
 
 end Rules
 

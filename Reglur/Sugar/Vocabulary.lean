@@ -24,9 +24,9 @@ open Lean Elab Command Meta
 
 /-! ## Deriving what is missing -/
 
-def hasToJson (type : Expr) : MetaM Bool := do
+private def hasCodec (codec : Name) (type : Expr) : MetaM Bool := do
   try
-    return (← synthInstance? (← mkAppM ``Lean.ToJson #[type])).isSome
+    return (← synthInstance? (← mkAppM codec #[type])).isSome
   catch _ =>
     return false
 
@@ -76,22 +76,22 @@ private def concreteEncoders (types : Array Expr) : CommandElabM Unit := do
 
 -- Keep the standard container instances, but follow their items even when
 -- that takes us back to a type declared outside the current mutual block.
-private partial def encoderDependency (type : Expr) : MetaM (Option Expr) := do
+private partial def dependency (codec : Name) (type : Expr) : MetaM (Option Expr) := do
   let type ← whnfR type
-  if ← hasToJson type then return none
+  if ← hasCodec codec type then return none
   if [``List, ``Array, ``Option].any type.getAppFn.isConstOf then
-    return ← encoderDependency type.appArg!
+    return ← dependency codec type.appArg!
   return some type
 
-private def encoderGroups (root : Expr) : MetaM (List (List Expr)) := do
+private def codecGroups (codec : Name) (root : Expr) : MetaM (List (List Expr)) := do
   let mut edges : Std.HashMap Expr (List Expr) := {}
-  let some first ← encoderDependency root | return []
+  let some first ← dependency codec root | return []
   let mut pending := [first]
   while let type :: rest := pending do
     pending := rest
     if edges.contains type then continue
     let some (_, parts) ← partsOf type | throwError "no JSON encoder for `{type}`"
-    let children ← parts.toList.filterMapM encoderDependency
+    let children ← parts.toList.filterMapM (dependency codec)
     edges := edges.insert type children
     pending := children ++ pending
   return SCC.scc [first] (edges.getD · [])
@@ -99,14 +99,14 @@ private def encoderGroups (root : Expr) : MetaM (List (List Expr)) := do
 -- A conditional instance for Wrapper α may only resolve once the recursive
 -- encoder for α is in scope. Never assume the instance being tested.
 private def suppliedWith (type : Expr) : List Expr → MetaM Bool
-  | [] => hasToJson type
+  | [] => hasCodec ``ToJson type
   | other :: rest => do
     withLocalDecl `encoder .instImplicit (← mkAppM ``ToJson #[other]) fun _ =>
       suppliedWith type rest
 
 /-- Supply the encoders of the parts first, closing each concrete cycle together. -/
 def ensureToJson (type : Expr) : CommandElabM Unit := do
-  for group in ← liftTermElabM (encoderGroups type) do
+  for group in ← liftTermElabM (codecGroups ``ToJson type) do
     let mut needed := group
     for member in group do
       let others := needed.erase member
@@ -118,6 +118,17 @@ def ensureToJson (type : Expr) : CommandElabM Unit := do
         elabCommand (← `(deriving instance Lean.ToJson for $(mkCIdent name)))
         continue
     concreteEncoders needed.toArray
+
+/-- A custom or higher-kinded input can supply its own inverse. Never make
+the ability to replay a prerequisite for running a book. -/
+def actionDecoder (type : Expr) : CommandElabM Term := do
+  let groups ← liftTermElabM (codecGroups ``FromJson type)
+  for group in groups do
+    let [t] := group | return ← `(none)
+    let name := t.getAppFn.constName!
+    if t.isApp || (← getConstInfoInduct name).all.length != 1 then return ← `(none)
+    elabCommand (← `(deriving instance Lean.FromJson for $(mkCIdent name)))
+  `(some Lean.fromJson?)
 
 /-! ## Describing the types -/
 

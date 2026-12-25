@@ -109,6 +109,33 @@ def walkIns (titles : List String) (workers : List (List Nat)) : Prop :=
 
 #guard (rules_for% [selected]).permits ⟨["Invite", "Pay", "Invite"], some "Invite"⟩ ["Invite", "Invite"]
 
+/-- `audit --plan` lists the selected scripts and checks without starting the system under test.
+Choose a qualified declaration with `--scenario` or a zero-based seed with `--seed`.
+Select checks independently with `--law`. Use `--tag` to include cases and `--exclude-tag`
+to omit them. Repeat a selector to include alternatives. Reject unknown selectors and
+empty selections before starting a driver. The run and laws commands still accept `--only`. -/
+@[rule "Only scenarios with the requested tag and without the excluded tag qualify."]
+def tagged (input : List String × Option String × Option String) (qualifies : Bool) : Prop :=
+  qualifies = (input.2.1.all input.1.contains && !input.2.2.any input.1.contains)
+
+#guard (rules_for% [tagged]).permits (["review"], some "review", none) true
+#guard (rules_for% [tagged]).permits (["reviewed"], some "review", none) false
+
+/-- `audit DIRECTORY DRIVER` publishes the rulebook, audit and JSON evidence in DIRECTORY.
+Without laws it performs comparison alone. `--mode compare` and `--mode laws` request
+one pass. `--require-specific` requires an action check for each individual business
+step. `--redact FIELD` withholds that field from public observations. Keep the original
+scripts and observations in `.reglur/runs/` private.
+
+`replay FILE DRIVER` uses the recorded mode and checks. Use `--repeat N` to run a case
+several times. Reject incompatible or changed recordings. Require `--against-current`
+for a different edition with the same vocabulary. -/
+@[rule "By default, the audit must compare predictions and then check selected laws in a fresh run."]
+def auditPasses (hasLaws : Bool) (passes : List String) : Prop :=
+  passes = if hasLaws then ["compare","laws"] else ["compare"]
+
+#guard (rules_for% [auditPasses]).permits true ["compare","laws"]
+
 #guard Id.run do
   let names := Courses.rulebook.scripts.map (·.name)
   let positions := names.zipIdx.filterMap fun (title,i) =>
@@ -176,7 +203,7 @@ def exitStatus (results : Results) (code : Nat) : Prop :=
 
 @[evidence "The runner assigns the required status to every combination of worker results."]
 theorem runnerStatus (results : Reglur.Results) :
-    exitStatus ⟨results.failures.size, results.cutShort.size + results.problems.size, results.notRun⟩
+    exitStatus ⟨results.failures.size + results.broken.size, results.cutShort.size + results.problems.size, results.notRun⟩
       results.exitCode.toNat := by
   unfold exitStatus Reglur.Results.exitCode
   split <;> first | rfl | (split <;> rfl)

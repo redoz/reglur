@@ -40,7 +40,7 @@ def transitionLaw {Model View : Type} [FromJson View] (observer : Observer Model
 open Elab Term Meta
 
 private def stepClaims (before after : Expr) (lifecycles : Array Ident) :
-    TermElabM (Array (String × Expr)) := do
+    TermElabM (Array Claim) := do
   let env ← getEnv
   let type ← whnf (← inferType after)
   unless ← isDefEq type (← inferType before) do throwError "the snapshots must have the same type"
@@ -56,7 +56,7 @@ private def stepClaims (before after : Expr) (lifecycles : Array Ident) :
     let check ← mkAppM ``follows #[mkConst name, mkConst collection.key, mkConst field,
       mkApp rows before, mkApp rows after]
     let title := s!"{collection.entity.getString!}.{field.getString!} follows {name.getString!}"
-    return (title, ← mkEq check (mkConst ``true))
+    return { declaration := name, title, proposition := ← mkEq check (mkConst ``true) }
 
 /-- Lifecycle obligations only. Use `domain_valid%` for snapshot validity. -/
 elab "domain_step% " before:term:max after:term:max " [" lives:ident,* "]" : term => do
@@ -79,12 +79,16 @@ elab "domain_laws% " observer:term:max " [" selected:ident,* "]" : term => do
     | _ => throwErrorAt id "`{name}` must be a relationship or lifecycle"
   withLocalDeclD `before view fun before => withLocalDeclD `after view fun after => do
     let mut laws := #[]
-    for (title, claim) in ← snapshotClaims after relations do
-      let check ← mkLambdaFVars #[after] (← mkDecide claim)
-      laws := laws.push (← mkAppM ``snapshotLaw #[obs, toExpr title, check])
-    for (title, claim) in ← stepClaims before after lives do
-      let check ← mkLambdaFVars #[before, after] (← mkDecide claim)
-      laws := laws.push (← mkAppM ``transitionLaw #[obs, toExpr title, check])
+    let derive := fun (adapter : Name) (args : Array Expr) (claim : Claim) => do
+      let check ← mkLambdaFVars args (← mkDecide claim.proposition)
+      let law ← mkAppM adapter #[obs, toExpr claim.title, check]
+      let some name := obs.getAppFn.constName? | return law
+      mkAppM ``Law.forDomain #[toExpr name, toExpr claim.declaration, toExpr claim.perSource,
+        toExpr (adapter == ``transitionLaw), law]
+    for claim in ← snapshotClaims after relations do
+      laws := laws.push (← derive ``snapshotLaw #[after] claim)
+    for claim in ← stepClaims before after lives do
+      laws := laws.push (← derive ``transitionLaw #[before, after] claim)
     mkListLit (mkConst ``Law) laws.toList
 
 end Reglur.Domain

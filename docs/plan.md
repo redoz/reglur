@@ -122,6 +122,11 @@ All five phases are done. What was checked, and how:
 
 ### Not done
 
+* **Domain diagram styling, after the conformance work.** Use the expanded
+  `Run` card as the reference for the view with fields hidden. Keep its serif
+  heading, tinted header, square corners, and fine border. Check both themes
+  and preserve entity placement, connections, zoom, and navigation when
+  toggling **Show fields**.
 * **The edit history's driver.** It lives in SMIRA and was written by hand for
   the earlier conversation. It has to be rebuilt on `drivers/rust/reglur-driver`.
 * **The contention gate.** Its rulebook and driver live in Raun and predate

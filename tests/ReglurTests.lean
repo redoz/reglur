@@ -17,4 +17,5 @@ import ReglurTests.Rules
 import ReglurTests.Laws
 import ReglurTests.Fixtures
 import ReglurTests.Events
+import ReglurTests.Evidence
 import ReglurTests.Report

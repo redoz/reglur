@@ -275,7 +275,7 @@ In the course example, `Orders.Add` precedes `Orders.paidOrder` because the requ
 def actionCases (input : Declarations) (cases : List String) : Prop :=
   cases.Nodup ∧ cases = input.steps
 
-/-- If the current namespace declares actions, declare_rulebook "Title" selects them. Otherwise, it selects the only declared set. Reject ambiguity. Derive missing ToJson instances at the boundary. The optional where block supplies laws, participants, processes, processDepth, processBudget, fieldFormats, diagramNotes, sourceLink, pickAction, randomScenarios, shortest and longest. Later declarations do not enter an assembled rulebook.
+/-- If the current namespace declares actions, declare_rulebook "Title" selects them. Otherwise, it selects the only declared set. Reject ambiguity. Derive missing ToJson instances at the boundary. The optional where block supplies laws, participants, processes, processDepth, processBudget, fieldFormats, diagramNotes, sourceLink, pickAction, randomScenarios, shortest, longest and tags. Later declarations do not enter an assembled rulebook.
 
 At this point, gather observers and scenarios that use the rulebook's model, even from other namespaces. A scenario outside the rulebook has no chapter. An illustration must target a requirement inside the rulebook. Importing an unrelated assembled model with identically named steps or observers does not add them.
 
@@ -446,7 +446,7 @@ structure OutsideStep where
 
 /-- The laws field of declare_rulebook takes an ordinary Lean term of type List Reglur.Law. Evaluate it in the author's scope. Keep order and repetitions, including across concatenated lists.
 
-Each Law has a title, a check of type Seen → Except String (Option Bool) and a source of type Option Lean.Name. Law.ofCheck title check supplies no source. Law.fromDeclaration name law sets the source without changing the title or check. Named selections retain the qualified declaration name, even after filtering or reordering.
+Each Law has a title, a check of type Seen → Except String (Option Bool), an optional source declaration and a binding. Law.ofCheck title check supplies no source. Law.fromDeclaration name law sets the source without changing the title or check. Named selections retain the qualified declaration name, even after filtering or reordering. When a declaration has several bindings, use Law.bindAs with a distinct name for each one.
 
 Rules.laws takes a reader Seen → Except String (Option (Input × Answer)). Produce one check per requirement, with its title and source. If the reader returns an error or none, propagate that result. Otherwise, test just this requirement on the pair.
 
@@ -454,7 +454,7 @@ For example, Reglur selects validationChecks ++ decisionChecks. On a validation 
 
 An applicable law returns some true or some false. If the law does not apply, it returns none. If it cannot read the step, it returns an error.
 
-Initialise before from the fresh model's observers. For subsequent steps, use the preceding after-view, including setup. For a single action, expose the action and its response. For a concurrent group, expose no single action. Return all responses in request order.
+Initialise before from the fresh model's observers. For subsequent steps, use the preceding after-view, including setup. For a single action, expose the action and its response. For a concurrent group, expose the requests in Seen.group, with Seen.action set to none. Return all responses in request order.
 
 For model-only laws, replay concurrent actions in written order. The driver may finish them in another order. -/
 @[rule "Seen must expose a single action with its response or all concurrent responses in request order."]
@@ -463,7 +463,8 @@ def outside (step : OutsideStep) (seen : Reglur.Seen) : Prop :=
   (seen.before == step.before) ∧ (seen.after == step.after) ∧ (seen.announced == step.notices) ∧
   (if step.actions.length = 1 then
     (seen.action == step.actions.head?) ∧ (some seen.returned == step.responses.head?)
-  else step.actions.length ≥ 2 ∧ seen.action.isNone ∧ (seen.returned == Lean.toJson step.responses))
+  else step.actions.length ≥ 2 ∧ seen.action.isNone ∧ (seen.group == step.actions) ∧
+    (seen.returned == Lean.toJson step.responses))
 
 instance (step : OutsideStep) (seen : Reglur.Seen) : Decidable (outside step seen) := by
   unfold outside; infer_instance

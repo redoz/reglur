@@ -17,6 +17,7 @@ structure Limits where
   runBy : Option Nat := none
   /-- Extra time for the driver to report a timeout. -/
   grace : Nat := 1500
+deriving ToJson
 
 structure Deadline where
   due : Nat

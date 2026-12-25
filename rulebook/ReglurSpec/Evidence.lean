@@ -178,4 +178,196 @@ def headings (links : Links) : List String :=
 
 #guard headings ⟨true, false, true⟩ == ["Illustrated by", "Proved by"]
 
+inductive Case where
+  | written (declaration : Lean.Name)
+  | generated (seed : Nat)
+deriving DecidableEq
+
+/-- Select before execution. Preserve the original positions in the complete book.
+The same case can have different observations in the comparison and law runs. -/
+@[rule "An exact selection must keep only the requested case, with its original number."]
+def exactCase (input : Case × List Case) (selected : List (Case × Nat)) : Prop :=
+  selected = (input.2.zipIdx 1).filter (·.1 == input.1)
+
+#guard (rules_for% [exactCase]).permits
+  (.generated 1, [.written `one, .generated 0, .generated 1, .generated 10]) [(.generated 1, 3)]
+
+structure Observation where
+  run : String
+  step : Nat
+  actions : List String
+  responses : List String
+  announcements : Option (List String)
+  initial : Bool
+  before : List (String × String)
+  after : List (String × String)
+deriving DecidableEq
+
+/-- At the first step, the initial view comes from the model. Thereafter use exactly
+the preceding report, even after setup. A simultaneous group has one final view.
+Keep the ordered inputs, responses and announcements. Unknown announcements differ
+from an empty list. A prediction from a separate run cannot supply an observation. -/
+@[rule "Every check at a step must refer to the same observation, including the views before and after the step."]
+def observedStep (observed : Observation) (published : List Observation) : Prop :=
+  published.all (· == observed)
+
+private def callbacks : Observation :=
+  ⟨"law", 2, ["run"], ["passed"], some [], false, [("order", "[]")], [("order", "[2,3,1]")]⟩
+
+#guard (rules_for% [observedStep]).permits callbacks [callbacks, callbacks]
+#guard !(rules_for% [observedStep]).permits callbacks [{callbacks with after := [("order", "[3,2,1]")]}]
+
+inductive Visit where
+  | notSelected | notReached | inapplicable | evaluated (result : Finding)
+deriving DecidableEq
+
+/-- The first violation or read error ends the visit. Later checks have no result.
+Neither an interrupted step nor an unstarted script establishes inapplicability. -/
+@[rule "The audit must distinguish excluded checks, checks that execution did not reach and checks that did not apply."]
+def visit (input : Bool × Option (Option Finding)) (result : Visit) : Prop :=
+  result = if !input.1 then .notSelected else match input.2 with
+    | none => .notReached
+    | some none => .inapplicable
+    | some (some finding) => .evaluated finding
+
+#guard (rules_for% [visit]).permits (true, none) .notReached
+#guard (rules_for% [visit]).permits (true, some none) .inapplicable
+
+/-- A mismatch or broken law survives later interruptions, unused checks and shutdown errors.
+An exact comparison and an independent law evaluation each start the case afresh. -/
+@[rule "A disagreement takes precedence over incomplete work in either run."]
+def combinedStatus (runs : List Nat) (status : Nat) : Prop :=
+  status = if runs.contains 1 then 1 else if runs.contains 2 then 2 else 0
+
+#guard (rules_for% [combinedStatus]).permits [2,1,2] 1
+#guard (rules_for% [combinedStatus]).permits [0,2] 2
+
+abbrev RecordedSteps := List (List String × Bool)
+
+/-- Save logical inputs before binding names. Start a new run and resolve handles again.
+Reject incompatible vocabularies and invalid scripts before starting a driver.
+Replaying the same requests cannot force the same winner in a race. -/
+@[rule "Replay must preserve the recorded steps, simultaneous groups and observer settings, even when the generator changes."]
+def replay (recording : RecordedSteps) (steps : RecordedSteps) : Prop :=
+  steps = recording
+
+#guard !(rules_for% [replay]).permits [(["a","b"], false)] [(["a"], false), (["b"], false)]
+
+structure Obligation where
+  observer : Lean.Name
+  declaration : Lean.Name
+  direction : Option Bool
+deriving DecidableEq
+
+/-- Use the key projection, relationship or lifecycle as declared. The two
+directions of a relationship are distinct even for a self-reference.
+These obligations do not add requirements to the book. -/
+@[rule "A generated check must identify its observer, declaration and, for a relationship, the direction checked."]
+def generatedCheck (origin reported : Obligation) : Prop :=
+  reported = origin
+
+#guard !(rules_for% [generatedCheck]).permits
+  ⟨`orders, `belongsTo, some true⟩ ⟨`orders, `belongsTo, some false⟩
+
+/-- This policy is optional. Exclude fixtures and simultaneous groups. A global
+invariant alone cannot tell us whether the requested action was checked. -/
+@[rule "An action has a specific check only if a check selected for that action produced a readable result."]
+def specificCheck (findings : List (Bool × Finding)) (covered : Bool) : Prop :=
+  covered = findings.any fun (specific, result) => specific && (result == .kept || result == .broken)
+
+#guard (rules_for% [specificCheck]).permits [(false,.kept), (true,.unreadable)] false
+#guard (rules_for% [specificCheck]).permits [(true,.broken)] true
+
+structure Scope where
+  planned : Nat
+  visited : Nat
+  results : List Finding
+
+/-- Count business steps, including groups. A visit with no result means that
+the check did not apply. An empty scope supplies no such evidence. -/
+@[rule "Only a complete set of visits without a result can show that a check never applied."]
+def neverApplied (scope : Scope) (reported : Bool) : Prop :=
+  reported = (scope.planned != 0 && scope.visited == scope.planned && scope.results.isEmpty)
+
+#guard !(rules_for% [neverApplied]).permits ⟨3, 2, []⟩ true
+#guard (rules_for% [neverApplied]).permits ⟨3, 3, []⟩ true
+
+/-- The private recording retains the original inputs. When exporting a
+redacted edition, also omit free text from driver errors and action descriptions.
+They can repeat values from the original message. -/
+@[rule "The audit must withhold each field that the author marks as private."]
+def withheld (input : List String × List String) (visible : List String) : Prop :=
+  visible = input.1.filter (!input.2.contains ·)
+
+#guard (rules_for% [withheld]).permits (["name","order"], ["name"]) ["order"]
+
+inductive ReplayResult where
+  | reproduced | different | intermittent | unavailable
+deriving DecidableEq
+
+/-- Compare the failing step and the check or comparison that failed.
+An interrupted attempt cannot confirm or refute a previous failure. -/
+@[rule "If only some completed attempts reproduce a failure, Reglur must report an intermittent failure."]
+def repeated (matchesFailure : List Bool) (outcome : ReplayResult) : Prop :=
+  outcome = match matchesFailure.eraseDups with
+    | [] => .unavailable
+    | [true] => .reproduced
+    | [false] => .different
+    | _ => .intermittent
+
+#guard (rules_for% [repeated]).permits [false,true] .intermittent
+#guard (rules_for% [repeated]).permits [] .unavailable
+
+/-- A record must follow the preceding record and pass its integrity check.
+Stop at the first unreadable record. A missing completion record leaves the
+valid prefix available for diagnosis. -/
+@[rule "Only a complete sequence of valid records can establish a finished run."]
+def journal (input : List Bool × Option Nat) (recovered : Nat × Bool) : Prop :=
+  let valid := (input.1.takeWhile id).length
+  recovered = (valid, valid == input.1.length && input.2 == some valid)
+
+#guard (rules_for% [journal]).permits ([true,false,true], some 3) (1,false)
+#guard (rules_for% [journal]).permits ([true,true], none) (2,false)
+#guard (rules_for% [journal]).permits ([true,true], some 2) (2,true)
+
+/-- Authors can bind a single requirement to several observations. The
+binding distinguishes those checks without changing the requirement. -/
+@[rule "Every named check must have a unique combination of declaration and binding."]
+def distinctBindings (checks : List (Lean.Name × Option Lean.Name)) (accepted : Bool) : Prop :=
+  accepted = decide checks.Nodup
+
+#guard (rules_for% [distinctBindings]).permits [(`ruleA, some `left), (`ruleA, some `right)] true
+#guard (rules_for% [distinctBindings]).permits [(`ruleA, none), (`ruleA, none)] false
+
+@[rule "For a generated case, the audit must link to the observed step in that run."]
+def generatedLink (location : String × Nat) (target : String) : Prop :=
+  target = s!"#{location.1}-{location.2}"
+
+#guard (rules_for% [generatedLink]).permits ("test-L4", 4) "#test-L4-4"
+
+/-- Two equal snapshots may share a record. If two different snapshots have
+the same digest, keep their contents distinct. -/
+@[rule "Every snapshot reference must resolve to the original observation."]
+def snapshot (input : List String × String) (index : Nat) : Prop :=
+  input.1[index]? = some input.2
+
+#guard !(rules_for% [snapshot]).permits (["before","after"], "after") 0
+#guard (rules_for% [snapshot]).permits (["before","after"], "after") 1
+
+/-- Removing private fields may make different responses look identical.
+Keep the original comparison even when the publication omits the difference. -/
+@[rule "The audit must compare responses before withholding private fields."]
+def responseMatch (responses : String × String) (matchesResponse : Bool) : Prop :=
+  matchesResponse = (responses.1 == responses.2)
+
+#guard !(rules_for% [responseMatch]).permits ("private A","private B") true
+
+/-- Check the selected laws on the model as well as on the system under
+test. Keep the two verdicts separate, even when both fail at the same step. -/
+@[rule "If the model violates a selected law, the audit must report a disagreement regardless of the driver result."]
+def modelDisagreement (input : Bool × Nat) (status : Nat) : Prop :=
+  status = if input.1 then 1 else input.2
+
+#guard (rules_for% [modelDisagreement]).permits (true,2) 1
+
 end ReglurSpec.Evidence

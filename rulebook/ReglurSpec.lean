@@ -22,11 +22,11 @@ deriving instance Lean.FromJson for Action
 
 private def responseChecks (rules : Reglur.Rules Input Response) (select : Action → Option Input) :=
   rules.requirements.flatMap fun rule =>
-    (Reglur.Rules.mk [rule]).laws fun seen => do
+    ((Reglur.Rules.mk [rule]).laws fun seen => do
       let some json := seen.action | return none
       let some input := select (← fromJson? json) | return none
       unless Evidence.constrainsResponse (rule.permits input) do return none
-      return some (input, ← fromJson? seen.returned)
+      return some (input, ← fromJson? seen.returned)).map Reglur.Law.forAction
 
 def validationChecks := responseChecks Validation.rules fun
   | .validate book => some book

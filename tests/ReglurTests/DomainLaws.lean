@@ -19,6 +19,9 @@ def inventory : Reglur.Observer Store Store where
 def derived : List Reglur.Law := domain_laws% inventory [fulfilment]
 def keys : List Reglur.Law := domain_laws% inventory []
 
+#guard derived.map (·.binding) == [
+  .domain ``inventory ``Order.number .key, .domain ``inventory ``fulfilment .lifecycle]
+
 def before : Store := ⟨[⟨1, .submitted⟩, ⟨2, .shipped⟩]⟩
 def reordered : Store := ⟨[⟨2, .delivered⟩, ⟨1, .approved⟩, ⟨3, .draft⟩]⟩
 def skippedApproval : Store := ⟨[⟨1, .shipped⟩]⟩

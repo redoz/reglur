@@ -85,3 +85,42 @@ Its driver checks use the response. A step link points to the exact input
 and model prediction. The result records what the driver returned and
 whether the selected law held. Separate replay checks compare the complete
 response with the model.
+
+## Audit another rulebook
+
+The compiled book provides the same audit command. For example, from
+`rulebook/`, build `conformance` and `compatibility` to try the controls:
+
+```sh
+lake build conformance compatibility
+lake exe conformance audit --plan --seed 1 --law Admission.unwind
+lake exe conformance audit .lake/build/example --seed 1 .lake/build/bin/compatibility --control wrong
+```
+
+The second command resolves the selection without a driver. The last
+command deliberately fails. Open `audit.html` in `.lake/build/example`,
+find the reverse-order requirement, and follow the link to step 4. Both
+responses are `true`. The callbacks ran in the order 2, 3, 1. The model
+predicted 3, 2, 1. The next check at that step was never evaluated.
+
+Use `--scenario Admission.race` for a written case, or `--tag race` for a
+tagged set. Add `--mode compare` or `--mode laws` to run a single pass.
+Exit status 1 means a disagreement, 2 means incomplete work, and 0 means
+the selection passed. A later interruption preserves an earlier disagreement.
+
+The audit prints private replay paths for failures. Use the path for the
+law run in place of `FILE`:
+
+```sh
+lake exe conformance replay FILE --repeat 2 .lake/build/bin/compatibility --control wrong
+```
+
+Replay uses the saved requests, including simultaneous groups and observer
+settings. It renews names and learns handles from the new session. It cannot
+force the original schedule or repeat assertions from the Lean scenario.
+If the build changed, `--against-current` permits a regression check with
+the same vocabulary.
+
+Keep `.reglur/runs/` private. `--redact FIELD` removes a named field from
+exported observations and suppresses driver diagnostics. Review the book's
+own source and examples separately before sharing an edition.

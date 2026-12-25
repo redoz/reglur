@@ -353,6 +353,25 @@ def Rulebook.writeScenario (book : Rulebook Model Action Returned Announced)
     Reach.scenario vocabulary s!"reaches {reaches.headD ""}" (Reach.definitionName (reaches.headD ""))
       steps (response.getD .null)
 
+/-- A concurrent path has no single predicted last response. -/
+def Rulebook.writeSteps (book : Rulebook Model Action Returned Announced)
+    (reaches : List String) (steps : List (Step Action)) : String := Id.run do
+  if steps.all (fun s => s.thorough && !s.isTogether) then
+    return book.writeScenario reaches (steps.flatMap (·.actions))
+  let title := reaches.headD ""
+  let mut lines := [s!"@[scenario {reprStr title}]", s!"def {Reach.definitionName title} : Scenario Unit := do"]
+  for step in steps do
+    let mut indent := "  "
+    unless step.thorough do
+      lines := lines ++ [indent ++ "Reglur.Scenario.quickly do"]
+      indent := indent ++ "  "
+    if step.isTogether then
+      lines := lines ++ [indent ++ "Reglur.Scenario.together do"]
+      indent := indent ++ "  "
+    for action in step.actions do
+      lines := lines ++ [indent ++ Reach.step book.vocabularyJson (toJson action)]
+  return "\n".intercalate lines
+
 /-- The `reach` command: say what the written scenarios reach, search for the
 rest, and write a scenario for each thing found. With `everything` it searches
 as if no scenario had been written yet. -/

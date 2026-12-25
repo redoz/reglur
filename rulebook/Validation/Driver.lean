@@ -26,11 +26,11 @@ def violations (r : Register) : Except String (List String) := do
     { action := none, returned := .null, announced := .null, before := [],
       after := [(orders.name, toJson r)] }
   let mut broken := []
-  for ⟨title, check, _⟩ in domain_laws% orders [belongsTo] do
-    match ← check seen with
+  for law in domain_laws% orders [belongsTo] do
+    match ← law.check seen with
     | some true => pure ()
-    | some false => broken := title :: broken
-    | none => throw s!"{title} skipped the snapshot"
+    | some false => broken := law.title :: broken
+    | none => throw s!"{law.title} skipped the snapshot"
   return broken.reverse
 
 def validate (r : Register) (ignoreBounds : Bool) : Except String Validation.Verdicts := do

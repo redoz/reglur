@@ -1,3 +1,5 @@
+import Lean.Elab.Deriving.FromToJson
+
 /-!
 # Scripts
 
@@ -17,7 +19,7 @@ structure Step (Action : Type) where
   /-- Also consult the slow observers at this step, such as one that saves and
   reloads. Switched off only where it would make a long scenario too slow. -/
   thorough : Bool
-deriving Repr, BEq
+deriving Repr, BEq, Lean.ToJson, Lean.FromJson
 
 /-- A step of one action. -/
 def Step.one {Action : Type} (action : Action) (thorough : Bool) : Step Action :=
@@ -31,6 +33,6 @@ def Step.isTogether {Action : Type} (step : Step Action) : Bool :=
 structure Script (Action : Type) where
   name  : String
   steps : List (Step Action)
-deriving Repr
+deriving Repr, Lean.ToJson, Lean.FromJson
 
 end Reglur
