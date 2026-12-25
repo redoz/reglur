@@ -18,14 +18,9 @@ import Reglur.Audit.Publish
     <rulebook> laws [CASES] [--law KEY]
     <rulebook> laws [CASES] [--law KEY] [--only TEXT] DRIVER [DRIVER ARGUMENTS...]
     <rulebook> audit DIRECTORY [SELECTION] DRIVER [DRIVER ARGUMENTS...]
-    <rulebook> replay FILE [--against-current] [--repeat N] DRIVER [DRIVER ARGUMENTS...]
+    <rulebook> replay FILE [--against-current] [--repeat N] [--reduce] DRIVER [DRIVER ARGUMENTS...]
     <rulebook> vocabulary [FILE]
     <rulebook> vocabulary --check FILE
-
-Still to build:
-
-* When a random scenario fails, searching for a shorter one that still fails.
-* Reporting what the scenarios cover.
 -/
 
 namespace Reglur
@@ -216,9 +211,10 @@ def usage : String :=
       \n"
     ++ "      --require-group                          require a check per simultaneous group\n"
     ++ "      --redact FIELD                           omit a field from exported SUT evidence\n"
-    ++ "  replay FILE [--against-current] [--repeat N] DRIVER [ARGS]\n"
+    ++ "  replay FILE [--against-current] [--repeat N] [--reduce] DRIVER [ARGS]\n"
     ++ "  CASES for run, laws, audit and reach (without --everything):\n"
     ++ "      --scenario DECLARATION | --seed N        select a written or generated case\n"
+    ++ "      --family NAME [--param KEY=VALUE]        select rows from a finite table\n"
     ++ "      --tag TAG | --exclude-tag TAG            include or exclude tagged scenarios\n"
     ++ "  Audit and replay identity, before DRIVER:\n"
     ++ "      --implementation-revision REVISION       identify the SUT build\n"
@@ -232,6 +228,15 @@ private def Selection.parse (selection : Selection) (flag value : String) (laws 
   match flag with
   | "--scenario" => return { selection with scenarios := value :: selection.scenarios }
   | "--seed" => return { selection with seeds := (← value.toNat?) :: selection.seeds }
+  | "--family" => return { selection with families := value :: selection.families }
+  | "--param" =>
+    let key :: value :: more := value.splitOn "="
+      | none
+    guard (!key.trimAscii.isEmpty)
+    return {
+      selection with
+      parameters := (key, String.intercalate "=" (value :: more)) :: selection.parameters
+    }
   | "--tag" => return { selection with tags := value :: selection.tags }
   | "--exclude-tag" => return { selection with exclude := value :: selection.exclude }
   | "--law" => guard laws; return { selection with laws := value :: selection.laws }
@@ -355,6 +360,7 @@ private def Rulebook.replayCommand
     (book : Rulebook Model Action Returned Announced) (file : String) (args : List String)
     : IO UInt32 := do
   let mut againstCurrent := false
+  let mut reduce := false
   let mut implementation : Implementation := {}
   let mut tries := 1
   let mut rest := args
@@ -363,6 +369,7 @@ private def Rulebook.replayCommand
       break
     match flag, tail with
     | "--against-current", _ => againstCurrent := true; rest := tail
+    | "--reduce", _ => reduce := true; rest := tail
     | "--repeat", n :: more =>
       tries := n.toNat?.getD 0
       if tries == 0 then throw (IO.userError "--repeat needs a positive count")
@@ -374,6 +381,7 @@ private def Rulebook.replayCommand
   let command :: arguments := rest
     | throw (IO.userError "missing replay driver")
   Replay.run book file command arguments.toArray (← randomWord) againstCurrent tries implementation
+    reduce
 
 private def Rulebook.reachCommand
     (book : Rulebook Model Action Returned Announced) (args : List String)

@@ -69,6 +69,7 @@ def Rulebook.explore
   let some pick := book.pickAction
     | IO.eprintln "this rulebook has no `pickAction`, so there is nothing to search with"
       return 2
+  IO.ofExcept book.validateGoals
   let baseline ← IO.ofExcept (book.searchBaseline selection everything true)
   let (seeds, examples) := baseline.partition (·.origin matches .generated _)
   let written := examples.map PlannedCase.script
@@ -78,7 +79,9 @@ def Rulebook.explore
   let suggested :=
     ((book.search pick toReach).1.map (·.2)).eraseDups.zipIdx.map fun (actions, index) =>
       scriptOf s!"from the rules {index + 1}" actions
-  let scripted := written ++ random ++ suggested
+  let scripted := (written ++ random ++ suggested).toArray
+  let examplesEnd := written.length
+  let baselineEnd := examplesEnd + random.length
   let mut state : Explored Action := {}
   let mut current : Option Driver := none
   -- Run one list of actions, and note what it reached that was new.
@@ -86,16 +89,16 @@ def Rulebook.explore
   let mut afterRandom := 0
   let mut afterSuggested := 0
   let mut round := 0
-  let total := scripted.length + tries
+  let total := scripted.size + tries
   while round < total do
     -- From here on, what is found is new to the scenarios there already are.
-    let searching := round >= written.length + random.length
+    let searching := round >= baselineEnd
     -- What to run this time: a script as it is, or a kept list with more added.
     let script : Script Action ←
-      if round < scripted.length then
+      if round < scripted.size then
         pure (scripted[round]?.getD (scriptOf "" []))
       else
-        let seed := round - scripted.length
+        let seed := round - scripted.size
         let base :=
           if state.kept.isEmpty then
             []
@@ -162,9 +165,9 @@ def Rulebook.explore
         state := { state with kept := state.kept.push useful }
       if searching then state := { state with finds := state.finds.push (fresh, useful) }
     round := round + 1
-    if round == written.length then afterWritten := state.places.size
-    if round == written.length + random.length then afterRandom := state.places.size
-    if round == scripted.length then afterSuggested := state.places.size
+    if round == examplesEnd then afterWritten := state.places.size
+    if round == baselineEnd then afterRandom := state.places.size
+    if round == scripted.size then afterSuggested := state.places.size
     if state.failures.size >= 3 || state.cutShort >= 3 then break
   if let some driver := current then
     try
@@ -179,14 +182,15 @@ def Rulebook.explore
         ++ "For a C# driver that is `dotnet build -p:ReglurProbes=true`")
     if state.failures.isEmpty then return 2
   IO.println s!"rulebook \"{book.name}\": places reached in the SUT's code"
-  IO.println s!"  {afterWritten} by the {written.length} written scenarios"
+  let source := if selection.families.isEmpty then "written scenarios" else "family rows"
+  IO.println s!"  {afterWritten} by the {written.length} {source}"
   IO.println s!"  {afterRandom - afterWritten} more by the {random.length} random scenarios"
   IO.println
     (s!"  {afterSuggested - afterRandom} more by the {suggested.length} lists of actions "
       ++ "that the search of the rules suggests")
   IO.println
     (s!"  {state.places.size - afterSuggested} more by searching further, in "
-      ++ s!"{round - scripted.length} tries")
+      ++ s!"{round - scripted.size} tries")
   IO.println s!"  {state.steps} steps carried out"
   -- Every place reached, one to a line, to set beside the list of all places
   -- that the probes tool wrote.

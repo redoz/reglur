@@ -310,6 +310,44 @@ def replay (recording : RecordedSteps) (steps : RecordedSteps) : Prop := steps =
 
 #guard ! (rules_for% [replay]).permits [(["a", "b"], false)] [(["a"], false), (["b"], false)]
 
+inductive Disagreement where
+  | violation (law : String)
+  | mismatch (channel : String) (observer : Option String)
+deriving DecidableEq
+
+structure Reproducer where
+  steps : RecordedSteps
+  failure : Disagreement
+deriving DecidableEq
+
+/--
+Use `replay FILE --reduce` on a recorded disagreement. First reproduce the
+original failure in every requested replay. Then try removing complete steps
+before it, starting each trial from scratch. Restart after a successful deletion.
+Stop when a pass removes nothing. Print a scenario for the remaining requests.
+Keep the original recording intact.
+
+An interruption, an earlier failure and a different disagreement are all
+unsuccessful trials. The result is one observed execution. A different
+schedule may give another result.
+-/
+@[rule "A shorter reproducer must preserve the failing step, the order and grouping of retained requests, and the same law or mismatch channel and observer."]
+def reduction (original candidate : Reproducer) : Prop :=
+  candidate.steps.length < original.steps.length ∧ candidate.steps ≠ []
+    ∧ candidate.steps.getLast? = original.steps.getLast? ∧ candidate.steps.Sublist original.steps
+    ∧ candidate.failure = original.failure
+
+private def raceFailure : Reproducer :=
+  ⟨[(["prepare"], true), (["A", "B"], false)], .mismatch "view" (some "orders")⟩
+
+#guard
+  (rules_for% [reduction]).permits raceFailure { raceFailure with steps := [(["A", "B"], false)] }
+#guard ! (rules_for% [reduction]).permits raceFailure { raceFailure with steps := [(["B"], false)] }
+#guard ! (rules_for% [reduction]).permits raceFailure
+  ⟨[(["A", "B"], false)], .mismatch "view" (some "payments")⟩
+#guard ! (rules_for% [reduction]).permits { raceFailure with failure := .violation "oneWinner" }
+  ⟨[(["A", "B"], false)], .violation "capacity"⟩
+
 structure Implementation where
   revision : Option String
   dependencyDigest : Option String

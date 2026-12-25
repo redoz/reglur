@@ -158,6 +158,35 @@ try {
     $log = & $controls replay $record --dependency-digest ' ' @identity $controlDriver --control first 2>&1
     if ($LASTEXITCODE -ne 2 -or !($log -match 'blank dependency digest')) { throw "Blank digest accepted: $log" }
     Write-Host 'Selection and replay checks passed: original positions, search probes, SUT revision, and dependency drift.'
+    $family = @('--family','Admission.competitions','--param','count=2')
+    $log = & $controls run @family $controlDriver --control second
+    if ($LASTEXITCODE -or !($log -match '1 scenarios, 1 passed, 0 failed, 4 steps')) { throw "Row selection: $log" }
+    $log = & $controls reach @family --models 0
+    if ($LASTEXITCODE -or !($log -match '1 reached by the 1 selected scenarios') -or
+        !($log -match 'Run registered callbacks')) { throw "Goal selection: $log" }
+    $log = & $controls reach @family --tries 0 --with $controlDriver --control probes
+    if ($LASTEXITCODE -or !($log -match '1 family rows')) { throw "Driver baseline: $log" }
+    foreach ($pass in 'compare','laws') {
+        $options = $family + @('--mode',$pass)
+        if ($pass -eq 'laws') { $options += @('--law','Admission.oneWinner') }
+        $audit = Audit-Control 1 double $options
+        $attempt = $audit.attempts[0]
+        if ($attempt.position -ne 44 -or $attempt.origin.row.family -ne 'Admission.competitions' -or
+            $attempt.origin.row.parameters[0][1] -ne '2' -or $attempt.observations.Count -ne 3 -or
+            (Get-Content -Raw "$output/index.html").Contains('Admission.competitions (count=')) {
+            throw 'Lost the position or parameters of a family row, or printed it as a scenario.'
+        }
+        $file = ".reglur/runs/$($audit.run)/$($attempt.run).json"
+        $digest = (Get-FileHash $file).Hash
+        $log = & $controls replay $file --reduce $controlDriver --control double
+        if ($LASTEXITCODE -ne 1 -or !($log -match '1 of 3 steps retained') -or
+            !($log -match 'quickly do') -or !($log -match 'together do') -or
+            @($log -match '^ +acquire ').Count -ne 2 -or ($log -match '^ +register ') -or
+            (Get-FileHash $file).Hash -ne $digest) { throw "Lost the race while reducing $pass`: $log" }
+        $log = & $controls replay $file --reduce $controlDriver --control first
+        if ($LASTEXITCODE -ne 0 -or ($log -match 'steps retained')) { throw 'Reduced an absent disagreement.' }
+    }
+    Write-Host 'Family selection, semantic goals and reduction of both kinds of race failure passed.'
     $first = Audit-Control 0 first $race
     $attempt = $first.attempts[0]
     if ($attempt.observations.Count -ne 2 -or $attempt.observations[0].request.Count -ne 2 -or

@@ -7,6 +7,7 @@ import ReglurSpec.Behaviour
 import ReglurSpec.Vocabulary
 import ReglurSpec.Snapshots
 import ReglurSpec.Commands
+import ReglurSpec.Families
 import ReglurSpec.Search
 import ReglurSpec.Language
 import ReglurSpec.Concurrency
@@ -87,7 +88,10 @@ def validate : Reglur.UseCase where
 def explore : Reglur.UseCase where
   title := "Explore behaviour"
   actors := [rulebookReader]
-  behaviour := [``Processes.fromState, ``Processes.selection, ``Publication.interaction]
+  behaviour := [
+    ``Processes.fromState, ``Processes.selection, ``Publication.interaction,
+    ``Exploration.reachedGoals
+  ]
 
 def verify : Reglur.UseCase where
   title := "Verify a system"
@@ -95,15 +99,17 @@ def verify : Reglur.UseCase where
   behaviour := [
     ``Commands.RunScenario, ``Commands.CheckLaw, ``Commands.auditPasses,
     ``Commands.casePositions, ``Evidence.implementationIdentity, ``Execution.Observations.responses,
-    ``Behaviour.groupAnswer, ``Evidence.groupCoverage
+    ``Behaviour.groupAnswer, ``Evidence.groupCoverage, ``Commands.familyRows
   ]
   extensionPoints := ["the comparison result"]
 
 def investigate : Reglur.UseCase where
   title := "Investigate a disagreement"
   actors := [rulebookAuthor]
-  behaviour :=
-    [``Evidence.auditLinks, ``Evidence.replay, ``Evidence.compatibleEdition, ``Evidence.repeated]
+  behaviour := [
+    ``Evidence.auditLinks, ``Evidence.replay, ``Evidence.compatibleEdition, ``Evidence.repeated,
+    ``Evidence.reduction
+  ]
   extendsAt :=
     [⟨verify, "the comparison result", "the actual response differs from the prediction"⟩]
 

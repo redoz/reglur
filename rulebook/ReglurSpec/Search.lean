@@ -123,6 +123,51 @@ theorem fixedLength (settings : Generation) (fixed : settings.longest ≤ settin
   have one : limit = 1 := by unfold limit; omega
   simp [result, one, Rng.below, Nat.mod_one]
 
+structure Transition where
+  setup : Bool
+  action : String
+  reply : String
+  before : List Nat
+  after : List Nat
+
+structure Goal where
+  title : String
+  reached : Transition → Bool
+
+/--
+By default, search for values described by the vocabulary. An author may
+instead list goals for the behaviour of this system. Use distinct, nonblank
+titles. A goal can select a particular action and reply, or relate an input
+and its outcome to the state before the step. The initial state alone earns
+no such goal.
+
+Use the same goals when crediting a baseline, searching the model and
+suggesting scripts to a driver. Reaching a goal in the model says nothing
+about whether the system under test has reached it.
+-/
+@[rule "For declared goals, count exactly those satisfied by the model transition of a business step, in declaration order."]
+def reachedGoals (input : List Goal × Transition) (reached : List String) : Prop :=
+  reached = if input.2.setup then [] else (input.1.filter (·.reached input.2)).map (·.title)
+
+private def refused := fun (step : Transition) =>
+  step.action == "release" && step.reply == "refused"
+
+private def goals : List Goal := [
+  ⟨"Release refused", refused⟩,
+  ⟨
+    "Refusal retains the slot",
+    fun step => refused step && !step.before.isEmpty && step.before == step.after
+  ⟩
+]
+
+private def release : Transition := ⟨false, "release", "refused", [1], [1]⟩
+
+#guard (rules_for% [reachedGoals]).permits (goals, release)
+  ["Release refused", "Refusal retains the slot"]
+#guard (rules_for% [reachedGoals]).permits (goals, { release with after := [] }) ["Release refused"]
+#guard (rules_for% [reachedGoals]).permits (goals, { release with action := "acquire" }) []
+#guard (rules_for% [reachedGoals]).permits (goals, { release with setup := true }) []
+
 structure Targets where
   possible : List String
   initial : List String
@@ -346,7 +391,7 @@ structure ProbeSearch where
 /--
 reach [--everything] [--tries N] [--places FILE] --with DRIVER [ARGS] requires a picker and a vocabulary. When searching for model suggestions, exclude only initial observations. Targets that written scenarios reach are still eligible. Keep the first action list for each discovery. Remove duplicate lists only among suggestions.
 
-Apply case selectors to written and generated scripts before search. Reject case selectors with --everything. A selector does not restrict new suggestions or further tries.
+Apply case selectors to written and generated scripts before search. An explicit family selection replaces both with the selected rows. Reject case selectors with --everything. A selector does not restrict new suggestions or further tries.
 
 For suggestions, use titles “from the rules 1”, “from the rules 2”, and so on. For further tries, use “search 1”, “search 2”, and so on. Number all starts consecutively from one. Append -x and the number to the run prefix.
 -/

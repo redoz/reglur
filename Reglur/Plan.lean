@@ -7,6 +7,7 @@ open Lean
 inductive CaseOrigin where
   | written (declaration : String)
   | generated (seed : Nat)
+  | row (family : String) (parameters : Family.Parameters)
   | anonymous
 deriving ToJson, FromJson, DecidableEq
 
@@ -20,6 +21,7 @@ deriving ToJson, FromJson
 def PlannedCase.code (item : PlannedCase α) : String :=
   match item.origin with
   | .generated seed => s!"Seed {seed}"
+  | .row name values => Family.describe name values
   | _ => "S" ++ Reader.num item.position
 
 inductive Mode where
@@ -31,6 +33,8 @@ deriving ToJson, FromJson, DecidableEq
 structure Selection where
   scenarios : List String := []
   seeds : List Nat := []
+  families : List String := []
+  parameters : Family.Parameters := []
   tags : List String := []
   exclude : List String := []
   laws : List String := []
@@ -39,7 +43,7 @@ deriving ToJson
 
 def Selection.hasCases (selection : Selection) : Bool :=
   !selection.scenarios.isEmpty || !selection.seeds.isEmpty || !selection.tags.isEmpty
-    || !selection.exclude.isEmpty
+    || !selection.exclude.isEmpty || !selection.families.isEmpty || !selection.parameters.isEmpty
 
 structure SelectedCheck where
   position : Nat
@@ -81,8 +85,10 @@ private def Selection.includes (selection : Selection) (source : CaseOrigin) (ta
     match source with
     | .written name => selection.scenarios.contains name
     | .generated seed => selection.seeds.contains seed
+    | .row name values =>
+      selection.families.contains name && Family.matchesParameters selection.parameters values
     | .anonymous => false
-  (origin || (selection.scenarios.isEmpty && selection.seeds.isEmpty))
+  (origin || (selection.scenarios.isEmpty && selection.seeds.isEmpty && selection.families.isEmpty))
     && (selection.tags.isEmpty || selection.tags.any tags.contains)
     && ! selection.exclude.any tags.contains
 
@@ -95,6 +101,13 @@ private def Rulebook.selectedCases
     : Except String (List (PlannedCase Action)) := do
   if !selection.seeds.isEmpty && !selection.scenarios.isEmpty then
     throw "choose written scenarios or seeds"
+  if selection.families.isEmpty then
+    unless selection.parameters.isEmpty do
+      throw "--param requires --family"
+  else
+    unless selection.seeds.isEmpty && selection.scenarios.isEmpty do
+      throw "choose families, written scenarios or seeds"
+    Family.validateSelection book.families selection.families selection.parameters
   -- A program can supply its own scripts without publishing declarations for them.
   let named := persistent || selection.hasCases
   let catalog ← if named then (← Json.parse book.catalog).getArr? else pure #[]
@@ -110,7 +123,7 @@ private def Rulebook.selectedCases
     unless names.contains name do
       throw s!"unknown scenario: {name}"
   for tag in selection.tags ++ selection.exclude do
-    unless tagsByName.any (·.2.contains tag) do
+    unless tagsByName.any (·.2.contains tag) || book.families.any (·.tags.contains tag) do
       throw s!"unknown tag: {tag}"
   for seed in selection.seeds do
     unless book.pickAction.isSome && seed < book.randomScenarios do
@@ -125,12 +138,28 @@ private def Rulebook.selectedCases
     let origin := (declaration.map CaseOrigin.written).getD .anonymous
     if selection.includes origin tags then
       cases := PlannedCase.mk (i + 1) origin tags script :: cases
-  if let some pick := book.pickAction.filter (fun _ => generate) then
+  if let some pick := book.pickAction.filter (fun _ => generate && selection.families.isEmpty) then
     for seed in [:book.randomScenarios] do
       if selection.includes (.generated seed) [] then
         cases :=
           ⟨book.scenarios.length + seed + 1, .generated seed, [], book.randomScript pick seed⟩
             :: cases
+  unless selection.families.isEmpty do
+    let mut position :=
+      book.scenarios.length + (if book.pickAction.isSome then book.randomScenarios else 0)
+    for family in book.families do
+      let name := family.name.toString
+      if selection.families.contains name then
+        for ((values, scenario), i) in family.rows.zipIdx 1 do
+          let origin := CaseOrigin.row name values
+          unless selection.includes origin family.tags do
+            continue
+          let title := Family.describe name values
+          let script ←
+            (book.recordScenario title scenario).mapError fun failure =>
+              s!"{title}, after {failure.afterSteps} steps: {failure.message}"
+          cases := ⟨position + i, origin, family.tags, script⟩ :: cases
+      position := position + family.rows.length
   if cases.isEmpty && selection.hasCases then throw "no cases selected"
   return cases.reverse
 

@@ -79,9 +79,27 @@ def single : Scenario Unit := do
 def pick (m : Model) : Reglur.Gen Action :=
   pure (if m.registered.length < 3 then .register (m.registered.length + 1) else .schedule)
 
+def competitions : Reglur.Family (Scenario Unit) where
+  name := `Admission.competitions
+  rows :=
+    [0, 2, 4].map fun count => (
+      [("count", toString count)],
+      do
+        for i in [:count] do
+          register (i + 1)
+        race
+    )
+
 declare_rulebook "Conformance controls" where
   laws := (laws_for% execution [unique, unwind, positive]) ++ competition
   tags := [(``race, ["race"])]
+  families := [competitions]
+  goals := [
+    .response "Acquisition refused" Action.input.acquire (fun _ granted => !granted),
+    ⟨"Run registered callbacks", fun before action out =>
+      (Action.input.schedule action).isSome && !before.registered.isEmpty &&
+      out.model.history.callbacks == before.registered⟩
+  ]
   pickAction := pick
   randomScenarios := 40
   shortest := 5

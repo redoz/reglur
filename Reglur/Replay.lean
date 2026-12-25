@@ -1,4 +1,4 @@
-import Reglur.Plan
+import Reglur.Reach
 import Reglur.Runner
 
 namespace Reglur
@@ -192,14 +192,62 @@ def load
       return check
   return (saved, ⟨saved.mode, [item], ordered⟩)
 
+def Signature.atStep (original : Signature) (step : Nat) : Option Signature :=
+  match original with
+  | .mismatch _ observer channel => some (.mismatch step observer channel)
+  | .violation _ key => some (.violation step key)
+  | _ => none
+
+/-- Try deleting whole steps, retaining the final one and restarting after each deletion. -/
+def reduceSteps (steps : List α) (reproduces : List α → IO Bool) : IO (List α) := do
+  let mut best := steps
+  let mut index := 0
+  while index + 1 < best.length do
+    let candidate := best.eraseIdx index
+    if ← reproduces candidate then
+      best := candidate
+      index := 0
+    else
+      index := index + 1
+  return best
+
+private def reduceFailure
+    (book : Rulebook Model Action Returned Announced) (plan : Plan Action) (saved : Recording)
+    (command : String) (args : Array String) (word : String)
+    : IO Unit := do
+  let [item] := plan.cases
+    | throw (IO.userError "expected one recorded case")
+  let (step, reason) ←
+    match saved.outcome with
+    | .mismatch n observer channel => pure (n, s!"{observer.getD "comparison"}: {channel}")
+    | .violation n key => pure (n, s!"violation of {key}")
+    | _ => throw (IO.userError "reduction requires a recorded disagreement")
+  let trials ← IO.mkRef 0
+  let steps ←
+    reduceSteps (item.script.steps.take step) fun steps => do
+      let number ← trials.modifyGet fun n => (n + 1, n + 1)
+      let candidate := { item with script.steps := steps }
+      let trial := { plan with cases := [candidate] }
+      let [pass] ← book.executePlan trial command args s!"{word}-r{number}"
+        | return false
+      let #[attempt] := pass.attempts
+        | return false
+      let some expected := saved.outcome.atStep steps.length
+        | return false
+      return (signature saved.checks attempt).toOption == some expected
+  IO.println s!"{reason}: {steps.length} of {step} steps retained after {← trials.get} trials."
+  IO.println (book.writeRequests reason steps)
+
 def run
     (book : Rulebook Model Action Returned Announced) (file command : String) (args : Array String)
     (word : String) (againstCurrent : Bool) (tries : Nat)
-    (implementation : Implementation := {})
+    (implementation : Implementation := {}) (reduce := false)
     : IO UInt32 := do
   let current ← Edition.current book.fingerprint command implementation
   let json ← IO.ofExcept (Json.parse (← IO.FS.readFile file))
   let (saved, plan) ← IO.ofExcept (load book current json againstCurrent)
+  if reduce && (saved.outcome.atStep 1).isNone then
+    throw (IO.userError "reduction requires a recorded disagreement")
   IO.println s!"Recorded: {(toJson saved.edition).compress}\
     \nCurrent: {(toJson current).compress}"
   if againstCurrent then IO.println "Regression check against the current edition."
@@ -230,6 +278,8 @@ def run
       if status == 0 then status := 2
       continue
     completed := ((← IO.ofExcept (signature saved.checks attempt)) == saved.outcome) :: completed
+  if reduce && completed == List.replicate tries true && tries > 0 then
+    reduceFailure book plan saved command args word
   IO.println (match completed.eraseDups with
     | [] => "could not run"
     | [true] => "reproduced"

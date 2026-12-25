@@ -238,27 +238,33 @@ def Rulebook.vocabularyJson (book : Rulebook Model Action Returned Announced) : 
 
 /-- Everything this rulebook can hand back, announce or show. -/
 def Rulebook.everythingToReach (book : Rulebook Model Action Returned Announced) : List String :=
-  let vocabulary := book.vocabularyJson
-  let types := vocabulary.getObjValD "types"
-  let observers := ((vocabulary.getObjValD "observers").getArr?.toOption.getD #[]).toList
-  (Reach.everything types [] "handed back" "" (vocabulary.getObjValD "returned")
-    ++ Reach.everything types [] "announced" "" (vocabulary.getObjValD "announced")
-    ++ observers.flatMap fun observer =>
-      Reach.everything types [] ((observer.getObjValAs? String "shownAs").toOption.getD "") ""
-        (observer.getObjValD "view")).eraseDups
+  if !book.goals.isEmpty then
+    book.goals.map (·.title)
+  else
+    let vocabulary := book.vocabularyJson
+    let types := vocabulary.getObjValD "types"
+    let observers := ((vocabulary.getObjValD "observers").getArr?.toOption.getD #[]).toList
+    (Reach.everything types [] "handed back" "" (vocabulary.getObjValD "returned")
+      ++ Reach.everything types [] "announced" "" (vocabulary.getObjValD "announced")
+      ++ observers.flatMap fun observer =>
+        Reach.everything types [] ((observer.getObjValAs? String "shownAs").toOption.getD "") ""
+          (observer.getObjValD "view")).eraseDups
 
 /-- What the observers show of one model. -/
 def Rulebook.reachedByModel (book : Rulebook Model Action Returned Announced) (model : Model)
     : List String :=
-  let vocabulary := book.vocabularyJson
-  let types := vocabulary.getObjValD "types"
-  let observers := ((vocabulary.getObjValD "observers").getArr?.toOption.getD #[]).toList
-  book.observers.flatMap fun observer =>
-    match observers.find? fun entry =>
-      (entry.getObjValAs? String "shownAs").toOption == some observer.name with
-    | some entry =>
-      Reach.reached types observer.name "" (entry.getObjValD "view") (observer.sees model)
-    | none => []
+  if !book.goals.isEmpty then
+    []
+  else
+    let vocabulary := book.vocabularyJson
+    let types := vocabulary.getObjValD "types"
+    let observers := ((vocabulary.getObjValD "observers").getArr?.toOption.getD #[]).toList
+    book.observers.flatMap fun observer =>
+      match observers.find? fun entry =>
+        (entry.getObjValAs? String "shownAs").toOption == some observer.name with
+      | some entry =>
+        Reach.reached types observer.name "" (entry.getObjValD "view") (observer.sees model)
+      | none => []
 
 /--
 What one action reaches from one model: what it hands back, what it
@@ -267,19 +273,22 @@ announces, and what the observers show afterwards.
 def Rulebook.reachedByAction
     (book : Rulebook Model Action Returned Announced) (model : Model) (action : Action)
     : List String × Model :=
-  let vocabulary := book.vocabularyJson
-  let types := vocabulary.getObjValD "types"
   let outcome := book.perform model action
   if book.isFixture action then
     ([], outcome.model)
-  else (
-    Reach.reached types "handed back" "" (vocabulary.getObjValD "returned")
-        (toJson outcome.returned)
-      ++ outcome.announced.flatMap (fun notice =>
-        Reach.reached types "announced" "" (vocabulary.getObjValD "announced") (toJson notice))
-      ++ book.reachedByModel outcome.model,
-    outcome.model
-  )
+  else if !book.goals.isEmpty then
+    ((book.goals.filter (·.reached model action outcome)).map (·.title), outcome.model)
+  else
+    let vocabulary := book.vocabularyJson
+    let types := vocabulary.getObjValD "types"
+    (
+      Reach.reached types "handed back" "" (vocabulary.getObjValD "returned")
+          (toJson outcome.returned)
+        ++ outcome.announced.flatMap (fun notice =>
+          Reach.reached types "announced" "" (vocabulary.getObjValD "announced") (toJson notice))
+        ++ book.reachedByModel outcome.model,
+      outcome.model
+    )
 
 /--
 Everything a list of scripts reaches, from a fresh model each. Steps taken
@@ -411,14 +420,10 @@ def Rulebook.writeScenario
     ++ Reach.scenario vocabulary s!"reaches {reaches.headD ""}"
       (Reach.definitionName (reaches.headD "")) steps (response.getD .null)
 
-/-- A concurrent path has no single predicted last response. -/
-def Rulebook.writeSteps
-    (book : Rulebook Model Action Returned Announced) (reaches : List String)
-    (steps : List (Step Action))
+/-- Write requests exactly as recorded, without adding expectations. -/
+def Rulebook.writeRequests
+    (book : Rulebook Model Action Returned Announced) (title : String) (steps : List (Step Action))
     : String := Id.run do
-  if steps.all (fun s => s.thorough && !s.isTogether) then
-    return book.writeScenario reaches (steps.flatMap (·.actions))
-  let title := reaches.headD ""
   let mut lines :=
     [s!"@[scenario {reprStr title}]", s!"def {Reach.definitionName title} : Scenario Unit := do"]
   for step in steps do
@@ -432,6 +437,16 @@ def Rulebook.writeSteps
     for action in step.actions do
       lines := lines ++ [indent ++ Reach.step book.vocabularyJson (toJson action)]
   return "\n".intercalate lines
+
+/-- A concurrent path has no single predicted last response. -/
+def Rulebook.writeSteps
+    (book : Rulebook Model Action Returned Announced) (reaches : List String)
+    (steps : List (Step Action))
+    : String :=
+  if steps.all (fun s => s.thorough && !s.isTogether) then
+    book.writeScenario reaches (steps.flatMap (·.actions))
+  else
+    book.writeRequests (reaches.headD "") steps
 
 /--
 The `reach` command: say what the written scenarios reach, search for the
@@ -448,6 +463,7 @@ def Rulebook.reach
   let some pick := book.pickAction
     | IO.eprintln "this rulebook has no `pickAction`, so there is nothing to search with"
       return 2
+  IO.ofExcept book.validateGoals
   let all := book.everythingToReach
   let baseline ← IO.ofExcept (book.searchBaseline selection everything false)
   let reached := book.reachedByScripts (baseline.map PlannedCase.script)

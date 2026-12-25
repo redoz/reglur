@@ -59,7 +59,7 @@ def firstFieldProblem (fields : List String) : Option AssemblyProblem := Id.run 
     unless [
         "laws", "pickAction", "randomScenarios", "shortest", "longest", "participants", "processes",
         "processDepth", "processBudget", "fieldFormats", "useCases", "diagramNotes", "sourceLink",
-        "tags"
+        "tags", "families", "goals"
       ].contains field do
       return some (.unknown field)
     assigned := field :: assigned
@@ -100,6 +100,8 @@ unknown colour. When all keys are valid, Lean reports term errors. Diagnostic wo
 Use ordinary Lean terms in the author's scope. The fields have these defaults:
 
 - laws : List Reglur.Law defaults to [].
+- families defaults to []. Each family names a finite table of scenarios.
+- goals defaults to []. With no declared goals, search uses the vocabulary.
 - pickAction : Option (Model → Reglur.Gen Action) defaults to none. Lean coerces a picker function to some.
 - participants : Option (Reglur.Participants Action Notice) defaults to none. Use the book's announcement type for Notice.
 - useCases : List Reglur.UseCase defaults to []. List the actors’ goals. Include shared behaviour by referring to another use case.
@@ -351,7 +353,7 @@ def actionCases (input : Declarations) (cases : List String) : Prop :=
   cases.Nodup ∧ cases = input.steps
 
 /--
-If the current namespace declares actions, declare_rulebook "Title" selects them. Otherwise, it selects the only declared set. Reject ambiguity. Derive missing ToJson instances at the boundary. The optional where block supplies laws, participants, useCases, processes, processDepth, processBudget, fieldFormats, diagramNotes, sourceLink, pickAction, randomScenarios, shortest, longest, and tags. Later declarations do not enter an assembled rulebook.
+If the current namespace declares actions, declare_rulebook "Title" selects them. Otherwise, it selects the only declared set. Reject ambiguity. Derive missing ToJson instances at the boundary. The optional where block supplies laws, participants, useCases, processes, processDepth, processBudget, fieldFormats, diagramNotes, sourceLink, pickAction, randomScenarios, shortest, longest, tags, families and goals. Later declarations do not enter an assembled rulebook.
 
 At this point, gather observers and scenarios that use the rulebook's model, even from other namespaces. A scenario outside the rulebook has no chapter. An illustration must target a requirement inside the rulebook. Importing an unrelated assembled model with identically named steps or observers does not add them.
 

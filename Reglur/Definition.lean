@@ -1,5 +1,6 @@
 import Reglur.Outcome
 import Reglur.Gen
+import Reglur.Family
 import Reglur.Scenario
 import Reglur.Seen
 import Reglur.Chapters
@@ -52,6 +53,16 @@ structure SourceLocation where
   firstLine : Nat
   lastLine : Nat
 
+/-- A named behaviour to look for on a model transition. -/
+structure ReachGoal (Model Action Returned Announced : Type) where
+  title : String
+  reached : Model → Action → Outcome Model Returned Announced → Bool
+
+def ReachGoal.response (title : String) (input : A → Option I) (accept : I → R → Bool)
+    : ReachGoal M A R N where
+  title
+  reached _ action out := (input action).any (accept · out.returned)
+
 /--
 A rulebook describes how a system should behave, apart from the code that
 implements it. The real system is the system under test, or SUT. The author supplies four types:
@@ -81,6 +92,9 @@ structure Rulebook (Model Action Returned Announced : Type) where
   observers : List (AnyObserver Model) := []
   /-- The scenarios, each with its name. -/
   scenarios : List (String × Scenario Model Action Returned Announced Unit) := []
+  families : List (Family (Scenario Model Action Returned Announced Unit)) := []
+  /-- When supplied, search for these behaviours in place of vocabulary shapes. -/
+  goals : List (ReachGoal Model Action Returned Announced) := []
   /--
   How to pick the next action of a random scenario, given the model so
   far. Without it there are no random scenarios.
@@ -127,6 +141,12 @@ structure Rulebook (Model Action Returned Announced : Type) where
   decodeAction : Option (Lean.Json → Except String Action) := none
 
 variable {Model Action Returned Announced : Type}
+
+def Rulebook.validateGoals (book : Rulebook Model Action Returned Announced)
+    : Except String Unit := do
+  let titles := book.goals.map (·.title)
+  if titles.any (·.trimAscii.isEmpty) || titles.eraseDups != titles then
+    throw "search goals need distinct, nonblank titles"
 
 def Rulebook.isFixture (book : Rulebook Model Action Returned Announced) (step : Action) : Bool :=
   book.stepKind step == .fixture
@@ -193,18 +213,20 @@ def Rulebook.randomScript
 
 variable [BEq Action]
 
+def Rulebook.recordScenario
+    (book : Rulebook Model Action Returned Announced) (name : String)
+    (scenario : Scenario Model Action Returned Announced Unit)
+    : Except Scenario.Failure (Script Action) := do
+  let steps ← scenario.record book.perform book.start
+  for step in steps, index in [:steps.length] do
+    if step.isTogether && step.actions.any book.isFixture then
+      throw { afterSteps := index, message := "run fixtures separately, outside `together`" }
+  return { name, steps }
+
 /-- Each scenario run against the rules: its script, or why it stopped. -/
 def Rulebook.recorded (book : Rulebook Model Action Returned Announced)
     : List (String × Except Scenario.Failure (Script Action)) :=
-  book.scenarios.map fun (name, scenario) => (
-    name,
-    do
-      let steps ← scenario.record book.perform book.start
-      for step in steps, index in [:steps.length] do
-        if step.isTogether && step.actions.any book.isFixture then
-          throw { afterSteps := index, message := "run fixtures separately, outside `together`" }
-      return { name, steps }
-  )
+  book.scenarios.map fun (name, scenario) => (name, book.recordScenario name scenario)
 
 /-- One entry for each scenario whose expectations the rules do not meet. -/
 def Rulebook.problems (book : Rulebook Model Action Returned Announced) : List String :=
@@ -238,6 +260,8 @@ Fail unless the rules meet every scenario's expectations. Put
 `#eval rulebook.check` after a rulebook to have the build do this.
 -/
 def Rulebook.check (book : Rulebook Model Action Returned Announced) : IO Unit := do
+  IO.ofExcept (Family.validateSelection book.families (book.families.map (·.name.toString)) [])
+  IO.ofExcept book.validateGoals
   unless book.useCases.isEmpty do
     let catalog ← IO.ofExcept (Lean.Json.parse book.catalog >>= Lean.Json.getArr?)
     discard <| IO.ofExcept (UseCase.resolve book.useCases catalog)

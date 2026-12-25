@@ -133,6 +133,57 @@ discover new paths. Model search starts with written cases unless you select
 seeds. Driver search includes random cases by default. `--everything` omits
 written cases and cannot be combined with selectors.
 
+### Run a finite table of scenarios
+
+Use a `Reglur.Family` for cases worth running individually without listing
+every row in the reader. Each row pairs public parameter values with an
+ordinary scenario. For example, the [conformance book](../rulebook/Conformance.lean)
+varies how many requests precede the competition:
+
+```lean
+def competitions : Reglur.Family (Scenario Unit) where
+  name := `Admission.competitions
+  rows := [0, 2, 4].map fun count =>
+    ([("count", toString count)], do
+      for i in [:count] do register (i + 1)
+      race)
+```
+
+Set `families := [competitions]` in `declare_rulebook`. Select a family
+explicitly. A normal run still uses the written and random scenarios.
+
+```sh
+lake exe conformance audit --plan --family Admission.competitions --param count=2
+lake exe conformance run --family Admission.competitions .lake/build/bin/compatibility --control first
+```
+
+Rows share a nonempty list of distinct column names in the same order.
+The complete set of values must identify exactly one row within the family.
+Repeat `--param` for alternatives in one column or to constrain several
+columns at once. `--family` can also be repeated. Tags on the family apply
+to every row. Positions follow the written cases and random seeds.
+Family names and parameters are public in plans and reports, including
+redacted audits. Keep private inputs inside the scenario.
+
+### Search for behaviour
+
+By default, `reach` looks for the shapes described in the vocabulary. A
+nonempty `goals` list replaces those targets. For example:
+
+```lean
+  goals := [
+    .response "Acquisition refused" Action.input.acquire (fun _ granted => !granted),
+    ⟨"Run registered callbacks", fun before action out =>
+      (Action.input.schedule action).isSome && !before.registered.isEmpty &&
+      out.model.history.callbacks == before.registered⟩
+  ]
+```
+
+The first goal inspects the response to one kind of request. The second
+uses the model before and after the step. Give each goal a distinct title.
+The model search and driver suggestions use the same targets. Driver probe
+hits still measure which parts of the implementation ran.
+
 ### Require checks on simultaneous requests
 
 `--require-group` requires a readable group check on each simultaneous
@@ -161,6 +212,15 @@ settings. It renews names and learns handles from the new session. It cannot
 force the original schedule or repeat assertions from the Lean scenario.
 If the build changed, `--against-current` permits a regression check with
 the same vocabulary.
+
+For a recorded disagreement, add `--reduce` to print a shorter Lean scenario
+when possible. After every requested replay reproduces the failure, Reglur
+tries deleting one complete step at a time before the failing step. Each
+trial starts afresh and must fail at the retained final step on the same
+law or the same comparison channel and observer. Simultaneous groups and
+observer settings stay intact. The original recording stays unchanged.
+The result can depend on scheduling and need not be the shortest possible
+scenario.
 
 For a driver launched by a host such as `dotnet`, the host executable can
 stay unchanged while the application changes. Supply the SUT revision and
