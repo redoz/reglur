@@ -1,4 +1,5 @@
 import Reglur.Html.Requirements
+import Reglur.Reading.Model
 
 namespace Reglur.Reader
 open Lean
@@ -32,7 +33,7 @@ private def referenceLinks (b : Book) (uses : Uses) (x : Json) : Array Html :=
       if refs.contains (id ++ "." ++ name) then some (words name) else none
     if names.isEmpty && !refs.contains id then none else
       let fields := if names.isEmpty then Html.empty else
-        html%{<small>Uses: {String.intercalate " · " names.toList}</small>}
+        html%{<small>Uses: {Reading.enumerate names.toList}</small>}
       let source := text requirement "id"
       let more := evidenceFor b source
       let evidenceLinks := if more.isEmpty then Html.empty else

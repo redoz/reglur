@@ -129,9 +129,39 @@ const tooltip = document.getElementById('lean-tip');
 const typePreviews = new Map(book.catalog.map(x=>[x.id,x.preview ?? x.sourceView?.statement]));
 const fieldPreviews = new Map([...article.querySelectorAll('[data-domain][data-preview]')]
   .map(row=>[row.dataset.domain,row.dataset.preview]));
-let tipOwner, tipScrollY, tipPanelScroll;
+let tipOwner, tipScrollY, tipPanelScroll, tipClose;
+function positionTip(token) {
+  const field = token.getBoundingClientRect();
+  const entity = token.closest('.node,.edge')?.getBoundingClientRect();
+  const margin = 8, gap = 8;
+  const width = document.documentElement.clientWidth, height = innerHeight;
+  const clamp = (x,limit)=>Math.max(margin,Math.min(x,limit-margin));
+  tooltip.style.maxWidth = '';
+  tooltip.style.maxHeight = `${height-2*margin}px`;
+  if (entity) {
+    const right = width-entity.right-gap-margin, left = entity.left-gap-margin;
+    const room = Math.max(left,right);
+    if (room>=tooltip.offsetWidth || (room>=240 &&
+        Math.max(entity.top,height-entity.bottom)<tooltip.offsetHeight+gap+margin)) {
+      if (room<tooltip.offsetWidth) tooltip.style.maxWidth = `${room}px`;
+      tooltip.style.left = `${right>=left ? entity.right+gap : entity.left-gap-tooltip.offsetWidth}px`;
+      tooltip.style.top = `${clamp(field.top+(field.height-tooltip.offsetHeight)/2,height-tooltip.offsetHeight)}px`;
+      return;
+    }
+  }
+  const outside = entity && Math.max(entity.top,height-entity.bottom)>=Math.min(96,tooltip.offsetHeight)+gap+margin;
+  const anchor = outside ? entity : field;
+  const space = outside ? gap : 0;
+  const above = anchor.top-space-margin, below = height-anchor.bottom-space-margin;
+  tooltip.style.maxHeight = `${Math.max(above,below,0)}px`;
+  const x = field.left+(field.width-tooltip.offsetWidth)/2;
+  tooltip.style.left = `${clamp(x,width-tooltip.offsetWidth)}px`;
+  const fitsAbove = tooltip.offsetHeight<=above || above>=below;
+  tooltip.style.top = `${fitsAbove ? anchor.top-space-tooltip.offsetHeight : anchor.bottom+space}px`;
+}
 function showTip(event) {
   const token = event.target.closest('[data-tip]');
+  if (token || tooltip.contains(event.target)) clearTimeout(tipClose);
   if (!token || token===tipOwner) return;
   hideTip();
   // A native popover is above the document, including fixed-position tooltips.
@@ -193,15 +223,10 @@ function showTip(event) {
   token.setAttribute('aria-describedby',tooltip.id);
   tipScrollY = scrollY;
   tipPanelScroll = layer.scrollTop;
-  const rect = token.getBoundingClientRect();
-  const x = rect.left + (rect.width-tooltip.offsetWidth)/2;
-  tooltip.style.left = `${Math.max(8,Math.min(x,innerWidth-tooltip.offsetWidth-8))}px`;
-  const above = rect.top-8, below = innerHeight-rect.bottom-8;
-  tooltip.style.maxHeight = `${Math.max(above,below,0)}px`;
-  const fitsAbove = tooltip.offsetHeight<=above || above>=below;
-  tooltip.style.top = `${fitsAbove ? rect.top-tooltip.offsetHeight : rect.bottom}px`;
+  positionTip(token);
 }
 function hideTip() {
+  clearTimeout(tipClose);
   if (!tipOwner) return;
   tooltip.hidden = true;
   tipOwner.removeAttribute('aria-describedby');
@@ -211,8 +236,10 @@ function leaveTip(event) {
   if (!tipOwner || !(tipOwner.contains(event.target) || tooltip.contains(event.target))) return;
   const next = event.relatedTarget;
   if (next instanceof Node && (tipOwner.contains(next) || tooltip.contains(next))) return;
-  hideTip();
+  if (event.type==='pointerout' && tipOwner.closest('.node,.edge')) tipClose = setTimeout(hideTip,200);
+  else hideTip();
 }
+tooltip.addEventListener('pointerenter',()=>clearTimeout(tipClose));
 // Closing a source window can uncover a field under a stationary pointer.
 article.addEventListener('pointermove',showTip);
 article.addEventListener('focusin',showTip);

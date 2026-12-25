@@ -6,6 +6,13 @@ namespace Reglur.Reading
 
 open Lean
 
+def enumerate (labels : List String) : String :=
+  match labels.reverse with
+  | [] => ""
+  | [only] => only
+  | [second, first] => first ++ " and " ++ second
+  | last :: rest => String.intercalate ", " rest.reverse ++ ", and " ++ last
+
 structure StateUpdate where
   response : Name
   collection : Name

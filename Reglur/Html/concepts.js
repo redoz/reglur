@@ -189,6 +189,7 @@ function installConceptMap(map) {
   }
   // Keep the same point of the drawing under the moving pinch centre.
   function zoom(factor,from={x:0,y:0},to=from) {
+    hideTip();
     const next = Math.max(1,Math.min(maxScale,scale*factor));
     x = to.x + (x-from.x)*next/scale;
     y = to.y + (y-from.y)*next/scale;
@@ -216,7 +217,6 @@ function installConceptMap(map) {
     const {start} = pointers.get(e.pointerId), current = point(e);
     if (!dragged && Math.hypot(current.x-start.x,current.y-start.y)<4) return;
     dragged = true;
-    hideTip();
     e.stopPropagation();
     const before = gesture();
     pointers.set(e.pointerId,{...current,start});

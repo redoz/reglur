@@ -317,7 +317,7 @@ private def internalLink (s : Reglur.SourceLocation) : Option String := do
   let html := (Reglur.Reader.domain (Reglur.Reader.Book.index data)).render
   let [_, panel] := html.splitOn "class=\"reference-count\"" | return false
   return panel.contains "1 reference to Account" && panel.contains "popover=\"auto\"" &&
-    panel.contains "href=\"#R01\"" && panel.contains "Uses: number · total" &&
+    panel.contains "href=\"#R01\"" && panel.contains "Uses: number and total" &&
     panel.contains "href=\"#C01\"" && (panel.splitOn "A balance").length == 3
 
 private def spend : Fixtures.Scenario Unit := do
@@ -864,7 +864,7 @@ run_meta do
   unless reject.when.contains "fails" && reject.requirements == ["Each ticket must have a unique code."] do
     throwError "the response is required on a violation, not on success"
   let some [entry] ← read ``register | throwError "missing first entry"
-  unless entry.requirements.any (·.contains "code, priority and owner") &&
+  unless entry.requirements.any (·.contains "code, priority, and owner") &&
       entry.requirements.any (·.contains "status field") &&
       entry.requirements.any (·.contains "same order") do
     throwError "lost a source or the order of earlier entries"

@@ -249,6 +249,35 @@ def referenceCount (links : List String) (shown : Option Nat) : Prop :=
 #guard (rules_for% [referenceCount]).permits [] none
 #guard !(rules_for% [referenceCount]).permits [] (some 0)
 
+@[rule "Join two field names with “and”. For three or more names, use commas, including a comma before “and”."]
+def fieldList (names : List String) (shown : String) : Prop :=
+  shown = match names with
+    | [] => ""
+    | [name] => name
+    | [a,b] => a ++ " and " ++ b
+    | _ => String.intercalate ", " names.dropLast ++ ", and " ++ names.getLast?.getD ""
+
+#guard (rules_for% [fieldList]).permits ["name", "title"] "name and title"
+#guard (rules_for% [fieldList]).permits ["number", "scenario", "status"] "number, scenario, and status"
+#guard [[], ["one"], ["one", "two"], ["one", "two", "three", "four"]].all fun fields =>
+  (rules_for% [fieldList]).permits fields (Reglur.Reading.enumerate fields)
+
+structure Rectangle where
+  left : Nat
+  right : Nat
+  top : Nat
+  bottom : Nat
+
+/-- In the domain diagram, allow for zoom and panning. Prefer a position
+beside the entity. On a narrow screen, try above and below it. If the entity
+fills the screen, keep at least the active field visible. -/
+@[rule "When space permits, the tooltip must leave the entire entity visible."]
+def tooltipPosition (entity tip : Rectangle) : Prop :=
+  tip.right ≤ entity.left ∨ entity.right ≤ tip.left ∨ tip.bottom ≤ entity.top ∨ entity.bottom ≤ tip.top
+
+#guard (rules_for% [tooltipPosition]).permits ⟨10,90,20,80⟩ ⟨98,160,40,60⟩
+#guard !(rules_for% [tooltipPosition]).permits ⟨10,90,20,80⟩ ⟨10,90,0,50⟩
+
 /-- Show the conditions and consequences of named requirements checked in written
 examples of an action. Show each requirement independently. Their order does not
 give them priority. Link each branch to its requirement and the available evidence.

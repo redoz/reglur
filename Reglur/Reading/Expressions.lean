@@ -66,12 +66,6 @@ def implication (e : Expr) : Option (Expr × Expr) := do
   guard (!body.hasLooseBVar 0)
   return (premise, body.lowerLooseBVars 1 1)
 
-def enumerate (labels : List String) : String :=
-  match labels.reverse with
-  | [] => ""
-  | [only] => only
-  | last :: rest => String.intercalate ", " rest.reverse ++ " and " ++ last
-
 def mappedField (env : Environment) (e : Expr) : Option (Name × Expr) := do
   let_expr List.map _ _ projection rows := e | none
   let .lam _ _ body _ := projection | none
