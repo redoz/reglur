@@ -92,7 +92,15 @@ jobs:
         run: |
           # Lint the shared library last so its rebuild doesn't invalidate downstream builds.
           lake -d tests --wfail lint --linters=.extra
-          lake -d rulebook --wfail lint --linters=.extra
+          # Release each imported Lean environment before linting the next executable.
+          python3 - <<'PY'
+          import subprocess, tomllib
+          with open("rulebook/lakefile.toml", "rb") as file:
+              book = tomllib.load(file)
+          roots = {exe["name"]: exe["root"] for exe in book["lean_exe"]}
+          for target in book["defaultTargets"]:
+              subprocess.run(["lake", "-d", "rulebook", "--wfail", "lint", "--linters=.extra", roots[target]], check=True)
+          PY
           lake --wfail lint --linters=.extra
       - uses: actions/upload-pages-artifact@v5
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
