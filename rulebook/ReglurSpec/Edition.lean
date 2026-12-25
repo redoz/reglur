@@ -2,6 +2,7 @@ import ReglurSpec.Validation
 import ReglurSpec.Vocabulary
 import ReglurSpec.Reading
 import ReglurSpec.Evidence
+import ReglurSpec.Commands
 
 /-! Read back what Reglur made. The definitions of a book, a recording
 and a publication live in Rulebooks.lean and know nothing about JSON. -/
@@ -121,6 +122,26 @@ private def scenarioLayers : Html → List Publication.Layer
     | _ => nested
   | _ => []
 
+private def inspectStepReferences (book : Reglur.Reader.Book) (written : List Json) : Inspection Unit := do
+  let mut steps := #[]
+  for (scenario, i) in written.zipIdx 1 do
+    for (step, j) in (Reglur.Reader.entries scenario "steps").zipIdx 1 do
+      let sources ← step.getObjValAs? (List String) "sources"
+      steps := steps.push (Publication.WrittenStep.mk i j sources)
+  for item in book.items "action" ++ book.items "event" do
+    let id ← item.getObjValAs? String "id"
+    let panel := Reglur.Reader.occurrences book item
+    let checked := Reglur.Reader.entries ((book.data.getObjValD "occurrences").getObjValD id) "requirements"
+    let used := steps.any (·.declarations.contains id)
+    checkRules (rules_for% [Publication.stepReferences]) (!checked.isEmpty, used)
+      ((elements "dt" panel).map content) s!"incorrect reference headings for {id}"
+    let positions := (elements "a" panel).filterMap fun link => do
+      let .element _ attrs _ := link | none
+      let ["#step", i, j] := (← attrs.toList.lookup "href").splitOn "-" | none
+      return (← i.toNat?, ← j.toNat?)
+    checkRules (rules_for% [Publication.occurrences]) (id, steps.toList) positions
+      s!"incorrect scenario step links for {id}"
+
 private def inspectNumbers (data : Json) : Inspection Unit := do
   let book := Reglur.Reader.Book.index data
   let scenarios := Reglur.Reader.examples book
@@ -140,6 +161,7 @@ private def inspectNumbers (data : Json) : Inspection Unit := do
     checkRules (rules_for% [Publication.readingLayers]) ⟨id, true, false, true, .lean⟩
       ((scenarioLayers body).map (·, id)) s!"unexpected scenario disclosures for {id}"
   let written ← data.getObjValAs? (List Json) "examples"
+  inspectStepReferences book written
   let counts := ((book.items "action").size, (book.items "event").size, written.length)
   checkRules (rules_for% [Publication.itemNumbers]) counts (numbers "action", numbers "event", ids.toList)
     "incorrect action, event or scenario numbering"
@@ -337,8 +359,8 @@ private def inspectSource (catalog : Array Json) : Inspection Unit := do
 
 deriving instance FromJson for Execution.Status
 
-private def inspectRunDiagram (catalog : Array Json) : Inspection Unit := do
-  let some item := catalog.find? (·.getObjValD "id" == .str (``Execution.progress).toString)
+private def inspectRunDiagram (book : Reglur.Reader.Book) : Inspection Unit := do
+  let some item := book.declarations[(``Execution.progress).toString]?
     | throw "missing run lifecycle"
   let svg ← item.getObjValAs? String "svg"
   let shown : Reglur.Lifecycle Execution.Status := {
@@ -350,11 +372,38 @@ private def inspectRunDiagram (catalog : Array Json) : Inspection Unit := do
   unless (svg.splitOn "data-edge=\"").length == shown.transitions.length + 1 &&
       (svg.splitOn "class=\"terminal\"").length == shown.terminal.length + 1 do
     throw "the run status diagram lost a transition or terminal state"
+  let claims : List (Name × Publication.LifecycleEdge) := [
+    (``Execution.replayStarts, ⟨``Execution.progress, ``Execution.Status.waiting, ``Execution.Status.running⟩),
+    (``Commands.scriptSkipped, ⟨``Execution.progress, ``Execution.Status.waiting, ``Execution.Status.notRun⟩),
+    (``Execution.allStepsAgree, ⟨``Execution.progress, ``Execution.Status.running, ``Execution.Status.passed⟩),
+    (``Execution.disagreement, ⟨``Execution.progress, ``Execution.Status.running, ``Execution.Status.failed⟩),
+    (``Execution.interrupted, ⟨``Execution.progress, ``Execution.Status.running, ``Execution.Status.cutShort⟩)]
+  let edges ← item.getObjValAs? (List (String × String)) "edges"
+  let drawing := Reglur.Reader.lifecycle book item 1
+  unless scenarioLayers drawing == [.visual, .lean] do throw "unexpected run diagram disclosures"
+  let panels := (elements "details" drawing).filter fun
+    | .element _ attrs _ => attrs.toList.lookup "class" == some "edge-info"
+    | _ => false
+  unless edges.length == panels.length do throw "missing transition explanations"
+  for (before, after) in edges, panel in panels do
+    let edge := Publication.LifecycleEdge.mk ``Execution.progress
+      (``Execution.Status ++ before.toName) (``Execution.Status ++ after.toName)
+    let links := (elements "a" panel).filterMap fun link => do
+      let .element _ attrs _ := link | none
+      let href ← attrs.toList.lookup "href"
+      let proof ← (book.items "proof").find? (fun p => href == "#" ++ book.code p)
+      return (Reglur.Reader.text proof "id").toName
+    checkRules (rules_for% [Publication.transitionProofs]) (edge, claims) links
+      s!"incorrect proofs for {before} → {after}"
+    for proof in links do
+      let caption := (Reglur.Reading.words proof).capitalize
+      unless svg.contains s!">{caption}</text>" do throw s!"missing run diagram caption: {caption}"
 
 private def checkEdition (actual : Reglur.Rulebook Model Action Response Reglur.Silent) :
     Inspection Unit := do
   let data ← actual.reportData
-  inspectEvidence (Reglur.Reader.Book.index data)
+  let index := Reglur.Reader.Book.index data
+  inspectEvidence index
   inspectDomainNotes data actual.diagramNotes
   inspectNumbers data
   for file in [none, some "index.pdf"] do
@@ -367,7 +416,7 @@ private def checkEdition (actual : Reglur.Rulebook Model Action Response Reglur.
     "the print edition lost publication data"
   let catalog ← (data.getObjValD "catalog").getArr?
   inspectSource catalog
-  inspectRunDiagram catalog
+  inspectRunDiagram index
   Publication.English.verify catalog
   recordInspection ``Publication.English.concise
   recordInspection ``Publication.English.priority

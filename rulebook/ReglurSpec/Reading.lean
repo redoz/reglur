@@ -174,6 +174,18 @@ def mapFit (available : Nat × Nat) (drawing : Nat × Nat) : Prop :=
 #guard !(rules_for% [mapFit]).permits (1280, 720) (880, 2300)
 #guard !(rules_for% [mapFit]).permits (320, 540) (0, 0)
 
+/-- Measure line width in hundredths of a screen pixel. Zoom changes the size of the drawing
+and its labels. Keep the same line weight for each association, outline,
+field divider and note leader in both views. -/
+@[rule "When the reader zooms the domain diagram, each line must keep its width on screen."]
+def mapLineWidth (before : Nat) (after : Nat) : Prop :=
+  before > 0 ∧ after = before
+
+#guard (rules_for% [mapLineWidth]).permits 150 150
+#guard !(rules_for% [mapLineWidth]).permits 150 600
+#guard !(rules_for% [mapLineWidth]).permits 150 75
+#guard !(rules_for% [mapLineWidth]).permits 0 0
+
 /-- Tap or click either preview to open it full screen. The expand button
 also opens the viewer. Pinch or use the mouse wheel to zoom around the point
 of interest. Drag to pan. Close with the × button or Escape. -/
@@ -294,6 +306,20 @@ structure WrittenStep where
   declarations : List String
 deriving DecidableEq
 
+/-- List the named rules and laws that the model checked at these steps
+under “Requirements checked”. Under “Scenarios”, list the written scenarios
+that use the action or event, including steps without a prediction.
+Use the same compact layout for both lists. Show the links directly. -/
+@[rule "On each action and event, group links to checked requirements and links to scenarios under separate labels."]
+def stepReferences (available : Bool × Bool) (labels : List String) : Prop :=
+  labels = (if available.1 then ["Requirements checked"] else []) ++
+           (if available.2 then ["Scenarios"] else [])
+
+#guard (rules_for% [stepReferences]).permits (true, true) ["Requirements checked", "Scenarios"]
+#guard (rules_for% [stepReferences]).permits (false, true) ["Scenarios"]
+#guard (rules_for% [stepReferences]).permits (false, false) []
+#guard !(rules_for% [stepReferences]).permits (true, true) ["Scenarios"]
+
 /-- Open an action from its use case or an event from the events list.
 Show the description, inputs, known requester role for an action and the checked handler.
 Link both ways between the declaration and each written occurrence, including concurrent groups.
@@ -403,7 +429,8 @@ def questionDirection (source : Bool × String × String) (answers : String × S
 /-- In both editions, draw the declared run lifecycle as a state machine.
 Waiting can lead directly to Not run. Only Running can lead to Passed, Failed
 or Cut short. Mark each ending where it occurs. Do not insert a transition
-to make all paths the same length. -/
+to make all paths the same length. When a drawing is available, omit the
+separate list of states and transitions. Keep the checked source available. -/
 @[rule "The run status diagram must show the initial state, every declared transition and all four terminal states."]
 def runDiagram (declared : Reglur.Lifecycle Execution.Status)
     (drawing : Option (Reglur.Lifecycle Execution.Status)) : Prop :=
@@ -414,6 +441,28 @@ def runDiagram (declared : Reglur.Lifecycle Execution.Status)
 #guard !(rules_for% [runDiagram]).permits Execution.progress none
 #guard !(rules_for% [runDiagram]).permits Execution.progress
   (some { Execution.progress with terminal := [.passed, .failed, .cutShort] })
+
+structure LifecycleEdge where
+  lifecycle : Lean.Name
+  before : Lean.Name
+  after : Lean.Name
+deriving DecidableEq
+
+/-- Link an arrow to each published proof that concludes `Lifecycle.Allows`
+for its lifecycle and ordered pair of states. Follow positive conclusions
+as for requirements. A hypothesis, the reverse direction or a different
+lifecycle using the same states cannot establish this transition.
+Show the related requirements with the proof. A short proof name can
+label an otherwise unlabelled arrow when only one proof applies. -/
+@[rule "Each lifecycle arrow must link to the proofs that establish that exact transition."]
+def transitionProofs (input : LifecycleEdge × List (Lean.Name × LifecycleEdge)) (shown : List Lean.Name) : Prop :=
+  shown = ((input.2.filter (·.2 == input.1)).map Prod.fst).eraseDups
+
+#guard Id.run do
+  let claims : List (Lean.Name × LifecycleEdge) := [(`start, ⟨`progress, `waiting, `running⟩),
+    (`other, ⟨`different, `waiting, `running⟩), (`reverse, ⟨`progress, `running, `waiting⟩)]
+  let permits := (rules_for% [transitionProofs]).permits (⟨`progress, `waiting, `running⟩, claims)
+  return permits [`start] && !permits [`start, `other] && !permits [`reverse]
 
 structure TransitionEvidence where
   declaredEdge : Bool

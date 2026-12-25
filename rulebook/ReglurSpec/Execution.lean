@@ -40,6 +40,13 @@ def unstarted (run : Run) : Prop :=
 def complete (run : Run) : Prop :=
   requirement% run "If the status is Passed, the completed step count must be the planned step count."
 
+/-- Replay begins when the runner attempts to start the script. An interruption
+at this point can cut the run short before the first step. -/
+@[rule "When replay begins, the runner must change a waiting run to Running before it counts any steps."]
+def startReplay (before after : Run) : Prop :=
+  before.status = .waiting ∧ before.completedStepCount = 0 ∧
+  after = { before with status := .running }
+
 inductive Finding where
   | neverStarted | interrupted | disagreement | agreement
 deriving DecidableEq
@@ -49,7 +56,9 @@ structure Result where
   completedStepCount : Nat
   finding : Finding
 
-@[rule "For a run to pass, the entire script must agree with the model."]
+/-- If replay stops without a known disagreement, the run is cut short.
+If the results agree so far, replay continues until all steps finish. -/
+@[rule "A disagreement fails the run. A run passes only if every planned step agrees with the model."]
 def verdict (result : Result) (status : Status) : Prop :=
   status = if result.finding = .neverStarted then .notRun
     else if result.finding = .interrupted then .cutShort
@@ -67,6 +76,29 @@ theorem passingRun (result : Result) (status : Status) (judged : verdict result 
   dsimp
   repeat' split
   all_goals simp_all
+
+@[evidence "Replay starts with zero completed steps and keeps the same script and run number."]
+theorem replayStarts (number : Nat) (scenario : String) (planned : Nat) :
+    progress.Allows .waiting .running ∧
+    startReplay ⟨number, scenario, .waiting, planned, 0⟩ ⟨number, scenario, .running, planned, 0⟩ :=
+  ⟨by decide, rfl, rfl, rfl⟩
+
+@[evidence "If every planned step agrees with the model, the run passes."]
+theorem allStepsAgree (number : Nat) (scenario : String) (planned : Nat) :
+    progress.Allows .running .passed ∧ verdict ⟨planned, planned, .agreement⟩ .passed ∧
+    complete ⟨number, scenario, .passed, planned, planned⟩ := by
+  have judged : verdict ⟨planned, planned, .agreement⟩ .passed := by simp [verdict]
+  exact ⟨by decide, judged, passingRun _ _ judged number scenario⟩
+
+@[evidence "A disagreement with the model fails the run, even on the last step."]
+theorem disagreement (planned completed : Nat) :
+    progress.Allows .running .failed ∧ verdict ⟨planned, completed, .disagreement⟩ .failed :=
+  ⟨by decide, rfl⟩
+
+@[evidence "An interruption without a known disagreement cuts the run short."]
+theorem interrupted (planned completed : Nat) :
+    progress.Allows .running .cutShort ∧ verdict ⟨planned, completed, .interrupted⟩ .cutShort :=
+  ⟨by decide, rfl⟩
 
 structure Budget where
   step : Nat

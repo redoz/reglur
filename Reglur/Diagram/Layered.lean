@@ -68,7 +68,7 @@ private def route (left right : Point) (forward paired : Bool) : Route :=
   let port := if left.y == right.y then left.y else if left.y < right.y then left.y+10 else left.y-10
   let y := if !paired then port else if forward then port-8 else port+8
   let rail := if !paired then right.y else if forward then right.y-16 else right.y+16
-  let gap := stateWidth/2 + 1
+  let gap := stateWidth/2
   { left := ⟨left.x+gap, y⟩, right := ⟨right.x-gap, rail⟩
     bend := if y == rail then 0 else 88
     forward, labelAbove := !paired || forward }
@@ -94,7 +94,7 @@ def layered (life : Lifecycle Name) (compact := false) : Option Layout := do
   guard (!edges.isEmpty && edges.eraseDups.length == edges.length)
   let ranks ← layers life
   guard (ranks.length ≥ 2)
-  let pitch := if compact then 224 else if ranks.length == 2 then 438 else 274
+  let pitch := if compact then 224 else if ranks.length == 2 then 438 else 354
   let (states, height) := positions life ranks pitch (if compact then 88 else 138)
   let width := sideMargin*2 + stateWidth + pitch*(ranks.length-1)
   let terminals ← life.terminal.mapM fun name => states.lookup name

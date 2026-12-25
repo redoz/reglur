@@ -200,6 +200,7 @@ Print includes the compact drawing when it fits, then the definitions.
 
 Tap or click either preview to open it full screen. Pinch or use the mouse
 wheel to zoom, drag to pan, and select × or press Escape to return.
+As you zoom, the text and shapes grow while the lines keep their thickness.
 In the viewer, select a name in the compact drawing to read its definition.
 
 With fields visible, point to a name or focus it to read its definition.
@@ -254,11 +255,12 @@ The separate checks list shows the checks
 actually selected for execution. Declaring a rule alone doesn't select it.
 
 Select a request in the use case diagram, or expand an action or event.
-**Written scenarios** links to each occurrence, including simultaneous steps.
-Follow the action or event number before the step title to return.
-**Checked in scenarios** lists named requirements that applied in those
-scenarios. Different inputs or earlier steps may bring other requirements
-into play. Expand **Model checks** to see the requirements for that step.
+**Requirements checked** lists the rules and laws that the model checked
+for this action or event in written scenarios. Different inputs or earlier
+steps may bring other requirements into play.
+**Scenarios** links to each scenario and to the exact steps, including
+simultaneous steps. Follow the action or event number before a step title
+to return. Expand **Model checks** to see the requirements for that step.
 A tick means the prediction passed the check. Failed or unreadable checks
 open the list automatically. Model checks run without the SUT.
 
@@ -286,6 +288,14 @@ requires a zero balance. Follow **Decision** to the expected response, **Effect*
 to the state update, or **Scenario** to the step that illustrates the change.
 Reglur matches the two rules by their checked declarations. An example alone
 cannot establish a condition for a transition.
+
+For a proof about a transition, include `lifecycleName.Allows before after`
+in the theorem's conclusion alongside the rule or law it proves. For example,
+[`allStepsAgree`](../rulebook/ReglurSpec/Execution.lean) proves that the run
+can move from Running to Passed and that this verdict agrees with the rule
+when all steps agree. Select the arrow to open the proof and its requirements.
+Reglur matches the lifecycle and both states in order. A transition that the
+theorem assumes does not count as a conclusion.
 
 Open **Scenarios** in the HTML book. Read down the table to compare each
 action with its expected response and observations. Select a step title for

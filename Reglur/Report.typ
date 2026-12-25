@@ -37,7 +37,7 @@
   .filter(x => x.at("statement", default: "") != "")
 #let serial(prefix, i) = prefix + (if i < 9 { "0" } else { "" }) + str(i + 1)
 #let codes = (:)
-#for (prefix, entries) in (("R", rules), ("L", laws), ("A", actions), ("E", events), ("D", definitions), ("T", entities)) {
+#for (prefix, entries) in (("R", rules), ("L", laws), ("A", actions), ("E", events), ("D", definitions), ("T", entities), ("P", proofs)) {
   for (i, entry) in entries.enumerate() { codes.insert(entry.id, serial(prefix, i)) }
 }
 #let reference(code) = link(label(code), caption(code))
@@ -304,10 +304,21 @@
     note(life)
     if life.svg != none {
       block(breakable: false, image(bytes(life.svg), format: "svg", width: 100%))
+    } else {
+      [Start: #literal(life.initial). Terminal states: #if life.terminal.len() == 0 { "none" } else { life.terminal.map(literal).join(", ") }.]
+      if life.edges.len() > 0 {
+        sheet(("From", "To"), (1fr, 1fr), life.edges.flatten().map(literal))
+      }
     }
-    [Start: #literal(life.initial). Terminal states: #if life.terminal.len() == 0 { "none" } else { life.terminal.map(literal).join(", ") }.]
-    if life.edges.len() > 0 {
-      sheet(("From", "To"), (1fr, 1fr), life.edges.flatten().map(literal))
+    let evidence = life.proofs.enumerate().filter(pair => pair.last().len() > 0)
+    if evidence.len() > 0 {
+      block(text(size: 9pt)[Transition proofs: #evidence.map(pair => {
+        let (i, ids) = pair
+        let (before, after) = life.edges.at(i)
+        let shared = life.edges.filter(edge => edge.last() == after).len() > 1
+        let target = if shared { words(before) + " → " + words(after) } else { words(after) }
+        [#upper(target.first())#target.slice(1) #ids.map(id => reference(codes.at(id))).join([, ])]
+      }).join([ · ])])
     }
   }
 }
@@ -385,13 +396,13 @@ Follow a Lean statement or example link to the appendix and use the return link 
         block(prose(a.reaction.description))
       }
       let occurrences = book.occurrences.at(a.id, default: (positions: (), requirements: ()))
-      refs("Checked in scenarios", occurrences.requirements)
+      refs("Requirements checked", occurrences.requirements)
       let positions = occurrences.positions
       if positions.len() > 0 {
-        block[Written scenarios: #positions.map(pair => {
+        block(text(size: 9pt)[Scenarios  #positions.map(pair => {
           let (i, j) = pair
           link(label("step-" + str(i) + "-" + str(j)), caption(serial("S", i - 1) + " · " + str(j)))
-        }).join([, ])]
+        }).join([, ])])
       } else { block[No written scenario uses this step.] }
       if "statement" in a { block(page-link("lean-" + codes.at(a.id), "Lean statement")) }
     }

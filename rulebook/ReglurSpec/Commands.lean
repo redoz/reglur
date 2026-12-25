@@ -1,4 +1,5 @@
 import ReglurSpec.Behaviour
+import ReglurSpec.Execution
 import Courses
 
 namespace ReglurSpec.Commands
@@ -141,6 +142,17 @@ After an interruption, only the affected worker discards its driver. A pass or d
 @[rule "After three consecutive interruptions or after the run deadline passes, a worker must not start another script."]
 def skip (worker : Worker) (notRun : Bool) : Prop :=
   notRun = (worker.pastRunDeadline || worker.consecutiveInterruptions ≥ 3)
+
+@[evidence "After the deadline or three consecutive interruptions, the worker skips the script. Its verdict is Not run."]
+theorem scriptSkipped (worker : Worker) (number : Nat) (scenario : String) (planned : Nat)
+    (stop : worker.pastRunDeadline = true ∨ worker.consecutiveInterruptions ≥ 3) :
+    skip worker true ∧ Execution.progress.Allows .waiting .notRun ∧
+    Execution.verdict ⟨planned, 0, .neverStarted⟩ .notRun ∧
+    Execution.unstarted ⟨number, scenario, .notRun, planned, 0⟩ := by
+  refine ⟨?_, by decide, rfl, fun _ => rfl⟩
+  rcases stop with late | interrupted
+  · simp [skip, late]
+  · simp [skip, interrupted]
 
 structure Results where
   failed : Nat

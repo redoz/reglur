@@ -137,15 +137,16 @@ private def domainDiagram (b : Book) : Html := Id.run do
     </div></div>
   </div>}
 
-private def lifecycle (b : Book) (x : Json) (i : Nat) : Html :=
+def lifecycle (b : Book) (x : Json) (i : Nat) : Html :=
   let name := label (text (b.declarations.getD (text x "entity") .null) "name") ++ " " ++ words (text x "field")
+  let svg := text x "svg"
   let edges := (entries x "edges").zipIdx.map fun (edge,j) =>
     let fromState := label (str (array edge)[0]!)
     let toState := label (str (array edge)[1]!)
     let reasons := array ((entries x "explanations")[j]?.getD .null)
     let body := reasons.map fun r =>
       let outcomes := (entries r "outcomes").map fun o =>
-        let accepted := field o "accepted" == .bool true
+        let accepted := field o "accepted" == Json.bool true
         let result := if accepted then "Changes to " ++ toState else "Stays " ++ fromState
         let condition := if (entries r "outcomes").size == 1 then Html.empty else
           html%{<strong>{prose (text o "condition")}</strong><br/>}
@@ -153,17 +154,21 @@ private def lifecycle (b : Book) (x : Json) (i : Nat) : Html :=
           <span>Expected response {prose (text o "response")}</span></div>}
       Html.ofArray outcomes ++ evidence "Decision" #[b.link (text r "decision")] ++
         evidence "Effect" #[b.link (text r "effect")]
+    let proofs := array ((entries x "proofs")[j]?.getD .null)
+    let targets := proofs.flatMap fun proof =>
+      entries (b.declarations.getD (str proof) .null) "targets"
+    let links := evidenceList [("Proved by", proofs.map (b.link ∘ str)),
+      ("Requirements", targets.toList.eraseDups.toArray.map (b.link ∘ str))]
     let title := html%{<span class="state-value">{fromState} → {toState}</span>}
     let id := s!"transition-{i}-{j+1}"
-    if reasons.isEmpty then html%{<div id={id}>{title}</div>} else
-      html%{<details class="edge-info" id={id}><summary>{title}</summary>{body}</details>}
+    if reasons.isEmpty && links.isEmpty && svg.isEmpty then html%{<div id={id}>{title}</div>} else
+      html%{<details class="edge-info" id={id}><summary>{title}</summary>{body}{links}</details>}
   let terminal := String.intercalate ", " ((entries x "terminal").toList.map (label ∘ str))
-  let legend := html%{<p>Start: {label (text x "initial")}{if terminal.isEmpty then "" else " · Final: " ++ terminal}</p>}
-  let svg := text x "svg"
-  let visual := if svg.isEmpty then Html.empty else
-    html%{<div class="diagram" role="group" aria-label={name}>{Html.raw svg}</div>}
+  let legend := "Start: " ++ label (text x "initial") ++ (if terminal.isEmpty then "" else " · Final: " ++ terminal)
+  let visual := if svg.isEmpty then html%{<p>{legend}</p>} else
+    html%{<div class="diagram" data-layer="Visual" role="group" aria-label={name ++ ". " ++ legend}>{Html.raw svg}</div>}
   html%{<div class="life" data-domain={text x "id"}><h3>{name}</h3>
-    {layers visual (legend ++ .ofArray edges) (statement x) "View transitions"}</div>}
+    {visual}{edges}{inspectLean (statement x)}</div>}
 
 def domain (b : Book) : Html :=
   domainDiagram b ++ .ofArray (((b.items "lifecycle").zipIdx 1).map fun (x,i) => lifecycle b x i)

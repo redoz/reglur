@@ -143,9 +143,9 @@ private def claim (b : Book) (x : Json) : Html :=
   html%{<details id={code} class="claim" data-source={id}><summary>{tag}{serial code}{note (text x "title")}</summary>
     <div class="inside">{layers (reading true) definitions (statement x)}{refs}{audit}</div></details>}
 
-private def occurrences (b : Book) (x : Json) : Html := Id.run do
+def occurrences (b : Book) (x : Json) : Html := Id.run do
   let occ := field (field b.data "occurrences") (text x "id")
-  let checked := evidence "Checked in scenarios" ((entries occ "requirements").map (b.link ∘ str))
+  let checked := (entries occ "requirements").map (b.link ∘ str)
   let mut rows := #[]
   for (ex,i) in (entries b.data "examples").zipIdx 1 do
     let links := (entries occ "positions").filterMap fun pos => do
@@ -153,11 +153,12 @@ private def occurrences (b : Book) (x : Json) : Html := Id.run do
       guard (a == toJson i)
       return html%{<a href={s!"#step-{i}-{j.compress}"}>Step {j.compress}</a>}
     if !links.isEmpty then
-      rows := rows.push html%{<li>{serial ("S" ++ num i)} {note (text ex "title")}
-        <span class="step-links">{links}</span></li>}
-  if rows.isEmpty then return checked ++ html%{<p>No written scenario uses this step.</p>}
-  return checked ++ html%{<details class="occurrences"><summary>Written scenarios ({toString rows.size})</summary>
-    <ol>{rows}</ol></details>}
+      let code := "S" ++ num i
+      rows := rows.push html%{<div class="occurrence">{serial code}
+        <span><a href={"#" ++ code}>{note (text ex "title")}</a><span class="step-links">{links}</span></span></div>}
+  let refs := evidenceList [("Requirements checked", checked), ("Scenarios", rows)]
+  if rows.isEmpty then return refs ++ html%{<p>No written scenario uses this step.</p>}
+  return refs
 
 def stepTitle (b : Book) (x : Json) : String := Id.run do
   let template := text x "template"

@@ -146,24 +146,53 @@ for (const [i,example] of book.examples.entries()) {
     }
   }
 }
+// Read the same tree from top to bottom when the reading column is narrow.
+function fitLifecycle(svg) {
+  const {width,height}=svg.viewBox.baseVal;
+  svg.style.maxWidth=`${width}px`;
+  if (!svg.querySelector('.tree')) return;
+  const layout=new ResizeObserver(([entry])=>{
+    const narrow=entry.contentRect.width < width*2/3;
+    if (svg.classList.contains('portrait')===narrow) return;
+    svg.classList.toggle('portrait',narrow);
+    svg.setAttribute('viewBox',narrow ? `0 0 ${height} ${width*2/3}` : `0 0 ${width} ${height}`);
+    svg.style.maxWidth=`${narrow ? height : width}px`;
+  });
+  layout.observe(svg.parentElement);
+}
 article.querySelectorAll('.life').forEach((el,i)=>{
-  const svg=el.querySelector('svg');
-  if (!svg) return;
-  svg.style.maxWidth=`${svg.viewBox.baseVal.width}px`;
+  const svg=el.querySelector('.diagram svg');
+  if (svg) fitLifecycle(svg);
   lives[i].edges.forEach((edge,j)=>{
     const panel=document.getElementById(`transition-${i+1}-${j+1}`);
     const example=illustrations.get(edge);
     if (example) add(panel,`<p>Scenario · ${example}</p>`);
-    const control=svg.querySelector(`[data-edge="${j}"]`);
-    if (!control || !panel.matches('details')) return;
+    const control=svg?.querySelector(`[data-edge="${j}"]`);
+    if (!control) return;
+    const caption=control.querySelector('.edge-label')?.textContent;
+    control.setAttribute('aria-label',edge.map(label).join(' → ')+(caption ? ': '+caption : ''));
+    if (!panel.querySelector('summary ~ *')) {
+      control.setAttribute('role','img');
+      return;
+    }
+    panel.classList.add('linked');
     control.classList.add('edge-control');
     control.setAttribute('role','button');
     control.setAttribute('tabindex','0');
     control.setAttribute('aria-controls',panel.id);
-    control.setAttribute('aria-label',edge.map(label).join(' → '));
+    control.setAttribute('aria-expanded',String(panel.open));
+    panel.ontoggle=()=>{
+      control.setAttribute('aria-expanded',String(panel.open));
+      if (!panel.open && panel.contains(document.activeElement)) control.focus();
+    };
     function inspect() {
-      revealDetails(panel);
-      panel.querySelector('summary').focus();
+      const open=!panel.open;
+      for (const other of el.querySelectorAll('.edge-info[open]')) other.open=false;
+      if (open) {
+        panel.open=true;
+        panel.querySelector('summary').focus({preventScroll:true});
+        panel.scrollIntoView({block:'nearest'});
+      }
     }
     control.onclick=inspect;
     control.onkeydown=event=>{

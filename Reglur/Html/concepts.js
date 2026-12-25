@@ -37,7 +37,7 @@ function connectDomain(graph) {
       const left = label.offsetLeft, right = left+label.offsetWidth, mid = middle(label);
       let start, end;
       if (column==='across') {
-        const x = a.offsetLeft+a.offsetWidth, y = b.offsetLeft-1;
+        const x = a.offsetLeft+a.offsetWidth, y = b.offsetLeft;
         const level = el=>Math.max(el.offsetTop+14,Math.min(mid,el.offsetTop+el.offsetHeight-14));
         count(edge,'source',x,level(a),false,true);
         count(edge,'target',y,level(b),true,true);
@@ -45,7 +45,7 @@ function connectDomain(graph) {
         end = `M${right} ${mid} L${y-84} ${level(b)} H${y} m-6 -4 l6 4 -6 4`;
       } else {
         const x = port(a,edge,'from'), y = port(b,edge,'to');
-        const top = a.offsetTop+a.offsetHeight, bottom = b.offsetTop-1;
+        const top = a.offsetTop+a.offsetHeight, bottom = b.offsetTop;
         count(edge,'source',x,top,x<center(a),false);
         count(edge,'target',y,bottom,y<center(b),true);
         if (column==='branch') {
@@ -154,6 +154,13 @@ function installConceptMap(map) {
   };
   const clamp = (v,limit) => Math.max(-limit,Math.min(v,limit));
   let maxScale = 8;
+  // The canvas transform scales even SVG non-scaling strokes. Express one
+  // screen pixel in drawing units, including the initial fit.
+  function transformCanvas(factor) {
+    if (!factor) return;
+    canvas.style.setProperty('--inverse-scale',1/factor);
+    canvas.style.transform = `translate(${x}px,${y}px) scale(${factor})`;
+  }
   function render() {
     const width = canvas.offsetWidth, height = canvas.offsetHeight;
     if (!width || !height) return;
@@ -162,7 +169,7 @@ function installConceptMap(map) {
       const available = Math.max(innerHeight*.65,innerHeight-top-24);
       const fit = Math.min(1,frame.clientWidth/width,available/height);
       frame.style.height = Math.ceil(height*fit)+'px';
-      canvas.style.transform = `scale(${fit})`;
+      transformCanvas(fit);
       return;
     }
     const fit = Math.min(surface.clientWidth/width,surface.clientHeight/height);
@@ -171,7 +178,7 @@ function installConceptMap(map) {
     scale = Math.min(scale,maxScale);
     x = clamp(x,Math.max(0,(width*fit*scale-surface.clientWidth)/2));
     y = clamp(y,Math.max(0,(height*fit*scale-surface.clientHeight)/2));
-    canvas.style.transform = `translate(${x}px,${y}px) scale(${fit*scale})`;
+    transformCanvas(fit*scale);
     smaller.disabled = scale===1;
     larger.disabled = scale===maxScale;
   }

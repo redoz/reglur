@@ -144,7 +144,7 @@ private def draw (rows : List (List String)) (ids : List String) (links : List L
     let y := b.y - 53
     let (path, cx, cy) ← if b.y == a.y then do
         places := ⟨link.relationship, (a.x+b.x)/2, a.y, "across", ""⟩ :: places
-        pure (s!"M{a.x+a.halfWidth} {a.y} H{b.x-b.halfWidth-1} m-8 -5 l8 5 -8 5", (a.x+b.x)/2, a.y-17)
+        pure (s!"M{a.x+a.halfWidth} {a.y} H{b.x-b.halfWidth} m-8 -5 l8 5 -8 5", (a.x+b.x)/2, a.y-17)
       else if b.y == a.y + 134 then do
         guard (!lanes.contains (x,y))
         lanes := (x,y) :: lanes
@@ -156,13 +156,13 @@ private def draw (rows : List (List String)) (ids : List String) (links : List L
           branches := a.y :: branches
         let start := if a.x == b.x then x else if a.x < b.x then a.x+88 else a.x-88
         let bend := a.y + 48
-        pure (s!"M{start} {a.y+23} C{start} {bend} {x} {bend} {x} {y-10} V{b.y-24} m-5 -8 l5 8 5 -8", x, y)
+        pure (s!"M{start} {a.y+22} C{start} {bend} {x} {bend} {x} {y-10} V{b.y-22} m-5 -8 l5 8 5 -8", x, y)
       else do
         -- Skip an intermediate rank only when both outside lanes are clear.
         guard (nodes.all (·.x == 320) && bypasses < 2 && name.length ≤ 16)
         let left := bypasses == 0
         bypasses := bypasses + 1
-        let side := if left then 196 else 444
+        let side := if left then a.x - a.halfWidth else a.x + a.halfWidth
         let rail := if left then 92 else 548
         places := ⟨link.relationship, rail, (a.y+b.y)/2, if left then "outer-left" else "outer-right", ""⟩ :: places
         let tip := if left then "m-8 -5 l8 5 -8 5" else "m8 -5 l-8 5 8 5"

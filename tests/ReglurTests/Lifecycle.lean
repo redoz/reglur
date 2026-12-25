@@ -34,6 +34,31 @@ example : ¬fulfilment.ValidHistory [.draft, .cancelled, .draft] := by decide
 example : ¬fulfilment.ValidHistory [.submitted, .approved] := by decide
 example : ¬fulfilment.ValidHistory [] := by decide
 
+@[rule "A submitted order must have status Submitted"]
+def submission (_ : Unit) (status : Status) := status = .submitted
+
+@[evidence "Submitting a draft is permitted"]
+theorem submit : fulfilment.Allows .draft .submitted ∧ submission () .submitted :=
+  ⟨by decide, rfl⟩
+
+@[evidence "An assumed approval does not prove a transition"]
+theorem assumesApproval (_ : fulfilment.Allows .submitted .approved) :
+    submission () .submitted ∧ ¬fulfilment.Allows .draft .approved := ⟨rfl, by decide⟩
+
+run_meta do
+  let catalog ← Reglur.Sugar.catalogFor `Orders [] #[] #[]
+  let items := catalog.getArr?.toOption.getD #[]
+  let some life := items.find? (·.getObjValD "id" == .str (``fulfilment).toString)
+    | throwError "missing order lifecycle"
+  let links := life.getObjValD "proofs"
+  unless links == Lean.toJson [[``submit], [], [], [], [], [], []] do
+    throwError "unexpected order transition proofs: {links}"
+  let book := Reglur.Reader.Book.index (Lean.Json.mkObj [("catalog", catalog)])
+  let fallback := (Reglur.Reader.lifecycle book life 1).render
+  unless fallback.contains "Start: Draft" && fallback.contains "Approved → Shipped" &&
+      fallback.contains "href=\"#P01\"" do
+    throwError "the undrawn lifecycle lost its states or proof"
+
 -- Layout may change the reading direction, never the meaning or order of edges.
 private def review : Reglur.Lifecycle Lean.Name where
   initial := `pending

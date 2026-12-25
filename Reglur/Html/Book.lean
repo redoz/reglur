@@ -66,9 +66,13 @@ def Book.linkTo (b : Book) (file id : String) : Html :=
 
 def Book.link (b : Book) := b.linkTo ""
 
+def evidenceList (groups : List (String × Array Html)) : Html :=
+  let rows := groups.filterMap fun (title, links) =>
+    if links.all Html.isEmpty then none else some html%{<dt>{title}</dt><dd>{links}</dd>}
+  if rows.isEmpty then .empty else html%{<dl class="evidence">{rows}</dl>}
+
 def evidence (title : String) (links : Array Html) : Html :=
-  if links.all Html.isEmpty then .empty else
-    html%{<dl class="evidence"><dt>{title}</dt><dd>{links}</dd></dl>}
+  evidenceList [(title, links)]
 
 def statement (x : Json) : Html := Id.run do
   if (text x "statement").isEmpty then return .empty

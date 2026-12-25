@@ -48,8 +48,14 @@ def lifecycleSvg (life : Lifecycle Name) (labels : List Reading.TransitionLabel)
   guard (layout.routes.length == labels.length)
   let nodes ← layout.states.mapM fun (name, p) => stateNode (name == life.initial) name p
   let edges := (layout.routes.zip labels).zipIdx.map fun ((r, label), i) => arrow i r label
-  return canvas layout.width layout.height <|
+  let drawing :=
     startMarker (layout.height/2) ++ String.join edges ++ String.join nodes ++
     String.join (layout.terminals.map endMarker)
+  -- Opposing arrows and guards need the horizontal layout's separate label lanes.
+  let canTranspose := layout.width > layout.height && layout.routes.all (·.labelAbove) &&
+    labels.any (fun l => !l.caption.isEmpty) &&
+    labels.all (fun l => l.condition.isEmpty && l.caption.length ≤ 15)
+  return canvas layout.width layout.height
+    (if canTranspose then s!"<g class=\"tree\">{drawing}</g>" else drawing)
 
 end Reglur.Diagram

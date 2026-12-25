@@ -42,15 +42,21 @@ initialize registerBuiltinAttribute {
 
 -- Only positive conclusions. In particular, never search the proof term,
 -- hypotheses, negations or disjunctions for occurrences of a requirement.
-private partial def conclusions (env : Environment) (type : Expr) : Array Name :=
+private partial def conclusions (type : Expr) : Array Expr :=
   match type.consumeMData with
-  | .forallE _ _ body _ => conclusions env body
-  | .letE _ _ val body _ => conclusions env (body.instantiate1 val)
-  | e => Id.run do
-    if e.isAppOfArity ``And 2 then return conclusions env e.appFn!.appArg! ++ conclusions env e.appArg!
-    if let some name := e.getAppFn.constName? then
-      if requirement env name then return #[name]
-    return #[]
+  | .forallE _ _ body _ => conclusions body
+  | .letE _ _ val body _ => conclusions (body.instantiate1 val)
+  | e => if e.isAppOfArity ``And 2 then conclusions e.appFn!.appArg! ++ conclusions e.appArg!
+         else #[e]
+
+private def requirementName (env : Environment) (claim : Expr) : Option Name :=
+  claim.getAppFn.constName?.filter (requirement env)
+
+private abbrev EdgeProofs := Std.HashMap (Name × Name × Name) (Array Name)
+
+private def provedEdge (claim : Expr) : Option (Name × Name × Name) := do
+  let_expr Lifecycle.Allows _ life before after := claim | none
+  return (← life.constName?, ← before.constName?, ← after.constName?)
 
 initialize proofs : SimplePersistentEnvExtension (Name × String) (Array (Name × String)) ←
   registerSimplePersistentEnvExtension { addEntryFn := Array.push, addImportedFn := Array.flatten }
@@ -68,7 +74,8 @@ initialize registerBuiltinAttribute {
       throwError "give the proof a global title"
     if (proofs.getState (← getEnv)).any (·.1 == name) then
       throwError "`{name}` is already tagged as evidence"
-    if (conclusions (← getEnv) info.type).isEmpty then
+    let env ← getEnv
+    unless (conclusions info.type).any (fun c => (requirementName env c).isSome) do
       throwError "the theorem must conclude a rule or law"
     for axiomName in ← collectAxioms name do
       unless [``propext, ``Classical.choice, ``Quot.sound].contains axiomName do
@@ -81,7 +88,7 @@ private def bounds (b : Domain.Bounds) : Json :=
   Json.mkObj [("min", toJson b.lower), ("max", toJson b.upper)]
 
 private def domainEntry (name : Name) (decl : Domain.Declaration)
-    (rules : Array (Name × Reading.Clause)) (views : Array (String × Name)) : MetaM Json := do
+    (rules : Array (Name × Reading.Clause)) (edgeProofs : EdgeProofs) (views : Array (String × Name)) : MetaM Json := do
   match decl with
   | .entity key =>
     let fields ← (getStructureFields (← getEnv) name).mapM fun field => do
@@ -103,11 +110,16 @@ private def domainEntry (name : Name) (decl : Domain.Declaration)
     let state := (← getConstInfo name).type.appArg!.constName!
     let graph ← Domain.checkedGraph name state
     let explanations := graph.transitions.map fun (a,b) => Reading.edgeEvidence rules field a b
-    let labels := explanations.map Reading.transitionLabel
+    let proofs := graph.transitions.map fun (a,b) => edgeProofs.getD (name,a,b) #[]
+    let labels := explanations.zipWith (fun reasons links =>
+      if reasons.isEmpty then
+        if let #[proof] := links then { caption := (Reading.words proof).capitalize } else {}
+      else Reading.transitionLabel reasons) proofs
     return Json.mkObj [("kind", "lifecycle"), ("entity", field.getPrefix.toString),
       ("field", field.getString!), ("stateType", state.toString), ("initial", graph.initial.getString!),
       ("terminal", toJson (graph.terminal.map Name.getString!)),
-      ("explanations", toJson explanations), ("svg", toJson (Diagram.lifecycleSvg graph labels)),
+      ("explanations", toJson explanations), ("proofs", toJson proofs),
+      ("svg", toJson (Diagram.lifecycleSvg graph labels)),
       ("edges", toJson (graph.transitions.map fun (a,b) => [a.getString!, b.getString!]))]
   | _ => return .null
 
@@ -272,11 +284,15 @@ def catalogFor (root : Name) (chapters : List Chapter) (steps : Array TaggedActi
     pending := pending ++ refs
     seen := seen.insert name
 
+  let mut edgeProofs : EdgeProofs := {}
   for (name, title) in proofs.getState env do
     unless root.isPrefixOf name do continue
     let type := (← getConstInfo name).type
-    let targets := (conclusions env type).filter (root.isPrefixOf ·)
+    let claims := conclusions type
+    let targets := (claims.filterMap (requirementName env)).filter (root.isPrefixOf ·)
     if targets.isEmpty then continue
+    for edge in (claims.filterMap provedEdge).toList.eraseDups do
+      edgeProofs := edgeProofs.insert edge ((edgeProofs.getD edge #[]).push name)
     let (source, refs) ← statement root type
     let proof := linkedEvidence "proof" title targets
     items := items.push (← entry name (source.mergeObj proof))
@@ -302,7 +318,7 @@ def catalogFor (root : Name) (chapters : List Chapter) (steps : Array TaggedActi
   let mut domain := #[]
   for (name, decl) in registry do
     unless root.isPrefixOf name do continue
-    let data ← domainEntry name decl readings views
+    let data ← domainEntry name decl readings edgeProofs views
     if data.isNull then continue
     let source ← declarationSource root name
     let data := match snapshots.find? name with
