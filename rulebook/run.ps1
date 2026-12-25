@@ -211,7 +211,15 @@ try {
     if ($gap.external.results.Count -ne 2 -or !($gap.problems -match 'Admission.oneWinner')) {
         throw 'Parameterised tests lost their identities or concealed a gap.'
     }
-    $null = Audit-Control 1 double ($attached + @('--require-driver','*'))
+    # Keep the wildcard quoted at the native call. On Unix a splatted * expands to file names.
+    $log = & $controls audit $output @attached --require-driver '*' $controlDriver --control double
+    if ($LASTEXITCODE -ne 1) { throw "A missing driver check hid the disagreement: $log" }
+    $failed = Get-Content -Raw "$output/audit.json" | ConvertFrom-Json
+    foreach ($requirement in $failed.requirements) {
+        if (!($failed.problems -match [regex]::Escape($requirement.id))) {
+            throw "Missing evidence obligation for $($requirement.id)"
+        }
+    }
     $null = Audit-Control 0 first @('--tag','race','--law','Admission.oneWinner','--require-driver','Admission.oneWinner')
     $digest = (Get-FileHash "$output/audit.json").Hash
     $unsafe = $test.Clone()
