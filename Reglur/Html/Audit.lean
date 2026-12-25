@@ -76,6 +76,12 @@ private def observationView (run : String) (step : Json) : Html :=
   let before := text step "beforeOrigin"
   let prediction := field step "prediction"
   let request := if field step "together" == .bool true then "Simultaneous requests" else "Request"
+  let groups :=
+    if (field step "groupChecks").isNull then
+      Html.empty
+    else
+      let codes := (entries step "groupChecks").toList.map str
+      html%{<p>Group checks: {if codes.isEmpty then "No readable result" else Reading.enumerate codes}</p>}
   let checks :=
     (entries step "results").filterMap fun finding => do
       let result ← (fromJson? (field finding "result")).toOption
@@ -99,7 +105,7 @@ private def observationView (run : String) (step : Json) : Html :=
   html%{<div id={s!"{run}-{i}"}><h4>{s!"Step {i} · Before: {before}"}</h4>
     <p>{request}: <code>{(field step "request").compress}</code></p>
     <p>Actual response: <code>{(field step "returned").compress}</code></p>
-    {observers}<ul>{checks}</ul>{tail}
+    {observers}{groups}<ul>{checks}</ul>{tail}
     <details><summary>Full observation</summary><pre>{step.pretty}</pre></details></div>}
 
 private def attemptView (attempt : Json) : Html :=

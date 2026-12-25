@@ -144,6 +144,11 @@ private def simultaneous : Scenario Unit := do
   let later := index.getObjValD (``Elapsed).toString
   return group.getObjValD "positions" == Lean.toJson [(1, 1)]
     && later.getObjValD "positions" == Lean.toJson [(1, 2)]
-    && [group, later].all (·.getObjValD "requirements" == .arr #[])
+    && group.getObjValD "requirements" == .arr #[]
+    && later.getObjValD "requirements" == Lean.toJson [(``countsDown).toString]
+
+#guard (Action.input.elapsed (.elapsed 7)).map (·.minutes) == some 7
+#guard (Action.input.elapsed .readTimer).isNone
+#guard Action.input.readTimer .readTimer == some ()
 
 end ReglurTests.Events

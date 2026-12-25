@@ -60,6 +60,9 @@ declare_actions
 
 deriving instance Lean.FromJson for Action
 
+#guard (Action.input.withdraw (.withdraw 9)).map (·.amount) == some 9
+#guard (Action.input.withdraw (.givenAccount 9)).isNone
+
 @[observer]
 def account : Reglur.Observer Model Model where
   name := "account"
@@ -113,6 +116,20 @@ def observed (amount balance : Nat) (result : Returned) : Reglur.Seen := {
 }
 
 def verdicts (step : Reglur.Seen) := rulebook.laws.mapM fun law => law.check step
+
+@[rule "A withdrawal of zero must succeed."]
+def zeroWithdrawal (request : Withdraw) (effect : Effect) : Prop :=
+  request.amount = 0 → effect.returned = .paid
+
+#guard Id.run do
+  let [law] := (rules_for% [zeroWithdrawal]).onRequest account Action.input.withdraw
+    | return false
+  let step := { observed 0 100 .paid with before := [] }
+  return law.binding == .action && (law.check step).toOption == some (some true)
+    && (law.check { step with returned := Lean.toJson Returned.insufficientFunds }).toOption
+      == some (some false)
+    && !(law.check { step with after := [] }).isOk
+    && (law.check { step with action := none, after := [] }).toOption == some none
 
 #guard (verdicts (observed 150 99 .insufficientFunds)).toOption
   == some [some false, some true, some true]

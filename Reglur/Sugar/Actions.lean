@@ -33,6 +33,7 @@ After the last one comes
 which makes, in the current namespace:
 
 * `Action`, a type with one case for each tagged rule: `Action.insert coin`.
+* `Action.input.insert`, which gets the input from an insert request.
 * `perform`, which carries an action out by calling its rule.
 * `Scenario`, the type of a scenario for this model, so `Scenario Unit`.
 * One step for each action, for scenarios to use: `insert coin`. On a line of
@@ -121,6 +122,29 @@ def signatureOf (step : TaggedAction) : MetaM ActionSignature := do
       inputs := named
     }
 
+private def declareProjection (signature : ActionSignature) (onlyCase : Bool)
+    : CommandElabM Unit := do
+  let step := signature.step
+  let inputs := signature.inputs.map (·.1)
+  let (type, value) ←
+    show CommandElabM (Term × Term) from do
+      if let some ctor := step.requestCtor then
+        return (mkCIdent step.declaration, ← `($(mkCIdent ctor) $inputs*))
+      let some (name, last) := signature.inputs.back?
+        | return (← `(Unit), ← `(()))
+      let mut type := last
+      let mut value : Term := name
+      for (input, arg) in signature.inputs.pop.reverse do
+        type ← `($arg × $type)
+        value ← `(($input, $value))
+      return (type, value)
+  let ctor := mkIdent (`Action ++ step.short)
+  let name := mkIdent (`Action.input ++ step.short)
+  let mut cases := #[← `(Lean.Parser.Term.matchAltExpr| | $ctor $inputs* => some $value)]
+  unless onlyCase do
+    cases := cases.push (← `(Lean.Parser.Term.matchAltExpr| | _ => none))
+  elabCommand (← `(def $name : $(mkIdent `Action) → Option $type $cases:matchAlt*))
+
 syntax (name := declareActions) (docComment)? "declare_actions" (&" starting" &" from " term)?
   : command
 
@@ -189,6 +213,8 @@ elab_rules : command
 
     for signature in signatures do
       let short := signature.step.short
+      unless signature.step.isFixture do
+        declareProjection signature (signatures.size == 1)
       if namespaceName ++ short == signature.rule then
         throwError "the step for `{signature.rule}` would take its name: put the rule in the \
           model's namespace, as `{first.model.getString!}.{short}`"

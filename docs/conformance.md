@@ -133,6 +133,20 @@ discover new paths. Model search starts with written cases unless you select
 seeds. Driver search includes random cases by default. `--everything` omits
 written cases and cannot be combined with selectors.
 
+### Require checks on simultaneous requests
+
+`--require-group` requires a readable group check on each simultaneous
+step. `--require-specific` applies to individual business steps. Both
+options require a law pass. An invariant alone satisfies neither option.
+For example:
+
+```sh
+lake exe conformance audit .lake/race --tag race --mode laws --require-group --law Admission.oneWinner .lake/build/bin/compatibility --control first
+```
+
+In `audit.json`, `groupChecks` lists the checks with readable results for
+that group. A broken check counts as evaluated and fails the audit.
+
 ### Replay against an identified build
 
 The audit prints private replay paths for failures. Use the path for the

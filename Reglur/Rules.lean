@@ -65,24 +65,56 @@ def laws (rules : Rules Input Answer) (observe : Seen → Except String (Option 
           | return none
         return some (r.permits input answer))
 
-/--
-Select an action and build the rule input from it and the preceding
-observation. A group has no separate after-view for each action.
--/
+private def onSingle
+    {Model View Action Returned : Type}
+    [Lean.FromJson View] [Lean.FromJson Action] [Lean.FromJson Returned]
+    (rules : Rules Input (Effect View Returned)) (observer : Observer Model View)
+    (select : Action → Seen → Except String (Option Input))
+    : List Law :=
+  (rules.laws fun seen => do
+      let some json := seen.action
+        | return none
+      let action ← Lean.fromJson? json
+      let some input ← select action seen
+        | return none
+      return some (input, ⟨← Lean.fromJson? seen.returned, ← observer.readView seen.after⟩)).map
+    Law.forAction
+
+/-- Select the request's inputs without consulting any earlier observation. -/
+def onRequest
+    {Model View Action Returned : Type}
+    [Lean.FromJson View] [Lean.FromJson Action] [Lean.FromJson Returned]
+    (rules : Rules Input (Effect View Returned)) (observer : Observer Model View)
+    (select : Action → Option Input)
+    : List Law :=
+  rules.onSingle observer fun action _ => pure (select action)
+
+/-- Select an action using the preceding observation. -/
 def onAction
     {Model View Action Returned : Type}
     [Lean.FromJson View] [Lean.FromJson Action] [Lean.FromJson Returned]
     (rules : Rules Input (Effect View Returned)) (observer : Observer Model View)
     (select : Action → View → Option Input)
     : List Law :=
+  rules.onSingle observer fun action seen => do
+    return select action (← observer.readView seen.before)
+
+/-- Replies follow request order. The entire group shares one resulting observation. -/
+def onGroup
+    {Model View Action Returned : Type}
+    [Lean.FromJson View] [Lean.FromJson Action] [Lean.FromJson Returned]
+    (rules : Rules Input Answer) (observer : Observer Model View)
+    (select : List Action → View → Option Input) (answer : List Returned → View → Answer)
+    : List Law :=
   (rules.laws fun seen => do
-      let some json := seen.action
-        | return none
-      let action ← Lean.fromJson? json
-      let some input := select action (← observer.readView seen.before)
-        | return none
-      return some (input, ⟨← Lean.fromJson? seen.returned, ← observer.readView seen.after⟩)).map
-    Law.forAction
+    if seen.action.isSome || seen.group.isEmpty then return none
+    let requests ← seen.group.mapM Lean.fromJson?
+    let some input := select requests (← observer.readView seen.before)
+      | return none
+    let replies : List Returned ← Lean.fromJson? seen.returned
+    unless replies.length == requests.length do
+      throw "expected one reply per simultaneous request"
+    return some (input, answer replies (← observer.readView seen.after))).map Law.forGroup
 
 end Rules
 

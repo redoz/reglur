@@ -50,7 +50,7 @@ private def generatorBuild : String × Option String := by
 def generatorRevision : Option String := generatorBuild.2
 
 variable {Model Action Returned Announced : Type}
-variable [BEq Action] [ToJson Action] [ToJson Returned] [ToJson Announced]
+variable [BEq Model] [BEq Action] [ToJson Action] [ToJson Returned] [ToJson Announced]
 
 private def exampleChecks (laws : List Law) (seen : Seen) : List Json :=
   laws.zipIdx.filterMap fun (law, i) => do
@@ -97,29 +97,36 @@ private def structuredInputs (actions : List Json) (action : Json) (title : Opti
   return data.setObjVal! "stringLists" (toJson strings)
 
 private def Rulebook.exampleEvidence
-    (book : Rulebook Model Action Returned Announced) (thorough : Bool) (before : Model)
-    (action : Action) (outcome : Outcome Model Returned Announced)
+    (book : Rulebook Model Action Returned Announced) (step : Step Action) (before after : Model)
+    (otherBefore otherAfter : List Model) (returned announced : Json)
     : Json := Id.run do
   let mut views := #[]
   let mut prior := #[]
   let mut following := #[]
   for observer in book.observers do
-    let visible := thorough || !observer.slow
+    let visible := step.thorough || !observer.slow
     if !visible && book.laws.isEmpty then continue
     let old := observer.sees before
-    let new := observer.sees outcome.model
+    let new := observer.sees after
     prior := prior.push (observer.name, old)
     following := following.push (observer.name, new)
-    if visible then
+    if visible && otherBefore.all (fun m => observer.sees m == old)
+        && otherAfter.all (fun m => observer.sees m == new) then
       views := views.push (Json.mkObj [("name", observer.name), ("before", old), ("after", new)])
   let seen : Seen := {
-    action := some (toJson action)
-    returned := toJson outcome.returned
-    announced := toJson outcome.announced
+    action := if step.isTogether then none else step.actions.head?.map toJson
+    group := if step.isTogether then step.actions.map toJson else []
+    returned
+    announced
     before := prior.toList
     after := following.toList
   }
-  return Json.mkObj [("modelChecks", toJson (exampleChecks book.laws seen)), ("views", .arr views)]
+  let data :=
+    Json.mkObj [("modelChecks", toJson (exampleChecks book.laws seen)), ("views", .arr views)]
+  if step.isTogether || !otherBefore.isEmpty then
+    return data.setObjVal! "writtenOrder"
+      (Json.mkObj [("response", returned), ("announced", announced)])
+  return data
 
 private def Rulebook.stepSummary
     (book : Rulebook Model Action Returned Announced) (step : Step Action)
@@ -139,7 +146,7 @@ private def Rulebook.stepSummary
     ("setup", toJson (step.actions.any book.isFixture))
   ]
 
-/-- After a simultaneous step, the written order no longer determines a single prediction. -/
+/-- Keep the written-order model for law checks and all other possible models for predictions. -/
 def Rulebook.examples (book : Rulebook Model Action Returned Announced)
     : Except String (List Json) := do
   let vocabulary := book.vocabularyJson
@@ -148,24 +155,47 @@ def Rulebook.examples (book : Rulebook Model Action Returned Announced)
   book.recorded.mapM fun (title, result) => do
     let .ok script := result
       | throw s!"cannot publish a failing scenario: {title}"
-    let mut model := some book.start
+    let mut model := book.start
+    let mut alternatives := []
     let mut steps := #[]
     for step in script.steps do
       let mut data := book.stepSummary step
-      match model, step.actions with
-      | some before, [action] =>
-        let outcome := book.perform before action
-        model := some outcome.model
-        data := data.setObjVal! "response" (toJson outcome.returned)
-        if stringResponse then data := data.setObjVal! "stringResponse" true
+      let before := model
+      let prior := alternatives
+      match step.actions with
+      | [action] =>
+        let outcome := book.perform model action
+        let others := prior.map (book.perform · action)
+        model := outcome.model
+        alternatives := (others.map (·.model)).eraseDups.filter (· != model)
+        let response := toJson outcome.returned
+        let notices := toJson outcome.announced
+        let agreed := others.all fun o => toJson o.returned == response
+        if agreed then
+          data := data.setObjVal! "response" response
+          if stringResponse then data := data.setObjVal! "stringResponse" true
         unless book.isFixture action do
-          if let some people := book.participants then
-            let interaction :=
-              interactionData people (book.stepKind action) action outcome.announced
-            data := data.setObjVal! "interaction" interaction
+          if agreed && others.all (fun o => toJson o.announced == notices) then
+            if let some people := book.participants then
+              let interaction :=
+                interactionData people (book.stepKind action) action outcome.announced
+              data := data.setObjVal! "interaction" interaction
           data := data.mergeObj (structuredInputs actions (toJson action) (book.title action))
-          data := data.mergeObj (book.exampleEvidence step.thorough before action outcome)
-      | _, _ => model := none
+          data :=
+            data.mergeObj (book.exampleEvidence step before model prior alternatives response
+              notices)
+      | group =>
+        let (_, response, notices, after) :=
+          book.foresee ⟨before, []⟩ step (List.range group.length)
+        model := after
+        let mut futures := []
+        for start in before :: prior do
+          let some outcomes := Scenario.modelsAfter book.perform start group
+            | throw s!"{title}: too many possible outcomes of simultaneous requests"
+          futures := outcomes.map Prod.fst ++ futures
+        alternatives := futures.eraseDups.filter (· != model)
+        data :=
+          data.mergeObj (book.exampleEvidence step before model prior alternatives response notices)
       steps := steps.push data
     return Json.mkObj [("title", title), ("steps", .arr steps)]
 

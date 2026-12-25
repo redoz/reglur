@@ -463,6 +463,9 @@ Page numbers beside domain and scenario headings link to their Lean declarations
   let back = sources.filter(id => id != none and id in codes).map(id => reference(codes.at(id)))
   let action = [#sender#if back.len() > 0 { series(back) + h(.6em) }#step.text]
   let cells = ([#block(action)#if anchor != none { label(anchor) }], response)
+  if "writtenOrder" in step {
+    cells.push(payload("Model replay in written order", step.writtenOrder))
+  }
   let problems = step.at("modelChecks", default: ()).filter(c => c.status != "kept")
   if problems.len() > 0 {
     cells.push(table.cell(colspan: 2)[
@@ -564,6 +567,9 @@ Page numbers beside domain and scenario headings link to their Lean declarations
   if passed.len() > 0 {
     heading(level: 2, "Checks passed by the model")
     [These checks apply to the model’s predictions. Driver results are recorded separately.]
+    if written.any(s => s.example.steps.any(step => "writtenOrder" in step)) {
+      [ For simultaneous requests, model checks use the written order.]
+    }
     sheet(("Checks", "Scenario steps"), (1fr, 1fr), passed.pairs().map(((key, steps)) =>
       (series(key.split(",").map(reference)), series(steps))).flatten())
   }

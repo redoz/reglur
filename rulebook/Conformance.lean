@@ -34,6 +34,8 @@ def Model.schedule (m : Model) : Outcome := ⟨true, [], { m with history.callba
 
 declare_actions
 
+deriving instance FromJson for Action
+
 @[observer]
 def execution : Reglur.Observer Model History where
   name := "execution"
@@ -48,7 +50,20 @@ def unwind (view : History) : Prop := view.callbacks = [] ∨ view.callbacks = [
 @[invariant "Callback numbers start at one."]
 def positive (view : History) : Prop := 0 ∉ view.callbacks
 
-@[scenario "Competing requests"]
+@[rule "When two participants compete for an available ticket, grant one request and record the ticket."]
+def oneWinner (_ : Unit) (answer : List Bool × Bool) : Prop :=
+  (answer.1 = [true, false] ∨ answer.1 = [false, true]) ∧ answer.2 = true
+
+def competition :=
+  (rules_for% [oneWinner]).onGroup execution
+    (fun requests before => do
+      let [Action.acquire a, .acquire b] := requests
+        | none
+      guard (a != b && before.ticket.isNone)
+      return ())
+    (fun (replies : List Bool) after => (replies, after.ticket.isSome))
+
+@[scenario "Competing requests", illustrates [oneWinner]]
 def race : Scenario Unit := do
   quickly do
     together do
@@ -65,12 +80,44 @@ def pick (m : Model) : Reglur.Gen Action :=
   pure (if m.registered.length < 3 then .register (m.registered.length + 1) else .schedule)
 
 declare_rulebook "Conformance controls" where
-  laws := laws_for% execution [unique, unwind, positive]
+  laws := (laws_for% execution [unique, unwind, positive]) ++ competition
   tags := [(``race, ["race"])]
   pickAction := pick
   randomScenarios := 40
   shortest := 5
   longest := 6
+
+#guard Id.run do
+  let [law] := competition
+    | return false
+  let seen : Reglur.Seen := {
+    action := none
+    group := [toJson (Action.acquire "A"), toJson (Action.acquire "B")]
+    returned := toJson [true, false]
+    announced := .arr #[]
+    before := [("execution", toJson ({} : History))]
+    after := [("execution", toJson ({ ticket := some 1 } : History))]
+  }
+  return law.binding == .group && (law.check seen).toOption == some (some true)
+    && (law.check { seen with returned := toJson [false, false] }).toOption == some (some false)
+    && (law.check { seen with after := seen.before }).toOption == some (some false)
+    && !(law.check { seen with returned := toJson [true] }).isOk
+    && !(law.check { seen with after := [] }).isOk
+    && (law.check { seen with action := seen.group.head?, group := [], before := [] }).toOption
+      == some none
+
+#guard Id.run do
+  let .ok (story :: _) := rulebook.examples
+    | return false
+  let .arr #[group, later] := story.getObjValD "steps"
+    | return false
+  let .arr checks := group.getObjValD "modelChecks"
+    | return false
+  return !(group.getObjVal? "response").isOk
+    && (group.getObjValD "writtenOrder").getObjValD "response" == toJson [true, false]
+    && checks.any (fun c =>
+      c.getObjValD "index" == toJson 3 && c.getObjValD "status" == .str "kept")
+    && later.getObjValD "response" == .bool false
 
 #guard Id.run do
   let .ok plan := rulebook.plan { scenarios := ["Admission.race"] }

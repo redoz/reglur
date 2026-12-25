@@ -182,7 +182,7 @@ try {
     }
     $late = Audit-Control 1 late $race
     if ($late.attempts[0].observations[1].returned -ne $true) { throw 'Missing second response after race.' }
-    $single = Audit-Control 0 first @('--scenario', 'Admission.single')
+    $single = Audit-Control 0 first @('--scenario', 'Admission.single', '--law', 'Admission.unique')
     foreach ($attempt in $single.attempts) {
         $saved = ".reglur/runs/$($single.run)/$($attempt.run).json"
         $log = & $controls replay $saved --repeat 2 $controlDriver --control first
@@ -220,6 +220,19 @@ try {
         throw 'Incorrect original check number or disclosure of a private field.'
     }
     $null = Audit-Control 2 first @('--tag','race','--require-specific')
+    $groupSelection = @('--tag','race','--mode','laws','--require-group','--law')
+    $uncovered = Audit-Control 2 first ($groupSelection + 'Admission.unique')
+    if (!($uncovered.problems -match 'no readable group check')) { throw 'An invariant covered a group.' }
+    foreach ($case in @(@('first',0), @('second',0), @('double',1))) {
+        $group = Audit-Control $case[1] $case[0] ($groupSelection + 'Admission.oneWinner')
+        $steps = $group.attempts[0].observations
+        $rule = $group.requirements | Where-Object id -eq 'Admission.oneWinner'
+        if (($steps[0].groupChecks -join ',') -ne 'C04' -or $rule.modelChecks -ne 1 -or
+            $rule.evaluations.Count -ne 1 -or $rule.evaluations[0].step -ne 1 -or
+            !((Get-Content -Raw "$output/audit.html").Contains('Group checks: C04'))) {
+            throw 'The audit lost the group check or attributed it to a later request.'
+        }
+    }
     $many = Audit-Control 1 series @('--mode','laws')
     $private = ".reglur/runs/$($many.run)"
     $page = Get-Content -Raw "$output/audit.html"

@@ -32,29 +32,15 @@ private def responseChecks (rules : Reglur.Rules Input Response) (select : Actio
       return some (input, ← fromJson? seen.returned)).map Reglur.Law.forAction
 
 def validationChecks :=
-  responseChecks Validation.rules fun
-    | .validate book => some book
-    | _ => none
+  responseChecks Validation.rules fun action => (Action.input.validate action).map (·.book)
 
-def decisionChecks :=
-  responseChecks Decisions.rules fun
-    | .resolve requirements => some ⟨requirements⟩
-    | _ => none
+def decisionChecks := responseChecks Decisions.rules Action.input.resolve
 
-def publicationChecks :=
-  responseChecks Commands.publicationRules fun
-    | .publish format => some ⟨format⟩
-    | _ => none
+def publicationChecks := responseChecks Commands.publicationRules Action.input.publish
 
-def scenarioChecks :=
-  responseChecks Commands.scenarioRules fun
-    | .runScenario total => some ⟨total⟩
-    | _ => none
+def scenarioChecks := responseChecks Commands.scenarioRules Action.input.runScenario
 
-def lawChecks :=
-  responseChecks Commands.lawRules fun
-    | .checkLaw total => some ⟨total⟩
-    | _ => none
+def lawChecks := responseChecks Commands.lawRules Action.input.checkLaw
 
 namespace Validation.Relationships.Endpoints
 
@@ -82,7 +68,7 @@ def create : Reglur.UseCase where
   title := "Create a rulebook"
   actors := [rulebookAuthor]
   includes := [assemble]
-  behaviour := [``Authoring.actionCases, ``Authoring.stepName]
+  behaviour := [``Authoring.actionCases, ``Authoring.stepName, ``Behaviour.projectedInput]
 
 def edit : Reglur.UseCase where
   title := "Edit a rulebook"
@@ -108,7 +94,8 @@ def verify : Reglur.UseCase where
   actors := [rulebookAuthor]
   behaviour := [
     ``Commands.RunScenario, ``Commands.CheckLaw, ``Commands.auditPasses,
-    ``Commands.casePositions, ``Evidence.implementationIdentity, ``Execution.Observations.responses
+    ``Commands.casePositions, ``Evidence.implementationIdentity, ``Execution.Observations.responses,
+    ``Behaviour.groupAnswer, ``Evidence.groupCoverage
   ]
   extensionPoints := ["the comparison result"]
 

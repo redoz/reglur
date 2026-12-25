@@ -43,10 +43,19 @@ def checkList (kind title : String) (checks : Array α) (held : α → Bool) (ro
     <ul>{checks.map row}</ul></details>}
 
 private def stepContext (b : Book) (s : Json) : Html :=
+  let replay := field s "writtenOrder"
+  let sample :=
+    if replay.isNull then
+      Html.empty
+    else
+      html%{<p>Model replay in written order</p><pre>{replay.pretty}</pre>}
   let list :=
     checkList "model-checks" "Model checks" (entries s "modelChecks") (text · "status" == "kept")
       (modelCheck b)
-  if list.isEmpty then .empty else html%{<div class="step-context">{list}</div>}
+  if list.isEmpty && sample.isEmpty then
+    .empty
+  else
+    html%{<div class="step-context">{sample}{list}</div>}
 
 private def row (b : Book) (i j : Nat) (s : Json) (tracks : Array Column) (opening : Option Json)
     : Html :=

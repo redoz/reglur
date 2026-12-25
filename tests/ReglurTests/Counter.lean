@@ -63,6 +63,9 @@ def Model.reset (model : Model) : Outcome := {
 /-- Everything that can be done to the counter. -/
 declare_actions
 
+#guard Action.input.add (.add (-2) .large (some "first")) == some (-2, .large, some "first")
+#guard (Action.input.add .reset).isNone
+
 structure Shown where
   count : Int
   last : Option String

@@ -376,6 +376,20 @@ def specificCheck (findings : List (Bool × Finding)) (covered : Bool) : Prop :=
 #guard (rules_for% [specificCheck]).permits [(false, .kept), (true, .unreadable)] false
 #guard (rules_for% [specificCheck]).permits [(true, .broken)] true
 
+/--
+Show the group checks separately in the audit. `--require-group` makes missing
+coverage an incomplete audit. A readable violation still takes precedence.
+`--require-specific` continues to apply only to individual business requests.
+-/
+@[rule "Only a readable check bound to the simultaneous requests can establish group coverage."]
+def groupCoverage (findings : List (String × Bool × Finding)) (checks : List String) : Prop :=
+  checks
+    = findings.filterMap fun (key, group, result) =>
+      if group && (result == .kept || result == .broken) then some key else none
+
+#guard (rules_for% [groupCoverage]).permits
+  [("invariant", false, .kept), ("winner", true, .broken), ("order", true, .unreadable)] ["winner"]
+
 structure Scope where
   planned : Nat
   visited : Nat

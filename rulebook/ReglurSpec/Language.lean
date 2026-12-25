@@ -581,6 +581,36 @@ instance (step : OutsideStep) (seen : Reglur.Seen) : Decidable (outside step see
   unfold outside; infer_instance
 
 /--
+For each business action or event, `declare_actions` generates a projection `Action.input.name`.
+For a request structure, rebuild the request. Otherwise use the sole input, a tuple in
+declaration order for several inputs, or `()` for no inputs. `Rules.onRequest` uses this
+projection and the resulting observation. It needs no preceding observation.
+-/
+@[rule "An input projection must return the declared inputs for the matching request and no input for any other request."]
+def projectedInput (request : String × String × List String) (input : Option (List String))
+    : Prop :=
+  input = if request.1 == request.2.1 then some request.2.2 else none
+
+#guard (rules_for% [projectedInput]).permits ("add", "add", ["2"]) (some ["2"])
+#guard (rules_for% [projectedInput]).permits ("add", "remove", ["2"]) none
+
+/--
+`Rules.onGroup` selects an input from all requests and the preceding view. Project
+an answer from the responses in request order and the single final view. Skip
+individual requests. If the selected group lacks a response or a required view,
+report a read error.
+-/
+@[rule "A simultaneous check must pair each response with the request at the same position and use one final observation."]
+def groupAnswer
+    (input : List String × List String × String) (answer : List (String × String) × String)
+    : Prop :=
+  input.1.length = input.2.1.length ∧ answer = (input.1.zip input.2.1, input.2.2)
+
+#guard (rules_for% [groupAnswer]).permits (["A", "B"], ["busy", "granted"], "B")
+  ([("A", "busy"), ("B", "granted")], "B")
+#guard ! (rules_for% [groupAnswer]).permits (["A", "B"], ["busy"], "B") ([("A", "busy")], "B")
+
+/--
 Rules.onAction reads the single action and preceding observer view to select an input. For an unselected action or concurrent group, it skips the check for that input. A selected action supplies an Effect with the actual response and resulting view. A missing required view is a read error.
 -/
 @[rule "Reglur must accept an input and proposed effect exactly when every selected requirement permits that pair."]

@@ -214,6 +214,7 @@ def usage : String :=
     ++ "      --mode compare|laws|both                 select driver passes\n"
     ++ "      --require-specific                       require a check per singleton business step\
       \n"
+    ++ "      --require-group                          require a check per simultaneous group\n"
     ++ "      --redact FIELD                           omit a field from exported SUT evidence\n"
     ++ "  replay FILE [--against-current] [--repeat N] DRIVER [ARGS]\n"
     ++ "  CASES for run, laws, audit and reach (without --everything):\n"
@@ -312,6 +313,9 @@ private def Rulebook.auditCommand
       continue
     if flag == "--require-specific" then
       policy := { policy with requireSpecific := true }
+      continue
+    if flag == "--require-group" then
+      policy := { policy with requireGroup := true }
       continue
     let value :: more := tail
       | throw (IO.userError s!"missing value for {flag}")

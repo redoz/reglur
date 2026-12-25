@@ -182,6 +182,32 @@ def twentyClaims : Scenario Unit := do
 
 declare_rulebook "together"
 
+#guard Id.run do
+  let .ok (story :: _) := rulebook.examples
+    | return false
+  let .arr #[group, later] := story.getObjValD "steps"
+    | return false
+  return [group, later].all fun step =>
+    !(step.getObjVal? "response").isOk && step.getObjValD "views" == .arr #[]
+      && (step.getObjVal? "writtenOrder").isOk
+
+private def converging : Scenario Unit := do
+  together do
+    add 1
+    add 2
+  double
+
+#guard Id.run do
+  let .ok [story] := { rulebook with scenarios := [("Converging", converging)] }.examples
+    | return false
+  let .arr #[group, later] := story.getObjValD "steps"
+    | return false
+  let .arr #[view] := group.getObjValD "views"
+    | return false
+  return !(group.getObjVal? "response").isOk
+    && (view.getObjValD "after").getObjValD "count" == Lean.toJson 3
+    && later.getObjValD "response" == Lean.toJson 6
+
 def group : Step Action := { actions := [.add 1, .double], thorough := true }
 
 def fresh : Possibility Model := { model := Model.fresh, names := [] }

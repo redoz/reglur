@@ -25,8 +25,8 @@ def exhaustiveProofs (proofs : Array Json) (shown : Array String) : Array String
       (proof.getObjValAs? String "id").toOption
 
 /--
-Invert written step references once for both editions. A group has no
-predicted check results to attribute to its individual members.
+Invert written step references once for both editions. Checks on a group
+belong to the whole step, never to its individual members.
 -/
 def stepOccurrences (examples : List Json) (laws : List Law) (catalog : Array Json := #[])
     : Json := Id.run do
@@ -43,7 +43,9 @@ def stepOccurrences (examples : List Json) (laws : List Law) (catalog : Array Js
           | continue
         let refs := index.getD id {}
         let mut requirements := refs.requirements
-        if let .arr checks := step.getObjValD "modelChecks" then
+        let results :=
+          if step.getObjValD "kind" == .str "together" then .null else step.getObjValD "modelChecks"
+        if let .arr checks := results then
           for check in checks do
             if check.getObjValD "status" == .str "unreadable" then continue
             let .ok k := check.getObjValAs? Nat "index"

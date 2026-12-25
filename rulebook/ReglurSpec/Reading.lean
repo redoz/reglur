@@ -643,8 +643,12 @@ Distinguish a broken check from a check that cannot read the step. Neither is ev
 Keep this evidence linked to the exact step. A check may depend on the input or the preceding state.
 At the declaration, list the distinct named requirements checked in its examples.
 Do not present this list as exhaustive or attribute a group check to an individual request.
+
+For simultaneous requests, show checks on the model replay in written order.
+Label this order explicitly. It is one example of a possible execution. Keep
+its responses separate from the expected response.
 -/
-@[rule "Scenario steps must identify applicable checks in selection order. Setup and steps without a prediction must omit these links."]
+@[rule "For each business step, list the applicable model checks in selection order. Omit checks for setup."]
 def exampleChecks
     (input : Bool × List (Except String (Option Bool))) (results : List (Nat × String))
     : Prop :=
@@ -952,9 +956,9 @@ def integerReading (values : Nat × Nat) (shown : String × String) : Prop :=
 structure RecordedStep where
   setup : Bool
   concurrent : Bool
-  earlierGroup : Bool
+  differentResponses : Bool
   thorough : Bool
-  observers : List (String × Bool)
+  observers : List (String × Bool × Bool)
 
 structure ExampleStep where
   hasResponse : Bool
@@ -966,15 +970,32 @@ Every scenario starts at the initial model. Show the written steps and mark setu
 In HTML, show each written scenario as a table with expandable step details. Reserve sequence diagrams for the scenario builder. Show setup separately. Keep simultaneous actions together. Never infer an order or a reply. Include observed changes and let readers inspect the details. Only report an unchanged observation when both views are available and equal. A link to a specific step must reveal the corresponding table row.
 
 Give each observed resource with a lifecycle or a handle as its identity a persistent column. Follow its declared key, not its position in a list. Order columns by first appearance, including resources created during the scenario. Show opening balances, changed values and removals. Leave cells blank when the observation is unavailable. Keep the full expected response available when the table summarises it.
+
+After a group, consider every model the requests can leave. Resume predictions
+as soon as they agree. Compare the before and after values of each observer
+separately. Setup omits views. Quick steps omit slow observers.
 -/
-@[rule "From the first concurrent group onwards, scenarios must omit expected responses and views. Setup must omit views. Quick steps must omit slow observers."]
+@[rule "Show an individual expected response only when every possible order agrees. Publish only observer views that agree across all orders."]
 def exampleContents (step : RecordedStep) (shown : ExampleStep) : Prop :=
-  shown.hasResponse = (!step.concurrent && !step.earlierGroup)
+  shown.hasResponse = (!step.concurrent && !step.differentResponses)
     ∧ shown.views
-      = if shown.hasResponse && !step.setup then
-          (step.observers.filter fun o => step.thorough || !o.2).map Prod.fst
+      = if !step.setup then
+          (step.observers.filter fun (_, slow, agrees) => agrees && (step.thorough || !slow)).map
+            Prod.fst
         else
           []
+
+#guard (rules_for% [exampleContents]).permits
+  ⟨
+    false,
+    true,
+    true,
+    false,
+    [("owner", false, false), ("count", false, true), ("slow", true, true)]
+  ⟩
+  ⟨false, ["count"]⟩
+#guard (rules_for% [exampleContents]).permits ⟨false, false, false, true, [("owner", false, false)]⟩
+  ⟨true, []⟩
 
 structure Participant where
   role : String
@@ -1005,12 +1026,12 @@ Its notification function takes one announcement and returns its recipient and m
 
 In sequence diagrams, draw each request towards the system and its expected response back towards the requester. In scenario tables, show the requester with the action and expected notifications with the expected response. For an event without a requester, such as time passing, show the event without inventing a sender. Show each notification from the system to its recipient. Preserve repetitions and announcement order. The order of the response relative to the announcements is unspecified.
 
-In the shared publication data, include interaction with system, requester and notifications for each predictable business step with declared participants. Each notification contains recipient and message. Each participant contains role and an optional name. Omit interaction for setup and from the first simultaneous group onwards. Without a declaration omit participant details.
+In the shared publication data, include interaction with system, requester and notifications for each predictable business step with declared participants. Each notification contains recipient and message. Each participant contains role and an optional name. Omit interaction for setup, simultaneous groups, and steps with differing responses or notifications. Without a declaration omit participant details.
 -/
 @[rule "A predictable interaction must identify the requester, if any, and preserve the recipients and order of all expected notifications."]
 def interaction (source : InteractionSource) (shown : Option Interaction) : Prop :=
   shown
-    = if source.step.setup || source.step.concurrent || source.step.earlierGroup then
+    = if source.step.setup || source.step.concurrent || source.step.differentResponses then
         none
       else
         source.expected
@@ -1033,7 +1054,7 @@ private def interactions := rules_for% [interaction]
   (reminders.expected.map fun x => { x with requester := some ⟨"Customer", some "Jane"⟩ })
 #guard [
     { reminders.step with setup := true }, { reminders.step with concurrent := true },
-    { reminders.step with earlierGroup := true }
+    { reminders.step with differentResponses := true }
   ].all fun step =>
   interactions.permits { reminders with step } none
     && ! interactions.permits { reminders with step } reminders.expected
@@ -1049,7 +1070,8 @@ private def interactions := rules_for% [interaction]
   let some [group, later] := steps "Two administrators add seats at the same time"
     | return false
   let route := invite.getObjValD "interaction"
-  return [setup, group, later].all (·.getObjVal? "interaction" |>.toOption.isNone)
+  return [setup, group].all (·.getObjVal? "interaction" |>.toOption.isNone)
+    && (later.getObjVal? "interaction").isOk && (later.getObjVal? "response").isOk
     && (duplicate.getObjValD "interaction").getObjValD "notifications" == .arr #[]
     && route.getObjValD "system" == .str "Online courses"
     && (route.getObjValD "requester").getObjValD "role" == .str "Team administrator"

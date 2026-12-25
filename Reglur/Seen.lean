@@ -47,6 +47,7 @@ deriving DecidableEq, ToJson
 inductive Binding where
   | general
   | action
+  | group
   | observer (name : Name) (transition : Bool)
   | domain (observer declaration : Name) (kind : ObligationKind)
 deriving DecidableEq, ToJson
@@ -74,6 +75,8 @@ def Law.fromDeclaration (name : Name) (law : Law) : Law := { law with source := 
 def Law.bindAs (key : Name) (law : Law) : Law := { law with bindingKey := some key }
 
 def Law.forAction (law : Law) : Law := { law with binding := .action }
+
+def Law.forGroup (law : Law) : Law := { law with binding := .group }
 
 def Law.forObserver (observer : Name) (transition : Bool) (law : Law) : Law := {
   law with

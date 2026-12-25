@@ -6,6 +6,7 @@ open Lean Reader
 
 structure Policy where
   requireSpecific : Bool := false
+  requireGroup : Bool := false
   privateFields : List String := []
 deriving ToJson
 
@@ -135,7 +136,12 @@ private def inventory (book : Book) (inspections : Std.HashMap Name Nat) (checks
         let result : ModelEvaluation := {
           scenario := "S" ++ num i
           step := j
-          action := ← step.getObjValAs? String "text"
+          action :=
+            (← step.getObjValAs? String "text")
+              ++ (if (field step "writtenOrder").isNull then
+                    ""
+                  else
+                    " (model replay in written order)")
           check := source.code
           result := ← check.getObjValAs? _ "status"
         }
@@ -240,11 +246,13 @@ def describeAttempt
       throw "invalid observation reference"
     let observation :=
       (publishedStep policy event selected laws).setObjVal! "thorough" (toJson step.thorough)
-    observations := observations.push observation
-    if !laws || event.setup then continue
+    if !laws || event.setup then
+      observations := observations.push observation
+      continue
     let action := if privateData then "Recorded step" else book.describeStep step
     let mut findings := event.checks.results.toList
     let mut specific := false
+    let mut groupChecks := #[]
     for j in [:event.checks.visited] do
       let some check := selected[j]?
         | throw "missing selected check"
@@ -260,6 +268,8 @@ def describeAttempt
         | throw "missing result"
       findings := rest
       specific := specific || (check.law.binding == .action && result.readable)
+      if check.law.binding == .group && result.readable then
+        groupChecks := groupChecks.push check.code
       let evaluation : Evaluation := {
         scenario := item.code
         run := attempt.run
@@ -276,9 +286,15 @@ def describeAttempt
       checks := checks.modify k fun c => { c with evaluations := c.evaluations.record result }
     unless findings.isEmpty do
       throw "result outside the visited selection"
-    if policy.requireSpecific && !step.isTogether && !specific then
-      problems :=
-        problems.push s!"{attempt.run}, step {event.step}: no readable action-specific check"
+    if step.isTogether then
+      observations := observations.push (observation.setObjVal! "groupChecks" (toJson groupChecks))
+      if policy.requireGroup && groupChecks.isEmpty then
+        problems := problems.push s!"{attempt.run}, step {event.step}: no readable group check"
+    else
+      observations := observations.push observation
+      if policy.requireSpecific && !specific then
+        problems :=
+          problems.push s!"{attempt.run}, step {event.step}: no readable action-specific check"
   let outcome :=
     match attempt.ending with
     | .passed => "completed"

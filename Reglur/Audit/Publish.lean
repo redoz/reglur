@@ -157,8 +157,8 @@ def run
       IO.eprintln problem
     return 1
   let plan : Plan Action ← IO.ofExcept (book.plan options.selection)
-  if options.policy.requireSpecific && plan.mode == .compare then
-    throw (IO.userError "action-specific coverage requires laws")
+  if (options.policy.requireSpecific || options.policy.requireGroup) && plan.mode == .compare then
+    throw (IO.userError "specific coverage requires laws")
   let index := Book.index (← IO.ofExcept book.reportData)
   let edition ← Edition.current book.fingerprint command options.implementation
   let scope := describePlan plan
