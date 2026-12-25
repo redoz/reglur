@@ -419,22 +419,78 @@ def instrumented (project : ProbeProject) (enabled : Bool) : Prop :=
   enabled = (project.enabled && project.direct && project.marked && project.csharp)
 
 structure ProbeSpan where
+  project : String
   file : String
   line : Nat
   column : Nat
 
-def placeName (span : ProbeSpan) : Option String :=
-  let file := (span.file.splitToList fun c => c == '/' || c == '\\').getLast?.getD ""
-  if file.toLower.endsWith ".g.cs" then
-    none
-  else
-    some s!"{file}:{span.line + 1}:{span.column + 1}"
+def placeName (span : ProbeSpan) : Option String := do
+  let path := span.file.replace "\\" "/"
+  guard (! path.toLower.endsWith ".g.cs")
+  let name :=
+    if span.project.isEmpty then
+      (path.splitOn "/").getLast?.getD ""
+    else
+      s!"{span.project}:{path}"
+  return s!"{name}:{span.line + 1}:{span.column + 1}"
 
 /--
-Use the compiler's zero-based start line and UTF-16 column. Discard directories using either slash. If the file name ends in .g.cs in any letter case, exclude the file. Otherwise, retain the original case. Compare place names exactly. End positions, method numbers and assembly names do not distinguish places.
+Give each marked project a distinct ReglurProjectId. By default, use its project
+name. Make paths relative to ReglurRepositoryRoot, using forward slashes.
+By default, find the enclosing repository or use the project directory.
+Keep the spelling of the path. For an unmapped file, including those from
+older assemblies, keep the file name alone. Ignore generated files ending
+in .g.cs in any letter case. Use one-based line numbers and UTF-16 columns.
+End positions, method numbers and assembly names do not distinguish places.
 -/
-@[rule "Each C# probe name must include the source file and the one-based start line and column."]
+@[rule "A mapped source location must identify its project, path and starting position."]
 def probeName (span : ProbeSpan) (name : Option String) : Prop := name = placeName span
+
+private def sampleSpan : ProbeSpan := ⟨"App", "src\\View.cs", 0, 3⟩
+
+#guard placeName sampleSpan == some "App:src/View.cs:1:4"
+#guard placeName { sampleSpan with project := "" } == some "View.cs:1:4"
+#guard placeName { sampleSpan with file := "src/View.G.CS" } == none
+
+/--
+Set REGLUR_PROBE_INVENTORY to a file path for one driver conversation.
+List the distinct locations in the compiler maps of loaded instrumented
+assemblies. Include locations with no hits. Keep this inventory separate
+from the list of locations reached. Neither list measures the strength of
+an assertion. An assembly that never loaded contributes no locations.
+-/
+@[rule "The inventory must include each eligible location once, whether it ran or not."]
+def probeInventory (spans : List ProbeSpan) (places : List String) : Prop :=
+  places.mergeSort = (spans.filterMap placeName).eraseDups.mergeSort
+
+#guard (rules_for% [probeInventory]).permits
+  [
+    sampleSpan, sampleSpan, { sampleSpan with project := "Lib" },
+    { sampleSpan with file := "test/View.cs" }
+  ]
+  ["App:src/View.cs:1:4", "Lib:src/View.cs:1:4", "App:test/View.cs:1:4"]
+
+structure ProbeBatch where
+  parent : List String
+  children : List (List String)
+  reported : List String
+
+/--
+In a child host, wrap the work in DriverHost.CaptureChildProbes(). With
+inventory enabled, dispose that scope before exit. Wait for the process
+to finish within the step. Merge its completed report at the next
+collection in this conversation. Discard partial files. A process killed
+before writing its report supplies no hits. Include the child's inventory
+even for code that ran only in the child.
+-/
+@[rule "A completed child report must contribute new places on the same terms as the driver's own hits."]
+def childHits (batch : ProbeBatch) (places : List String) : Prop :=
+  places.mergeSort
+    = ((batch.parent ++ batch.children.flatten).eraseDups.filter
+      (! batch.reported.contains ·)).mergeSort
+
+#guard (rules_for% [childHits]).permits ⟨["a"], [["a", "b"], ["b", "c"]], ["c"]⟩ ["a", "b"]
+#guard ! (rules_for% [childHits]).permits ⟨[], [["b"]], []⟩ []
 
 structure ProbeWindow where
   reported : List String

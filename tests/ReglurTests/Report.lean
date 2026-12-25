@@ -183,6 +183,19 @@ private def assignment (observer : String) (agents : List String) :=
     && reading.values.getObjValD "9007199254740992" == .str "9007199254740992 kg"
     && reading.values.getObjValD "9007199254740993" == .str "9007199254740993 kg"
 
+#guard Id.run do
+  let entity := (subject "Seat").setObjVal! "key" "key"
+  let life := Json.mkObj [("kind", "lifecycle"), ("entity", "Seat")]
+  let book := Reglur.Reader.Book.index (Json.mkObj [("catalog", toJson [entity, life])])
+  let seat := fun key => Json.mkObj [("key", toJson (key : Nat))]
+  let view :=
+    Json.mkObj [("name", "seats"), ("before", toJson [seat 2, seat 1]), ("after", toJson [seat 1])]
+  let step := Json.mkObj [("views", toJson [view])]
+  let #[first, second] := Reglur.Reader.columns book #[step]
+    | return false
+  return first.key == toJson 2 && second.key == toJson 1
+    && (first.cell step false).render == "Removed" && (second.cell step false).render.isEmpty
+
 -- A separate request type still leads to the checked handler, not a sampled withdrawal.
 #guard catalog.any fun entry => Id.run do
   unless entry.getObjValD "handler" == .str (``Fixtures.Model.pay).toString do

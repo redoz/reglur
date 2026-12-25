@@ -319,7 +319,7 @@ def validTitle (declaration : List String × String) (accepted : Bool) : Prop :=
       | _ => false)
 
 /--
-Write a closed definition of type Reglur.Observer Model View. The view must be a record. Reducible aliases for the observer or the view are valid. Give name and sees explicitly.
+Write a closed definition of type Reglur.Observer Model View. Use any supported vocabulary type for the view. Reducible aliases for the observer or the view are valid. Give name and sees explicitly.
 
 At assembly, use Lean weak-head reduction. The name field must yield a string literal. A definition equal to a literal works. Do not run code such as string concatenation to compute the name. The slow field must yield true or false. It defaults to false.
 

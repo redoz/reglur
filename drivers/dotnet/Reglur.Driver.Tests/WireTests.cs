@@ -8,6 +8,49 @@ public sealed class WireTests
     private static JsonNode? Json(string text) => JsonNode.Parse(text);
 
     [Fact]
+    public void A_wide_driver_checks_requests_replies_and_optional_observations()
+    {
+        const string vocabulary = """
+            {"reglur":1,"rulebook":"Counter","fingerprint":"f","types":{},
+             "actions":[{"name":"set","inputs":[{"name":"number","type":"int"}]}],
+             "returned":"nat","announced":"int","observers":[
+               {"name":"total","shownAs":"total","view":"nat","slow":false},
+               {"name":"previous","shownAs":"previous","view":{"option":"int"},"slow":false},
+               {"name":"values","shownAs":"values","view":{"list":"int"},"slow":true}]}
+            """;
+        const string driver = """
+            namespace Demo.Driver;
+            public static class Entry
+            {
+                public static global::Reglur.Driver.ISession Start(global::Reglur.Driver.Run run) => new Counter();
+            }
+            internal sealed class Counter : Rulebook.Driver
+            {
+                private long _total;
+                protected override long Set(long number) { Announce(number); return _total = number; }
+                protected override long Total() => _total;
+                protected override long? Previous() => null;
+                protected override System.Collections.Generic.IReadOnlyList<long> Values() => [_total];
+            }
+            """;
+        var start = TogetherTests.Build(vocabulary, driver, "64");
+        var counter = start(new Run("counter", "one"));
+        var cancellation = TestContext.Current.CancellationToken;
+        var reply = counter.Perform(Json("""{"set":{"number":9223372036854775807}}""")!, true, cancellation);
+        Assert.Equal(long.MaxValue, Wire.Nat64(reply["returned"]));
+        Assert.Equal(long.MaxValue, Wire.Int64(reply["announced"]![0]));
+        var views = reply["sightings"]!;
+        Assert.Equal(long.MaxValue, Wire.Nat64(views[0]!["view"]));
+        Assert.Null(Wire.Field(views[1], "view"));
+        Assert.Equal(long.MaxValue, Wire.Int64(views[2]!["view"]![0]));
+        Assert.Throws<DriverException>(() => counter.Perform(Json("""{"set":{"number":-1}}""")!, true, cancellation));
+        Assert.Equal(long.MinValue, Wire.Int64(Json("-9223372036854775808")));
+        foreach (var invalid in new[] { "9223372036854775808", "-9223372036854775809", "1.5", "1e2", "true" })
+            Assert.Throws<DriverException>(() => Wire.Int64(Json(invalid)));
+        Assert.Throws<DriverException>(() => Wire.Nat64(Json("-1")));
+    }
+
+    [Fact]
     public void Reads_the_simple_values()
     {
         Assert.Equal(7, Wire.Nat(Json("7")));

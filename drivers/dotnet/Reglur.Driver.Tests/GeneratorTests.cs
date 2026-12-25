@@ -408,19 +408,27 @@ public sealed class GeneratorTests
         Assert.Empty(result.GeneratedTrees);
     }
 
-    internal static string Generated(string vocabulary, string? rootNamespace = "Demo.Driver")
+    [Fact]
+    public void Unsupported_integer_widths_are_rejected()
     {
-        var result = Run(vocabulary, rootNamespace);
+        var result = Run(Small, null, bits: "16");
+        Assert.Empty(result.GeneratedTrees);
+        Assert.Contains("ReglurIntegerBits", Assert.Single(result.Diagnostics).GetMessage(), StringComparison.Ordinal);
+    }
+
+    internal static string Generated(string vocabulary, string? rootNamespace = "Demo.Driver", string? bits = null)
+    {
+        var result = Run(vocabulary, rootNamespace, bits: bits);
         Assert.Empty(result.Diagnostics);
         return Assert.Single(result.GeneratedTrees).ToString();
     }
 
-    private static GeneratorDriverRunResult Run(string vocabulary, string? rootNamespace, string path = "demo.rulebook.json")
+    private static GeneratorDriverRunResult Run(string vocabulary, string? rootNamespace, string path = "demo.rulebook.json", string? bits = null)
     {
         var driver = CSharpGeneratorDriver.Create(
             generators: [new RulebookGenerator().AsSourceGenerator()],
             additionalTexts: [new InMemoryText(path, vocabulary)],
-            optionsProvider: new BuildProperties(rootNamespace));
+            optionsProvider: new BuildProperties(rootNamespace, bits));
         return driver.RunGenerators(CSharpCompilation.Create("Demo")).GetRunResult();
     }
 
@@ -431,20 +439,25 @@ public sealed class GeneratorTests
         public override SourceText GetText(CancellationToken cancellationToken = default) => SourceText.From(text);
     }
 
-    private sealed class BuildProperties(string? rootNamespace) : AnalyzerConfigOptionsProvider
+    private sealed class BuildProperties(string? rootNamespace, string? bits) : AnalyzerConfigOptionsProvider
     {
-        public override AnalyzerConfigOptions GlobalOptions { get; } = new Options(rootNamespace);
+        public override AnalyzerConfigOptions GlobalOptions { get; } = new Options(rootNamespace, bits);
 
         public override AnalyzerConfigOptions GetOptions(SyntaxTree tree) => new Options(null);
 
         public override AnalyzerConfigOptions GetOptions(AdditionalText textFile) => new Options(null);
 
-        private sealed class Options(string? rootNamespace) : AnalyzerConfigOptions
+        private sealed class Options(string? rootNamespace, string? bits = null) : AnalyzerConfigOptions
         {
             public override bool TryGetValue(string key, out string value)
             {
-                value = rootNamespace ?? "";
-                return key == "build_property.RootNamespace" && rootNamespace is not null;
+                value = key switch
+                {
+                    "build_property.RootNamespace" => rootNamespace ?? "",
+                    "build_property.ReglurIntegerBits" => bits ?? "",
+                    _ => "",
+                };
+                return value.Length > 0;
             }
         }
     }

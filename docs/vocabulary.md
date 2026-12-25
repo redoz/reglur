@@ -55,7 +55,7 @@ lake exe vending vocabulary --check vending.rulebook.json
 | `actions` | All scenario steps with their named inputs, in declaration order. Entries marked `"fixture": true` are setup; omit them when listing business capabilities. Both kinds use `perform` and generate typed driver methods. |
 | `returned` | The type of what an action hands back. |
 | `announced` | The type of one announcement, or `null` if the rulebook's actions announce nothing. |
-| `observers` | Who sees what. `name` is for code, `shownAs` is the name used in the conversation and in reports. A `slow` observer is asked only at thorough steps. `view` always names a record under `types`. |
+| `observers` | Who sees what. `name` is for code, `shownAs` is the name used in the conversation and in reports. A `slow` observer is asked only at thorough steps. `view` accepts any vocabulary type. |
 | `types` | Every type the entries above mention, by name. |
 
 A type is one of:
@@ -139,8 +139,24 @@ A name the scenario chooses and that belongs to its run alone, an own name, is
 driver sees it, as in `Jane-k7f3q2-014`, and expects it back the same way. A
 driver passes it through.
 
-Numbers have no upper limit in a rulebook. A driver may use its language's
-ordinary whole-number type, and fails if a value does not fit.
+Lean's `Nat` and `Int` have no upper limit. Rust uses `u32` and `i32`.
+C# uses `int` by default. To generate `long` throughout a C# driver, add
+these entries to its project:
+
+```xml
+<PropertyGroup>
+  <ReglurIntegerBits>64</ReglurIntegerBits>
+</PropertyGroup>
+<ItemGroup>
+  <CompilerVisibleProperty Include="ReglurIntegerBits" />
+</ItemGroup>
+```
+
+Use 32 or 64. Both widths check the signed range and reject negative
+naturals on input and output. The upper bound for a natural is 2,147,483,647
+or 9,223,372,036,854,775,807 respectively. The wire values remain JSON
+integers and the vocabulary fingerprint stays the same. A change to this
+setting changes the driver's build, so record its implementation revision.
 
 No name in the file ends in `?`. Lean writes a field with such a name in a way
 of its own, so a rulebook that has one is refused when its vocabulary is
@@ -170,14 +186,16 @@ In the answer to `perform`:
   and leaves the comparison incomplete.
 * `sightings` has exactly one entry for each requested observer, in any order:
   `{"observer": "the customer display", "view": {...}}`, where `observer` is
-  the observer's `shownAs` and `view` is everything it sees. Slow observers
+  the observer's `shownAs` and `view` is everything it sees. For example,
+  a counter can report `"view": 5`. An optional view can report `"view": null`;
+  it still needs a sighting. Slow observers
   are left out unless `thorough` is `true`.
 
 The answer may carry one more entry, `reached`: the places in the SUT's code
 that were executed for the first time during this step, by the action or by
-the observers asked after it. Each is text, the file's name, the line and the
-column, as in `"reached": ["VendingMachine.cs:142:9", "Coins.cs:41:13"]`, in
-any order. A place is listed once for as long as the driver's program runs,
+the observers asked after it. Locations are strings, in any order. For
+example, `"reached": ["Shop:src/Shop/Coins.cs:41:13"]` identifies a project,
+repository path, line and column. A place is listed once for as long as the driver's program runs,
 not once for each scenario, so what a `start` executed arrives with the first
 step after it. The entry is absent when the step reached nothing new, and
 always absent from a driver whose SUT was not built to note what it executes.

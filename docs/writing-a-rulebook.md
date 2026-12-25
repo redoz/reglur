@@ -693,6 +693,19 @@ Here `display` names the generated method before language-specific conversion.
 `the customer display` identifies sightings. Keep each kind of name unique
 within the book. An observer is regular unless you set `slow := true`.
 
+The view can be any [vocabulary type](vocabulary.md). For example, an
+observer that sees only the credit can return the number directly:
+
+```lean
+@[observer] def balance : Reglur.Observer Model Nat where
+  name := "remaining credit"
+  sees := (·.credit)
+```
+
+An optional view reports `null` when it sees nothing. A list of resources
+gets the same persistent columns whether the observer returns the list
+directly or includes it in a record.
+
 The vending machine has two more: the service panel, and a slow one that looks
 again after the machine has been saved and started from the file.
 
@@ -980,9 +993,9 @@ is what the rules hand back, so it proves nothing about the rules. It is there
 for a person to read and say "yes, that is what I meant", and from then on it
 runs against the SUT like any other scenario.
 
-What `reach` looks at is what comes out: what is handed back, announced and
-shown. It does not look inside a rule, so two branches that hand back the same
-thing count as one.
+By default, `reach` looks at what is handed back, announced and shown.
+To distinguish two transitions that give the same answer, declare
+[goals for their behaviour](conformance.md#search-for-behaviour).
 
 ### Searching the SUT's own code
 
@@ -1033,9 +1046,9 @@ and the one more comes with its scenario:
 ```lean
 /-- Found by `reach`. It reaches:
 
-* the SUT's code at VendingMachine.cs:61:13 -/
-@[scenario "reaches the SUT's code at VendingMachine.cs:61:13"]
-def reachesTheSUTSCodeAtVendingMachineCs6113 : Scenario Unit := do
+* the SUT's code at Vending:examples/vending/csharp/Vending/VendingMachine.cs:61:13 -/
+@[scenario "reaches the SUT's code at Vending:examples/vending/csharp/Vending/VendingMachine.cs:61:13"]
+def reachesTheSUTSCodeAtVendingExamplesVendingCsharpVendingVendingMachineCs6113 : Scenario Unit := do
   times 10 (insert .nickel)
   let result ← insert .nickel
   expect result = .refused .tubeFull
@@ -1053,9 +1066,45 @@ which project it refers to is the SUT, and the SUT's project needs no change:
 <Import Project="..\..\..\..\drivers\dotnet\Reglur.Driver.Probes\Reglur.Probes.targets" />
 ```
 
-A plain `dotnet build` gives a driver without probes again. Code that a
-generator wrote is left out. Rust drivers cannot do this yet, and neither can
-a SUT that runs in a process of its own, such as the appointments API.
+A plain `dotnet build` gives a driver without probes again. Files ending
+in `.g.cs` are left out. Rust drivers cannot do this yet.
+
+The compiler maps each location to `project:path:line:column`. Give
+projects with the same name distinct `ReglurProjectId` values. Paths use
+forward slashes from the Git root, falling back to the project directory.
+For a source archive, a linked worktree or a build with shared sources, pass
+`-p:ReglurRepositoryRoot=...` with the full path of their common root.
+Older assemblies and files outside the mapped tree retain just the file
+name and position.
+
+To compare hits with the available locations, set `REGLUR_PROBE_INVENTORY`
+to a separate output file. Use one file per driver process. The inventory
+covers the instrumented assemblies loaded during that conversation and
+includes locations that never ran. `--places` lists the hits credited by
+the runner across the search.
+
+```powershell
+$env:REGLUR_PROBE_INVENTORY = "$PWD/inventory.txt"
+try {
+    lake exe vending reach --places hits.txt --with csharp\Vending.Driver\bin\Debug\net11.0\Vending.Driver.exe
+} finally {
+    Remove-Item Env:REGLUR_PROBE_INVENTORY
+}
+```
+
+If a driver starts another .NET process to exercise the SUT, let it inherit
+the environment. In that child host, wrap the work in this scope:
+
+```csharp
+using var probes = Reglur.Driver.DriverHost.CaptureChildProbes();
+```
+
+Wait for the child to exit before returning from the step. When inventory
+collection is enabled, disposing the scope writes the child's inventory
+and hits. The driver merges completed reports at the next step boundary.
+A killed child may leave no report. A separately running service such as
+the appointments API is outside this collection.
+
 ## A SUT that others are using
 
 The vending driver makes a new machine for every scenario, inside its own

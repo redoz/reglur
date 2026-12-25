@@ -36,6 +36,7 @@ internal sealed class Reached : IDisposable
     private const int ListBits = 12;
 
     private readonly Func<Assembly, bool>? _only;
+    private readonly ProbeReports? _reports;
 
     /// <summary>Assemblies that have been loaded and not yet looked at. Filled from whichever thread loads one.</summary>
     private readonly ConcurrentQueue<Assembly> _unseen = new();
@@ -81,9 +82,11 @@ internal sealed class Reached : IDisposable
     }
 
     /// <param name="only">Which assemblies to look at. All of them, if nothing is given. For tests.</param>
-    public Reached(Func<Assembly, bool>? only = null)
+    /// <param name="reports">Completed child reports for this conversation, when collecting an inventory.</param>
+    public Reached(Func<Assembly, bool>? only = null, ProbeReports? reports = null)
     {
         _only = only;
+        _reports = reports;
 
         // Listening starts before the look at what is loaded already, so that no assembly falls
         // between the two. One that is caught by both is recognised when it is looked at.
@@ -100,16 +103,12 @@ internal sealed class Reached : IDisposable
     public void Dispose() => AppDomain.CurrentDomain.AssemblyLoad -= Loaded;
 
     /// <summary>
-    /// The places first reached since this was last asked, each as <c>file name:line:column</c>,
+    /// The places first reached since this was last asked, each as <c>project:path:line:column</c>,
     /// or nothing if there are none.
     /// </summary>
     public JsonArray? Drain()
     {
-        while (_unseen.TryDequeue(out var assembly))
-        {
-            Look(assembly);
-        }
-
+        DiscoverAssemblies();
         JsonArray? reached = null;
         for (var index = 0; index < _probed.Count; index++)
         {
@@ -139,11 +138,7 @@ internal sealed class Reached : IDisposable
                     {
                         places[flag] = null;
                         watched.Left--;
-                        if (_reported.Add(place))
-                        {
-                            reached ??= [];
-                            reached.Add((JsonNode)JsonValue.Create(place));
-                        }
+                        Report(place, ref reached);
                     }
                 }
 
@@ -155,7 +150,41 @@ internal sealed class Reached : IDisposable
             }
         }
 
+        if (_reports is not null)
+        {
+            foreach (var place in _reports.Collect()) Report(place, ref reached);
+        }
+
         return reached;
+    }
+
+    private void Report(string place, ref JsonArray? reached)
+    {
+        if (!_reported.Add(place)) return;
+        reached ??= [];
+        reached.Add((JsonNode)JsonValue.Create(place));
+    }
+
+    public bool WasReached(string place) => _reported.Contains(place);
+
+    public IEnumerable<string> Inventory()
+    {
+        DiscoverAssemblies();
+        foreach (var probed in _probed)
+        {
+            for (var row = 0; row < probed.Spans.Methods; row++)
+            {
+                foreach (var span in Described(probed.Spans, row))
+                {
+                    if (!span.Generated) yield return span.Place;
+                }
+            }
+        }
+    }
+
+    private void DiscoverAssemblies()
+    {
+        while (_unseen.TryDequeue(out var assembly)) Look(assembly);
     }
 
     private void Loaded(object? sender, AssemblyLoadEventArgs loaded) => _unseen.Enqueue(loaded.LoadedAssembly);
@@ -190,6 +219,18 @@ internal sealed class Reached : IDisposable
         }
     }
 
+    private static SourceRange[] Described(ProbeMap spans, int row)
+    {
+        try
+        {
+            return spans.Of(row);
+        }
+        catch (InvalidDataException)
+        {
+            return [];
+        }
+    }
+
     /// <summary>
     /// The place each flag of a method stands for, or nothing for a flag that is not reported:
     /// one in generated source, or one the assembly does not describe.
@@ -197,20 +238,11 @@ internal sealed class Reached : IDisposable
     private static string?[] Places(ProbeMap spans, int method, int flags)
     {
         var places = new string?[flags];
-        SourceRange[] described;
-        try
-        {
-            // A method's number counts from 1, and the rows from 0.
-            described = method >= 1 ? spans.Of(method - 1) : [];
-        }
-        catch (InvalidDataException)
-        {
-            return places;
-        }
-
+        // A method's number counts from 1, and the rows from 0.
+        var described = method >= 1 ? Described(spans, method - 1) : [];
         for (var flag = 0; flag < Math.Min(flags, described.Length); flag++)
         {
-            if (!described[flag].File.EndsWith(".g.cs", StringComparison.OrdinalIgnoreCase))
+            if (!described[flag].Generated)
             {
                 places[flag] = described[flag].Place;
             }

@@ -158,9 +158,9 @@ Each type is {"record":[fields]} or {"choice":[cases]}. A case has name and fiel
 def definitions (file : Json) : Prop := validDefinitions named (file.getObjValD "types") = true
 
 /--
-An actions entry has name and inputs (a list of fields). Include fixture:true only for setup. The returned field gives the common response type. The announced field gives one notice type, or null for Silent. Each observers entry has name for code, shownAs for sightings, slow for scheduling and view for the record reference. Even for a single value, an @[observer] must return a structure. For example, use a record with a total field rather than Nat. At rulebook assembly, reject a scalar view.
+An actions entry has name and inputs (a list of fields). Include fixture:true only for setup. The returned field gives the common response type. The announced field gives one notice type, or null for Silent. Each observers entry has name for code, shownAs for sightings, slow for scheduling and view for its value type. An observer can report a number, a choice, an optional value, a list or any other supported type. An observed null is a value. A missing sighting is an error.
 -/
-@[invariant "The generator must produce a method for every action, fixture and observer. Each observer method must return a record."]
+@[invariant "The generator must produce a method for every action, fixture and observer. Each observer method must return its declared view type."]
 def interfaceShape (file : Json) : Prop :=
   let types := file.getObjValD "types"
   shape types (file.getObjValD "returned")
@@ -171,8 +171,7 @@ def interfaceShape (file : Json) : Prop :=
     ∧ (entries file "observers").any (fun observers =>
       named observers && observers.all fun o =>
         (text o "shownAs").isSome && ((o.getObjValD "slow").getBool?).isOk
-          && (text (o.getObjValD "view") "ref").any fun name =>
-            ((types.getObjValD name).getObjVal? "record").isOk)
+          && shape types (o.getObjValD "view"))
 
 inductive Target where
   | csharp
@@ -347,8 +346,13 @@ inductive NumberKind where
   | natural
   | signed
 
+inductive DriverTarget where
+  | csharp
+  | csharp64
+  | rust
+
 structure IntegerInput where
-  target : Target
+  target : DriverTarget
   kind : NumberKind
   token : String
 
@@ -356,6 +360,8 @@ def integerValue (input : IntegerInput) : Option Int := do
   let value ← input.token.toInt?
   guard (input.token == toString value || input.token == "-0")
   match input.kind, input.target with
+  | .signed, .csharp64 => guard (-9223372036854775808 ≤ value && value ≤ 9223372036854775807)
+  | .natural, .csharp64 => guard (0 ≤ value && value ≤ 9223372036854775807)
   | .signed, _ => guard (-2147483648 ≤ value && value ≤ 2147483647)
   | .natural, .csharp => guard (0 ≤ value && value ≤ 2147483647)
   | .natural, .rust => guard (0 ≤ value && value ≤ 4294967295)
@@ -367,9 +373,16 @@ Reject leading zeros except for zero itself. Read -0 as zero. Write zero as 0. N
 Boolean, a fraction or an exponent to an integer. In requests, every number must fit a signed 64-bit
 integer, even in an extra field.
 
-Check the vocabulary type on both input and output. Signed integers range from -2147483648 to
+Check the vocabulary type on both input and output. By default, signed integers range from -2147483648 to
 2147483647. Naturals start at zero. The maximum is 2147483647 in C# and 4294967295 in Rust. In C#, the
-driver must not write a negative int for a natural. Never wrap, clamp or round.
+driver must not write a negative value for a natural. Never wrap, clamp or round.
+
+For larger counters, set the C# build property ReglurIntegerBits to 64 and
+make it visible to the generator. Use long throughout, including fields,
+lists, notices and observations. Accept signed values from -9223372036854775808
+through 9223372036854775807 and naturals from zero through the same upper
+bound. The default is 32. Reject other widths. The choice leaves the JSON
+and vocabulary fingerprint unchanged.
 -/
 @[rule "The driver must accept a whole number only if its spelling and range are valid for the target type."]
 def numberReading (input : IntegerInput) (result : Option Int) : Prop := result = integerValue input
@@ -378,6 +391,11 @@ def numberReading (input : IntegerInput) (result : Option Int) : Prop := result 
 #guard integerValue ⟨.csharp, .natural, "2147483648"⟩ == none
 #guard integerValue ⟨.rust, .natural, "2147483648"⟩ == some 2147483648
 #guard integerValue ⟨.csharp, .signed, "1e2"⟩ == none
+#guard integerValue ⟨.csharp64, .natural, "9223372036854775807"⟩ == some 9223372036854775807
+#guard integerValue ⟨.csharp64, .natural, "-1"⟩ == none
+#guard integerValue ⟨.csharp64, .signed, "-9223372036854775808"⟩ == some (-9223372036854775808)
+#guard integerValue ⟨.csharp64, .signed, "9223372036854775808"⟩ == none
+#guard integerValue ⟨.csharp64, .signed, "-9223372036854775809"⟩ == none
 
 structure ObjectKeys where
   required : List String
@@ -811,7 +829,6 @@ inductive GeneratorIssue where
   | announced
   | observers
   | reference
-  | recordView
   | finite
   | methods
   | members
@@ -827,7 +844,7 @@ deriving DecidableEq
 def csharpOrder : List GeneratorIssue := [
   .multiple, .root, .unreadable, .json, .object, .version, .types, .definitions,
   .rulebook, .fingerprint, .actions, .returned, .announced, .observers,
-  .reference, .recordView, .finite, .methods, .members, .inputs
+  .reference, .finite, .methods, .members, .inputs
 ]
 
 def generatorResult (project : CSharpProject) (issues : List GeneratorIssue) : GeneratorOutput :=
@@ -895,8 +912,7 @@ def csharpFileIssue (file : Json) : Option GeneratorIssue := Id.run do
   let some observers := entries file "observers"
     | return some .observers
   unless observers.all (fun o =>
-      (text o "name").isSome && (text (o.getObjValD "view") "ref").isSome
-        && csharpShape (o.getObjValD "view") && (text o "shownAs").isSome
+      (text o "name").isSome && csharpShape (o.getObjValD "view") && (text o "shownAs").isSome
         && (o.getObjValD "slow").getBool?.isOk) do
     return some .observers
   unless actions.all (fun a => validFields (fun _ => true) types a "inputs")
@@ -904,18 +920,14 @@ def csharpFileIssue (file : Json) : Option GeneratorIssue := Id.run do
       && observers.all (fun o => shape types (o.getObjValD "view")) && shape types returned
       && (notices.isNull || shape types notices) do
     return some .reference
-  unless observers.all (fun o =>
-      (text (o.getObjValD "view") "ref").any fun name =>
-        ((types.getObjValD name).getObjVal? "record").isOk) do
-    return some .recordView
   unless constructible types do
     return some .finite
   return none
 
 /--
-Before converting any C# identifiers, check the parsed JSON. Require a version 1 object. Read type definitions in file order before the rulebook title, fingerprint and interface. Accept empty actions and observers. Copy the fingerprint string. Ignore fixture metadata. Missing or null announced means silence. Check each name before its fields or inputs. Check each field name before its type. For observers, check name, a named view reference, shownAs text and Boolean slow in that order.
+Before converting any C# identifiers, check the parsed JSON. Require a version 1 object. Read type definitions in file order before the rulebook title, fingerprint and interface. Accept empty actions and observers. Copy the fingerprint string. Ignore fixture metadata. Missing or null announced means silence. Check each name before its fields or inputs. Check each field name before its type. For observers, check name, view type, shownAs text and Boolean slow in that order.
 
-After reading every shape, resolve references in action inputs, definition fields, observer views, returned and announced in that order. For definition fields, visit type keys in ordinal UTF-16 order. Strip list and option wrappers. Report the first absent type by name. Next, require a record view for each observer. Then check finite values. Throughout these checks, visit arrays in file order.
+After reading every shape, resolve references in action inputs, definition fields, observer views, returned and announced in that order. For definition fields, visit type keys in ordinal UTF-16 order. Strip list and option wrappers. Report the first absent type by name. Then check finite values. Throughout these checks, visit arrays in file order.
 -/
 @[rule "Before resolving references, the C# generator must read all vocabulary shapes. Before checking native names, it must check observer records and finite values."]
 def csharpVocabulary (file : Json) (issue : Option GeneratorIssue) : Prop :=
@@ -953,7 +965,7 @@ def rustFileIssue (file : Json) (nativeNamesValid : Bool) : Option MacroIssue :=
   return none
 
 /--
-Use the parsed vocabulary JSON and the Rust naming result to identify the first failure. The producer checks the fingerprint. It requires observers to return records. The macro copies the supplied fingerprint string. It accepts any supported view type. It ignores extra metadata such as fixture.
+Use the parsed vocabulary JSON and the Rust naming result to identify the first failure. The producer checks the fingerprint. The macro copies the supplied fingerprint string. It accepts any supported view type. It ignores extra metadata such as fixture.
 -/
 @[rule "Before rejecting an empty action list or an unusable Rust name, the macro must read the entire vocabulary."]
 def rustVocabulary (input : Json × Bool) (issue : Option MacroIssue) : Prop :=
@@ -1226,7 +1238,7 @@ run_meta do
 #guard methodStem .rust "scan2DLabel" == "scan2_d_label"
 
 structure DriverType where
-  target : Target
+  target : DriverTarget
   primitive : String
 
 /--
@@ -1239,19 +1251,25 @@ def representation (input : DriverType) (output : Option String) : Prop :=
       | .csharp, "nat"
       | .csharp, "int" =>
         some "int"
+      | .csharp64, "nat"
+      | .csharp64, "int" =>
+        some "long"
       | .rust, "nat" =>
         some "u32"
       | .rust, "int" =>
         some "i32"
       | _, "bool" =>
         some "bool"
-      | .csharp, "string"
-      | .csharp, "handle" =>
-        some "string"
       | .rust, "string"
       | .rust, "handle" =>
         some "String"
+      | _, "string"
+      | _, "handle" =>
+        some "string"
       | _, _ => none
+
+#guard (rules_for% [representation]).permits ⟨.csharp64, "nat"⟩ (some "long")
+#guard (rules_for% [representation]).permits ⟨.csharp, "nat"⟩ (some "int")
 
 /--
 The start request creates a new driver session. Dispatch actions with their named inputs. Collect announcements since the previous step. Call the requested observers. C# supports together. The Rust host must report that it cannot execute a concurrent group. It must not silently run the actions in sequence.

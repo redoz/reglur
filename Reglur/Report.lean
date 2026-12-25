@@ -72,6 +72,9 @@ private def interactionData
     ("notifications", toJson (people.notifications notices))
   ]
 
+private def isText (shape : Json) : Bool :=
+  shape == .str "string" || shape.getObjValD "option" == .str "string"
+
 private def stringListInputs (actions : List Json) (name : String) : List String := Id.run do
   let some action := actions.find? (·.getObjValD "name" == .str name)
     | return []
@@ -150,7 +153,7 @@ private def Rulebook.stepSummary
 def Rulebook.examples (book : Rulebook Model Action Returned Announced)
     : Except String (List Json) := do
   let vocabulary := book.vocabularyJson
-  let stringResponse := vocabulary.getObjValD "returned" == .str "string"
+  let stringResponse := isText (vocabulary.getObjValD "returned")
   let actions := (vocabulary.getObjValAs? (List Json) "actions").toOption.getD []
   book.recorded.mapM fun (title, result) => do
     let .ok script := result
@@ -251,7 +254,7 @@ private def processData
   let observe := fun m => book.observers.map fun o => (o.name, o.sees m)
   let vocabulary := book.vocabularyJson
   let returned := vocabulary.getObjValD "returned"
-  let literal := if returned == .str "string" then [("stringResponse", toJson true)] else []
+  let literal := if isText returned then [("stringResponse", toJson true)] else []
   let rec branches
       (model : Model) (position : Flow.Position Model Action Returned) (remaining : Nat)
       (matchesSoFar : List (Nat × List (Step Action))) (path : String) (steps : List String)
@@ -338,6 +341,12 @@ def Rulebook.reportData (book : Rulebook Model Action Returned Announced) : Exce
           && [.str "entity", .str "relationship"].contains (item.getObjValD "kind")) do
       throw s!"diagramNotes: {id} is not an entity or relationship in this rulebook"
   let examples ← book.examples
+  let vocabulary := book.vocabularyJson
+  let observers := (vocabulary.getObjValAs? (List Json) "observers").toOption.getD []
+  let stringViews :=
+    observers.filterMap fun observer => do
+      guard (isText (observer.getObjValD "view"))
+      (observer.getObjValAs? String "shownAs").toOption
   let formats := Reading.fieldReadings book.fieldFormats entries examples
   let processes ←
     (book.processes.zipIdx.mapM fun (p, i) => processData book p i).run' book.processBudget
@@ -362,7 +371,7 @@ def Rulebook.reportData (book : Rulebook Model Action Returned Announced) : Exce
     ("fieldReadings", toJson formats), ("diagramNotes", toJson notes),
     ("conceptMap", Diagram.Concepts.overview entries),
     ("objects", toJson (Diagram.objectDiagrams entries examples formats)),
-    ("responseCases", toJson (responseCases book.vocabularyJson)),
+    ("responseCases", toJson (responseCases vocabulary)), ("stringViews", toJson stringViews),
     ("processes", toJson processes)
   ]
 def Rulebook.report

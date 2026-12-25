@@ -969,7 +969,7 @@ Every scenario starts at the initial model. Show the written steps and mark setu
 
 In HTML, show each written scenario as a table with expandable step details. Reserve sequence diagrams for the scenario builder. Show setup separately. Keep simultaneous actions together. Never infer an order or a reply. Include observed changes and let readers inspect the details. Only report an unchanged observation when both views are available and equal. A link to a specific step must reveal the corresponding table row.
 
-Give each observed resource with a lifecycle or a handle as its identity a persistent column. Follow its declared key, not its position in a list. Order columns by first appearance, including resources created during the scenario. Show opening balances, changed values and removals. Leave cells blank when the observation is unavailable. Keep the full expected response available when the table summarises it.
+Give each observed resource with a lifecycle or a handle as its identity a persistent column. Treat a list reported directly by an observer like a list in a field of its view. Follow each resource's declared key, even when the list changes order. Order columns by first appearance, including resources created during the scenario. Show opening balances, changed values and removals. Leave cells blank when the observation is unavailable. Keep the full expected response available when the table summarises it.
 
 After a group, consider every model the requests can leave. Resume predictions
 as soon as they agree. Compare the before and after values of each observer

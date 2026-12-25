@@ -2,6 +2,7 @@ import ReglurTests.Support
 import ReglurTests.Counter
 import ReglurTests.ActionBlocks
 import ReglurTests.Vocabulary
+import ReglurTests.Views
 import ReglurTests.Mistakes
 import ReglurTests.Handles
 import ReglurTests.Together

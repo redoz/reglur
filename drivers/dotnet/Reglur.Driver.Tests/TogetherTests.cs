@@ -240,7 +240,7 @@ public sealed class TogetherTests
     /// Compiles the code generated for a vocabulary with a driver written for it, and finds the way
     /// to start it: the driver's <c>Demo.Driver.Entry.Start</c>.
     /// </summary>
-    internal static Func<Run, ISession> Build(string vocabulary, string driver)
+    internal static Func<Run, ISession> Build(string vocabulary, string driver, string? bits = null)
     {
         var options = new CSharpParseOptions(LanguageVersion.Preview);
         var references = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!)
@@ -251,7 +251,7 @@ public sealed class TogetherTests
         var compilation = CSharpCompilation.Create(
             "Demo.Driver",
             [
-                CSharpSyntaxTree.ParseText(GeneratorTests.Generated(vocabulary), options),
+                CSharpSyntaxTree.ParseText(GeneratorTests.Generated(vocabulary, bits: bits), options),
                 CSharpSyntaxTree.ParseText(driver, options),
             ],
             references,

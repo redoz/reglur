@@ -21,6 +21,17 @@ public static class Wire
             ? number
             : throw new DriverException($"Expected a whole number that fits in an int, got {Show(node)}.");
 
+    public static long Int64(JsonNode? node) =>
+        node is JsonValue value && value.TryGetValue<long>(out var number)
+            ? number
+            : throw new DriverException($"Expected a whole number that fits in a long, got {Show(node)}.");
+
+    public static long Nat64(JsonNode? node)
+    {
+        var number = Int64(node);
+        return number >= 0 ? number : throw new DriverException($"Expected a number that is 0 or more, got {number}.");
+    }
+
     public static string Text(JsonNode? node) =>
         node is JsonValue value && value.TryGetValue<string>(out var text)
             ? text
@@ -58,6 +69,11 @@ public static class Wire
 
     public static JsonNode Node(int number) => JsonValue.Create(number);
 
+    public static JsonNode Node(long number) => JsonValue.Create(number);
+
+    public static JsonNode NaturalNode(long number) =>
+        number >= 0 ? Node(number) : throw new DriverException($"Cannot write {number} as a natural number.");
+
     public static JsonNode NaturalNode(int number) =>
         number >= 0 ? Node(number) : throw new DriverException($"Cannot write {number} as a natural number.");
 
@@ -74,7 +90,7 @@ public static class Wire
     }
 
     /// <summary>What one observer reports.</summary>
-    public static JsonObject Sighting(string observer, JsonNode view) =>
+    public static JsonObject Sighting(string observer, JsonNode? view) =>
         new() { ["observer"] = observer, ["view"] = view };
 
     private static string Show(JsonNode? node) => node?.ToJsonString() ?? "null";

@@ -66,9 +66,22 @@ public static class DriverHost
         var utf8 = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
         using var requests = new StreamReader(Console.OpenStandardInput(), utf8, detectEncodingFromByteOrderMarks: false);
         using var answers = new StreamWriter(Console.OpenStandardOutput(), utf8);
-        using var reached = new Reached();
-        return Serve(fingerprint, start, requests, answers, Console.Error, reached);
+        var inventory = Environment.GetEnvironmentVariable("REGLUR_PROBE_INVENTORY");
+        using var reports = string.IsNullOrEmpty(inventory) ? null : new ProbeReports();
+        using var reached = new Reached(reports: reports);
+        var result = Serve(fingerprint, start, requests, answers, Console.Error, reached);
+        reports?.WriteInventory(inventory!, reached);
+        return result;
     }
+
+    /// <summary>
+    /// In a child process, dispose this scope before exit to contribute its probes to the next
+    /// completed step. Does nothing unless its parent driver requested a probe inventory.
+    /// </summary>
+    public static IDisposable? CaptureChildProbes() =>
+        Environment.GetEnvironmentVariable(ProbeReports.DirectoryVariable) is { Length: > 0 } directory
+            ? new ProbeReports.Child(directory)
+            : null;
 
     /// <summary>
     /// The same, over any reader and writers. For tests. Its answers never have a "reached": that

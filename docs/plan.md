@@ -146,7 +146,7 @@ All five phases are done. What was checked, and how:
 * **One rulebook to a C# project.** Two vocabulary files in one project would
   write the same names twice.
 * **Numbers.** A rulebook's numbers have no upper limit. The drivers use `int`
-  in C# and `u32` or `i32` in Rust, and fail on a value that does not fit.
+  or `long` in C# and `u32` or `i32` in Rust, and fail on a value that does not fit.
 * **Random scenarios alone are not enough.** In 100 of them the "coin tube
   full" refusal is never reached. The handwritten scenario reaches it.
 * **Two things were both called the world.** The rules' own record of what

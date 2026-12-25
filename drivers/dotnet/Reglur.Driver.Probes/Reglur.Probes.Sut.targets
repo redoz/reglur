@@ -28,10 +28,20 @@
 
   <PropertyGroup Condition="'$(ReglurProbes)' == 'true' and '$(MSBuildProjectExtension)' == '.csproj'">
     <Instrument>TestCoverage</Instrument>
+    <ReglurProjectId Condition="'$(ReglurProjectId)' == ''">$(MSBuildProjectName)</ReglurProjectId>
+    <ReglurRepositoryRoot Condition="'$(ReglurRepositoryRoot)' == ''">$([MSBuild]::GetDirectoryNameOfFileAbove('$(MSBuildProjectDirectory)', '.git/HEAD'))</ReglurRepositoryRoot>
+    <ReglurRepositoryRoot Condition="'$(ReglurRepositoryRoot)' == ''">$(MSBuildProjectDirectory)</ReglurRepositoryRoot>
     <IntermediateOutputPath Condition="'$(IntermediateOutputPath)' != ''">$([MSBuild]::EnsureTrailingSlash('$(IntermediateOutputPath)'))probes\</IntermediateOutputPath>
     <OutputPath Condition="'$(OutputPath)' != ''">$([MSBuild]::EnsureTrailingSlash('$(OutputPath)'))probes\</OutputPath>
     <OutDir Condition="'$(OutDir)' != ''">$([MSBuild]::EnsureTrailingSlash('$(OutDir)'))probes\</OutDir>
   </PropertyGroup>
+
+  <!-- Give Roslyn a portable document name in both the PDB and the probe map. -->
+  <Target Name="ReglurMapSources" BeforeTargets="CoreCompile" Condition="'$(ReglurProbes)' == 'true'">
+    <PropertyGroup>
+      <PathMap>$([MSBuild]::EnsureTrailingSlash('$(ReglurRepositoryRoot)'))=/_reglur/$(ReglurProjectId)/,$(PathMap)</PathMap>
+    </PropertyGroup>
+  </Target>
 
   <ItemGroup Condition="'$(ReglurProbes)' == 'true' and '$(MSBuildProjectExtension)' == '.csproj'">
     <Compile Include="$(MSBuildThisFileDirectory)Instrumentation.g.cs"

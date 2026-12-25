@@ -308,13 +308,8 @@ private def describeObservers (observers : Array Name) : DescribeM (Array Vocabu
     let slow ← whnf (← mkAppM ``Reglur.Observer.slow #[mkConst observer])
     unless slow.isConstOf ``Bool.true || slow.isConstOf ``Bool.false do
       throwError "the slow flag of `{observer}` must reduce to true or false"
-    let .ref label ← describe view
-      | throwError "what the observer `{observer}` sees must be a structure"
-    let some entry := (← get).find? (·.label == label)
-      | throwError "what the observer `{observer}` sees could not be described"
-    let some (.record _) := entry.definition
-      | throwError "what the observer `{observer}` sees must be a structure"
-    views := views.push { name, shownAs, slow := slow.isConstOf ``Bool.true, view := label }
+    views :=
+      views.push { name, shownAs, slow := slow.isConstOf ``Bool.true, view := ← describe view }
   return views
 
 def describeRulebook (title : String) (declared : Declared) (observers : Array Name)

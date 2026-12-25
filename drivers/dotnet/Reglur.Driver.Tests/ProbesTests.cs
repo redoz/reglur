@@ -566,8 +566,10 @@ public sealed class ProbesTests
         var image = Image(out var name);
         using var reached = new Reached(only: one => one.GetName().Name == name);
         Assert.Null(reached.Drain());
+        Assert.Empty(reached.Inventory());
 
         var assembly = Assembly.Load(image);
+        Assert.Contains(Place("return \"positive\";"), reached.Inventory());
         Assert.Null(reached.Drain());
         Call(assembly, "Branch", 1);
 
@@ -625,6 +627,40 @@ public sealed class ProbesTests
     }
 
     [Fact]
+    public void Only_completed_child_reports_contribute_and_shared_hits_are_reported_once()
+    {
+        using var reports = new ProbeReports();
+        using var parent = new Reached(only: _ => false, reports: reports);
+        var directory = Environment.GetEnvironmentVariable(ProbeReports.DirectoryVariable)!;
+        System.IO.File.WriteAllLines(Path.Combine(directory, "unfinished"), ["+ignored"]);
+        System.IO.File.WriteAllLines(Path.Combine(directory, "a.complete"), ["+shared", "-unused"]);
+        System.IO.File.WriteAllLines(Path.Combine(directory, "b.complete"), ["+shared", "+other"]);
+        Exactly(Drained(parent), "shared", "other");
+        System.IO.File.WriteAllLines(Path.Combine(directory, "c.complete"), ["+other"]);
+        Assert.Null(parent.Drain());
+
+        var inventory = Path.Combine(directory, "inventory");
+        reports.WriteInventory(inventory, parent);
+        Exactly(System.IO.File.ReadAllLines(inventory), "shared", "other", "unused");
+    }
+
+    [Fact]
+    public void The_inventory_distinguishes_shared_files_and_equal_basenames()
+    {
+        var sources = new[] { "One/a", "One/b", "Two/a" }
+            .Select((path, i) => ($"/_reglur/{path}/Same.cs", $"static class C{i} {{ public static int F() => 1; }}"))
+            .ToArray();
+        var assembly = Compile(sources: sources);
+        using var reached = new Reached(only: one => one == assembly);
+        var inventory = reached.Inventory().ToList();
+        Assert.Equal(6, inventory.Distinct().Count());
+        Assert.Contains(inventory, place => place.StartsWith("One:a/Same.cs:", StringComparison.Ordinal));
+        Assert.Contains(inventory, place => place.StartsWith("One:b/Same.cs:", StringComparison.Ordinal));
+        Assert.Contains(inventory, place => place.StartsWith("Two:a/Same.cs:", StringComparison.Ordinal));
+        Assert.Null(reached.Drain());
+    }
+
+    [Fact]
     public void A_project_marked_as_the_SUT_is_built_with_probes_when_the_build_asks_and_plain_when_it_does_not()
     {
         // The real build files, on two real projects: a SUT that knows nothing of Reglur, and a
@@ -635,6 +671,8 @@ public sealed class ProbesTests
         {
             Directory.CreateDirectory(Path.Combine(directory, "Sut"));
             Directory.CreateDirectory(Path.Combine(directory, "Driver"));
+            Directory.CreateDirectory(Path.Combine(directory, ".git"));
+            System.IO.File.WriteAllText(Path.Combine(directory, ".git", "HEAD"), "ref: refs/heads/main\n");
             System.IO.File.WriteAllText(
                 Path.Combine(directory, "Sut", "Sut.csproj"),
                 $"""
@@ -669,8 +707,10 @@ public sealed class ProbesTests
                 <Project Sdk="Microsoft.NET.Sdk">
                   <PropertyGroup>
                     <TargetFramework>{framework}</TargetFramework>
+                    <OutputType>Exe</OutputType>
                   </PropertyGroup>
                   <ItemGroup>
+                    <Reference Include="Reglur.Driver" HintPath="{typeof(DriverHost).Assembly.Location}" />
                     <ProjectReference Include="..\Sut\Sut.csproj" ReglurSut="true" />
                   </ItemGroup>
                   <Import Project="{Asset("Reglur.Probes.targets")}" />
@@ -678,7 +718,10 @@ public sealed class ProbesTests
                 """);
             System.IO.File.WriteAllText(
                 Path.Combine(directory, "Driver", "Use.cs"),
-                "namespace Driver; public static class Use { public static int Four() => Sut.Thing.Twice(2); }");
+                """
+                using var capture = Reglur.Driver.DriverHost.CaptureChildProbes();
+                return Sut.Thing.Twice(2) == 4 ? 0 : 1;
+                """);
 
             var built = Path.Combine(directory, "Driver", "bin", "Debug", framework, "Sut.dll");
             var own = Path.Combine(directory, "Sut", "bin", "Debug", framework, "Sut.dll");
@@ -691,8 +734,20 @@ public sealed class ProbesTests
                 var assembly = Assembly.Load(System.IO.File.ReadAllBytes(built));
                 using var reached = new Reached(only: one => one == assembly);
                 Assert.Equal(6, assembly.GetType("Sut.Thing", throwOnError: true)!.GetMethod("Twice")!.Invoke(null, [3]));
-                Assert.Equal(probes ? ["Thing.cs:7:5", "Thing.cs:9:9"] : [], Drained(reached));
+                string[] expected = probes ? ["Sut:Sut/Thing.cs:7:5", "Sut:Sut/Thing.cs:9:9"] : [];
+                Assert.Equal(expected, Drained(reached));
                 Assert.Equal(probes, ProbeMap.Read(assembly) is not null);
+                using var reports = new ProbeReports();
+                using var parent = new Reached(only: _ => false, reports: reports);
+                using var child = Process.Start(Environment.GetEnvironmentVariable("DOTNET_HOST_PATH") ?? "dotnet",
+                    [Path.Combine(Path.GetDirectoryName(built)!, "Driver.dll")])!;
+                child.WaitForExit();
+                Assert.Equal(0, child.ExitCode);
+                Assert.Equal(expected, Drained(parent));
+                Assert.Null(parent.Drain());
+                var inventory = Path.Combine(directory, "inventory");
+                reports.WriteInventory(inventory, parent);
+                Assert.Equal(expected, System.IO.File.ReadAllLines(inventory));
 
                 // The SUT's own output directory only ever has the plain one.
                 if (System.IO.File.Exists(own))

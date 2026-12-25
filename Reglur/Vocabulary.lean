@@ -73,7 +73,7 @@ structure Observer where
   name : String
   shownAs : String
   slow : Bool
-  view : String
+  view : ValueType
 
 instance : ToJson Observer where
   toJson observer :=
@@ -81,7 +81,7 @@ instance : ToJson Observer where
       ("name", observer.name),
       ("shownAs", observer.shownAs),
       ("slow", observer.slow),
-      ("view", toJson (ValueType.ref observer.view))
+      ("view", toJson observer.view)
     ]
 
 structure Contract where

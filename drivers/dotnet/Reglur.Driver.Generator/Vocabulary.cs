@@ -79,7 +79,7 @@ internal sealed class ChoiceDef(IReadOnlyList<Case> cases) : TypeDef
     public bool IsPlain => Cases.All(one => one.Fields.Count == 0);
 }
 
-internal sealed class ObserverDef(string name, string shownAs, bool slow, Named view)
+internal sealed class ObserverDef(string name, string shownAs, bool slow, TypeRef view)
 {
     public string Name { get; } = name;
 
@@ -87,7 +87,7 @@ internal sealed class ObserverDef(string name, string shownAs, bool slow, Named 
 
     public bool Slow { get; } = slow;
 
-    public Named View { get; } = view;
+    public TypeRef View { get; } = view;
 }
 
 internal sealed class Vocabulary
@@ -242,7 +242,7 @@ internal sealed class Vocabulary
                 ChoiceDef choice => choice.Cases.SelectMany(one => one.Fields),
                 _ => [],
             }).Select(field => field.Type))
-            .Concat(Observers.Select(observer => (TypeRef)observer.View))
+            .Concat(Observers.Select(observer => observer.View))
             .Concat([Returned])
             .Concat(Announced is null ? [] : [Announced]);
         foreach (var type in mentioned)
@@ -264,14 +264,6 @@ internal sealed class Vocabulary
             if (inner is Named named && !Types.ContainsKey(named.Name))
             {
                 throw new VocabularyException($"it mentions a type \"{named.Name}\" that is not under \"types\"");
-            }
-        }
-
-        foreach (var observer in Observers)
-        {
-            if (Types[observer.View.Name] is not RecordDef)
-            {
-                throw new VocabularyException($"what the observer \"{observer.Name}\" sees is not a record");
             }
         }
     }
@@ -317,8 +309,7 @@ internal sealed class Vocabulary
     {
         var observer = Entries(value, "an observer");
         var name = Text(Get(observer, "name"), "an observer's name");
-        if (ReadType(Get(observer, "view"), "view") is not Named view)
-            throw new VocabularyException($"what the observer \"{name}\" sees is not a record");
+        var view = ReadType(Get(observer, "view"), "view");
         var display = Text(Get(observer, "shownAs"), "\"shownAs\"");
         var slow = Get(observer, "slow");
         if (slow.ValueKind is not (JsonValueKind.True or JsonValueKind.False))

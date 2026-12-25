@@ -28,14 +28,16 @@ public sealed class RulebookGenerator : IIncrementalGenerator
         var files = context.AdditionalTextsProvider
             .Where(static file => file.Path.EndsWith(".rulebook.json", StringComparison.OrdinalIgnoreCase))
             .Select(static (file, cancellation) => (file.Path, Text: file.GetText(cancellation)?.ToString()));
-        var rootNamespace = context.AnalyzerConfigOptionsProvider.Select(static (options, _) =>
-            options.GlobalOptions.TryGetValue("build_property.RootNamespace", out var name) && name.Length > 0
-                ? name
-                : null);
-
-        context.RegisterSourceOutput(files.Collect().Combine(rootNamespace), static (output, input) =>
+        var settings = context.AnalyzerConfigOptionsProvider.Select(static (options, _) =>
         {
-            var (books, rootNamespace) = input;
+            options.GlobalOptions.TryGetValue("build_property.RootNamespace", out var name);
+            options.GlobalOptions.TryGetValue("build_property.ReglurIntegerBits", out var bits);
+            return (RootNamespace: string.IsNullOrEmpty(name) ? null : name, Bits: bits);
+        });
+
+        context.RegisterSourceOutput(files.Collect().Combine(settings), static (output, input) =>
+        {
+            var (books, (rootNamespace, bits)) = input;
             if (books.IsEmpty) return;
             var (path, text) = books[0];
             try
@@ -44,7 +46,9 @@ public sealed class RulebookGenerator : IIncrementalGenerator
                     throw new VocabularyException("include only one .rulebook.json file per project");
                 var @namespace = DriverNamespace(rootNamespace);
                 var vocabulary = Vocabulary.Parse(text ?? throw new VocabularyException("it could not be read"));
-                var code = new Emitter(vocabulary, @namespace).Emit();
+                if (bits is not (null or "" or "32" or "64"))
+                    throw new VocabularyException("ReglurIntegerBits must be 32 or 64");
+                var code = new Emitter(vocabulary, @namespace, bits == "64").Emit();
                 output.AddSource(Path.GetFileNameWithoutExtension(path) + ".g.cs", SourceText.From(code, Encoding.UTF8));
             }
             catch (VocabularyException problem)

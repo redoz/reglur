@@ -53,7 +53,8 @@ function viewChanges(view,stepLink) {
         return;
       }
     }
-    const format = v=>property?fieldValue(property,v):value(v);
+    const text = path==='' && book.stringViews?.includes(view.name);
+    const format = v=>property?fieldValue(property,v):value(v,text);
     const old = format(a), current = format(b);
     changes.push(`<span>${path}</span><strong><s>${old}</s> → ${current}</strong>`);
   }

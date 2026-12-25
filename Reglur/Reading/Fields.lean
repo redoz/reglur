@@ -14,6 +14,13 @@ structure FieldReading where
   values : Json
 deriving ToJson
 
+/-- A collection belongs to a field or is the whole observation. -/
+def observedCollections : Json → List (Option String × Array Json)
+  | .arr rows => [(none, rows)]
+  | .obj fields =>
+    fields.toList.filterMap fun (name, value) => do return (some name, ← value.getArr?.toOption)
+  | _ => []
+
 private def observations (examples : List Json) : Array Json := Id.run do
   let mut records := #[]
   for ex in examples do
@@ -24,10 +31,8 @@ private def observations (examples : List Json) : Array Json := Id.run do
         | continue
       for view in views do
         for side in ["before", "after"] do
-          let .obj snapshot := view.getObjValD side
-            | continue
-          for (_, collection) in snapshot do
-            if let .arr rows := collection then records := records ++ rows
+          for (_, rows) in observedCollections (view.getObjValD side) do
+            records := records ++ rows
   return records
 
 def fieldReadings

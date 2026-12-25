@@ -123,15 +123,6 @@ def unchanged (model : Model) : Outcome := {
   declare_rulebook "with a bad observer"
 #end
 
-#fails_with "sees must be a structure"
-  @[action] def Model.bump (model : Model) : Outcome := unchanged model
-  declare_actions
-  @[observer] def counter : Reglur.Observer Model Nat where
-    name := "the counter"
-    sees model := model.count
-  declare_rulebook "with a plain view"
-#end
-
 #fails_with "a driver cannot be told about"
   @[action] def Model.bump (model : Model) : Outcome := unchanged model
   declare_actions

@@ -9,10 +9,12 @@ namespace Reglur.Driver;
 /// ends. Lines and columns count from 1, as editors show them. The end is the position just after
 /// the last character.
 /// </summary>
-/// <param name="File">The file's name, without its directory.</param>
+/// <param name="File">The project's identifier and source path, or a legacy file name.</param>
 internal readonly record struct SourceRange(string File, int Line, int Column, int EndLine, int EndColumn)
 {
-    /// <summary>Where the stretch starts, as the runner is told: <c>file name:line:column</c>.</summary>
+    public bool Generated => File.EndsWith(".g.cs", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Where the stretch starts, as the runner is told.</summary>
     public string Place => $"{File}:{Line}:{Column}";
 }
 
@@ -116,7 +118,7 @@ internal sealed class ProbeMap
     /// <summary>How many methods the assembly has. A method's row is its number in the MethodDef table less 1.</summary>
     public int Methods { get; }
 
-    /// <summary>The names of the source files, without their directories.</summary>
+    /// <summary>Portable source identities in document order.</summary>
     public IReadOnlyList<string> Files { get; }
 
     /// <summary>What the compiler put into this assembly, or nothing if the assembly was built without flags.</summary>
@@ -199,13 +201,21 @@ internal sealed class ProbeMap
             // has the other kind left inside its parts.
             var name = new Cursor(Blob(nameAt));
             name.Byte();
-            var last = "";
+            var parts = new List<string>();
             while (!name.AtEnd)
             {
-                last = Encoding.UTF8.GetString(Blob(name.Number()));
+                parts.Add(Encoding.UTF8.GetString(Blob(name.Number())));
             }
 
-            return last[(last.LastIndexOfAny(['/', '\\']) + 1)..];
+            var path = string.Join('/', parts).Replace('\\', '/');
+            const string root = "/_reglur/";
+            if (path.StartsWith(root, StringComparison.Ordinal))
+            {
+                var split = path.IndexOf('/', root.Length);
+                if (split > root.Length) return path[root.Length..split] + ":" + path[(split + 1)..];
+            }
+
+            return path[(path.LastIndexOf('/') + 1)..];
         }
         catch (Exception problem) when (problem is IndexOutOfRangeException or ArgumentException)
         {

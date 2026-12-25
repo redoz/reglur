@@ -1,4 +1,5 @@
 import Reglur.Html.Book
+import Reglur.Reading.Fields
 
 namespace Reglur.Reader
 open Lean
@@ -6,7 +7,7 @@ open Lean
 /-- A column follows one declared identity within one observer's collection. -/
 structure Column where
   observer : String
-  collection : String
+  collection : Option String
   entity : Json
   key : Json
   first : Json
@@ -20,10 +21,7 @@ def columns (b : Book) (steps : Array Json) : Array Column := Id.run do
     if field step "setup" == .bool true then continue
     for view in entries step "views" do
       for side in ["before", "after"] do
-        let .ok snapshot := (field view side).getObj?
-          | continue
-        for (collection, data) in snapshot.toList do
-          let rows := array data
+        for (collection, rows) in Reading.observedCollections (field view side) do
           if rows.isEmpty then continue
           let #[e] :=
               (b.items "entity").filter (fun x =>
@@ -37,7 +35,7 @@ def columns (b : Book) (steps : Array Json) : Array Column := Id.run do
           let formats := (entries b.data "fieldReadings").filter belongs
           for row in rows, key in keys do
             if states.isEmpty && (field key "$handle").isNull then continue
-            let id := (Json.arr #[field view "name", .str collection, field e "id", key]).compress
+            let id := (Json.arr #[field view "name", toJson collection, field e "id", key]).compress
             if seen.contains id then continue
             seen := seen.insert id
             result := result.push (Column.mk (text view "name") collection e key row states formats)
@@ -61,7 +59,9 @@ def Column.cell (c : Column) (step : Json) (opening : Bool) : Html := Id.run do
   let some view := (entries step "views").find? (text · "name" == c.observer)
     | return .empty
   let lookup := fun side =>
-    (entries (field view side) c.collection).find? (field · (text c.entity "key") == c.key)
+    let snapshot := field view side
+    let rows := c.collection.map (entries snapshot) |>.getD (array snapshot)
+    rows.find? (field · (text c.entity "key") == c.key)
   let before := lookup "before"
   let after := if opening then before else lookup "after"
   let some row := after

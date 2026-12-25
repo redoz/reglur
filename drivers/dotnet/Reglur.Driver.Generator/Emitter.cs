@@ -6,7 +6,7 @@ using Microsoft.CodeAnalysis.CSharp;
 namespace Reglur.Driver.Generator;
 
 /// <summary>Writes the C# a driver is built on, from a rulebook's vocabulary.</summary>
-internal sealed class Emitter(Vocabulary vocabulary, string @namespace)
+internal sealed class Emitter(Vocabulary vocabulary, string @namespace, bool wide)
 {
     private const string Wire = "global::Reglur.Driver.Wire";
     private const string Nodes = "global::System.Text.Json.Nodes";
@@ -516,9 +516,9 @@ internal sealed class Emitter(Vocabulary vocabulary, string @namespace)
         switch (type)
         {
             case Simple { Name: "nat" }:
-                return $"{Wire}.Nat({node})";
+                return $"{Wire}.{(wide ? "Nat64" : "Nat")}({node})";
             case Simple { Name: "int" }:
-                return $"{Wire}.Int({node})";
+                return $"{Wire}.{(wide ? "Int64" : "Int")}({node})";
             case Simple { Name: "string" } or Handle:
                 return $"{Wire}.Text({node})";
             case Simple { Name: "bool" }:
@@ -543,7 +543,7 @@ internal sealed class Emitter(Vocabulary vocabulary, string @namespace)
 
     private string Type(TypeRef type) => type switch
     {
-        Simple { Name: "nat" or "int" } => "int",
+        Simple { Name: "nat" or "int" } => wide ? "long" : "int",
         Simple { Name: "string" } or Handle => "string",
         Simple { Name: "bool" } => "bool",
         ListOf list => $"global::System.Collections.Generic.IReadOnlyList<{Type(list.Item)}>",
