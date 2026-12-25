@@ -1,4 +1,4 @@
-import Reglur.Audit
+import Reglur.Audit.Rows
 
 namespace Reglur.Audit
 open Lean Reader
@@ -33,22 +33,16 @@ private def resultView (book : Book) (e : Evaluation) : Html :=
   html%{<li>{stepLink e.scenario e.step e.action e.run}{outcome e.check e.result}{comparison}
     <small><a href={s!"#{e.run}-{e.step}"}>View observations · <code>{e.run}</code></a></small></li>}
 
-private def shown (evaluations : Array Evaluation) : Array Evaluation :=
-  let passes := evaluations.filter (·.result == .kept)
-  if passes.size <= 32 then evaluations else
-    passes.extract 0 3 ++ evaluations.filter (·.result != .kept)
+private def slot (code : String) := Html.raw s!"<!--audit:{code}-->"
 
-private def results (book : Book) (evaluations : Array Evaluation) : Html :=
-  let sample := shown evaluations
-  if sample.size == evaluations.size then
-    checkList "driver-results" "SUT checks" evaluations (·.result == .kept) (resultView book)
-  else
-    let passes := evaluations.countP (·.result == .kept)
-    let attrs := if passes == evaluations.size then #[] else #[("open", "")]
-    html%{<details class="driver-results" {...attrs}><summary>SUT checks
-      <span>{s!"{passes} of {evaluations.size} passed"}</span></summary>
-      <p>First three passes and all other outcomes. Download JSON for every result.</p>
-      <ul>{sample.map (resultView book)}</ul></details>}
+private def results (code : String) (counts : Tally) : Html :=
+  if counts.total == 0 then .empty else
+  let attrs := if counts.kept == counts.total then #[] else #[("open", "")]
+  let notice := if counts.kept <= 32 then Html.empty else
+    html%{<p>First three passes and all other outcomes. Download JSON for every result.</p>}
+  html%{<details class="driver-results" {...attrs}><summary>SUT checks
+    <span>{s!"{counts.kept} of {counts.total} passed"}</span></summary>
+    {notice}<ul>{slot code}</ul></details>}
 
 private def requirementView (book : Book) (row : Requirement) : Html :=
   let inspected := if row.inspections == 0 then Html.empty else
@@ -57,7 +51,7 @@ private def requirementView (book : Book) (row : Requirement) : Html :=
   let model := checkList "model-checks" "Model checks" row.modelResults (·.result == .kept) modelView
   html%{<div class="audit-entry" id={row.code} data-gap={toString row.gap} data-driver={toString row.evaluated}>
     {book.linkTo "index.html" row.id}
-    <div class="audit-evidence">{gap}{results book row.evaluations}{inspected}{model}
+    <div class="audit-evidence">{gap}{results row.code row.evaluations}{inspected}{model}
       {evidenceFor book row.id (file := "index.html")}</div></div>}
 
 private def observationView (run : String) (step : Json) : Html :=
@@ -98,22 +92,11 @@ private def scopeView (book : Book) (scope : CheckScope) : Html :=
     | none => "No declaration recorded"
     | some key => key
   let extra := if scope.requirement.any fun key => book.requirements.any (text · "id" == key) then Html.empty
-    else html%{<div class="audit-evidence">{results book scope.evaluations}</div>}
+    else html%{<div class="audit-evidence">{results scope.code scope.evaluations}</div>}
   html%{<div class="audit-entry"><a href={"index.html#" ++ scope.code}>{serial scope.code}{note scope.title}</a>
     <small>{origin} · {scope.description}</small>{extra}</div>}
 
-private def runs (report : Report) : Html :=
-  let linked := report.checks.foldl (fun runs check =>
-    (shown check.evaluations).foldl (fun all e => all.insert e.run) runs) ({} : Std.HashSet String)
-  let attempts := report.attempts.zipIdx.filterMap fun (attempt, i) => do
-    guard (i < 32 || text attempt "outcome" != "completed" || linked.contains (text attempt "run"))
-    return attemptView attempt
-  let notice := if attempts.size == report.attempts.size then Html.empty else
-    html%{<p>Showing {toString attempts.size} of {toString report.attempts.size} runs, including
-      every disagreement and interruption. Download JSON for the complete list.</p>}
-  html%{{notice}{attempts}}
-
-def page (book : Book) (report : Report) (redacted := false) : String := Id.run do
+private def template (book : Book) (report : Report) (redacted : Bool) : String := Id.run do
   let rows := report.requirements
   let mut nav := Html.empty
   let mut sections := Html.empty
@@ -129,19 +112,18 @@ def page (book : Book) (report : Report) (redacted := false) : String := Id.run 
     nav := nav ++ sectionLink id number title
     sections := sections ++ html%{<section id={id}><div class="section-title">{sectionTitle number title}</div>
       {groups}<p class="audit-empty">No matching requirements in this view.</p></section>}
-  let count := (report.checks.map (·.evaluations.size)).sum
+  let count := (report.checks.map (·.evaluations.total)).sum
   let result := if report.status == 0 then
       if count == 0 then html%{The selected comparisons passed.}
       else html%{All {toString count} SUT checks passed.}
     else if report.status == 1 then html%{<strong>The audit found a disagreement.</strong>}
     else html%{<strong>The SUT checks were incomplete.</strong>}
   let omissions := if redacted then html%{<p>Private fields and driver diagnostics are withheld.</p>} else Html.empty
-  let problems := report.problems.map fun (reason : String) => html%{<li>{reason}</li>}
   let name := text book.data "name"
   nav := nav ++ sectionLink "scope" "03" "Check coverage" ++ sectionLink "runs" "04" "Runs"
   let article := html%{<h1>Conformance audit</h1>
     <div class="audit-intro"><p><a href="index.html">← Back to the rulebook</a></p>
-    <p>{name} · System under test (SUT). {result}</p><ul>{problems}</ul>{omissions}
+    <p>{name} · System under test (SUT). {result}</p><ul>{slot "problems"}</ul>{omissions}
     <p>{summary rows}.</p>
     <p>Expand SUT checks to compare actual replies with Lean's predictions.
       Model checks test the predictions alone. A gap means there is no recorded output inspection
@@ -158,10 +140,61 @@ def page (book : Book) (report : Report) (redacted := false) : String := Id.run 
       <p>Comparison and law runs start independently. The initial view comes from the model.
         Later steps use the preceding SUT report. A simultaneous group has one final view.
         Compatible futures describe model states, not observed schedules.</p>
-      {runs report}</section>{credits book.data}}
+      {slot "attempts"}</section>{credits book.data}}
   let tools := html%{<a href="audit.json" download>Download JSON</a>}
   let data := Json.mkObj (["chapters", "inlineCodePattern", "generatorVersion"].map fun key =>
     (key, field book.data key))
   return renderPage data ("Conformance audit · " ++ name) nav article tools (styles := include_str "Audit.css")
+
+private def writeAttempts (file : IO.FS.Handle) (rows : Rows) (count : Nat)
+    (linked : Std.HashSet String) : IO Unit := do
+  let shown ← IO.mkRef 0
+  rows.visit #["attempts"] count fun i line => do
+    let attempt ← IO.ofExcept (Json.parse line)
+    if i < 32 || text attempt "outcome" != "completed" || linked.contains (text attempt "run") then
+      file.putStr (attemptView attempt).render
+      shown.modify (· + 1)
+  let n ← shown.get
+  if n < count then
+    file.putStr (html%{<p>Showing {toString n} of {toString count} runs, including
+      every disagreement and interruption. Download JSON for the complete list.</p>}).render
+
+private def writeResults (file : IO.FS.Handle) (book : Book) (rows : Rows)
+    (sources : Array String) (counts : Tally) (linked : IO.Ref (Std.HashSet String)) : IO Unit := do
+  let limit := if counts.kept <= 32 then counts.kept else 3
+  let kept ← IO.mkRef 0
+  rows.visit sources counts.total fun _ line => do
+    if counts.total == counts.kept && (← kept.get) == limit then return
+    let e : Evaluation ← IO.ofExcept (Json.parse line >>= fromJson?)
+    if e.result == .kept then
+      if (← kept.get) == limit then return
+      kept.modify (· + 1)
+      linked.modify (·.insert e.run)
+    file.putStr (resultView book e).render
+
+/-- Fill the page in reading order. Only links to sampled passes need to
+survive until the runs section: every other outcome is always shown. -/
+def Rows.writePage (rows : Rows) (path : System.FilePath) (book : Book) (report : Report)
+    (redacted : Bool) : IO Unit := do
+  let file ← IO.FS.Handle.mk path .write
+  let linked ← IO.mkRef ({} : Std.HashSet String)
+  let head :: sections := (template book report redacted).splitOn "<!--audit:"
+    | throw (IO.userError "missing audit template")
+  file.putStr head
+  for sectionText in sections do
+    let code :: tail :: rest := sectionText.splitOn "-->" | throw (IO.userError "unterminated audit section")
+    if code == "attempts" then
+      writeAttempts file rows report.attempts (← linked.get)
+    else if code == "problems" then
+      rows.visit #[code] report.problems fun _ line => do
+        let reason : String ← IO.ofExcept (Json.parse line >>= fromJson?)
+        file.putStr (html%{<li>{reason}</li>}).render
+    else if let some row := report.requirements.find? (·.code == code) then
+      writeResults file book rows row.selections row.evaluations linked
+    else if let some check := report.checks.find? (·.code == code) then
+      writeResults file book rows #[code] check.evaluations linked
+    else throw (IO.userError s!"unknown audit section: {code}")
+    file.putStr (String.intercalate "-->" (tail :: rest))
+  file.flush
 
 end Reglur.Audit

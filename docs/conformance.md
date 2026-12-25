@@ -124,3 +124,22 @@ the same vocabulary.
 Keep `.reglur/runs/` private. `--redact FIELD` removes a named field from
 exported observations and suppresses driver diagnostics. Review the book's
 own source and examples separately before sharing an edition.
+
+## Large audits
+
+The audit saves each attempt before starting the next one. It keeps the
+book, plan, run index, coverage counts, and current attempt in memory.
+Allow disk space for temporary rows under `.reglur/runs/` and for the new
+edition alongside the previous one until publication succeeds.
+
+The HTML shows up to 32 passing evaluations per entry. Above that limit it
+shows the first three passes. It always includes violations, interruptions,
+and the observations behind every displayed check. `audit.json` includes
+all attempts and evaluations, even when the HTML shows a sample.
+
+For a custom Lean audit, `Options.observe` receives the original case
+position and each observation as the attempt finishes. `Options.verify`
+receives a summary and the directory containing the staged files. It can
+check the files before publication. Keep any observations needed by the
+verifier in the calling book. Reglur’s self-audit uses this hook to compare
+its small, fixed set of driver replies with the exported results.

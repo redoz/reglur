@@ -167,13 +167,45 @@ try {
         throw 'Incorrect original check number or disclosure of a private field.'
     }
     $null = Audit-Control 2 first @('--tag','race','--require-specific')
+    $many = Audit-Control 1 series @('--mode','laws')
+    $private = ".reglur/runs/$($many.run)"
+    $page = Get-Content -Raw "$output/audit.html"
+    $violations = @($many.attempts | Where-Object outcome -eq 'violation')
+    if ($violations.Count -ne 40 -or (Test-Path "$private/rows") -or !$page.Contains('First three passes')) {
+        throw 'Expected a sampled audit of forty violations and no temporary files.'
+    }
+    foreach ($check in $many.checks) {
+        $row = $many.requirements | Where-Object id -eq $check.requirement
+        $expected = foreach ($attempt in $many.attempts) {
+            foreach ($step in $attempt.observations) {
+                foreach ($evaluation in $step.results) {
+                    if ($evaluation.check -eq $check.code) {
+                        "$($attempt.run):$($step.step):$($evaluation.result)"
+                    }
+                }
+            }
+        }
+        foreach ($entry in $check,$row) {
+            $saved = $entry.evaluations | ForEach-Object { "$($_.run):$($_.step):$($_.result)" }
+            if (($saved -join ',') -ne ($expected -join ',')) {
+                throw "Exported results lost or reordered observations for $($check.code)."
+            }
+        }
+    }
+    foreach ($attempt in $violations) {
+        $anchor = "$($attempt.run)-4"
+        if (!$page.Contains("href=`"#$anchor`"") -or !$page.Contains("id=`"$anchor`"") -or
+            !(Test-Path "$private/$($attempt.run).json")) {
+            throw "Missing violation or replay for $anchor."
+        }
+    }
     foreach ($case in @(@('first',2), @('double',1))) {
         $log = & $controls audit "$output/audit.json" @race $controlDriver --control $case[0] 2>&1
         if ($LASTEXITCODE -ne $case[1] -or !($log -match 'Audit incomplete')) {
             throw "An export failure changed the verdict: $log"
         }
     }
-    Write-Host 'Conformance checks passed: grouped replay, observer-only fault, partial run, selection, and redaction.'
+    Write-Host 'Conformance checks passed: grouped replay, observer-only fault, partial run, selection, redaction, and streamed export.'
     $conflict = & "$bin/spec$ext" laws --only 'report a conflict' "$bin/subject$ext" --first-only
     if ($LASTEXITCODE -ne 1 -or !($conflict -match 'the law: .*must report a conflict\.')) {
         throw "Expected a conflict when the driver ignored the second requirement. Got: $conflict"

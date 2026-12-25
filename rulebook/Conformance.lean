@@ -69,7 +69,7 @@ declare_rulebook "Conformance controls" where
   laws := laws_for% execution [unique, unwind, positive]
   tags := [(``race, ["race"])]
   pickAction := pick
-  randomScenarios := 11
+  randomScenarios := 40
   shortest := 5
   longest := 6
 

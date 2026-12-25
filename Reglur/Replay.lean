@@ -33,19 +33,27 @@ structure Pass where
 variable {Model Action Returned Announced : Type}
 variable [BEq Model] [ToJson Action] [ToJson Returned] [ToJson Announced]
 
+def Plan.modes (plan : Plan Action) : List Mode :=
+  if plan.mode == .both then [.compare, .laws] else [plan.mode]
+
+def Plan.judgment (plan : Plan Action) (mode : Mode) : Judgment :=
+  if mode == .compare then .compare else .laws (plan.checks.map (·.law))
+
+def PlannedCase.runName (item : PlannedCase Action) (word : String) (mode : Mode) : String :=
+  let tag := if mode == .laws then "L" else "C"
+  s!"{word}-{tag}{item.position}"
+
+def Plan.scriptsFor (plan : Plan Action) (word : String) (mode : Mode) :=
+  plan.cases.map fun item => (item.script, item.runName word mode)
+
 def Rulebook.executePlan (book : Rulebook Model Action Returned Announced) (plan : Plan Action)
     (command : String) (args : Array String) (word : String) (limits : Limits := {})
     (record : Recorder := fun _ => pure ()) : IO (List Pass) := do
   let mut passes := []
-  for mode in [Mode.compare, Mode.laws] do
-    unless plan.mode == .both || plan.mode == mode do continue
-    let judgment := if mode == .compare then Judgment.compare else .laws (plan.checks.map (·.law))
-    let scripts := plan.cases.map fun item =>
-      let tag := if mode == .laws then "L" else "C"
-      (item.script, s!"{word}-{tag}{item.position}")
+  for mode in plan.modes do
     let attempts ← IO.mkRef #[]
     let steps ← IO.mkRef #[]
-    let results ← book.runAll command args scripts limits judgment (record := fun event => do
+    let results ← book.runAll command args (plan.scriptsFor word mode) limits (plan.judgment mode) (record := fun event => do
       record event
       match event with
       | .observed step => steps.modify (·.push step)

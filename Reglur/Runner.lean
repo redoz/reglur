@@ -187,6 +187,11 @@ def Rulebook.runScript (book : Rulebook Model Action Returned Announced) (driver
   return (count, .passed)
 
 /-- What came of running some scripts with one driver. -/
+structure RunSummary where
+  problems : Array String := #[]
+  notRun   : Nat := 0
+  stopped : Option String := none
+
 structure Results where
   passed   : Nat := 0
   steps    : Nat := 0             -- steps actually carried out
@@ -224,19 +229,18 @@ script comes with the text that sets its run apart.
 A scenario that is cut short leaves its driver stopped, so the next scenario
 gets a new one. After three in a row the rest are left: something is wrong
 that more scenarios will not get past. -/
-def Rulebook.runAll (book : Rulebook Model Action Returned Announced)
+def Rulebook.runEach (book : Rulebook Model Action Returned Announced)
     (command : String) (arguments : Array String) (scripts : List (Script Action × String))
-    (limits : Limits := {}) (judgment := Judgment.compare)
-    (observe : Nat → StepObservation → IO Unit := fun _ _ => pure ())
-    (record : Recorder := fun _ => pure ()) : IO Results := do
-  let mut results : Results := {}
+    (limits : Limits) (judgment : Judgment)
+    (observe : Nat → StepObservation → IO Unit) (record : Recorder)
+    (finish : Nat → Ending → IO Unit) : IO RunSummary := do
+  let mut results : RunSummary := {}
   let mut current : Option Driver := none
-  let mut cutInARow := 0
+  let mut cuts := 0
   let total := scripts.length
   for (script, run) in scripts, index in [0:total] do
     let now ← IO.monoMsNow
     let outOfTime := limits.runBy.any (· < now)
-    let cuts := if judgment.isComparison then cutInARow else results.cutShort.size
     if outOfTime || cuts >= 3 then
       let reason := if outOfTime then "run deadline" else "three interruptions"
       results := { results with notRun := total - index, stopped := some reason }
@@ -249,10 +253,7 @@ def Rulebook.runAll (book : Rulebook Model Action Returned Announced)
           return { results with
             notRun := total - index, stopped := some "driver unavailable", problems := #[toString problem] }
     current := some driver
-    let applied ← IO.mkRef ({} : Std.HashSet Nat)
     let collect := fun (event : StepObservation) => do
-      unless event.checks.results.isEmpty do
-        applied.modify fun all => event.checks.applied.foldl (·.insert ·) all
       observe (index+1) event
       record (.observed event)
     record (.started run)
@@ -264,31 +265,45 @@ def Rulebook.runAll (book : Rulebook Model Action Returned Announced)
         }
         pure (0, Ending.cutShort cut)
     record (.ended run ending)
-    let used ← applied.get
-    results := { results with applied := used.fold (·.insert ·) results.applied }
-    if judgment.isComparison || !(ending matches .cutShort _) then
-      results := { results with steps := results.steps + steps }
-    match ending with
-    | .passed =>
-      if !judgment.isComparison && used.isEmpty then
-        results := { results with skipped := results.skipped + 1 }
-      else results := { results with passed := results.passed + 1 }
-      cutInARow := 0
-    | .broken broken =>
-      results := { results with broken := results.broken.push broken }
-    | .failed failure =>
-      results := { results with failures := results.failures.push failure }
-      cutInARow := 0
-    | .cutShort cut =>
-      results := { results with cutShort := results.cutShort.push cut }
-      cutInARow := cutInARow + 1
+    try finish steps ending
+    catch problem =>
+      driver.dismiss
+      throw problem
+    if let .cutShort cut := ending then
+      cuts := cuts + 1
       driver.dismiss
       current := none
       if judgment.isComparison && cut.stopWorker then
         return { results with notRun := total - index - 1, stopped := some cut.why }
+    else if judgment.isComparison then cuts := 0
   if let some driver := current then
     try driver.shutdown
     catch problem => return { results with problems := #[toString problem] }
   return results
+
+def Rulebook.runAll (book : Rulebook Model Action Returned Announced)
+    (command : String) (arguments : Array String) (scripts : List (Script Action × String))
+    (limits : Limits := {}) (judgment := Judgment.compare)
+    (observe : Nat → StepObservation → IO Unit := fun _ _ => pure ())
+    (record : Recorder := fun _ => pure ()) : IO Results := do
+  let results ← IO.mkRef ({} : Results)
+  let applied ← IO.mkRef ({} : Std.HashSet Nat)
+  let collect := fun index (event : StepObservation) => do
+    unless event.checks.results.isEmpty do
+      applied.modify fun all => event.checks.applied.foldl (·.insert ·) all
+    observe index event
+  let summary ← book.runEach command arguments scripts limits judgment collect record fun steps ending => do
+    let used ← applied.swap {}
+    results.modify fun prior => Id.run do
+      let completed := judgment.isComparison || !(ending matches .cutShort _)
+      let r := { prior with applied := used.fold (·.insert ·) prior.applied
+                            steps := prior.steps + if completed then steps else 0 }
+      return match ending with
+      | .passed => if !judgment.isComparison && used.isEmpty then { r with skipped := r.skipped + 1 }
+                   else { r with passed := r.passed + 1 }
+      | .broken b => { r with broken := r.broken.push b }
+      | .failed f => { r with failures := r.failures.push f }
+      | .cutShort c => { r with cutShort := r.cutShort.push c }
+  return { (← results.get) with problems := summary.problems, notRun := summary.notRun, stopped := summary.stopped }
 
 end Reglur

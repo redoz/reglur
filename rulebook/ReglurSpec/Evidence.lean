@@ -370,4 +370,21 @@ def modelDisagreement (input : Bool × Nat) (status : Nat) : Prop :=
 
 #guard (rules_for% [modelDisagreement]).permits (true,2) 1
 
+/-- Finish one attempt before collecting the next. Keep counts and links for
+the reading edition. The full observations and check results belong in the
+saved evidence, including those omitted from the reading sample. -/
+@[rule "After saving an attempt, the audit must release its observations and check results."]
+def retainedResults (attempts : List (List Finding) × List Finding) (resident : List Finding) : Prop :=
+  resident = attempts.2
+
+#guard (rules_for% [retainedResults]).permits ([[.kept], [.broken]], [.incomplete]) [.incomplete]
+#guard !(rules_for% [retainedResults]).permits ([[.broken]], []) [.broken]
+
+@[rule "For each check, the exported results must include every evaluation in execution order."]
+def exportedResults (attempts : List (List Finding)) (saved : List Finding) : Prop :=
+  saved = attempts.flatten
+
+#guard (rules_for% [exportedResults]).permits [[.kept], [], [.kept, .broken]] [.kept, .kept, .broken]
+#guard !(rules_for% [exportedResults]).permits [[.kept], [.broken]] [.broken, .kept]
+
 end ReglurSpec.Evidence

@@ -226,6 +226,10 @@ private def controlDriver (mode : String) : IO Unit := do
         else message)
       continue
     if let .ok start := message.getObjVal? "start" then
+      if mode == "series" && !run.isEmpty then
+        let word := (run.splitOn "-").headD ""
+        let path : System.FilePath := ".reglur" / "runs" / word / (run ++ ".json")
+        unless ← path.pathExists do throw (IO.userError s!"the preceding attempt was not saved: {run}")
       run ← IO.ofExcept (start.getObjValAs? String "run")
       held := false
       stack := []
@@ -252,7 +256,7 @@ private def controlDriver (mode : String) : IO Unit := do
       if let .ok add := request.getObjVal? "register" then
         stack := (← IO.ofExcept (add.getObjValAs? Nat "number")) :: stack
       else if request == .str "schedule" then
-        let wrong := ["wrong", "mixed"].contains mode || (mode == "flaky" && run.endsWith "-0-L4")
+        let wrong := ["wrong", "mixed", "series"].contains mode || (mode == "flaky" && run.endsWith "-0-L4")
         callbacks := if wrong then [2,3,1] else stack
       else if let .ok showTicket := request.getObjVal? "present" then
         response := .bool (showTicket.getObjValD "ticket" == .str ("ticket-" ++ run))

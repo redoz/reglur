@@ -60,30 +60,33 @@ structure ModelChecks where
   problem : Option String := none
   broken : Bool := false
 
+def Rulebook.checkModel (book : Rulebook Model Action Returned Announced)
+    (script : Script Action) : ModelChecks := Id.run do
+  let mut applied : Applied := {}
+  let mut model := book.start
+  let views := fun m => book.observers.map fun observer => (observer.name, observer.sees m)
+  let mut before := views model
+  for (step, count) in script.steps.zipIdx 1 do
+    let (_, returned, announced, next) := book.foresee ⟨model, []⟩ step (List.range step.actions.length)
+    model := next
+    let after := views model
+    unless step.actions.any book.isFixture do
+      let actions := step.actions.map toJson
+      let seen : Seen := {
+        action := if step.isTogether then none else actions.head?
+        group := if step.isTogether then actions else []
+        returned, announced, before, after }
+      let checks := evaluateLaws book.laws seen
+      applied := checks.applied.foldl (·.insert ·) applied
+      let context := s!"\"{script.name}\", step {count}"
+      if let .error problem := checks.modelResult book.laws context (book.describeStep step) then
+        return { applied, problem := some problem, broken := checks.problem.isNone }
+    before := after
+  return { applied }
+
 def Rulebook.modelChecks (book : Rulebook Model Action Returned Announced)
     (scripts : List (Script Action)) : List ModelChecks :=
-  scripts.map fun script => Id.run do
-    let mut applied : Applied := {}
-    let mut model := book.start
-    let views := fun m => book.observers.map fun observer => (observer.name, observer.sees m)
-    let mut before := views model
-    for (step, count) in script.steps.zipIdx 1 do
-      let (_, returned, announced, next) := book.foresee ⟨model, []⟩ step (List.range step.actions.length)
-      model := next
-      let after := views model
-      unless step.actions.any book.isFixture do
-        let actions := step.actions.map toJson
-        let seen : Seen := {
-          action := if step.isTogether then none else actions.head?
-          group := if step.isTogether then actions else []
-          returned, announced, before, after }
-        let checks := evaluateLaws book.laws seen
-        applied := checks.applied.foldl (·.insert ·) applied
-        let context := s!"\"{script.name}\", step {count}"
-        if let .error problem := checks.modelResult book.laws context (book.describeStep step) then
-          return { applied, problem := some problem, broken := checks.problem.isNone }
-      before := after
-    return { applied }
+  scripts.map book.checkModel
 
 def Rulebook.rulesBreakLaws (book : Rulebook Model Action Returned Announced) : List String :=
   (book.modelChecks book.scripts).filterMap (·.problem)

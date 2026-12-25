@@ -7,16 +7,15 @@ open Lean Reader System
 structure Publication where
   report : Report
   data : Json
-  json : String
-  book : String
-  audit : String
+  directory : FilePath
 
 structure Options where
   selection : Selection := {}
   policy : Policy := {}
   limits : Limits := {}
   inspections : Std.HashMap Name Nat := {}
-  verify : Option (Publication → Array DriverEvaluation → Except String Unit) := none
+  observe : Nat → StepObservation → IO Unit := fun _ _ => pure ()
+  verify : Publication → IO Unit := fun _ => pure ()
 
 variable {Model Action Returned Announced : Type}
 variable [BEq Model] [BEq Action] [ToJson Action] [ToJson Returned] [ToJson Announced]
@@ -34,26 +33,27 @@ private def write (file : FilePath) (contents : String) : IO Unit := do
   IO.FS.writeFile pending contents
   IO.FS.rename pending file
 
-private def exportEdition (directory : FilePath) (word : String) (publication : Publication) : IO Unit := do
+private def exportEdition (directory : FilePath) (word : String)
+    (prepare : FilePath → IO String) : IO String := do
   IO.FS.createDirAll directory
   let staging := directory / (".reglur-" ++ word)
   IO.FS.createDir staging
-  let files := [("index.html", publication.book), ("audit.html", publication.audit), ("audit.json", publication.json)]
-  try
-    for (name, contents) in files do
+  let files := ["index.html", "audit.html", "audit.json"]
+  let checksum ← try
+    for name in files do
       if ← (directory / name).isDir then throw (IO.userError s!"{name} is a directory")
-      IO.FS.writeFile (staging / name) contents
+    prepare staging
   catch problem =>
     IO.FS.removeDirAll staging
     throw problem
   try
-    for (name, _) in files do
+    for name in files do
       let file := directory / name
       if ← file.pathExists then
         IO.FS.rename file ((staging / name).addExtension "previous")
       IO.FS.rename (staging / name) file
   catch problem =>
-    for (name, _) in files do
+    for name in files do
       let file := directory / name
       let backup := (staging / name).addExtension "previous"
       unless ← (staging / name).pathExists do IO.FS.removeFile file
@@ -61,34 +61,69 @@ private def exportEdition (directory : FilePath) (word : String) (publication : 
     IO.FS.removeDirAll staging
     throw problem
   IO.FS.removeDirAll staging
+  return checksum
 
-private def publish (directory : FilePath) (index : Book) (manifest : Json)
-    (result : Report) (redacted : Bool) : IO Publication := do
-  let companion ← try
-    pure (if (← (directory / "index.pdf").metadata).type == .file then some "index.pdf" else none)
-  catch _ => pure none
-  let book := Reader.render index.data companion (hasAudit := true)
-  let audit := page index result redacted
-  let json := manifest.mergeObj (Json.mkObj [
-    ("driverStatus", toJson result.status.toNat), ("requirements", toJson result.requirements),
-    ("checks", toJson result.checks), ("attempts", toJson result.attempts),
-    ("problems", toJson result.problems), ("complete", true)])
-  return ⟨result, index.data, json.compress, book, audit⟩
+def reportDigest (path : FilePath) : IO String := do
+  let file ← IO.FS.Handle.mk path .read
+  let mut checksum := 0
+  repeat
+    let bytes ← file.read 65536
+    if bytes.isEmpty then break
+    checksum := mixHash checksum (hash bytes)
+  return toString checksum
 
-private def storeScripts (book : Rulebook Model Action Returned Announced)
-    (path : FilePath) (edition : Edition) (plan : Plan Action) (passes : List Pass) : IO Unit := do
-  if book.decodeAction.isNone || edition.vocabulary.isNone then
-    IO.eprintln "Stored replay unavailable: missing action decoder or vocabulary."
-    return
-  for pass in passes do
-    if pass.mode == .laws && plan.checks.any (·.law.key.isNone) then
-      IO.eprintln "Stored law replay unavailable: a selected check has no persistent identity."
-      continue
-    for item in plan.cases, attempt in pass.attempts do
-      let saved ← IO.ofExcept (Replay.save edition pass.mode plan.checks item book.isFixture attempt)
+private structure Progress where
+  rows : Rows
+  checks : IO.Ref (Array CheckScope)
+  problems : IO.Ref Nat
+  runs : IO.Ref (Array String)
+  failed : IO.Ref Bool
+
+private def Progress.problem (p : Progress) (reason : String) : IO Unit := do
+  p.rows.append "problems" #[reason]
+  p.problems.modify (· + 1)
+
+private def Progress.save (p : Progress) (batch : AttemptReport) : IO Unit := do
+  p.rows.append "attempts" #[batch.attempt]
+  for check in batch.checks, evaluations in batch.evaluations do
+    p.rows.append check.code evaluations
+  for reason in batch.problems do p.problem reason
+  p.checks.set batch.checks
+
+private def runPass (book : Rulebook Model Action Returned Announced) (plan : Plan Action)
+    (command : String) (args : Array String) (word : String) (options : Options)
+    (path : FilePath) (edition : Edition) (journal : Evidence.Journal) (p : Progress) (mode : Mode) :
+    IO Unit := do
+  let selected := plan.checks.toArray
+  let privateData := !options.policy.privateFields.isEmpty
+  let decodable := book.decodeAction.isSome && edition.vocabulary.isSome
+  let identified := mode == .compare || selected.all (·.law.key.isSome)
+  if !decodable then IO.eprintln "Stored replay unavailable: missing action decoder or vocabulary."
+  else if !identified then IO.eprintln "Stored law replay unavailable: a selected check has no persistent identity."
+  let remaining ← IO.mkRef plan.cases
+  let steps ← IO.mkRef #[]
+  let collect := fun (_ : Nat) (event : StepObservation) => steps.modify (·.push event)
+  let summary ← book.runEach command args (plan.scriptsFor word mode) options.limits (plan.judgment mode)
+      collect journal.record fun _ ending => do
+    if ending matches .failed _ | .broken _ then p.failed.set true
+    let item :: rest ← remaining.get | throw (IO.userError "unexpected case outcome")
+    remaining.set rest
+    let attempt : Attempt := ⟨item.runName word mode, ← steps.swap #[], ending⟩
+    p.runs.modify (·.push attempt.run)
+    if decodable && identified then
+      let saved ← IO.ofExcept (Replay.save edition mode plan.checks item book.isFixture attempt)
       let file := path / (attempt.run ++ ".json")
       write file saved.compress
-      unless attempt.ending matches .passed do IO.println s!"Replay: {file}"
+      unless ending matches .passed do IO.println s!"Replay: {file}"
+    for event in attempt.observations do options.observe item.position event
+    p.save (← IO.ofExcept (describeAttempt book options.policy selected (← p.checks.get) mode item attempt))
+  for reason in summary.problems do p.problem (if privateData then "Driver error" else reason)
+  let pending ← remaining.get
+  unless pending.length == summary.notRun do throw (IO.userError "missing case outcome")
+  if summary.notRun > 0 then
+    let reason := if privateData then none else summary.stopped
+    p.problem s!"{summary.notRun} cases not started: {reason.getD "execution stopped"}"
+    for item in pending do p.rows.append "attempts" #[notStarted item mode reason]
 
 def run (book : Rulebook Model Action Returned Announced) (directory : FilePath)
     (command : String) (args : Array String) (word : String) (options : Options := {}) : IO UInt32 := do
@@ -98,8 +133,6 @@ def run (book : Rulebook Model Action Returned Announced) (directory : FilePath)
   let plan : Plan Action ← IO.ofExcept (book.plan options.selection)
   if options.policy.requireSpecific && plan.mode == .compare then
     throw (IO.userError "action-specific coverage requires laws")
-  let selected := { book with laws := plan.checks.map SelectedCheck.law }
-  let model := if selected.laws.isEmpty then [] else selected.modelChecks (plan.cases.map PlannedCase.script)
   let index := Book.index (← IO.ofExcept book.reportData)
   let edition ← Edition.current book.fingerprint command
   let scope := describePlan plan
@@ -113,31 +146,55 @@ def run (book : Rulebook Model Action Returned Announced) (directory : FilePath)
   IO.FS.createDirAll ".reglur/runs"
   IO.FS.createDir path
   write (path / "manifest.json") manifest.pretty
-  write (path / "cases.json") (toJson plan.cases).compress
+  IO.FS.withFile (path / "cases.json") .write fun file => do
+    file.putStr "["
+    for item in plan.cases, i in [:plan.cases.length] do
+      if i > 0 then file.putStr ","
+      file.putStr (toJson item).compress
+    file.putStr "]"
+    file.flush
   let journal ← Evidence.Journal.create path
-  let passes ← book.executePlan plan command args word options.limits journal.record
-  let failed := model.any (·.broken) || passes.any (·.results.exitCode == 1)
+  let rows : Rows := ⟨path / "rows"⟩
+  let p : Progress := ⟨rows, ← IO.mkRef (scopes book plan), ← IO.mkRef 0, ← IO.mkRef #[], ← IO.mkRef false⟩
+  let redacted := !options.policy.privateFields.isEmpty
+  IO.FS.createDir rows.directory
   try
-    let result ← IO.ofExcept (report book index plan passes options.inspections options.policy model)
-    storeScripts book path edition plan passes
-    let runs := passes.toArray.flatMap fun pass => pass.attempts.map (·.run)
-    let (cursor, ranges) ← journal.verify path runs
+    let selected := { book with laws := plan.checks.map SelectedCheck.law }
+    unless selected.laws.isEmpty do
+      for item in plan.cases do
+        let model := selected.checkModel item.script
+        if model.broken then p.failed.set true
+        if let some reason := model.problem then
+          p.problem s!"{item.code}, model: {if redacted then "details withheld" else reason}"
+    for mode in plan.modes do
+      runPass book plan command args word options path edition journal p mode
+    let checks ← p.checks.get
+    for check in checks do
+      if check.selected.isSome && check.evaluations.readable == 0 then
+        p.problem s!"{check.code}: no readable result. {check.description}."
+    let attempts := plan.cases.length * plan.modes.length
+    let result ← IO.ofExcept (report index options.inspections checks attempts (← p.problems.get) (← p.failed.get))
+    let (cursor, ranges) ← journal.verify path (← p.runs.get)
     write (path / "index.json") (toJson ranges).compress
-    let edition ← publish directory index manifest result (!options.policy.privateFields.isEmpty)
-    if let some verify := options.verify then
-      let positions := plan.cases.toArray.map (·.position)
-      let observed := passes.toArray.flatMap fun pass => pass.attempts.zipIdx.flatMap fun (attempt, i) =>
-        attempt.observations.flatMap (·.evaluations positions[i]!)
-      IO.ofExcept (verify edition observed)
-    exportEdition directory word edition
+    let checksum ← exportEdition directory word fun staging => do
+      let companion ← try
+        pure (if (← (directory / "index.pdf").metadata).type == .file then some "index.pdf" else none)
+      catch _ => pure none
+      IO.FS.writeFile (staging / "index.html") (Reader.render index.data companion (hasAudit := true))
+      rows.writeJson (staging / "audit.json") manifest result
+      rows.writePage (staging / "audit.html") index result redacted
+      options.verify ⟨result, index.data, staging⟩
+      reportDigest (staging / "audit.json")
     write (path / "complete.json") (Json.mkObj [
       ("events", toJson cursor), ("status", toJson result.status.toNat), ("indexDigest", digest (toJson ranges)),
-      ("reportDigest", toString (hash edition.json))]).compress
+      ("reportDigest", checksum), ("reportDigestAlgorithm", "lean-mixHash-65536")]).compress
     IO.println (summary result.requirements)
     IO.println s!"Audit: {directory / "audit.html"} · Private records: {path}"
     return result.status
   catch problem =>
     IO.eprintln s!"Audit incomplete: {problem}"
-    return if failed then 1 else 2
+    return if ← p.failed.get then 1 else 2
+  finally
+    IO.FS.removeDirAll rows.directory
 
 end Reglur.Audit

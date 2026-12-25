@@ -16,16 +16,21 @@ private def finding : Reglur.CheckResult → Evidence.Finding
 private def trace (e : Evaluation) : Evidence.Trace :=
   ⟨e.run, e.scenario, e.step, e.check, e.expected.compress, e.actual.compress, finding e.result⟩
 
-private def verifyResults (data report : Json) (events : Array Reglur.DriverEvaluation) : Except String Unit := do
+private abbrev Findings := Std.HashMap String (Array Evaluation)
+
+private def verifyResults (data report : Json) (events : Array Reglur.DriverEvaluation) : Except String Findings := do
   let examples := entries data "examples"
   let mut remaining := events.toList
+  let mut findings : Findings := {}
   for row in entries report "requirements" do
     let id ← row.getObjValAs? String "id"
+    if findings.contains id then throw s!"duplicate requirement: {id}"
     let (observed, others) := remaining.partition fun e =>
       (rulebook.laws[e.selection - 1]?.bind (·.source)) == some id.toName
     remaining := others
-    let saved ← row.getObjValAs? (List Evaluation) "evaluations"
-    unless observed.length == saved.length do throw s!"incorrect number of driver results for {id}"
+    let saved ← row.getObjValAs? (Array Evaluation) "evaluations"
+    findings := findings.insert id saved
+    unless observed.length == saved.size do throw s!"incorrect number of driver results for {id}"
     for event in observed, result in saved do
       let some story := examples[event.scenario - 1]? | throw "missing written scenario"
       let some step := (entries story "steps")[event.step - 1]? | throw "missing written step"
@@ -34,21 +39,23 @@ private def verifyResults (data report : Json) (events : Array Reglur.DriverEval
       unless (rules_for% [Evidence.trace]).permits expected (trace result) do
         throw s!"incorrect driver result for {id} in {event.run}"
   unless remaining.isEmpty do throw "the audit omitted a driver result"
+  return findings
 
-private def verifyInventory (book : Book) (rows : Array Requirement) : Except String Unit := do
+private def verifyInventory (book : Book) (rows : Array Requirement) (saved : Findings) : Except String Unit := do
   let selections := entries book.data "checkSources"
   let ids := book.requirements.map (text · "id")
   for source in selections do
     unless ids.contains (str source) do throw s!"unidentified driver check: {source}"
   for row in rows do
+    let some results := saved[row.id]? | throw s!"missing requirement: {row.id}"
     let findings := Evidence.Observations.mk row.inspections
-      (row.evaluations.toList.map fun e => finding e.result)
+      (results.toList.map fun e => finding e.result)
     unless (rules_for% [Evidence.implementationEvidence]).permits findings
         (row.inspections > 0, row.evaluated) do throw s!"incorrect classification: {row.id}"
   let listed := rows.toList.map (·.id.toName)
   let declared := (entries book.data "catalog").filter fun entry =>
     ["rule", "invariant", "transition"].contains (text entry "kind")
-  unless declared.size == rows.size &&
+  unless saved.size == rows.size && declared.size == rows.size &&
       (rules_for% [Evidence.inventory]).permits (ids.toList.map String.toName) listed do
     throw "the inventory lost or repeated a requirement"
 
@@ -86,7 +93,7 @@ private def checkBaseline (current : Evidence.Coverage) : Except String Unit := 
 #guard !(checkBaseline (baseline.1, baseline.2.tail)).isOk
 #guard !(checkBaseline (baseline.1, ``Evidence.combinedStatus :: baseline.2.tail)).isOk
 
-private def inspectLinks (book audit : String) (rows : Array Requirement) : Except String Unit := do
+private def inspectLinks (book audit : String) (rows : Array Requirement) (saved : Findings) : Except String Unit := do
   let forward := (book.splitOn "href=\"audit.html#").drop 1
   let body := (audit.splitOn "<section id=\"scope\">").headD ""
   let sections := (body.splitOn "<div class=\"audit-entry\" id=\"").drop 1
@@ -103,8 +110,9 @@ private def inspectLinks (book audit : String) (rows : Array Requirement) : Exce
     let shown := ((entry.splitOn "<dt>").drop 1).map fun part => (part.splitOn "</dt>").headD ""
     unless shown == headings do throw s!"incorrect audit headings for {row.code}"
     let tables := (entry.splitOn "<table class=\"responses\">").drop 1
-    unless tables.length == row.evaluations.size do throw s!"missing response comparison for {row.code}"
-    for table in tables, e in row.evaluations do
+    let results := saved.getD row.id #[]
+    unless tables.length == results.size do throw s!"missing response comparison for {row.code}"
+    for table in tables, e in results do
       let body := (table.splitOn "</table>").headD ""
       let cells := fun tag => ((body.splitOn tag).drop 1).map fun part => (part.splitOn "<").headD ""
       let columns := (cells "<th scope=\"col\">", body.contains "<caption>")
@@ -113,13 +121,14 @@ private def inspectLinks (book audit : String) (rows : Array Requirement) : Exce
       unless columns == Evidence.responseColumns (trace e) && cells "<td>" == values do
         throw s!"incorrect response comparison for {row.code} in {e.run}"
 
-def verify (edition : Reglur.Audit.Publication) (events : Array Reglur.DriverEvaluation) :
-    Except String Unit := do
+def verify (edition : Reglur.Audit.Publication) (events : Array Reglur.DriverEvaluation) : IO Unit := do
   let rows := edition.report.requirements
-  verifyInventory (Book.index edition.data) rows
-  verifyResults edition.data (← Json.parse edition.json) events
-  inspectLinks edition.book edition.audit rows
-  if edition.report.status == 0 then checkBaseline (coverage rows)
+  let read := fun (name : String) => IO.FS.readFile (edition.directory / name)
+  let json ← IO.ofExcept (Json.parse (← read "audit.json"))
+  let saved ← IO.ofExcept (verifyResults edition.data json events)
+  IO.ofExcept (verifyInventory (Book.index edition.data) rows saved)
+  IO.ofExcept (inspectLinks (← read "index.html") (← read "audit.html") rows saved)
+  if edition.report.status == 0 then IO.ofExcept (checkBaseline (coverage rows))
 
 end SelfAudit
 
@@ -128,5 +137,8 @@ def main (args : List String) : IO UInt32 := do
     IO.eprintln "usage: audit DIRECTORY DRIVER [ARGUMENTS...]"
     return 2
   let inspections ← IO.ofExcept (inspectEdition rulebook)
+  let events ← IO.mkRef #[]
   Reglur.Audit.run rulebook directory driver rest.toArray (← Reglur.randomWord)
-    { selection := { mode := some .laws }, inspections, verify := some SelfAudit.verify }
+    { selection := { mode := some .laws }, inspections
+      observe := fun position step => events.modify (· ++ step.evaluations position)
+      verify := fun edition => do SelfAudit.verify edition (← events.get) }
