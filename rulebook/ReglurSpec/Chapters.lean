@@ -1,5 +1,5 @@
 import ReglurSpec.Domain
-import Fixtures.Harbor.Book
+import Courses
 
 namespace ReglurSpec.Composition
 
@@ -44,29 +44,27 @@ structure Imports where
   paths : List (List Lean.Name)
   localDeclarations : List Lean.Name
 
+/-- `Courses.Actions` imports `Courses.Orders` and `Courses.Enrolment`. Both import
+`Courses.Domain`. Visit imports from left to right, dependencies first. Include the
+shared domain once. To add declarations to an existing chapter, reopen its namespace.
+Repeating the chapter declaration is an error, even with the same title.
+
+Before assembly, `Reglur.Sugar.chapterExt.getState env` gives the visible chapters.
+`Reglur.Sugar.declaredExt.getState env` gives each action set's model, action, perform,
+start and steps in constructor order. A step records its declaration, short name,
+ordered input names, optional title, kind and any separate request constructor.
+
+`Reglur.Domain.registry.getState env` maps qualified names to values, entities,
+relationships, lifecycles and domains. Collections follow snapshot field order.
+For the validation scenarios, visit the Lean NameMap in order. Prepend each entity
+or relationship to its respective list. Use the final component of the identity
+projection as the field name. -/
 @[rule "Reglur must include each shared dependency once, at its first occurrence before any dependent declarations."]
 def visible (input : Imports) (declarations : List Lean.Name) : Prop :=
   declarations = input.paths.flatten.eraseDups ++ input.localDeclarations
 
-run_meta do
-  let files := [
-    ("Registry", include_str "../Fixtures/Harbor/Registry.lean"),
-    ("Sailing", include_str "../Fixtures/Harbor/Sailing.lean"),
-    ("Return", include_str "../Fixtures/Harbor/Return.lean"),
-    ("Actions", include_str "../Fixtures/Harbor/Actions.lean"),
-    ("Departures", include_str "../Fixtures/Harbor/Departures.lean"),
-    ("Arrivals", include_str "../Fixtures/Harbor/Arrivals.lean"),
-    ("Review", include_str "../Fixtures/Harbor/Review.lean"),
-    ("Book", include_str "../Fixtures/Harbor/Book.lean")]
-  let examples := files.map fun (name, source) =>
-    s!"Fixtures/Harbor/{name}.lean\n\n```lean\n{source.trimAscii}\n```"
-  Lean.addDocStringCore ``visible ("Visit Lean imports from left to right, dependencies first. Each path lists the declarations that one direct import makes available. Preserve declaration order within each module. If two paths reach the same module, include its annotations once. If two modules declare the same chapter in the book, report an error even if the titles match. Distinct chapter names can share a title. To add declarations, reopen the namespace without repeating chapter.\n\n" ++
-    "For a Lean environment env, Reglur.Sugar.chapterExt.getState env returns the array of chapters visible before assembly. Reglur.Sugar.declaredExt.getState env returns the visible action sets. An action set names its model, action, perform and start declarations. It lists steps in constructor order. Each step records the original declaration, short name, ordered input names, optional title and kind: action, event or fixture. For a separate request, the step also records requestCtor.\n\n" ++
-    "Reglur.Domain.registry.getState env returns a Lean.NameMap keyed by qualified declaration name. Its cases are value, entity key, relationship source target perSource perTarget, lifecycle field and domain collections. Use qualified projection names for keys and fields. Collections follow snapshot field order. Each collection records field, entity and key. Each direction has lower : Nat and upper : Option Nat. To reproduce the domain in the validation scenarios, traverse the map in Lean NameMap order. Prepend each entity to the entity list. Prepend each relationship to the relationship list. For the field name, use the final component of the identity projection.\n\n" ++
-    String.intercalate "\n\n" examples)
-
-example : visible ⟨[[`Registry,`Sailing],[`Registry,`Return]], [`Actions]⟩
-    [`Registry,`Sailing,`Return,`Actions] := by unfold visible; decide
+example : visible ⟨[[`Courses.Domain, `Courses.Orders], [`Courses.Domain, `Courses.Enrolment]], [`Courses.Actions]⟩
+    [`Courses.Domain, `Courses.Orders, `Courses.Enrolment, `Courses.Actions] := by unfold visible; decide
 
 inductive Role where
   | requirement | proof | domain | scenario | illustration | observer | step | handler
@@ -117,7 +115,7 @@ def ownership (input : Contents × Lean.Name) (owner : Option Lean.Name) : Prop 
   | none => candidates = []
   | some name => name ∈ candidates ∧ ∀ ancestor ∈ candidates, ancestor.isPrefixOf name
 
-/-- Inspect the direct Lean references of actions, observers, scenarios, domain declarations (including constructors), rules and laws. Map the referenced declarations to their owners. Do not follow references transitively. An evidence link alone does not add a chapter dependency. In Harbor, Review proves a Registry invariant but has no outgoing chapter reference. -/
+/-- Inspect the direct Lean references of actions, observers, scenarios, domain declarations (including constructors), rules and laws. Map the referenced declarations to their owners. Do not follow references transitively. An evidence link alone does not add a chapter dependency. -/
 @[rule "Reglur must list each referenced chapter once in Lean name order. It must omit shared and same-chapter references."]
 def references (input : Lean.Name × List (Option Lean.Name)) (listed : List Lean.Name) : Prop :=
   listed = ((input.2.filterMap id).filter (· != input.1)).eraseDups.mergeSort Lean.Name.lt
@@ -145,15 +143,15 @@ def placeChapters (input : Assembly) (contents : Contents) : Prop :=
 
 def assemblyRules := rules_for% [includeChapters, onlyDeclared, placeChapters]
 
-private def harbor := Harbor.rulebook
-#guard harbor.chapters.map (·.name) ==
-  [`Harbor.Registry,`Harbor.Review,`Harbor.Voyages,`Harbor.Voyages.Outbound]
-#guard harbor.chapters.map (·.references) == [[],[],[`Harbor.Registry],[`Harbor.Registry]]
-#guard harbor.chapters[3]?.bind (·.parent) == some `Harbor.Voyages
-#guard harbor.ownerOf ``Harbor.Voyages.Outbound.Policy.startsAlongside == some `Harbor.Voyages.Outbound
-#guard harbor.ownerOf ``Harbor.Voyages.arrive == some `Harbor.Voyages
-#guard harbor.scripts.map (·.name) == ["One departure per voyage","A return keeps the berth"]
-#guard harbor.rulesBreakLaws.isEmpty
+#guard Courses.rulebook.chapters.map (·.name) ==
+  [`Courses.Enrolment, `Courses.Orders, `Courses.Orders.Payment]
+#guard Courses.rulebook.chapters[2]?.bind (·.parent) == some `Courses.Orders
+#guard Courses.rulebook.chapters[2]?.map (·.references) == some [`Courses.Orders]
+#guard Courses.rulebook.ownerOf ``Courses.Enrolment.History.kept == some `Courses.Enrolment
+#guard Courses.rulebook.ownerOf ``Courses.Orders.Payment.decision == some `Courses.Orders.Payment
+#guard Courses.rulebook.ownerOf ``Courses.Orders.Add == some `Courses.Orders
+#guard Courses.rulebook.ownerOf ``Courses.Orders.addSeats == some `Courses.Orders
+#guard Courses.rulebook.ownerOf ``Courses.Orders.twice == some `Courses.Orders
 
 -- Read the input before assembly, independently of the finished book.
 open Lean in

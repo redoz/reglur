@@ -92,19 +92,21 @@ try {
     $files = Get-ChildItem ../examples/*/*.rulebook.json -File
     & "$bin/compatibility$ext" "$bin/spec$ext" "$bin/subject$ext" @($files.FullName)
     if ($LASTEXITCODE) { throw 'Compatibility checks failed.' }
-    & "$bin/compatibility$ext" --tally "$bin/tally$ext"
-    if ($LASTEXITCODE) { throw 'Tally interoperability failed.' }
+    & "$bin/courses$ext" laws
+    if ($LASTEXITCODE) { throw 'The online course model broke a law.' }
+    & "$bin/compatibility$ext" --exchange "$bin/exchange$ext"
+    if ($LASTEXITCODE) { throw 'Online course interoperability failed.' }
     $conflict = & "$bin/spec$ext" laws --only 'report a conflict' "$bin/subject$ext" --first-only
     if ($LASTEXITCODE -ne 1 -or !($conflict -match 'the law: .*must report a conflict\.')) {
         throw "Expected a conflict when the driver ignored the second requirement. Got: $conflict"
     }
     Write-Host 'Negative check passed: Reglur caught a resolver that ignores later requirements.'
-    Check-Book "$bin/shop$ext" "$bin/shopDriver$ext"
+    Check-Book "$bin/validation$ext" "$bin/validator$ext"
 
     # A broken driver must give a specific counterexample, not just a nonzero exit.
-    $bad = & "$bin/shop$ext" laws --only 'twenty lines' "$bin/shopDriver$ext" --ignore-bounds
-    if ($LASTEXITCODE -ne 1 -or !($bad -match '^BROKEN  twenty lines fit;')) {
-        throw "Expected a failure on the twenty-first line. Got: $bad"
+    $bad = & "$bin/validation$ext" laws --only 'twenty seats' "$bin/validator$ext" --ignore-bounds
+    if ($LASTEXITCODE -ne 1 -or !($bad -match '^BROKEN  Twenty seats fit;')) {
+        throw "Expected a failure on the twenty-first seat. Got: $bad"
     }
     Write-Host 'Negative check passed: Reglur caught the missing upper bound.'
     # The last driver is expected to return 1. Do not expose it as the suite's exit status.

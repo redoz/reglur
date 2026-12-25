@@ -19,8 +19,14 @@ alone. Each result links to the step in the book.
 ## Where to start
 
 Start with [A complete example](https://redoz.github.io/reglur/#chapter-ReglurSpec.Authoring.Worked).
-It includes the [compiled Tally source](Fixtures/Tally.lean), its generated
-vocabulary and a line-by-line exchange. In the second response try changing
+The [online course rulebook](https://redoz.github.io/reglur/courses.html)
+([source](Courses.lean)) follows a team ordering seats,
+submitting the order, receiving payment confirmation and inviting learners.
+Two learners can try to claim the last seat. The [written scenarios](Courses/Scenarios.lean)
+also show repeat invitations and concurrent changes to the reminder delay.
+
+The [exchange](Exchange.lean) selects “Add twice” and one law from that book.
+In the second response try changing
 both totals from 5 to 4. The model comparison must fail but the law must pass:
 the total still increased from 2.
 
@@ -46,15 +52,17 @@ shows how [C#](../examples/vending/csharp/Vending.Driver) and
 `.lake/build/site/`. It also runs the audit against a faulty resolver and
 checks the resulting counterexample. See the [conformance plan](../docs/conformance.md).
 
-From `rulebook/`, run the command-line checks for Tally and Reglur:
+From `rulebook/`, read the example and check the exchange and Reglur:
 
 ```sh
-lake build compatibility tally spec subject
-lake exe compatibility --tally .lake/build/bin/tally
+lake build courses compatibility exchange spec subject
+lake exe courses report .lake/build/courses.html
+lake exe courses laws
+lake exe compatibility --exchange .lake/build/bin/exchange
 lake exe compatibility .lake/build/bin/spec .lake/build/bin/subject
 ```
 
-The [checker](Compatibility.lean) starts a separate process. For Tally it
+The [checker](Compatibility.lean) starts a separate process. For the course order it
 acts as a driver, returning totals of 5, 4 and 1. It also distinguishes
 silence from unknown announcements. For the full book it compares
 listing, chapter membership and vocabulary with the reference declarations,
@@ -164,7 +172,7 @@ lake exe spec laws .lake/build/bin/subject
 
 On Windows add `.exe` to the driver path. The script regenerates the HTML
 edition and checks that ignoring all but the first requirement causes a
-failure on conflicting rules. It also runs the
-[shop fixture](Fixtures/README.md) and checks that deliberately disabling
-a bound produces the expected counterexample. That fixture exercises the
-validation of *instances* rather than the declarations that describe them.
+failure on conflicting rules. The [snapshot checks](Validation.lean) submit
+valid and invalid registers using the same course orders and seats. They
+count matches independently and compare the results with the [validator](Validation/Driver.lean).
+Disabling the upper bound must expose an order with twenty-one seats.

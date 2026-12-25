@@ -270,7 +270,7 @@ Reglur generates Action with one case per step. It also generates perform, Scena
 
 Fix the action order at declare_actions. Even when a request and its handler come from different files, use the request's position. Preserve this order in the vocabulary and catalog even when another import path reaches a step earlier.
 
-In Harbor, importing Review first reaches Return before Sailing. The constructors remain in the order depart, arrive. -/
+In the course example, `Orders.Add` precedes `Orders.paidOrder` because the request is declared before the fixture. The position of its handler does not affect that order. -/
 @[rule "Step names must be unique. Action must preserve declaration order."]
 def actionCases (input : Declarations) (cases : List String) : Prop :=
   cases.Nodup ∧ cases = input.steps
@@ -279,7 +279,7 @@ def actionCases (input : Declarations) (cases : List String) : Prop :=
 
 At this point, gather observers and scenarios that use the rulebook's model, even from other namespaces. A scenario outside the rulebook has no chapter. An illustration must target a requirement inside the rulebook. Importing an unrelated assembled model with identically named steps or observers does not add them.
 
-In Harbor, importing Arrivals before Departures reverses the two scripts without changing the action vocabulary.
+The course example declares its scenarios after `declare_actions`. Moving a scenario changes its script position without changing the action vocabulary.
 
 The result is rulebook : Reglur.Rulebook Model Action Response Notice. You can read these values without running a driver:
 
@@ -989,7 +989,7 @@ def admissible (group : Group) (allowed : Bool) : Prop :=
 
 /-- During recording, count each distinct pair of model and remaining request positions once. Include the initial and completed pairs. If every remaining action preserves the current model, finish that branch without counting more pairs.
 
-Twelve reads of an unchanged board need one pair. Twelve increments need 4096 pairs, one for each subset of positions, even though the requests are identical. -/
+Twelve reads of the reminder delay need one pair. Twelve single-seat additions need 4096 pairs, one for each subset of positions, even though the requests are identical. -/
 @[rule "If recording from one starting model needs more than 3000 configurations, Reglur must reject the group."]
 def recordable (configurations : Nat) (withinLimit : Bool) : Prop :=
   withinLimit = decide (configurations ≤ 3000)
@@ -1019,14 +1019,14 @@ structure Allocation where
   known : List Binding
   offered : Binding
 
-/-- For a key that the system under test allocates, write Reglur.Handle "locker". Use a natural number such as 1 in the model. Never send that number to the driver as a key. Even inside a list or record, match each occurrence against a JSON string.
+/-- For a code that the system under test allocates, write Reglur.Handle "invitation". Use a natural number such as 1 in the model. Never send that number to the driver as a code. Even inside a list or record, match each occurrence against a JSON string.
 
 A name conflict rules out this particular order. Other orders may still work. A different kind of handle may use the same text. -/
 @[rule "Reglur must accept a name exactly when it preserves existing bindings and distinguishes handles of the same kind."]
 def allocation (input : Allocation) (allowed : Bool) : Prop :=
   allowed = true ↔ distinct (input.offered :: input.known)
 
-/-- For text the author chooses, write Reglur.OwnName "member". With run abc123-002, ⟨"Jo"⟩ becomes Jo-abc123-002. Even when reusing the driver process, reset all handle bindings at the start of each script. -/
+/-- For text the author chooses, write Reglur.OwnName "learner". With run abc123-002, ⟨"Jo"⟩ becomes Jo-abc123-002. Even when reusing the driver process, reset all handle bindings at the start of each script. -/
 @[rule "However the preceding script ended, Reglur must start each script without handle bindings."]
 def reset (_previous : List Binding) (initial : List Binding) : Prop :=
   initial = []

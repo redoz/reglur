@@ -145,6 +145,11 @@ def correspondence (edition : Edition) : Prop :=
 instance (edition : Edition) : Decidable (correspondence edition) := by
   unfold correspondence; infer_instance
 
+/-- A script uses a step declaration when at least one request names that step. -/
+@[relationship (per script := .any) (per declaration := .any)]
+def uses (script : Script) (declaration : StepDefinition) : Prop :=
+  ∃ step ∈ script.steps, ∃ request ∈ step.requests, request.step = declaration.name
+
 @[rule "Each request must name a declared step. It must supply exactly the named inputs for that step."]
 def completeRequests (book : Rulebook) (script : Script) : Prop :=
   ∀ step ∈ script.steps, ∀ request ∈ step.requests,

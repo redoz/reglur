@@ -151,7 +151,7 @@ open Reglur.Scenario
 
 namespace Commands
 
-@[scenario "Publish Tally for reading and for typesetting.", illustrates [htmlEdition, typstEdition]]
+@[scenario "Publish the online course rulebook for reading and for typesetting.", illustrates [htmlEdition, typstEdition]]
 def editions : Scenario Unit := do
   expect (← publish .html) = .htmlReport
   expect (← publish .typst) = .typstSource

@@ -5,8 +5,9 @@ JSON file, and then answers the runner's requests one line at a time. This
 page describes both. [Vocabulary](../Reglur/Vocabulary.lean) defines the driver
 types. [Wire](../Reglur/Wire.lean) and the [runner](../Reglur/Runner/) handle
 the exchange. The [driver chapter](https://redoz.github.io/reglur/#chapter-ReglurSpec.Protocol)
-defines the contract. [Tally](https://redoz.github.io/reglur/#chapter-ReglurSpec.Authoring.Worked)
-shows the compiled source, vocabulary and a complete exchange.
+defines the contract. [A complete example](https://redoz.github.io/reglur/#chapter-ReglurSpec.Authoring.Worked)
+follows two requests from the [online course rulebook](../rulebook/Courses.lean)
+through a complete exchange.
 
 ## Writing the file
 

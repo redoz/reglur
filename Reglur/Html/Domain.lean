@@ -143,6 +143,15 @@ def domain (b : Book) : Html := Id.run do
     unless relations.any (fun r => field x "id" == field r "source" || field x "id" == field r "target") do
       let target := s!"definition-graph-{graphs.size}"
       graphs := graphs.push html%{<div class="graph">{entity b uses (text x "id") target}</div>}
-  return .ofArray graphs ++ .ofArray (((b.items "lifecycle").zipIdx 1).map fun (x,i) => lifecycle b x i)
+  let map := field b.data "conceptMap"
+  let svg := text map "svg"
+  let overview := if svg.isEmpty then Html.empty else
+    html%{<div id="concept-map"><header><h3>How the concepts fit together</h3>
+      <button type="button" class="map-open" title="Expand concept map" aria-label="Expand concept map"
+          aria-haspopup="dialog" hidden="hidden">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10V4h6m4 0h6v6m0 4v6h-6m-4 0H4v-6"></path></svg>
+      </button></header>
+      <div class="illustration" role="img" aria-label={text map "description"}>{Html.raw svg}</div></div>}
+  return overview ++ .ofArray graphs ++ .ofArray (((b.items "lifecycle").zipIdx 1).map fun (x,i) => lifecycle b x i)
 
 end Reglur.Reader

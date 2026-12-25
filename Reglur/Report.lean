@@ -2,6 +2,7 @@ import Reglur.Hold
 import Reglur.Reach
 import Reglur.Diagram.UseCases
 import Reglur.Diagram.Objects
+import Reglur.Diagram.Concepts
 import Reglur.Reading.Occurrences
 import Reglur.Reading.Source
 import Reglur.Html
@@ -253,7 +254,7 @@ def Rulebook.reportData (book : Rulebook Model Action Returned Announced) : Exce
     ("catalog", .arr entries), ("useCases", toJson useCases), ("checks", toJson (book.laws.map (·.title))),
     ("checkSources", toJson (book.laws.map fun law => law.source.map Name.toString)),
     ("examples", toJson examples), ("occurrences", Reading.stepOccurrences examples book.laws),
-    ("fieldReadings", toJson formats),
+    ("fieldReadings", toJson formats), ("conceptMap", Diagram.Concepts.overview entries),
     ("objects", toJson (Diagram.objectDiagrams entries examples formats)),
     ("responseCases", toJson (responseCases book.vocabularyJson)),
     ("processes", toJson processes)]

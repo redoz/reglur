@@ -1,7 +1,5 @@
 import ReglurSpec.Validation
-import Fixtures.Garden
-import Fixtures.Library
-import Fixtures.Warehouse
+import Courses
 
 namespace ReglurSpec.Publication
 
@@ -96,6 +94,39 @@ def visibleNote (description : String) (visible : Option String) : Prop :=
 #guard (rules_for% [visibleNote]).permits "A chapter groups declarations." (some "A chapter groups declarations.")
 #guard !(rules_for% [visibleNote]).permits "A chapter groups declarations." (some "Chapter")
 #guard (rules_for% [visibleNote]).permits "" none
+
+structure ConceptLink where
+  source : String
+  relationship : String
+  target : String
+deriving DecidableEq, Lean.FromJson
+
+/-- Read each arrow from source to target. Use the relationship name as its
+label. Resolve both ends by qualified declaration name. Preserve separate
+relationships between the same entities. Use a stable order and the same
+drawing in both editions. Keep the drawing visible on narrow screens.
+Supply a description for screen readers. Omit the overview if the graph
+cannot be drawn. Never infer a relationship from spelling or a scenario. -/
+@[rule "The concept map must show each declared relationship once, in its declared direction."]
+def conceptMap (declared shown : List ConceptLink) : Prop :=
+  shown.length = declared.length ∧ ∀ link ∈ declared, link ∈ shown
+
+#guard Id.run do
+  let links : List ConceptLink := [⟨"Receipt", "source", "Account"⟩, ⟨"Receipt", "destination", "Account"⟩]
+  let permits := (rules_for% [conceptMap]).permits links
+  return permits links.reverse && !permits (links.take 1) &&
+    !permits [⟨"Receipt", "source", "Account"⟩, ⟨"Account", "destination", "Receipt"⟩]
+
+/-- On a small screen, tap the map to open it. On a larger screen, use
+the expand button. Pinch or use the mouse wheel to zoom around the point
+of interest. Drag to pan. Close with the × button or Escape. -/
+@[rule "Opening the concept map full screen must preserve the drawing. Closing it must return the reader to the same place."]
+def mapViewer (opening : String × Nat) (views : List String × Nat) : Prop :=
+  views.1 ≠ [] ∧ (∀ drawing ∈ views.1, drawing = opening.1) ∧ views.2 = opening.2
+
+#guard (rules_for% [mapViewer]).permits ("map", 320) (["map", "map"], 320)
+#guard !(rules_for% [mapViewer]).permits ("map", 320) (["map"], 0)
+#guard !(rules_for% [mapViewer]).permits ("map", 320) (["map", "other"], 320)
 
 inductive DomainSource where
   | popover (declaration : Lean.Name)
@@ -387,19 +418,20 @@ def objectLinks (view : ObjectView) (shown : List (String × String)) : Prop :=
 #guard (rules_for% [objectLinks]).permits ⟨true, false, [("101", "Jane")]⟩ []
 #guard (rules_for% [objectLinks]).permits ⟨false, true, [("101", "Jane")]⟩ []
 
--- Check the published Library example, including the link selected by housedAt.
+-- Inspect the first two seats and their links to the order in Add twice.
 #guard Id.run do
-  let .ok data := Library.rulebook.reportData | return false
-  let .arr #[group] := data.getObjValD "useCases" | return false
+  let .ok data := Courses.rulebook.reportData | return false
+  let .arr #[_, group] := data.getObjValD "useCases" | return false
   let .arr #[request] := group.getObjValD "requests" | return false
   let .str role := group.getObjValD "role" | return false
   let .str action := request.getObjValD "action" | return false
-  let .arr #[figure] := data.getObjValD "objects" | return false
+  let .ok (figure :: _) := data.getObjValAs? (List Lean.Json) "objects" | return false
   let .ok links := figure.getObjValAs? (List (String × String)) "links" | return false
-  return (rules_for% [useCases]).permits [⟨"Lend", some "Librarian", .action⟩] [(role, action)] &&
-    (rules_for% [objectLinks]).permits ⟨true, true, [("Copy 1", "Branch 1")]⟩ links &&
-    figure.getObjValD "relationship" == .str "housedAt" &&
-    (figure.getObjValAs? String "svg").toOption.any (·.contains "Stage: lent")
+  return (rules_for% [useCases]).permits [⟨"Claim", some "Learner", .action⟩] [(role, action)] &&
+    (rules_for% [objectLinks]).permits ⟨true, true, [("Seat 1", "Order 1"), ("Seat 2", "Order 1")]⟩ links &&
+    figure.getObjValD "relationship" == .str "belongsTo" &&
+    (figure.getObjValAs? String "svg").toOption.any fun svg =>
+      svg.contains "Allocation: available" && svg.contains "Price: €50.00"
 
 /-- In HTML, preserve integer digits in keys, field values, responses, inputs and displayed JSON.
 Do not treat an integer as a quoted string. Compare exact values when identifying resources,
@@ -481,19 +513,18 @@ private def interactions := rules_for% [interaction]
   interactions.permits { reminders with step } none && !interactions.permits { reminders with step } reminders.expected
 
 #guard Id.run do
-  let garden := { Garden.rulebook with participants := some {
-    system := "Garden"
-    requester := fun _ => some { role := "Gardener" }
-    notification := fun message => ⟨⟨"Owner", some "Jane"⟩, message⟩ } }
-  let .ok [first, second] := garden.examples | return false
-  let .ok [setup, duplicate, planted] := first.getObjValAs? (List Lean.Json) "steps" | return false
-  let .ok [group, later] := second.getObjValAs? (List Lean.Json) "steps" | return false
-  let route := planted.getObjValD "interaction"
+  let .ok stories := Courses.rulebook.examples | return false
+  let steps : String → Option (List Lean.Json) := fun title => do
+    let story ← stories.find? (·.getObjValD "title" == .str title)
+    (story.getObjValAs? (List Lean.Json) "steps").toOption
+  let some [setup, invite, duplicate, _] := steps "Invite the same learner again" | return false
+  let some [group, later] := steps "Two administrators add seats at the same time" | return false
+  let route := invite.getObjValD "interaction"
   return [setup, group, later].all (·.getObjVal? "interaction" |>.toOption.isNone) &&
     (duplicate.getObjValD "interaction").getObjValD "notifications" == .arr #[] &&
-    route.getObjValD "system" == .str "Garden" &&
-    (route.getObjValD "requester").getObjValD "role" == .str "Gardener" &&
-    route.getObjValD "notifications" == Lean.toJson [Reglur.Notification.mk ⟨"Owner", some "Jane"⟩ "planted"]
+    route.getObjValD "system" == .str "Online courses" &&
+    (route.getObjValD "requester").getObjValD "role" == .str "Team administrator" &&
+    route.getObjValD "notifications" == Lean.toJson [Reglur.Notification.mk ⟨"Learner", none⟩ "Course invitation"]
 
 structure Contents where
   ancestors : List String
@@ -506,7 +537,7 @@ def domainFirst (hasDomain : Bool) (first : String × String) : Prop :=
 #guard (rules_for% [domainFirst]).permits true ("Domain model", "Domain model")
 #guard !(rules_for% [domainFirst]).permits true ("Domain model", "Actions")
 
-/-- Keep all sections in the contents. Within each section, show parent chapters before their children. Use A for actions, R for rules, L for laws, E for examples, C for checks and P for proofs. Start each sequence at 01. Keep the same numbers in every chapter view. Link requirements and evidence in both directions, including across chapters. -/
+/-- Keep all sections in the contents. Within each section, show parent chapters before their children. Use A for actions, E for events, S for scenarios, R for rules, L for laws, C for checks and P for proofs. Start each sequence at 01. Keep the same numbers in every chapter view. Link requirements and evidence in both directions, including across chapters. -/
 @[rule "For an unavailable section, Reglur must open the nearest enclosing chapter that contains it. If none does, Reglur must open the whole book."]
 def destination (scope : Contents) (target : Option String) : Prop :=
   target = scope.ancestors.find? scope.available.contains
@@ -743,7 +774,7 @@ run_meta do
   unless original.isSome && (rules_for% [symmetricEquality]).permits original reversed do
     throwError "swapping equality operands changed the reading"
 
-/-- For a transition of the form ∀ x ∈ before.plots, x ∈ after.plots, require the same List field on both sides. A reversed implication is not preservation. This permits additions, reordering and duplicates. It says nothing about the identity or uniqueness of individual entries. -/
+/-- For a transition of the form ∀ x ∈ before.codes, x ∈ after.codes, require the same List field on both sides. A reversed implication is not preservation. This permits additions, reordering and duplicates. It says nothing about the identity or uniqueness of individual entries. -/
 @[rule "If each original entry must occur in the new list, the reading must not require equal lists."]
 def inclusion (field : String) (sentence : String) : Prop :=
   sentence = s!"Every entry in the original {field} list must also occur in the new {field} list."
@@ -756,14 +787,20 @@ def retained (original : List (List String)) (result : List (List String)) : Pro
 example : retained [["Main"],["Main"]] [["Main"]] := by simp [retained]
 
 #guard Id.run do
-  let .ok catalog := (Lean.Json.parse Garden.rulebook.catalog).bind Lean.Json.getArr? | return false
-  let lookup := fun (id : Lean.Name) => catalog.find? (·.getObjValD "id" == .str id.toString)
-  let some kept := lookup ``Garden.Beds.History.kept | return false
-  let some reverse := lookup ``Garden.Beds.History.reverseDirection | return false
+  let .ok catalog := (Lean.Json.parse Courses.rulebook.catalog).bind Lean.Json.getArr? | return false
+  let some kept := catalog.find? (·.getObjValD "id" == .str (``Courses.Enrolment.History.kept).toString)
+    | return false
   let .ok [clause] := kept.getObjValAs? (List Lean.Json) "reading" | return false
   let .ok [text] := clause.getObjValAs? (List String) "requirements" | return false
-  letI : Decidable (inclusion "plots" text) := by unfold inclusion; infer_instance
-  return decide (inclusion "plots" text) && reverse.getObjValD "reading" == .null
+  return (rules_for% [inclusion]).permits "codes" text
+
+private def reversedCodes (before after : Courses.Invitations) : Prop :=
+  ∀ code ∈ after.codes, code ∈ before.codes
+
+run_meta do
+  let some value := (← Lean.getConstInfo ``reversedCodes).value? | failure
+  unless (← Reglur.Reading.describe "transition" value).isNone do
+    throwError "reversed membership was read as preservation"
 
 structure Branch where
   condition : Bool
@@ -808,32 +845,32 @@ private def readings (catalog : String) : Json := Id.run do
     else none)
 
 #guard Id.run do
-  let data := readings Warehouse.rulebook.catalog
-  let .ok [first, other] := data.getObjValAs? (List Json) "Warehouse.Access.statusOnly" | return false
+  let data := readings Courses.rulebook.catalog
+  let .ok [first, other] := data.getObjValAs? (List Json) "Courses.Orders.Payment.statusOnly" | return false
   let meaning := first.getObjValD "meaning"
   let .ok responses := meaning.getObjValAs? (List String) "responses" | return false
   let .ok rows := meaning.getObjValAs? (List Json) "responseTable" | return false
   let answers := rows.map fun row => row.getObjValD "response"
-  return meaning.getObjValD "declaration" == .str "Warehouse.Access.Request.accepted" &&
-    answers.head? == some (.str "“Missing”") && answers.contains (.str "“Occupied”") &&
-    answers.contains (.str "“Sealed”") && answers.contains (.str "“Opened”") &&
+  return meaning.getObjValD "declaration" == .str "Courses.Orders.Payment.Request.accepted" &&
+    answers.head? == some (.str "“Missing”") && answers.contains (.str "“Not submitted”") &&
+    answers.contains (.str "“Submitted”") && answers.contains (.str "“Paid”") &&
     other.getObjValD "meaning" == .null &&
-    (rules_for% [acceptance]).permits [some "“Sealed”", some "“Opened”"] (some responses)
+    (rules_for% [acceptance]).permits [some "“Submitted”", some "“Paid”"] (some responses)
 
-private def accessRows : Option (List (String × String)) := do
-  let data := readings Warehouse.rulebook.catalog
-  let [clause] ← (data.getObjValAs? (List Json) "Warehouse.Access.access").toOption | none
-  guard (clause.getObjValD "when" == .str "If the requested status is not “Removed”")
+private def paymentRows : Option (List (String × String)) := do
+  let data := readings Courses.rulebook.catalog
+  let [clause] ← (data.getObjValAs? (List Json) "Courses.Orders.Payment.decision").toOption | none
+  guard (clause.getObjValD "when" == .str "If the requested status is not “Draft”")
   let first :: rows ← (clause.getObjValAs? (List Json) "decisions").toOption | none
-  guard (first.getObjValD "condition" == .str "No bin has the specified bin number")
+  guard (first.getObjValD "condition" == .str "No order has the specified order number")
   rows.mapM fun row => do
     let text ← (row.getObjValAs? String "condition").toOption
     let ["The current status is ",current," and the requested status is ",target,""] :=
       (text.replace "”" "“").splitOn "“" | none
     return (current,target)
 
-#guard accessRows.any fun pairs =>
-  let states : Alternatives := ⟨["Open bin","Sealed","Removed"],["Open bin","Sealed"]⟩
+#guard paymentRows.any fun pairs =>
+  let states : Alternatives := ⟨["Draft","Submitted","Paid"],["Submitted","Paid"]⟩
   letI : Decidable (combinations states pairs) := by unfold combinations; infer_instance
   decide (combinations states pairs)
 
@@ -841,6 +878,14 @@ structure RecordChange where
   earlier : List String
   entry : String
 
+/-- Use “exactly one at the end” only for equality with the old list followed by a single record.
+Check that the number equals the previous length plus one. Check each copied field against the request.
+Equality of mapped tuples preserves the key sequence and the named fields, not every field.
+
+For paired changes, match records by key. Read new + amount = old as a decrease.
+Read new = old + amount as an increase. Keep the Otherwise branch. For a conditional
+update, name the changed field and the fields and collections that stay the same.
+For example, submitting a course order changes its status and preserves its seats. -/
 @[rule "After an append, the list must contain the original entries in order followed by exactly one new record."]
 def appended (change : RecordChange) (result : List String) : Prop :=
   result = change.earlier ++ [change.entry]
@@ -862,19 +907,20 @@ def repeated (request : RepeatRequest) (responseAndView : String × String) : Pr
   responseAndView.2 = request.before ∧
     responseAndView.1 = if request.comparisons.all id then request.originalResponse else request.conflictResponse
 
-run_meta do
-  addDocStringCore ``appended ("Use “exactly one at the end” only for equality with the old list followed by a single record. Check that the number equals the previous length plus one. Check each copied field against the request. Equality of mapped tuples preserves the key sequence and the named fields, not every field.\n\nIn a paired change, match old and new records by key. Read new + amount = old as a decrease. Read new = old + amount as an increase. Keep the Otherwise branch. For a conditional update, name the changed field and the fields and collections that stay the same. State the result of a refusal.\n\nWarehouse: source and generated readings\n\n```lean\n" ++
-    (include_str "../Fixtures/Warehouse.lean").trimAscii.toString ++ "\n```\n\n```json\n" ++
-    (readings Warehouse.rulebook.catalog).pretty ++ "\n```")
+/-- Nodup on a mapped field means that the field values are unique. Distinguish membership
+in the same record from a match in another collection. If a missing maximum defaults to
+the minimum, compare the bounds only when the maximum exists.
 
+For response ≠ refusal → condition, a failed condition requires refusal. A refusal does
+not imply that the condition failed. For two choices, distinguish an empty list, both
+choices together and each choice alone.
+
+Each reading contains ordered clauses. When conditions share a quantifier, read the
+ordered groups instead of the flat requirements. Each heading applies only to its own
+lines. A null reading means that only the Lean statement is available. -/
 @[rule "If the condition holds, at least one record must match. Otherwise, there must be no matches. Each match must satisfy the comparison."]
 def related (condition : Bool) (matchesFound : List Bool) : Prop :=
   (condition = true ↔ matchesFound ≠ []) ∧ ∀ agrees ∈ matchesFound, agrees = true
-
-run_meta do
-  addDocStringCore ``related ("Nodup on a mapped field means that the field values are unique. Distinguish membership in the same record from a match in another collection. If a missing maximum defaults to the minimum, compare the bounds only when the maximum exists.\n\nFor response ≠ refusal → condition, a failed condition requires refusal. A refusal does not imply that the condition failed. For two choices, distinguish an empty list, both choices together and each choice alone.\n\nEach reading contains ordered clauses. When conditions share a quantifier, read the ordered groups instead of the flat requirements. Each heading applies only to its own lines. A null reading means that only the Lean statement is available for the checked expression.\n\nLibrary: source and generated readings\n\n```lean\n" ++
-    (include_str "../Fixtures/Library.lean").trimAscii.toString ++ "\n```\n\n```json\n" ++
-    (readings Library.rulebook.catalog).pretty ++ "\n```")
 
 -- Check the actual reading of the run verdict against the checked statement,
 -- including combinations where more than one condition is true.

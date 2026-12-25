@@ -28,6 +28,19 @@ example : domain_valid% ({ bank with customers := [john] }) [] := by decide
 structure Ledger where
   accounts : List Account
 
+example (l : Ledger) : domain_valid% l [] ↔ (l.accounts.map Account.number).Nodup := Iff.rfl
+example (a b : Ledger) : domain_step% a b [] := trivial
+
+-- A proposition can use a relationship without a decision procedure.
+@[relationship (per first := .exactly 1) (per second := .atMost 1)]
+def sameAccount (first second : Account) : Prop :=
+  ∀ n : Nat, n = first.number → n = second.number
+
+example (l : Ledger) (h : domain_valid% l [sameAccount]) : domain_valid% l [] := h.1.1
+example (l : Ledger) : domain_valid% l [sameAccount, sameAccount] ↔
+    ((domain_valid% l [sameAccount]) ∧ Reglur.Domain.ManyToOne sameAccount l.accounts l.accounts) ∧
+      Reglur.Domain.CountsWithin ⟨0, some 1⟩ (fun b a => sameAccount a b) l.accounts l.accounts := Iff.rfl
+
 #fails_with "no collection of `Banking.Customer`"
   def missingOwners (ledger : Ledger) : Prop := domain_valid% ledger [ownership]
 #end

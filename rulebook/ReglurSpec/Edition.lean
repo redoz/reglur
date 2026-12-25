@@ -212,6 +212,13 @@ private def noteConnections : Html → List Note
 private def inspectDomainNotes (data : Json) : Inspection Unit := do
   let index := Reglur.Reader.Book.index data
   let domain := Reglur.Reader.domain index
+  let map := data.getObjValD "conceptMap"
+  let declared := ourDomain.relationships.map fun r => Publication.ConceptLink.mk r.source r.name r.target
+  let links ← map.getObjValAs? (List Publication.ConceptLink) "links"
+  checkRules (rules_for% [Publication.conceptMap]) declared links "incorrect concept map"
+  let .str svg := map.getObjValD "svg" | throw "missing concept drawing for Reglur"
+  unless (svg.splitOn "data-link=\"").length == links.length + 1 && domain.render.contains svg do
+    throw "the concept map lost an arrow or was omitted from the domain model"
   let shown := noteConnections domain
   let subjects := shown.map (·.subject)
   for item in index.items "entity" ++ index.items "relationship" do

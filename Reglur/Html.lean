@@ -70,7 +70,8 @@ private def contents (b : Book) : Html × Html := Id.run do
     {credits b.data}})
 
 private def bookFeatures := String.intercalate "\n" [
-  include_str "Html/lean.js", include_str "Html/observations.js", include_str "Html/builder.js"]
+  include_str "Html/lean.js", include_str "Html/observations.js", include_str "Html/builder.js",
+  include_str "Html/concepts.js"]
 
 def pdfLink (companion : Option String) : Html :=
   match companion with

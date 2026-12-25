@@ -181,7 +181,18 @@ You can preview a declaration before assembling a rulebook or writing a driver.
 
 ### Read the report
 
-Start with an action, a domain diagram or a scenario. In the domain diagram,
+When a book declares relationships, **How the concepts fit together** shows
+the [concept map](https://redoz.github.io/reglur/#concept-map). Follow each
+arrow from the first entity in a relationship to the second. Its label comes
+from the Lean declaration name. On desktop, select a box or an arrow label
+to find the definition. Tap the map on mobile or use the expand button to
+open it full screen. Pinch or use the mouse wheel to zoom, drag to pan, and
+select × or press Escape to return. A shaded boundary groups the entities of a `@[domain]`
+snapshot when they fit together. Lean generates the same drawing for HTML
+and print. If the graph cannot be drawn, the detailed domain diagrams
+still show each relationship.
+
+In the detailed domain diagram,
 a dashed line connects each description to its entity or relationship.
 Select the `</>` icon beside a name to open its declaration in a popover.
 Press Escape or select the close button to return to the diagram. Select the

@@ -10,7 +10,7 @@ import ReglurSpec.Commands
 import ReglurSpec.Search
 import ReglurSpec.Language
 import ReglurSpec.Concurrency
-import ReglurSpec.Lockers
+import ReglurSpec.Identity
 import ReglurSpec.Worked
 import ReglurSpec.Processes
 

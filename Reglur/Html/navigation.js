@@ -45,6 +45,8 @@ function installNavigation() {
     }
   }
   function showChapter(chapter) {
+    const overview = article.querySelector('#concept-map');
+    if (overview) overview.hidden = !!chapter;
     heading.hidden = !chapter;
     heading.innerHTML = chapter ? `<h2>${noteText(chapter.title)}</h2><p>${noteText(chapter.description)}</p>` : '';
     for (const [el,ids] of parts) {

@@ -154,6 +154,36 @@ section>p,.inputs>p{font-style:italic}
 .illustration svg{display:block;width:100%;height:auto;stroke:var(--teal);font-family:'Segoe UI',system-ui,sans-serif}
 .illustration text{fill:var(--ink)}
 .illustration .identity,.illustration .system{font-weight:600}
+#concept-map{position:relative}
+#concept-map header{display:flex;align-items:center;justify-content:space-between}
+#concept-map h3{font:1.4375rem var(--serif)}
+#concept-map:has(.map-open:not([hidden])) .illustration{cursor:zoom-in}
+#concept-map a{cursor:pointer}
+#concept-map button{color:var(--teal);width:44px;height:44px;justify-content:center;flex:none}
+#concept-map button:disabled{opacity:.35;cursor:default}
+#concept-map button:hover:enabled{background:var(--pale)}
+#concept-map dialog{position:fixed;inset:0;margin:0;padding:0;border:0;width:100%;height:100%;max-width:none;max-height:none;overflow:hidden;background:var(--paper)}
+html:has(#concept-map dialog[open]){overflow:hidden;overscroll-behavior:none}
+.map-surface{width:100%;height:100%;touch-action:none;user-select:none;cursor:grab}
+.map-surface:active{cursor:grabbing}
+#concept-map .map-surface svg{width:100%;height:100%;pointer-events:none;stroke:var(--teal);font-family:'Segoe UI',system-ui,sans-serif}
+.map-surface text{fill:var(--ink)}
+.map-surface .identity{font-weight:600}
+.map-surface [fill="#ffffff"]{fill:var(--paper)}
+.map-close,.map-zoom{position:absolute;right:max(12px,env(safe-area-inset-right));background:var(--paper);border:1px solid var(--line);border-radius:5px}
+.map-close{top:max(12px,env(safe-area-inset-top));font-size:26px}
+.map-zoom{bottom:max(12px,env(safe-area-inset-bottom));display:flex}
+.map-zoom button{font-size:21px}
+@media (max-width:620px),(pointer:coarse){
+  #concept-map .map-open::after{content:'';position:absolute;inset:0;z-index:1}
+}
+#concept-map .snapshot{fill:color-mix(in srgb,#9c81de 9%,var(--paper));stroke:color-mix(in srgb,#9c81de 58%,var(--line))}
+#concept-map .snapshot-title{fill:var(--soft);font-style:italic}
+#concept-map .verb{fill:var(--teal)}
+#concept-map .concept{stroke-width:1.3}
+#concept-map .illustration svg{display:block}
+#concept-map a:is(:hover,:focus-visible) text{text-decoration:underline}
+#concept-map a:is(:hover,:focus-visible) :is(.concept,path){stroke-width:2.5}
 .illustration a:hover ellipse,.illustration a:focus ellipse{stroke-width:3}
 .occurrences{margin:16px 0}
 .occurrences summary{color:var(--teal);cursor:pointer}

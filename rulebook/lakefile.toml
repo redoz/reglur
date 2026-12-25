@@ -1,16 +1,9 @@
 name = "reglur-spec"
-defaultTargets = ["spec", "subject", "shop", "shopDriver", "compatibility", "tally", "audit"]
+defaultTargets = ["spec", "subject", "courses", "exchange", "compatibility", "validation", "validator", "audit"]
 
 [[require]]
 name = "reglur"
 path = ".."
-
-# Track source text embedded in the book by include_str.
-[[input_dir]]
-name = "fixtures"
-path = "Fixtures"
-filter = { extension = ["lean"] }
-text = true
 
 [[input_dir]]
 name = "unicodeData"
@@ -20,10 +13,16 @@ text = true
 
 [[lean_lib]]
 name = "ReglurSpec"
-needs = ["fixtures", "unicodeData"]
+needs = ["unicodeData"]
 
 [[lean_lib]]
-name = "Fixtures"
+name = "Courses"
+
+[[lean_lib]]
+name = "Exchange"
+
+[[lean_lib]]
+name = "Validation"
 
 [[lean_lib]]
 name = "DriverProtocol"
@@ -47,17 +46,21 @@ root = "Audit"
 needs = ["auditStyles"]
 
 [[lean_exe]]
-name = "tally"
-root = "TallyMain"
+name = "courses"
+root = "CoursesMain"
+
+[[lean_exe]]
+name = "exchange"
+root = "ExchangeMain"
 
 [[lean_exe]]
 name = "subject"
 root = "Driver"
 
 [[lean_exe]]
-name = "shop"
-root = "Fixtures.Shop"
+name = "validation"
+root = "Validation"
 
 [[lean_exe]]
-name = "shopDriver"
-root = "Fixtures.Shop.Driver"
+name = "validator"
+root = "Validation.Driver"

@@ -1,6 +1,5 @@
 import ReglurSpec.Behaviour
-import Fixtures.Reservoir
-import Fixtures.Tickets
+import Courses
 
 namespace ReglurSpec.Commands
 
@@ -99,19 +98,20 @@ def distribute (batch : Batch) (workers : List (List String)) : Prop :=
     ∀ pair ∈ batch.scripts.zipIdx,
       (workers[pair.2 % max 1 batch.jobs]?.bind (·[pair.2 / max 1 batch.jobs]?)) = some pair.1
 
-@[rule "In Tickets with --jobs 2 --only Walk, the first worker must receive scripts 1 and 5. The second worker must receive script 3."]
+/-- Run the course example with `--jobs 2 --only Invite`. Assign workers by
+position in the selection. Keep the original run numbers. Each order can
+issue invitation 1 for Jo. Workers share neither a code nor a learner name. -/
+@[rule "For the three invitation scenarios, the first of two workers must receive scripts 4 and 8. The second must receive script 6."]
 def walkIns (titles : List String) (workers : List (List Nat)) : Prop :=
-  selected ⟨titles,some "Walk"⟩ ["Walk in","Walk in with a companion","Walk in"] ∧
-    workers = [[1,5],[3]]
+  selected ⟨titles,some "Invite"⟩ ["Invite a learner after payment", "Invite two learners for the last seat",
+    "Invite the same learner again"] ∧ workers = [[4,8],[6]]
 
-run_meta do
-  Lean.addDocStringCore ``walkIns ("Run with --jobs 2 --only Walk. The two examples called Walk in are different scripts. After selection, assign workers by position in the selection. Keep each script's original run number. Each desk can issue ticket 1 for Jo. The desks share neither a handle nor a customer name.\n\n```lean\n" ++
-    (include_str "../Fixtures/Tickets.lean").trimAscii.toString ++ "\n```")
+#guard (rules_for% [selected]).permits ⟨["Invite", "Pay", "Invite"], some "Invite"⟩ ["Invite", "Invite"]
 
 #guard Id.run do
-  let names := Tickets.rulebook.scripts.map (·.name)
+  let names := Courses.rulebook.scripts.map (·.name)
   let positions := names.zipIdx.filterMap fun (title,i) =>
-    if title.contains "Walk" then some (i+1) else none
+    if title.contains "Invite" then some (i+1) else none
   let workers := Reglur.dealOut 2 positions
   letI : Decidable (walkIns names workers) := by unfold walkIns selected; infer_instance
   return decide (walkIns names workers)
@@ -235,7 +235,11 @@ def finding (answer : Except String (Option Bool)) (result : LawFinding) : Prop 
     | .ok (some false) => .broken
     | .ok _ => .continueChecking
 
-@[rule "For the reservoir, Reglur must check capacity first, then water loss, then the amount added."]
+/-- Start with five seats. If the summary shows 12 then 11, both totals are
+within capacity. The second loses a seat. Compare 11 with the observed 12,
+even if the expected total was seven. A first reading of 25 breaks two laws.
+Report the capacity violation first. -/
+@[rule "For a course order, Reglur must check capacity first, then a decrease, then the number of seats added."]
 def gauge (levels : Option Nat × Option Nat) (results : List LawFinding) : Prop :=
   let capacity := match levels.2 with
     | none => LawFinding.interrupted
@@ -246,17 +250,13 @@ def gauge (levels : Option Nat × Option Nat) (results : List LawFinding) : Prop
        if new > old + 10 then .broken else .continueChecking]
     | _ => [.interrupted, .interrupted]
 
-run_meta do
-  Lean.addDocStringCore ``gauge ("Start with 5 litres. If the gauge reads 12 then 11, both readings are within capacity. The second pour lost water. Compare 11 with the observed 12 rather than the expected 7.\n\nA first reading of 25 breaks two laws. Unless the reader selected a different set of checks, report only the capacity violation.\n\n```lean\n" ++
-    (include_str "../Fixtures/Reservoir.lean").trimAscii.toString ++ "\n```")
-
 private def gaugeChecks (levels : Option Nat × Option Nat) : Bool := Id.run do
-  let views := fun (n : Option Nat) => n.toList.map fun litres =>
-    (Reservoir.gauge.name, Lean.toJson (Reservoir.Level.mk litres))
+  let views := fun (n : Option Nat) => n.toList.map fun total =>
+    (Courses.summary.name, Lean.toJson (Courses.Summary.mk total false))
   let seen : Reglur.Seen := {
-    action := none, returned := .null, announced := .null,
+    action := some (Lean.toJson (Courses.Action.add 2)), returned := .null, announced := .null,
     before := views levels.1, after := views levels.2}
-  let results := Reservoir.rulebook.laws.map fun law =>
+  let results := (Courses.rulebook.laws.take 3).map fun law =>
     let answer := law.check seen
     [LawFinding.continueChecking, .broken, .interrupted].find? fun result =>
       letI : Decidable (finding answer result) := by unfold finding; infer_instance

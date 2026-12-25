@@ -10,6 +10,11 @@ The examples are from `examples/vending/` and `examples/appointments/`.
 
 ## The parts
 
+The [concept map in the rulebook](https://redoz.github.io/reglur/#concept-map)
+shows the entities and relationships declared in Lean. Select a name or an
+arrow label to read its definition. The overview below also shows the tools
+that connect a rulebook to the system under test.
+
 ```mermaid
 flowchart LR
     subgraph rulebook["A rulebook (Lean)"]

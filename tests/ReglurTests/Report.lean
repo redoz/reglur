@@ -10,6 +10,28 @@ private def entries (text : String) : Array Json :=
 
 private def catalog := entries Fixtures.rulebook.catalog
 
+private def relation (source name target : String) : Json :=
+  Json.mkObj [("kind", "relationship"), ("id", name), ("source", source), ("target", target)]
+
+#guard Id.run do
+  let links := #[relation "Sale" "first" "One.Account", relation "Sale" "second" "One.Account",
+    relation "One.Account" "a&b" "Two.Account"]
+  let map := Reglur.Diagram.Concepts.overview links
+  let .ok svg := map.getObjValAs? String "svg" | return false
+  let data := Json.mkObj [("conceptMap", map)]
+  let html := (Reglur.Reader.domain (Reglur.Reader.Book.index data)).render
+  return map == Reglur.Diagram.Concepts.overview links.reverse &&
+    html.contains svg && html.contains "aria-label=" && !html.contains "figcaption" &&
+    (svg.splitOn "data-link=").length == 4 && svg.contains "a&amp;b" &&
+    svg.contains "One.Account" && svg.contains "Two.Account"
+
+#guard Id.run do
+  let cycle := #[relation "Team" "manages" "Team"]
+  let map := Reglur.Diagram.Concepts.overview cycle
+  let data := Json.mkObj [("conceptMap", map)]
+  return (Reglur.Diagram.Concepts.overview #[]).isNull && (map.getObjValD "svg").isNull &&
+    (Reglur.Reader.domain (Reglur.Reader.Book.index data)).isEmpty
+
 private def requesters (fixed : Bool) : Option (Reglur.Participants Fixtures.Action Reglur.Silent) :=
   some { system := "Bank", notification := fun notice => nomatch notice
          requester := fun

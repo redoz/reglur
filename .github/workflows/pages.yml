@@ -26,7 +26,7 @@ jobs:
           lake-package-directory: rulebook
           auto-config: false
           build: true
-          build-args: spec subject compatibility tally
+          build-args: spec subject compatibility courses exchange
           use-github-cache: false
       - uses: actions/setup-dotnet@v5
         with:
@@ -75,8 +75,10 @@ jobs:
           grep -Fq 'href="audit.html"' site/index.html
           grep -Fq 'href="./index.pdf"' site/index.html
           grep -Fq "href=\"https://github.com/redoz/reglur/blob/$GITHUB_SHA/rulebook/ReglurSpec/Chapters.lean#L" site/index.html
-          for book in banking appointments; do
-            exe="examples/$book/.lake/build/bin/$book"
+          for book in banking appointments courses; do
+            project="examples/$book"
+            if [ "$book" = courses ]; then project=rulebook; fi
+            exe="$project/.lake/build/bin/$book"
             "$exe" report --typst "$RUNNER_TEMP/$book.typ"
             typst compile --ignore-system-fonts "$RUNNER_TEMP/$book.typ" "site/$book.pdf"
             "$exe" report "site/$book.html"

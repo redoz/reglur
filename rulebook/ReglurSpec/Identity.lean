@@ -1,4 +1,4 @@
-import Fixtures.Lockers
+import Courses
 import ReglurSpec.Language
 
 namespace ReglurSpec.Execution.Identity
@@ -121,28 +121,30 @@ structure Reservations where
   announcements : Option (List String)
   ledger : Option (List String)
 
-/-- In the locker example, the model issues keys 1 and 2 in allocation order. The driver reports a receipt for each request in written order. Only announcements and the ledger reveal allocation order. -/
+/-- The model issues invitations 1 and 2 in allocation order. The responses
+identify the codes in request order. The invitation history and announcements
+identify them in issue order. -/
 def permitsOrder (r : Reservations) (order : List String) : Prop :=
   r.firstResponse ≠ r.secondResponse ∧
   (order = [r.firstResponse,r.secondResponse] ∨ order = [r.secondResponse,r.firstResponse]) ∧
   (∀ reported ∈ r.announcements.toList, reported = order) ∧
   (∀ shown ∈ r.ledger.toList, shown = order)
 
-@[rule "Reglur must retain exactly the allocation orders that explain both receipts, the reported announcements and the reported ledger."]
+/-- Invite Jo and Al together. If the responses contain B and A, either code
+could identify invitation 1. If the history or announcements show [A,B],
+A identifies invitation 1. Without that evidence, using invitation 1 to
+claim a seat would require guessing the code. -/
+@[rule "Reglur must retain exactly the allocation orders that explain both invitation responses, the reported announcements and the invitation history."]
 def allocations (r : Reservations) (orders : List (List String)) : Prop :=
   orders.Nodup ∧ (∀ order ∈ orders, permitsOrder r order) ∧
     ∀ order ∈ [[r.firstResponse,r.secondResponse],[r.secondResponse,r.firstResponse]],
       permitsOrder r order → order ∈ orders
 
-run_meta do
-  addDocStringCore ``allocations ("Reserve two lockers together. If the receipts contain B and A, either name could refer to key 1. If the ledger or announcements show [A,B], A refers to key 1.\n\nIf neither is available, Reglur can still send firstKey because it names no locker. The actual response identifies key 1. To send openDoor 1 instead, Reglur would have to guess the name. Expand the example to see the complete source.\n\n```lean\n" ++
-    (include_str "../Fixtures/Lockers.lean").trimAscii.toString ++ "\n```")
-
-@[rule "If the ledger reports both names, every remaining allocation order must match the ledger."]
+@[rule "If the invitation history reports both codes, every remaining allocation order must match the history."]
 def agreesWithLedger (ledger : List String) (orders : List (List String)) : Prop :=
   ∀ order ∈ orders, order = ledger
 
-@[evidence "Opposite allocation orders cannot both explain a reported ledger."]
+@[evidence "Opposite allocation orders cannot both explain the reported invitation history."]
 theorem ledgerDeterminesOrder (r : Reservations) (orders : List (List String))
     (allowed : allocations r orders) (ledger : List String) (reported : r.ledger = some ledger) :
     agreesWithLedger ledger orders := by
@@ -150,16 +152,17 @@ theorem ledgerDeterminesOrder (r : Reservations) (orders : List (List String))
   exact ((allowed.2.1 order present).2.2.2 ledger (by simp [reported])).symm
 
 private def checkOrders (r : Reservations) : Bool := Id.run do
-  let step : Reglur.Step Lockers.Action :=
-    ⟨[.reserve ⟨"Jo"⟩, .reserve ⟨"Al"⟩], r.ledger.isSome⟩
-  let receipts := [r.firstResponse,r.secondResponse].map fun name =>
-    Json.mkObj [("keys",toJson [name]),("tag",.null)]
-  let views := r.ledger.toList.map fun keys =>
-    Json.mkObj [("observer","issued keys"),("view",Json.mkObj [("keys",toJson keys)])]
+  let model := (Courses.perform {} .paidOrder).model
+  let step : Reglur.Step Courses.Action := ⟨[.invite "Jo", .invite "Al"], r.ledger.isSome⟩
+  let invited := fun (code : String) => Json.mkObj [("invited", Json.mkObj [("code", code)])]
+  let receipts := [r.firstResponse,r.secondResponse].map invited
+  let views := (Courses.rulebook.expectedSightings step model "").map fun (name, view) =>
+    let actual := if name == Courses.invitations.name then view.setObjVal! "codes" (toJson r.ledger) else view
+    Json.mkObj [("observer",name), ("view",actual)]
   let reply := Json.mkObj [("performedTogether",Json.mkObj [("returned",toJson receipts),
-    ("announced",toJson r.announcements),("sightings",toJson views)])]
-  let .ok ways := Lockers.rulebook.waysTogether {model := {},names := []} step reply | return false
-  let orders := ways.map fun way => [1,2].filterMap fun index => way.names.lookup ("locker",index)
+    ("announced",toJson (r.announcements.map (·.map invited))),("sightings",toJson views)])]
+  let .ok ways := Courses.rulebook.waysTogether {model,names := []} step reply | return false
+  let orders := ways.map fun way => [1,2].filterMap fun index => way.names.lookup ("invitation",index)
   letI : Decidable (allocations r orders) := by unfold allocations permitsOrder; infer_instance
   return decide (allocations r orders)
 

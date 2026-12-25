@@ -109,9 +109,9 @@ private def commands (program driver : String) : IO Unit := do
     discard <| invoke program #[command,driver,"--first-only","--fail-on-stop"] 1
   IO.println s!"Command checks passed: {expected.length} scripts, {names.length} chapters, vocabulary, model and driver laws, selection, parallel replay and exit codes 0/1/2"
 
--- Play the other end of the published exchange. Do not call Tally.perform:
+-- Play the other end of the published exchange. Do not call Courses.perform:
 -- the driver controls the last response independently of the model.
-private def serveTally (mode : String) : IO Unit := do
+private def serveOrder (mode : String) : IO Unit := do
   let input ← IO.getStdin
   let output ← IO.getStdout
   let read := do IO.ofExcept (Json.parse (← input.getLine))
@@ -121,8 +121,8 @@ private def serveTally (mode : String) : IO Unit := do
   let hello ← read
   let greeting ← IO.ofExcept (hello.getObjVal? "hello")
   unless greeting.getObjValD "protocol" == toJson (2 : Nat) &&
-      greeting.getObjValD "fingerprint" == toJson Tally.rulebook.fingerprint do
-    throw (IO.userError "unexpected Tally greeting")
+      greeting.getObjValD "fingerprint" == toJson Exchange.exampleBook.fingerprint do
+    throw (IO.userError "unexpected course greeting")
   send (Json.mkObj [("hello",Json.mkObj [("protocol",toJson (2 : Nat)),("fingerprint",.null)])])
   let start := (← read).getObjValD "start"
   unless start.getObjValD "scenario" == .str "Add twice" &&
@@ -135,33 +135,34 @@ private def serveTally (mode : String) : IO Unit := do
     unless add.getObjValD "amount" == toJson amount && request.getObjValD "thorough" == .bool true &&
         (request.getObjValAs? Nat "within").isOk do throw (IO.userError "expected thorough addition")
     let total := if mode == "wrong-unknown" then 9 else if amount == 2 then 2 else mode.toNat?.getD 5
-    let view := Json.mkObj [("observer","display"),("view",Json.mkObj [("total",toJson total)])]
-    let sightings := if mode == "duplicate" then [view,view] else [view]
+    let reply := (Exchange.reply (amount == 2) total).getObjValD "performed"
+    let views ← IO.ofExcept (reply.getObjValAs? (List Json) "sightings")
+    let sightings := if mode == "duplicate" then views ++ views.take 1 else views
     let notices := match mode with
       | "bad-notices" => Json.str "added"
       | "null-notices" | "wrong-unknown" => Json.null
       | "silent" => Json.arr #[]
-      | _ => toJson ["added"]
-    let body := Json.mkObj [("returned",toJson total),("sightings",toJson sightings)]
+      | _ => reply.getObjValD "announced"
+    let body := Json.mkObj [("returned",reply.getObjValD "returned"),("sightings",toJson sightings)]
     let reported := if mode == "no-notices" then body else body.setObjVal! "announced" notices
     send (Json.mkObj [("performed", reported)])
     if ["no-notices", "null-notices", "bad-notices", "duplicate"].contains mode then return
     if mode == "silent" || mode == "wrong-unknown" then break
   unless (← read) == .str "stop" do throw (IO.userError "expected stop")
 
-private def tally (program : String) : IO Unit := do
+private def checkExchange (program : String) : IO Unit := do
   let driver := (← IO.appPath).toString
   let actual ← IO.ofExcept (Json.parse (← invoke program #["vocabulary"] 0))
-  let some reference := Tally.rulebook.vocabulary | throw (IO.userError "no Tally vocabulary")
+  let some reference := Exchange.exampleBook.vocabulary | throw (IO.userError "no course vocabulary")
   unless Reglur.sameJson actual (← IO.ofExcept (Json.parse reference)) do
-    throw (IO.userError "Tally vocabulary differs")
+    throw (IO.userError "course vocabulary differs")
   for total in [5,4,1] do
     let run ← invoke program #["run",driver,"--reply",toString total] (if total == 5 then 0 else 1)
     let laws ← invoke program #["laws",driver,"--reply",toString total] (if total < 2 then 1 else 0)
     let passes := (decide (runSummary (1,1) run), decide (lawSummary 1 laws))
     letI : Decidable (Authoring.Worked.verdicts total passes) := by unfold Authoring.Worked.verdicts; infer_instance
     unless decide (Authoring.Worked.verdicts total passes) do throw (IO.userError s!"{run}\n{laws}")
-    IO.println s!"Tally final total {total}: model agrees = {passes.1}, law holds = {passes.2}"
+    IO.println s!"Final seat count {total}: model agrees = {passes.1}, law holds = {passes.2}"
   discard <| invoke program #["run", driver, "--reply", "silent"] 1
   discard <| invoke program #["run", driver, "--reply", "wrong-unknown"] 1
   for mode in ["duplicate","bad-start","bad-notices","no-notices","null-notices"] do
@@ -170,15 +171,15 @@ private def tally (program : String) : IO Unit := do
       if ["no-notices", "null-notices"].contains mode && !output.contains "announcements unknown" then
         throw (IO.userError s!"missing announcement diagnostic: {output}")
   IO.println "Both commands distinguished incomplete reports from disagreements."
-  let [law] := Tally.rulebook.laws | throw (IO.userError "expected one Tally law")
+  let [law] := Exchange.exampleBook.laws | throw (IO.userError "expected one order total law")
   let unused := { law with check := fun _ => .ok none }
-  let incomplete := { Tally.rulebook with laws := [law, unused] }
+  let incomplete := { Exchange.exampleBook with laws := [law, unused] }
   let model ← incomplete.holdRulesToLaws
   unless model == 2 do throw (IO.userError "a duplicate title hid an unused model check")
   let checkResults := fun (laws : List Reglur.Law) (reply : String) (status : UInt32)
       (expected : List (Nat × Nat × Reglur.CheckResult)) => do
     let events ← IO.mkRef #[]
-    let book := { Tally.rulebook with laws }
+    let book := { Exchange.exampleBook with laws }
     let code ← book.holdToLaws driver #["--reply", reply] "audit"
       (onEvaluation := some fun event => events.modify (·.push event))
     let results ← events.get
@@ -207,8 +208,8 @@ private def mixedReplies : IO Unit := do
 
 def main (args : List String) : IO Unit := do
   if args == ["--mixed"] then return ← mixedReplies
-  if let ["--reply", mode] := args then return ← serveTally mode
-  if let ["--tally", program] := args then return ← tally program
+  if let ["--reply", mode] := args then return ← serveOrder mode
+  if let ["--exchange", program] := args then return ← checkExchange program
   let program :: driver :: files := args |
     throw (IO.userError "usage: compatibility RULEBOOK DRIVER [VOCABULARY ...]")
   commands program driver

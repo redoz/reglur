@@ -1,6 +1,5 @@
 import ReglurSpec.Behaviour
-import Fixtures.Signal
-import Fixtures.Turnstile
+import Courses
 
 namespace ReglurSpec.Exploration
 open Reglur
@@ -129,9 +128,11 @@ def wanted (targets : Targets) (remaining : List String) : Prop :=
   remaining = targets.possible.filter fun t =>
     !targets.initial.contains t && (targets.everything || !targets.written.contains t)
 
--- Only setup returns false in the written example. Ignoring its effect
--- would make enter return false instead of true.
-#guard Turnstile.rulebook.reachedByScripts (Turnstile.rulebook.scripts.take 1) == ["handed back: true"]
+-- Only setup reports payment. Without its effect the invitation would fail.
+#guard Id.run do
+  let scripts := Courses.rulebook.scripts.filter (·.name == "Invite the same learner again")
+  let reached := Courses.rulebook.reachedByScripts scripts
+  return reached.contains "handed back: invited" && !reached.contains "handed back: paid"
 
 /-- Use these sources in order: “handed back”, “announced” and the observer display names. An announcement target describes one announcement rather than the entire list. For Booleans, use true then false. For options, use missing then there. For lists, use empty then not empty.
 
@@ -158,11 +159,11 @@ def discoveryOrder (visit : TargetVisit) (labels : List String) : Prop :=
   ⟨["empty", "not empty", "true", "false"], ["queued", "not empty", "false", "true", "false"]⟩
   ["not empty", "false", "true"]
 
-#guard [("handed back","","changed"), ("handed back","changed.high","true"),
-    ("signal panel","lights[]","false")].all fun parts =>
+#guard [("handed back","","added"), ("handed back","added.groupRate","true"),
+    ("orders","seats[].invitation","missing")].all fun parts =>
   let label := Reach.label parts.1 parts.2.1 parts.2.2
   letI : Decidable (targetName parts label) := by unfold targetName; infer_instance
-  decide (targetName parts label) && Signal.rulebook.everythingToReach.contains label
+  decide (targetName parts label) && Courses.rulebook.everythingToReach.contains label
 
 structure Visit where
   modelIndex : Nat
@@ -177,24 +178,20 @@ When the search finds all targets, stop searching. Print suggested Lean scenario
 def samples (visit : Visit) (seeds : List Nat) : Prop :=
   seeds = (List.range visit.draws).map (visit.modelIndex * visit.draws + ·)
 
-@[rule "For the signal, the random script for seed 0 must differ from the first search path to saturation."]
-def signal (randomZero firstPath : List Nat) : Prop :=
-  randomZero = [3,1,2] ∧ firstPath = List.replicate 8 1
-
-run_meta do
-  Lean.addDocStringCore ``signal ("For the random script, seed 0 gives a length of three, then increases of 3, 1 and 2. In the model search, the first draw selects an increase of 1. Seven increases fill the signal. Only the eighth returns saturated. The first path to a target is not necessarily the shortest. Expand the example to see the complete source.\n\n```lean\n" ++
-    (include_str "../Fixtures/Signal.lean").trimAscii.toString ++ "\n```")
+/-- The first random draw sets the script length to three. The team adds one
+seat and three more, then submits the order. Search uses the first draw for
+the action itself. Repeating that one-seat request fills the order after
+twenty requests. The next request receives `full`. The first path found
+need not be the shortest. -/
+@[rule "For course orders, seed 0 must produce three random steps. Search must first receive `full` on the twenty-first one-seat request."]
+def signal (randomZero firstPath : List Courses.Action) : Prop :=
+  randomZero = [.add 1, .add 3, .submit 1] ∧ firstPath = List.replicate 21 (.add 1)
 
 #guard Id.run do
-  let generated := Signal.rulebook.randomScript Signal.chooseStep 0
-  let ([( _,path)],1) := Signal.rulebook.search Signal.chooseStep ["handed back: saturated"] 1 1
+  let generated := Courses.rulebook.randomScript Courses.chooseStep 0
+  let ([(_,path)],1) := Courses.rulebook.search Courses.chooseStep ["handed back: full"] 1 1
     | return false
-  let amounts := fun (xs : List Signal.Action) => xs.map fun
-    | .raiseBy n => n
-    | .clear => 0
-  let randomZero := amounts (generated.steps.flatMap (·.actions))
-  letI : Decidable (signal randomZero (amounts path)) := by unfold signal; infer_instance
-  return decide (signal randomZero (amounts path))
+  return (rules_for% [signal]).permits (generated.steps.flatMap (·.actions)) path
 
 structure SearchReport where
   book : String
@@ -276,15 +273,15 @@ def suggestedScenario (s : Suggestion) (lines : List String) : Prop :=
     ["  let result ← " ++ s.steps.getLast?.getD "", "  expect result = " ++ s.response]
 
 #guard Id.run do
-  let targets := ["handed back: changed.high is true", "announced: false"]
-  let (found, _) := Signal.rulebook.search Signal.chooseStep targets 1 1
+  let targets := ["handed back: added.groupRate is true", "announced: groupRateApplied"]
+  let (found, _) := Courses.rulebook.search Courses.chooseStep targets 1 1
   let some (_, path) := found.head? | return false
   let labels := found.map Prod.fst
-  let steps := path.map fun a => Reach.step Signal.rulebook.vocabularyJson (Lean.toJson a)
-  let printed := Signal.rulebook.writeScenario labels path
+  let steps := path.map fun a => Reach.step Courses.rulebook.vocabularyJson (Lean.toJson a)
+  let printed := Courses.rulebook.writeScenario labels path
   return labels == targets && path.length == 4 && found.all (·.2 == path) &&
-    steps.all ((rules_for% [suggestedCall]).permits ⟨"raiseBy", [("amount", "1")]⟩) &&
-    (rules_for% [suggestedScenario]).permits ⟨targets, steps, ".changed true"⟩
+    steps.all ((rules_for% [suggestedCall]).permits ⟨"add", [("amount", "1")]⟩) &&
+    (rules_for% [suggestedScenario]).permits ⟨targets, steps, ".added 4 true"⟩
       ("" :: printed.splitOn "\n")
 
 structure ProbeSearch where
@@ -326,14 +323,17 @@ def probeStatus (input : Attempts × List String) (status : Nat) : Prop :=
 #guard (rules_for% [probeStatus]).permits (⟨1, 3, 1, 1⟩, []) 1
 #guard (rules_for% [probeStatus]).permits (⟨1, 3, 0, 0⟩, []) 2
 
+/-- The inputs are actions and one-based positions of new discoveries.
+Count a reported place even if the response differs. Setup earns no discovery.
+If the first invitation reaches a new probe, keep the setup that created
+the paid order as well as the invitation. -/
 @[rule "If the prefix through the last new probe has at most 60 actions including setup, Reglur must retain it. Otherwise, Reglur must discard it."]
 def retained (input : List String × List Nat) (path : Option (List String)) : Prop :=
   let n := input.2.foldl max 0
   path = if n > 0 && n ≤ 60 then some (input.1.take n) else none
 
-run_meta do
-  Lean.addDocStringCore ``retained ("The inputs are the actions and the one-based positions of new discoveries. Even if the actual response differs from the expected response, a reported place counts. A fixture cannot claim a discovery, but reproducing the discovery may require the fixture.\n\nIn Prepaid entry, if enter reaches a new probe, Reglur retains both prepare and enter. Expand the example to see the weighted picker and the fixed-length script.\n\n```lean\n" ++
-    (include_str "../Fixtures/Turnstile.lean").trimAscii.toString ++ "\n```")
+#guard (rules_for% [retained]).permits (["paidOrder", "invite", "claim"], [2])
+  (some ["paidOrder", "invite"])
 
 structure Extension where
   attempt : Nat

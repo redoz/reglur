@@ -18,11 +18,11 @@ def matchesTotal (request : RunScenario) (response : Response) : Prop :=
 def differsFromTotal (request : RunScenario) (response : Response) : Prop :=
   request.finalTotal ≠ 5 → response = .scenarioFailed
 
-@[rule "When the final total is at least 2, the observations must keep the Tally law."]
+@[rule "When the final total is at least 2, the observations must keep the order total law."]
 def nondecreasing (request : CheckLaw) (response : Response) : Prop :=
   2 ≤ request.finalTotal → response = .lawKept
 
-@[rule "When the final total is less than 2, the observations must break the Tally law."]
+@[rule "When the final total is less than 2, the observations must break the order total law."]
 def decreased (request : CheckLaw) (response : Response) : Prop :=
   request.finalTotal < 2 → response = .lawBroken
 
@@ -49,7 +49,7 @@ theorem scenarioDetermined (request : RunScenario) :
     matchesTotal request request.answer ∧ differsFromTotal request request.answer := by
   by_cases h : request.finalTotal = 5 <;> simp [matchesTotal, differsFromTotal, RunScenario.answer, h]
 
-@[evidence "The Tally law permits every final total at least as large as the first total."]
+@[evidence "The order total law permits every final total at least as large as the first total."]
 theorem lawDetermined (request : CheckLaw) :
     nondecreasing request request.answer ∧ decreased request request.answer := by
   by_cases h : request.finalTotal < 2

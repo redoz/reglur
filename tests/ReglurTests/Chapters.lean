@@ -29,7 +29,15 @@ chapter "Accounts"
 @[entity number]
 structure Account where
   number : Nat
+
+@[invariant "The account number is nonnegative"]
+def numbered (account : Account) : Prop := 0 ≤ account.number
 end Accounts
+
+namespace Payments
+@[evidence "Natural numbers are nonnegative"]
+theorem numbers (account : Accounts.Account) : Accounts.numbered account := Nat.zero_le _
+end Payments
 
 namespace Payments.Internal.Transfers
 @[value]
@@ -55,7 +63,7 @@ declare_rulebook "Bank"
   c.title == "Transfers" && c.parent == some `ReglurTests.Book.Payments &&
     c.references == [`ReglurTests.Book.Accounts]
 #guard rulebook.chapters.any fun c =>
-  c.title == "Payments" && c.description == "Moving money." && c.parent.isNone
+  c.title == "Payments" && c.description == "Moving money." && c.parent.isNone && c.references.isEmpty
 
 end ReglurTests.Book
 

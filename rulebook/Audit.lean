@@ -165,7 +165,7 @@ private def baseline : Evidence.Coverage := (
    ``Publication.printEdition, ``Publication.leanSource, ``Publication.itemNumbers,
    ``Publication.sourceLines, ``Publication.domainSource, ``Publication.typePreview, ``Publication.examples,
    ``Publication.stepNumbers, ``Publication.vocabulary, ``Publication.visibleNote,
-   ``Publication.pdfLink, ``Publication.domainNotes, ``Publication.runDiagram,
+    ``Publication.pdfLink, ``Publication.domainNotes, ``Publication.conceptMap, ``Publication.runDiagram,
    ``Publication.English.priority, ``Publication.English.concise,
    ``Protocol.Vocabulary.definitions, ``Protocol.Vocabulary.interfaceShape, ``Protocol.Vocabulary.header,
    ``Recording.expectations, ``Recording.separateSetup, ``Recording.scriptTitles,

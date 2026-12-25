@@ -100,18 +100,18 @@ inductive Format where
   | html | typst
 deriving Repr, DecidableEq, ToJson, FromJson
 
-/-- Generate a standalone edition of the Tally rulebook. The Typst edition is source ready for typesetting. -/
+/-- Generate a standalone edition of the online course rulebook. The Typst edition is source ready for typesetting. -/
 @[action "generate a report in {format}"]
 structure Publish where
   format : Format
 
-/-- Run Tally's “Add twice” scenario. The first addition gives 2. Compare the final total with the expected total after adding 3. -/
+/-- Run “Add twice”. A team orders two seats on an online course, then three more. Compare the reported total with the expected five seats. -/
 @[action "run Add twice with final total {finalTotal}"]
 structure RunScenario where
   finalTotal : Nat
 
-/-- Check the same observations against Tally's law that the total never decreases. The first total is 2. -/
-@[action "check the Tally law with final total {finalTotal}"]
+/-- Check the same observations against the law that the number of seats ordered never decreases. The first total is 2. -/
+@[action "check the order total law with final total {finalTotal}"]
 structure CheckLaw where
   finalTotal : Nat
 

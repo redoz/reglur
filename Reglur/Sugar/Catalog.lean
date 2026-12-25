@@ -291,12 +291,23 @@ def catalogFor (root : Name) (chapters : List Chapter) (steps : Array TaggedActi
     let scenario := linkedEvidence "scenario" title targets
     items := items.push (← entry name (source.mergeObj scenario))
 
+  let registry := Domain.registry.getState env
+  let mut snapshots : NameMap (Array String) := {}
+  for (name, decl) in registry do
+    unless root.isPrefixOf name do continue
+    let .domain collections := decl | continue
+    for collection in collections do
+      let names := (snapshots.find? collection.entity).getD #[]
+      snapshots := snapshots.insert collection.entity (names.push name.toString)
   let mut domain := #[]
-  for (name, decl) in Domain.registry.getState env do
+  for (name, decl) in registry do
     unless root.isPrefixOf name do continue
     let data ← domainEntry name decl readings views
     if data.isNull then continue
     let source ← declarationSource root name
+    let data := match snapshots.find? name with
+      | some names => data.setObjVal! "snapshots" (toJson names)
+      | none => data
     domain := domain.push (← entry name (data.mergeObj source))
   return .arr (← attachSourceViews root (domain ++ items))
 

@@ -1,6 +1,4 @@
 import ReglurSpec.Lifecycles
-import Fixtures.Fleet
-import Fixtures.Roster
 
 namespace ReglurSpec.Validation.Snapshots
 open Reglur
@@ -322,6 +320,14 @@ structure Collection where
 def unique (collection : Collection) : Prop :=
   (collection.entries.map collection.key).Nodup
 
+/-- `domain_valid% snapshot [relationships]` and `domain_step% before after [lifecycles]`
+produce propositions. Keep the brackets even for an empty selection. Put compound
+arguments in parentheses. Combine obligations from left to right with ∧. With no
+obligations the result is True. A single obligation stands alone. Keep repetitions.
+
+In the course example, `Orders.assigned` checks two identity keys and both directions
+of `belongsTo`. The proof `Orders.identities` extracts both key checks with `valid.1.1`.
+Use `Orders.checkout` and `Enrolment.access` together to check both histories. -/
 @[rule "A snapshot or step satisfies the declaration exactly when it satisfies every selected obligation."]
 def satisfies (obligations : List Prop) (claim : Prop) : Prop :=
   claim ↔ ∀ p ∈ obligations, p
@@ -339,12 +345,13 @@ theorem three (a b c : Prop) : satisfies [a,b,c] ((a ∧ b) ∧ c) := by
   · intro h
     exact ⟨⟨h a (by simp), h b (by simp)⟩, h c (by simp)⟩
 
-run_meta do
-  Lean.addDocStringCore ``satisfies ("Both `domain_valid% snapshot [relationships]` and `domain_step% before after [lifecycles]` produce Lean propositions. Use parentheses around a compound argument. Always include the brackets. Keep repeated selections. Combine the obligations from left to right with ∧, without an extra True. With no obligations, the result is True. A single obligation stands alone. With three obligations, `h.1.2` proves the second.\n\n" ++
-    "Fleet combines both expressions in a hire decision. It proves an invariant by projection and selects both checks for the observer. If Lean needs an explicit type to infer Decidable, give the candidate snapshot that type.\n\n```lean\n" ++
-    (include_str "../Fixtures/Fleet.lean").trimAscii.toString ++
-    "\n```\n\nRoster uses a single collection and two lifecycles. Its examples check the shape of the propositions by definitional equality, including repeated selections.\n\n```lean\n" ++
-    (include_str "../Fixtures/Roster.lean").trimAscii.toString ++ "\n```")
+open Courses in
+example (a b : Register) : domain_step% a b [Orders.checkout, Enrolment.access, Orders.checkout] ↔
+    (domain_step% a b [Orders.checkout, Enrolment.access]) ∧ (domain_step% a b [Orders.checkout]) := Iff.rfl
+
+example (r : Courses.Register) : domain_step% r ({} : Courses.Register) [Courses.Orders.checkout] := by
+  unfold Reglur.Domain.follows
+  rfl
 
 structure Direction where
   bounds : Cardinality
