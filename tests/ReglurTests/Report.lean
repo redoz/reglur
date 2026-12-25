@@ -38,6 +38,7 @@ private def subject (id : String) : Json :=
   let group :=
     Json.mkObj [("title", "Bookings"), ("members", toJson ["Booking", "Calendar"]), ("above", true)]
   return svg.contains ">Bookings</text>" && map.getObjValD "groups" == toJson [group]
+    && (svg.splitOn "class=\"card-heading\"").length == 3 && ! svg.contains "<line "
     && map == Reglur.Diagram.Concepts.overview catalog.reverse
 
 #guard Id.run do

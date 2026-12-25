@@ -260,7 +260,7 @@ def actionMap (b : Book) (x : Json) : Html :=
       let code ← b.codes[str ref]?
       let proof ← b.declarations[str ref]?
       return
-        html%{<a href={"#" ++ code} title={text proof "title"}>Proved exhaustive {serial code}</a>}
+        html%{<a href={"#" ++ code} title={text proof "title"}>Proved exhaustive by {serial code}</a>}
   let coverage :=
     if proofs.isEmpty then
       Html.empty

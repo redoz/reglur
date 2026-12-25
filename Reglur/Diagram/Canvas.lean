@@ -18,10 +18,8 @@ def box (x y w h : Nat) (kind fill stroke : String) :=
 def cardBody (x y width height : Nat) := box x y width height "card-body" "#ffffff" "#b6d2c8"
 
 def heading (x y width height : Nat) (title : String) (size : Nat := 17) :=
-  box x y width height "card-heading" "#e5f0e9" "#b6d2c8"
-    ++ s!"<line x1=\"{x}\" x2=\"{x + width}\" y1=\"{y}\" y2=\"{y}\" stroke=\"#437e71\"/>"
-    ++ "<g font-weight=\"bold\">" ++ text (x + width / 2) (y + height / 2 + 6) title "identity" size
-    ++ "</g>"
+  box x y width height "card-heading" "#e5f0e9" "#b6d2c8" ++ "<g font-weight=\"bold\">"
+    ++ text (x + width / 2) (y + height / 2 + 6) title "identity" size ++ "</g>"
 
 -- Finish the whole outline before drawing any ink. Per-glyph paint order
 -- lets the next letter's stroke cut into the preceding letter in print.

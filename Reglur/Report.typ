@@ -432,7 +432,7 @@ Page numbers beside domain and scenario headings link to their Lean declarations
       let links = occurrences.positions.map(((i, j)) => step-link(i, j))
       reference-line(
         refs("Requirements checked", occurrences.requirements),
-        refs("Response conditions proved exhaustive", occurrences.at("exhaustive", default: ())),
+        refs("Response conditions proved exhaustive by", occurrences.at("exhaustive", default: ())),
         if links.len() > 0 [Scenarios~#series(links)] else [No written scenario uses this step.],
         if "statement" in a { statement-link(codes.at(a.id)) },
       )

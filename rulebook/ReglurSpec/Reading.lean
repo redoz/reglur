@@ -242,21 +242,20 @@ structure EntityHeading where
   ink : String
   background : String
   outline : String
-  topRule : String
   cornerRadius : Nat
 deriving DecidableEq
 
 /--
-Use the domain model’s bold serif names, tinted headers, square corners,
-fine borders, and stronger top lines for objects, states, participants, systems,
-and outcomes. Use the same dotted background on screen. Keep the shapes
+Use the domain model’s bold serif names, tinted headers and square corners
+for objects, states, participants, systems and activity outcomes. Give all four sides
+the same fine outline. Use the same dotted background on screen. Keep the shapes
 that distinguish use cases, decisions, and start and end markers.
 -/
 @[rule "In each theme, diagram cards must use the same heading style as the domain model in both views."]
 def entityHeading (domain other : EntityHeading) : Prop := other = domain
 
 #guard Id.run do
-  let heading : EntityHeading := ⟨"Georgia", "pine", "mint", "sage", "teal", 0⟩
+  let heading : EntityHeading := ⟨"Georgia", "pine", "mint", "sage", 0⟩
   let permits := (rules_for% [entityHeading]).permits heading
   return permits heading && ! permits { heading with cornerRadius := 5 }
     && ! permits { heading with typeface := "sans-serif" }
@@ -280,8 +279,7 @@ def associationLabel (heading : EntityHeading) (label : AssociationLabel) : Prop
     ∧ label.ink ≠ label.outline ∧ label.strokeWidth ≥ 6 ∧ label.boxed = false
 
 #guard Id.run do
-  let permits :=
-    (rules_for% [associationLabel]).permits ⟨"Georgia", "pine", "mint", "sage", "teal", 0⟩
+  let permits := (rules_for% [associationLabel]).permits ⟨"Georgia", "pine", "mint", "sage", 0⟩
   let label : AssociationLabel := ⟨"Georgia", true, 400, "teal", "white", 6, false⟩
   return permits label && ! permits { label with italic := false }
     && ! permits { label with weight := 700 } && ! permits { label with strokeWidth := 3 }
@@ -475,7 +473,9 @@ def tooltipPosition (entity tip : Rectangle) : Prop :=
 /--
 Show the conditions and consequences of named requirements checked in written
 examples of an action. Show each requirement independently. Their order does not
-give them priority. Link each branch to its requirement and the available evidence.
+give them priority. Use the same monospace size, background and fine border
+for literal values in the condition and the response.
+Link each branch to its requirement and the available evidence.
 Keep a requirement without a complete reading in the reference.
 -/
 @[rule "An action map must show only checked requirements with a complete reading. A scenario alone cannot establish that the map is exhaustive."]
@@ -485,8 +485,8 @@ def actionMap (checked : List (String × Bool)) (branches : List String) : Prop 
 #guard (rules_for% [actionMap]).permits [("accept", true), ("other", false)] ["accept"]
 
 /--
-“Proved exhaustive” means that for every input the displayed rules
-permit exactly one response. Several rows may require the same response.
+“Proved exhaustive by” names the proof that for every input the displayed
+rules permit exactly one response. Several rows may require the same response.
 Link to the proof of that result. Make clear that the guarantee concerns
 the displayed rules. A proof that one chosen response satisfies the rules
 does not exclude other responses.

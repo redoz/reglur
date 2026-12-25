@@ -239,9 +239,10 @@ in written scenarios. Several rows can apply together. There is no implicit
 “else”. Select a response with a chevron to see the rule,
 its evidence, and its checked statement.
 
-**Proved exhaustive** links to a Lean proof that the displayed rules permit
-exactly one response for every input. This says nothing about which inputs
-the scenarios exercised. Without the link, exhaustiveness is unknown.
+For example, **Proved exhaustive by P11** links to the Lean proof that the
+displayed rules permit exactly one response for every input. The proof
+doesn’t tell you which inputs the scenarios exercised. Without the link,
+exhaustiveness is unknown.
 
 To publish this result, annotate a theorem with `@[evidence "Title"]`.
 Quantify over the input and response without additional assumptions. State

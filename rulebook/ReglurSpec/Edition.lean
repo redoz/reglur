@@ -233,7 +233,7 @@ private def inspectActionMaps (data : Json) : Inspection Unit := do
     let links := proofLinks index caption
     checkRules (rules_for% [Publication.exhaustiveMap]) (checked.map String.toName, decisions) links
       s!"incorrect exhaustiveness evidence for {id}"
-    unless (content caption).contains "Proved exhaustive" && !links.isEmpty do
+    unless (content caption).contains "Proved exhaustive by " && !links.isEmpty do
       throw s!"missing proof of exhaustiveness for {id}"
 
 private def inspectEvidence (index : Reglur.Reader.Book) (book : Authoring.Rulebook)
