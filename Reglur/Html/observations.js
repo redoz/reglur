@@ -151,14 +151,17 @@ function fitLifecycle(svg) {
   const {width,height}=svg.viewBox.baseVal;
   svg.style.maxWidth=`${width}px`;
   if (!svg.querySelector('.tree')) return;
-  const layout=new ResizeObserver(([entry])=>{
-    const narrow=entry.contentRect.width < width*2/3;
+  const column=svg.parentElement;
+  function fit() {
+    const narrow=column.clientWidth < width*2/3;
     if (svg.classList.contains('portrait')===narrow) return;
     svg.classList.toggle('portrait',narrow);
     svg.setAttribute('viewBox',narrow ? `0 0 ${height} ${width*2/3}` : `0 0 ${width} ${height}`);
     svg.style.maxWidth=`${narrow ? height : width}px`;
-  });
-  layout.observe(svg.parentElement);
+  }
+  fit();
+  // Changing orientation also changes the measured column's height.
+  new ResizeObserver(()=>requestAnimationFrame(fit)).observe(column);
 }
 article.querySelectorAll('.life').forEach((el,i)=>{
   const svg=el.querySelector('.diagram svg');
