@@ -72,8 +72,64 @@ end Validation.Relationships.Endpoints
 
 def assembly : Composition.Assembly := ⟨`ReglurSpec, Composition.describe declared_chapters%⟩
 
+namespace Goals
+
+def assemble : Reglur.UseCase where
+  title := "Assemble a rulebook"
+  behaviour := [``Authoring.assemblyProblem, ``Authoring.gather, ``Composition.placeChapters]
+
+def create : Reglur.UseCase where
+  title := "Create a rulebook"
+  actors := [rulebookAuthor]
+  includes := [assemble]
+  behaviour := [``Authoring.actionCases, ``Authoring.stepName]
+
+def edit : Reglur.UseCase where
+  title := "Edit a rulebook"
+  actors := [rulebookAuthor]
+  includes := [assemble]
+  behaviour := [``Publication.English.previewRows, ``Commands.vocabularyStatus]
+
+def validate : Reglur.UseCase where
+  title := "Validate a rulebook"
+  actors := [rulebookAuthor]
+  behaviour := [
+    ``Validation.Validate, ``Validation.selfValidation, ``Decisions.Resolve,
+    ``Decisions.disagreement
+  ]
+
+def explore : Reglur.UseCase where
+  title := "Explore behaviour"
+  actors := [rulebookReader]
+  behaviour := [``Processes.fromState, ``Processes.selection, ``Publication.interaction]
+
+def verify : Reglur.UseCase where
+  title := "Verify a system"
+  actors := [rulebookAuthor]
+  behaviour := [
+    ``Commands.RunScenario, ``Commands.CheckLaw, ``Commands.auditPasses,
+    ``Execution.Observations.responses
+  ]
+  extensionPoints := ["the comparison result"]
+
+def investigate : Reglur.UseCase where
+  title := "Investigate a disagreement"
+  actors := [rulebookAuthor]
+  behaviour := [``Evidence.auditLinks, ``Evidence.replay, ``Evidence.repeated]
+  extendsAt :=
+    [⟨verify, "the comparison result", "the actual response differs from the prediction"⟩]
+
+def publish : Reglur.UseCase where
+  title := "Publish a rulebook"
+  actors := [rulebookAuthor]
+  behaviour := [``Commands.Publish, ``Commands.editions, ``Publication.printEdition]
+
+end Goals
+
 declare_rulebook "Reglur" where
   participants := participants
+  useCases := [Goals.create, Goals.edit, Goals.validate, Goals.explore, Goals.verify,
+    Goals.investigate, Goals.publish]
   diagramNotes := [``Recording.records, ``Authoring.belongsTo]
   sourceLink := fun s => Reglur.generatorRevision.map fun rev => s.github "redoz/reglur" rev "rulebook"
   laws := validationChecks ++ decisionChecks ++ publicationChecks ++ scenarioChecks ++ lawChecks

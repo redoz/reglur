@@ -30,6 +30,7 @@
 #let rules = ordered(items("rule"))
 #let laws = ordered(items("invariant") + items("transition"))
 #let scenarios = items("scenario")
+#let goals = items("useCase")
 #let proofs = items("proof")
 #let definitions = items("definition").sorted(key: x => x.id)
 #let entities = ordered(items("entity"))
@@ -37,7 +38,7 @@
   .filter(x => x.at("statement", default: "") != "")
 #let serial(prefix, i) = prefix + (if i < 9 { "0" } else { "" }) + str(i + 1)
 #let codes = (:)
-#for (prefix, entries) in (("R", rules), ("L", laws), ("A", actions), ("E", events), ("D", definitions), ("T", entities), ("P", proofs)) {
+#for (prefix, entries) in (("R", rules), ("L", laws), ("A", actions), ("E", events), ("D", definitions), ("T", entities), ("P", proofs), ("S", scenarios), ("U", goals)) {
   for (i, entry) in entries.enumerate() { codes.insert(entry.id, serial(prefix, i)) }
 }
 #let reference(code) = link(label(code), caption(code))
@@ -361,15 +362,36 @@ Page numbers beside domain and scenario headings link to their Lean declarations
     domain(c)
   }
 }
-#if book.useCases.len() > 0 {
+#if book.useCases.len() > 0 or goals.len() > 0 {
   section("Use cases")
-  block(sticky: true)[These requests can still be refused.]
+  if goals.len() == 0 { block(sticky: true)[These requests can still be refused.] }
   for group in book.useCases {
+    if group.specializes.len() > 0 {
+      block(sticky: true)[#group.role also acts as #series(group.specializes).]
+    }
     let description = group.role + " → " + group.system + ": " + series(group.requests.map(r => r.action))
     if group.svg == none { par(description) } else {
       block(sticky: true, image(bytes(group.svg), format: "svg", width: 100%, alt: description))
     }
     block(series(group.requests.map(r => page-link(codes.at(r.declaration), r.action))))
+  }
+  for goal in goals {
+    entry(codes.at(goal.id), goal.title)
+    if goal.actors.len() > 0 { block(sticky: true)[Actors: #series(goal.actors)] }
+    if goal.points.len() > 0 { block(sticky: true)[Extension points: #series(goal.points)] }
+    for relation in goal.links {
+      let target = goals.find(g => g.id == relation.target)
+      let verb = if relation.kind == "include" { " includes " } else { " extends " }
+      if relation.svg != none {
+        block(sticky: true, image(bytes(relation.svg), format: "svg", width: 100%,
+          alt: goal.title + verb + target.title))
+      }
+      block(sticky: true)[#if relation.kind == "include" [Includes: ] else [Extends: ]#link(label(codes.at(target.id)), target.title)#if relation.kind == "extend" [
+        at #relation.point when #relation.condition].]
+    }
+    let incoming(kind) = goals.filter(g => g.links.any(r => r.kind == kind and r.target == goal.id)).map(g => g.id)
+    reference-line(refs("Included by", incoming("include")), refs("Extended by", incoming("extend")),
+      refs("Behaviour", goal.behaviour))
   }
 }
 #for c in chapters {

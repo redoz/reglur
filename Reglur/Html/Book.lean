@@ -55,10 +55,10 @@ def Book.index (data : Json) : Book := Id.run do
       in [
         ("A", b.items "action"), ("E", b.items "event"), ("R", b.items "rule"),
         ("L", b.items "invariant" ++ b.items "transition"), ("S", b.items "scenario"),
-        ("P", b.items "proof")
+        ("P", b.items "proof"), ("U", b.items "useCase")
       ] do
     let ordered :=
-      if tag == "S" || tag == "P" then
+      if tag == "S" || tag == "P" || tag == "U" then
         list
       else
         chapters.flatMap fun c => list.filter (field · "chapter" == field c "id")

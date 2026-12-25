@@ -130,7 +130,7 @@ function installConceptMap(map) {
     if (!destinations.has(id)) continue;
     const anchor = document.createElementNS(node.namespaceURI,'a');
     anchor.setAttribute('href','#'+destinations.get(id));
-    anchor.setAttribute('aria-label','View definition: '+node.textContent);
+    anchor.setAttribute('aria-label','View definition: '+node.querySelector('.identity,.edge-label').textContent);
     node.replaceWith(anchor);
     anchor.append(node);
   }

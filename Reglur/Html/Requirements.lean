@@ -335,7 +335,39 @@ def grouped (b : Book) (kind : String) : Html :=
       else
         html%{<details class="chapter" data-owner={toString i}><summary>{heading}</summary>{body}</details>}
 
+private def goalDetails (b : Book) (goal : Json) : Html :=
+  let names := fun key => Reading.enumerate ((entries goal key).toList.map str)
+  let line := fun (title value : String) =>
+    if value.isEmpty then Html.empty else html%{<p>{title}: {value}</p>}
+  let relations :=
+    (entries goal "links").map fun link =>
+      let target := b.declarations.getD (text link "target") .null
+      let verb := if text link "kind" == "include" then " includes " else " extends "
+      let point := text link "point"
+      let condition := if point.isEmpty then "" else s!" at {point} when {text link "condition"}"
+      let caption :=
+        html%{<a href={"#" ++ b.code goal}>{text goal "title"}</a>{verb}
+      <a href={"#" ++ b.code target}>{text target "title"}</a>{condition}.}
+      if (field link "svg").isNull then
+        html%{<p>{caption}</p>}
+      else
+        illustration link (text goal "title" ++ verb ++ text target "title" ++ condition) caption
+  let incoming := fun kind =>
+    (b.items "useCase").filterMap fun other => do
+      guard ((entries other "links").any fun link =>
+        text link "kind" == kind && field link "target" == field goal "id")
+      return b.link (text other "id")
+  let links :=
+    evidenceList [
+      ("Included by", incoming "include"), ("Extended by", incoming "extend"),
+      ("Behaviour", (entries goal "behaviour").map (b.link ∘ str))
+    ]
+  html%{<details class="claim" id={b.code goal}><summary>{serial (b.code goal)}{note (text goal "title")}</summary>
+    <div class="inside">{line "Actors" (names "actors")}{line "Extension points" (names "points")}
+    {relations}{links}</div></details>}
+
 def useCases (b : Book) : Html :=
+  let goals := b.items "useCase"
   let pictures :=
     (entries b.data "useCases").map fun group =>
       let links :=
@@ -343,9 +375,18 @@ def useCases (b : Book) : Html :=
           let code := b.codes.getD (text r "declaration") ""
           html%{<a href={"#" ++ code}>{text r "action"}</a>}
       let names := Reading.enumerate ((entries group "requests").toList.map (text · "action"))
-      illustration group (s!"{text group "role"} → {text group "system"}: {names}")
-        (.ofList (Reading.series links.toList .text))
-  if pictures.isEmpty then
+      let role := text group "role"
+      let parents := Reading.enumerate ((entries group "specializes").toList.map str)
+      let inheritance :=
+        if parents.isEmpty then
+          Html.empty
+        else
+          html%{<div>{role} also acts as {parents}.</div>}
+      illustration group (s!"{role} → {text group "system"}: {names}")
+        (inheritance ++ .ofList (Reading.series links.toList .text))
+  if !goals.isEmpty then
+    html%{{pictures}<div class="box">{goals.map (goalDetails b)}</div>}
+  else if pictures.isEmpty then
     .empty
   else
     html%{<h3>Use cases</h3><p>These requests can still be refused.</p>{pictures}}

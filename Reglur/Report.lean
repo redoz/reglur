@@ -311,10 +311,10 @@ def Rulebook.reportData (book : Rulebook Model Action Returned Announced) : Exce
   let formats := Reading.fieldReadings book.fieldFormats entries examples
   let processes ←
     (book.processes.zipIdx.mapM fun (p, i) => processData book p i).run' book.processBudget
-  let useCases :=
-    match book.participants with
-    | none => []
-    | some people => Diagram.useCases people.system entries
+  let model ← UseCase.resolve book.useCases entries
+  let system := (book.participants.map (·.system)).getD book.name
+  let useCases := Diagram.useCases system entries model
+  let catalog := entries ++ model.goals.toArray.map Diagram.goalEntry
   let chapters :=
     book.chapters.map fun c =>
       Json.mkObj [
@@ -324,7 +324,7 @@ def Rulebook.reportData (book : Rulebook Model Action Returned Announced) : Exce
   return Json.mkObj [
     ("name", book.name), ("generatorVersion", generatorBuild.1), ("chapters", toJson chapters),
     ("inlineCodePattern", inlineCodePattern),
-    ("catalog", .arr entries), ("useCases", toJson useCases),
+    ("catalog", .arr catalog), ("useCases", toJson useCases),
     ("checks", toJson (book.laws.map (·.title))),
     ("checkSources", toJson (book.laws.map fun law => law.source.map Name.toString)),
     ("examples", toJson examples),

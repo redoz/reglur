@@ -23,9 +23,14 @@ def heading (x y width height : Nat) (title : String) (size : Nat := 17) :=
     ++ "<g font-weight=\"bold\">" ++ text (x + width / 2) (y + height / 2 + 6) title "identity" size
     ++ "</g>"
 
+-- Finish the whole outline before drawing any ink. Per-glyph paint order
+-- lets the next letter's stroke cut into the preceding letter in print.
 def lineLabel (x y : Nat) (label : String) (size : Nat := 16) :=
-  "<g font-style=\"italic\" paint-order=\"stroke fill\" stroke-width=\"3\">"
-    ++ text x y label "edge-label" size "#ffffff" ++ "</g>"
+  "<g font-style=\"italic\" font-weight=\"400\">"
+    ++ s!"<text class=\"edge-outline\" aria-hidden=\"true\" x=\"{x}\" y=\"{y}\" \
+      font-size=\"{size}\" \
+      fill=\"none\" stroke=\"#ffffff\" stroke-width=\"6\">{escape label}</text>"
+    ++ text x y label "edge-label" size ++ "</g>"
 
 def canvas (width height : Nat) (body : String) :=
   s!"<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 {width} {height}\" "

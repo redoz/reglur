@@ -185,10 +185,10 @@ section>p,.inputs>p{font-style:italic}
 .key{color:var(--teal);margin-left:3px;font-size:10px;vertical-align:super;letter-spacing:.6px}
 .edge{text-align:center;color:var(--relationship);font-size:1rem}
 .edge>b,.edge-label,.implies,.activity :is(.arrow,.down),.message,.possible{
-  font-family:var(--serif);font-weight:bold;font-style:italic;paint-order:stroke fill;
-  color:var(--relationship);-webkit-text-stroke:3px var(--surface)}
+  font-family:var(--serif);font-weight:400;font-style:italic;text-rendering:geometricPrecision;paint-order:stroke fill;
+  color:var(--relationship);-webkit-text-stroke:6px var(--surface)}
 .edge>b{display:flex;align-items:center;justify-content:center;gap:8px;padding:3px 8px;
-  -webkit-text-stroke:3px var(--paper)}
+  -webkit-text-stroke-color:var(--paper)}
 .edge>[data-end]{display:block;color:var(--soft);font-size:.875rem}
 .edge .reference-count{border:0;width:auto;padding:3px;white-space:nowrap;font-size:.8125rem}
 #concept-map:not([data-mode]) .edge>[data-end]{font-size:0}
@@ -204,7 +204,8 @@ section>p,.inputs>p{font-style:italic}
 :is(.illustration,.diagram) svg{display:block;width:100%;height:auto;stroke:var(--teal);font-family:var(--serif)}
 :is(.illustration,.diagram) text{fill:var(--ink)}
 :is(.illustration,.diagram) .identity{fill:currentColor}
-:is(.illustration,.diagram) .edge-label{fill:var(--relationship);stroke:var(--paper);stroke-width:3px}
+:is(.illustration,.diagram) .edge-outline{display:none}
+:is(.illustration,.diagram) .edge-label{fill:var(--relationship);stroke:var(--paper);stroke-width:6px}
 :is(.illustration,.diagram) :is(rect,line,path:not(.hit),circle){vector-effect:non-scaling-stroke;stroke-width:var(--pixel)}
 :is(.illustration,.diagram) path:not(.hit){stroke-width:calc(1.4 * var(--pixel))}
 :is(.illustration,.diagram) .card-body{fill:var(--paper);stroke:var(--outline)}
@@ -253,6 +254,7 @@ html:has(#concept-map dialog[open]){overflow:hidden;overscroll-behavior:none}
 @container (max-width:460px){
   .illustration svg{display:none}
   .illustration .alternative{display:block}
+  #use-cases .claim .alternative{display:none}
 }
 .life{margin-top:28px;font-size:.9375rem;container-type:inline-size}
 .life table{width:100%;border-collapse:collapse;text-align:left}
@@ -274,7 +276,7 @@ html:has(#concept-map dialog[open]){overflow:hidden;overscroll-behavior:none}
 /* A 120-unit state spans 80 units between ports after transposition. */
 .portrait .state rect{transform-box:fill-box;transform-origin:center;transform:scaleY(calc(80/52))}
 .portrait .state line{transform:translateY(-14px)}
-.diagram .portrait .edge-label{transform:matrix(0,1,1.5,0,0,19);stroke-width:5px}
+.diagram .portrait .edge-label{transform:matrix(0,1,1.5,0,0,19);stroke-width:9px}
 .diagram .portrait .edge-control .hit{stroke-width:48}
 @container (max-width:480px){
   .diagram .edge-control .hit{stroke-width:36}
@@ -390,17 +392,17 @@ details.implication>summary:after{content:none}
 .premise,.activity .question{border:1px solid var(--outline);background:var(--paper)}
 .premise>[data-reading]{display:block}
 .premise>[data-reading]+[data-reading]{margin-top:7px}
-.implies{text-align:center;font-size:.925rem;border-bottom:1px solid var(--teal);position:relative;margin-top:-22px;line-height:22px}
+.implies{text-align:center;font-size:1rem;border-bottom:1px solid var(--teal);position:relative;margin-top:-28px;line-height:28px}
 .implies:after{content:'';position:absolute;right:1px;bottom:-4px;width:7px;height:7px;border:solid currentColor;border-width:1px 1px 0 0;transform:rotate(45deg)}
-.conclusion{text-align:center;font-size:1.067rem}
+.conclusion{text-align:center;font-size:1.2rem;text-rendering:geometricPrecision}
 .support{padding:4px 12px 14px;border-left:2px solid var(--teal);margin:10px 0 18px;background:var(--paper)}
 .support>.formal{margin-top:10px}
 @container (max-width:510px){
   .implication>summary{grid-template-columns:minmax(0,1fr)}
   .implies{border:0;border-left:1px solid;margin:0 0 0 30px;padding:4px 12px;text-align:left}
   .implies:after{left:-4px;bottom:2px;transform:rotate(135deg)}
-  :is(.actions,.life) .evidence{display:block}
-  :is(.actions,.life) .evidence dd+dt{margin-top:8px}
+  :is(.actions,.life,#use-cases) .evidence{display:block}
+  :is(.actions,.life,#use-cases) .evidence dd+dt{margin-top:8px}
 }
 .activity{--arrow:56px;--test:calc((100% - var(--arrow)) * .56);margin:18px auto 24px;padding:14px;max-width:700px;line-height:1.5;font-size:1.067rem;color:var(--ink);font-style:normal;text-align:center;overflow-wrap:anywhere;text-wrap:pretty}
 .activity .fork{display:grid;grid-template-columns:var(--test) var(--arrow) minmax(0,1fr);align-items:center;position:relative;gap:0;padding:38px 0 0;font:inherit;color:inherit}

@@ -18,5 +18,6 @@ import ReglurTests.Laws
 import ReglurTests.Fixtures
 import ReglurTests.Formatting
 import ReglurTests.Events
+import ReglurTests.UseCases
 import ReglurTests.Evidence
 import ReglurTests.Report

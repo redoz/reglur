@@ -112,7 +112,7 @@ for (const el of article.querySelectorAll('[data-note]')) el.innerHTML=noteText(
 for (const el of article.querySelectorAll('[data-reading]')) el.innerHTML=readingText(el.textContent);
 for (const el of article.querySelectorAll('[data-step-title]'))
   el.innerHTML=escapeText(el.textContent).replace(/\{([^{}]+)\}/g,'<em>{$1}</em>');
-for (const figure of article.querySelectorAll('#actions .illustration')) {
+for (const figure of article.querySelectorAll(':is(#actions,#use-cases) .illustration')) {
   const links = figure.querySelectorAll('figcaption a');
   figure.querySelectorAll('g.request').forEach((g,i)=>{
     const link = document.createElementNS(g.namespaceURI,'a');

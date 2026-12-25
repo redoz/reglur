@@ -167,11 +167,15 @@ def Model.checkExample (model : Model) (request : Commands.CheckLaw)
 
 declare_actions
 
-def rulebookAuthor : Reglur.Participant := { role := "Rulebook author" }
+def rulebookReader : Reglur.Actor := { role := "Rulebook reader" }
+
+def rulebookAuthor : Reglur.Actor where
+  role := "Rulebook author"
+  specializes := [rulebookReader]
 
 def participants : Reglur.Participants Action Reglur.Silent where
   system := "Reglur"
-  requester _ := some rulebookAuthor
+  requester _ := some rulebookAuthor.participant
   notification notice := nomatch notice
 
 open Reglur.Scenario

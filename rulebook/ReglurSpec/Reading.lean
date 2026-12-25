@@ -249,20 +249,27 @@ def entityHeading (domain other : EntityHeading) : Prop := other = domain
 structure AssociationLabel where
   typeface : String
   italic : Bool
+  weight : Nat
   ink : String
   outline : String
+  strokeWidth : Nat
   boxed : Bool
 
-@[rule "Use italic serif labels for relationships, transitions, and branches. A contrasting outline must follow the letters and leave the background visible."]
+/--
+At the diagram’s natural size, draw the outline behind the lettering. Half
+of a six-unit stroke remains visible on each side of the letter.
+-/
+@[rule "Use regular-weight italic serif labels for relationships, transitions, and branches. A contrasting outline must follow the letters and leave the background visible."]
 def associationLabel (heading : EntityHeading) (label : AssociationLabel) : Prop :=
-  label.typeface = heading.typeface ∧ label.italic = true ∧ label.ink ≠ label.outline
-    ∧ label.boxed = false
+  label.typeface = heading.typeface ∧ label.italic = true ∧ label.weight = 400
+    ∧ label.ink ≠ label.outline ∧ label.strokeWidth ≥ 6 ∧ label.boxed = false
 
 #guard Id.run do
   let permits :=
     (rules_for% [associationLabel]).permits ⟨"Georgia", "pine", "mint", "sage", "teal", 0⟩
-  let label : AssociationLabel := ⟨"Georgia", true, "teal", "white", false⟩
+  let label : AssociationLabel := ⟨"Georgia", true, 400, "teal", "white", 6, false⟩
   return permits label && ! permits { label with italic := false }
+    && ! permits { label with weight := 700 } && ! permits { label with strokeWidth := 3 }
     && ! permits { label with boxed := true } && ! permits { label with outline := label.ink }
 
 /--
@@ -785,7 +792,7 @@ structure Capability where
   purpose : Authoring.Purpose
 
 /--
-In the use case diagram, connect each business role to the requests it can make.
+When the author supplies no use cases, show the requests for each business role.
 Apply the requester declaration to each action constructor with symbolic inputs.
 Use a role only when it reduces to a fixed name. Omit setup, all events
 and cases where the role depends on a particular input. Group requests by role.
@@ -793,7 +800,7 @@ Use the system name as the boundary. Keep the connecting lines clear of the
 role name. A request can still be refused. In print, keep the heading with
 the first diagram and each diagram with its action links.
 -/
-@[rule "A use case diagram must derive the requester role from the declaration. It must not infer the role from examples."]
+@[rule "Derive each requester's role from its declaration. Do not infer the role from examples."]
 def useCases (actions : List Capability) (links : List (String × String)) : Prop :=
   links = actions.filterMap fun a => if a.purpose == .action then a.role.map (·, a.action) else none
 
@@ -803,6 +810,74 @@ def useCases (actions : List Capability) (links : List (String × String)) : Pro
     ⟨"prepare", some "Customer", .fixture⟩
   ]
   [("Customer", "book")]
+
+structure Actor where
+  name : String
+  generalRoles : List String
+
+/--
+An actor is a role outside the system. A named participant can play that role
+in a scenario. Neither participation nor specialisation grants permission.
+-/
+@[rule "Show each actor’s own use cases and those of all its general roles, once each."]
+def actorGoals (actor : Actor × List (String × List String)) (goals : List String) : Prop :=
+  goals
+    = (actor.2.filterMap fun (goal, roles) =>
+      if roles.any (actor.1.name :: actor.1.generalRoles).contains then
+        some goal
+      else
+        none).eraseDups
+
+#guard (rules_for% [actorGoals]).permits
+  (
+    ⟨"Author", ["Reader"]⟩,
+    [("Read", ["Reader", "Author"]), ("Write", ["Author"]), ("Pay", ["Buyer"])]
+  )
+  ["Read", "Write"]
+
+structure Goal where
+  includes : List String
+  points : List String
+  behaviour : List String
+deriving DecidableEq
+
+def Goal.grounded (goals : List (String × Goal)) (known : List String) : Nat → Goal → Bool
+  | 0, _ => false
+  | depth + 1, goal =>
+    (!goal.includes.isEmpty || !goal.behaviour.isEmpty) && goal.behaviour.all known.contains
+      && goal.includes.all fun id => (goals.lookup id).any (Goal.grounded goals known depth)
+
+/--
+An included use case contributes required behaviour. It can be shared and
+need not have a direct actor. Each chain of inclusions ends in a declared
+action, event, scenario, or requirement. Show each goal once, with its own
+links. An association does not establish that the system meets a requirement.
+-/
+@[rule "A use case must name behaviour in this book or include a use case that does."]
+def groundedGoal (book : List (String × Goal) × List String) (goal : Goal) : Prop :=
+  goal.grounded book.1 book.2 (book.1.length + 1) = true
+
+#guard Id.run do
+  let goals : List (String × Goal) :=
+    [("Validate", ⟨[], [], ["validate"]⟩), ("Loop", ⟨["Loop"], [], ["publish"]⟩)]
+  let permits := (rules_for% [groundedGoal]).permits (goals, ["validate", "publish"])
+  return permits ⟨["Validate"], [], []⟩ && permits ⟨[], [], ["publish"]⟩ && ! permits ⟨[], [], []⟩
+    && ! permits ⟨[], [], ["unknown"]⟩ && ! permits ⟨["Loop"], [], []⟩
+    && ! permits ⟨["Missing"], [], ["publish"]⟩
+
+/--
+The base use case stands on its own. Show the extension, the point in the
+base where it applies, and the condition for including it.
+-/
+@[rule "An extension must name an extension point of its base use case and state when it applies."]
+def extensionPoint (base : Goal) (extension : String × String) : Prop :=
+  extension.1 ∈ base.points ∧ extension.1.trimAscii.isEmpty = false
+    ∧ extension.2.trimAscii.isEmpty = false
+
+#guard Id.run do
+  let permits := (rules_for% [extensionPoint]).permits ⟨[], ["Result"], ["run"]⟩
+  return permits ("Result", "The replies differ") && ! permits ("Start", "The replies differ")
+    && ! permits ("Result", " ")
 
 /--
 Measure each coordinate from the centre in units of the corresponding half-axis.

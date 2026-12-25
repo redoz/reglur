@@ -104,21 +104,69 @@ private def proofLinks (book : Reglur.Reader.Book) (panel : Html) : List Name :=
     guard ((elements "span" link).any fun label => content label == book.code proof)
     return (Reglur.Reader.text proof "id").toName
 
-private def inspectUseCases (index : Reglur.Reader.Book) (steps : List StepDefinition)
+private def inspectRequesters (index : Reglur.Reader.Book) (steps : List StepDefinition)
     : Inspection Unit := do
   let declared :=
     steps.map fun step =>
       Publication.Capability.mk step.name (some rulebookAuthor.role) step.purpose
-  let mut shown := []
-  for group in ← index.data.getObjValAs? (List Json) "useCases" do
-    let role ← group.getObjValAs? String "role"
-    for link in ← group.getObjValAs? (List Json) "requests" do
-      let id ← link.getObjValAs? String "declaration"
-      let some action := index.declarations[id]?
-        | throw s!"unknown use case {id}"
-      shown := (role, ← action.getObjValAs? String "title") :: shown
-  checkRules (rules_for% [Publication.useCases]) declared shown.reverse
-    "use cases disagree with the rulebook author's requests"
+  let shown :=
+    (index.items "action").toList.filterMap fun action => do
+      let .str role := action.getObjValD "requesterRole"
+        | none
+      return (role, Reglur.Reader.text action "title")
+  checkRules (rules_for% [Publication.useCases]) declared shown
+    "incorrect requester for the rulebook author's actions"
+
+private def goalDefinition (goal : Reglur.UseCase) : Publication.Goal :=
+  ⟨goal.includes.map (·.id.toString), goal.extensionPoints, goal.behaviour.map Name.toString⟩
+
+open Reglur.Reader in
+private def inspectUseCases (index : Book) (roots : List Reglur.UseCase) : Inspection Unit := do
+  let mut goals := roots
+  for _ in [:(index.items "useCase").size] do
+    let children := goals.flatMap fun g => g.includes ++ g.extendsAt.map (·.base)
+    let next := (goals ++ children).eraseDups
+    if next.length == goals.length then break
+    goals := next
+  let ids := goals.map (·.id.toString)
+  let published := (index.items "useCase").toList
+  unless published.map (text · "id") == ids && !ids.isEmpty do
+    throw "the edition lost a use case or repeated a shared goal"
+  let roles := goals.map fun g => (g.id.toString, g.actors.map (·.role))
+  let groups ← index.data.getObjValAs? (List Json) "useCases"
+  for actor in [rulebookAuthor, rulebookReader] do
+    let some group := groups.find? (·.getObjValD "role" == .str actor.role)
+      | throw s!"missing actor {actor.role}"
+    let requests ← group.getObjValAs? (List Json) "requests"
+    checkRules (rules_for% [Publication.actorGoals])
+      (⟨actor.role, actor.specializes.map (·.role)⟩, roles) (requests.map (text · "declaration"))
+      s!"wrong goals for {actor.role}"
+  let kinds := ["action", "event", "rule", "invariant", "transition", "scenario"]
+  let known := kinds.flatMap fun kind => (index.items kind).toList.map (text · "id")
+  let definitions := ids.zip (goals.map goalDefinition)
+  for goal in goals, item in published do
+    let links ← item.getObjValAs? (List Json) "links"
+    let includes := (links.filter (text · "kind" == "include")).map (text · "target")
+    let actual : Publication.Goal := ⟨
+      includes,
+      ← item.getObjValAs? (List String) "points",
+      ← item.getObjValAs? (List String) "behaviour"
+    ⟩
+    unless actual == goalDefinition goal && text item "title" == goal.title
+        && entries item "actors" == (goal.actors.map fun a => Json.str a.role).toArray do
+      throw s!"incorrect behaviour for {goal.id}"
+    checkRules (rules_for% [Publication.groundedGoal]) (definitions, known) actual
+      s!"ungrounded goal {goal.id}"
+    let extensions := links.filter (text · "kind" == "extend")
+    unless extensions.length == goal.extendsAt.length do
+      throw s!"missing extension for {goal.id}"
+    for link in extensions, ext in goal.extendsAt do
+      let point := (text link "point", text link "condition")
+      unless link.getObjValD "target" == .str ext.base.id.toString
+          && point == (ext.point, ext.condition) do
+        throw s!"incorrect extension for {goal.id}"
+      checkRules (rules_for% [Publication.extensionPoint]) (goalDefinition ext.base) point
+        s!"unknown extension point for {goal.id}"
 
 private def inspectActionMaps (data : Json) : Inspection Unit := do
   let index := Reglur.Reader.Book.index data
@@ -567,7 +615,8 @@ private def checkEdition (actual : Reglur.Rulebook Model Action Response Reglur.
   recordInspection ``Publication.English.concise
   recordInspection ``Publication.English.priority
   let book ← readBook actual.chapters catalog
-  inspectUseCases index book.steps
+  inspectRequesters index book.steps
+  inspectUseCases index actual.useCases
   unless decide (domain_valid% book []) do
     throw "duplicate declaration"
   unless decide (namedInputs book) do

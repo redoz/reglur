@@ -5,6 +5,7 @@ import Reglur.Seen
 import Reglur.Chapters
 import Reglur.Process
 import Reglur.StepKind
+import Reglur.UseCase
 
 /-!
 # A rulebook
@@ -19,6 +20,9 @@ structure Participant where
   role : String
   name : Option String := none
 deriving DecidableEq, Repr, Lean.ToJson
+
+def Actor.participant (actor : Actor) (name : Option String := none) : Participant :=
+  ⟨actor.role, name⟩
 
 structure Notification where
   recipient : Participant
@@ -107,6 +111,7 @@ structure Rulebook (Model Action Returned Announced : Type) where
   /-- Reader-facing metadata captured while the Lean environment is available. -/
   catalog : String := "[]"
   participants : Option (Participants Action Announced) := none
+  useCases : List UseCase := []
   processes : List (Process Model Action Returned) := []
   /-- Bounds the printed and interactive explorations, not the flows. -/
   processDepth : Nat := 4
@@ -232,7 +237,10 @@ def Rulebook.fingerprint (book : Rulebook Model Action Returned Announced) : Opt
 Fail unless the rules meet every scenario's expectations. Put
 `#eval rulebook.check` after a rulebook to have the build do this.
 -/
-def Rulebook.check (book : Rulebook Model Action Returned Announced) : IO Unit :=
+def Rulebook.check (book : Rulebook Model Action Returned Announced) : IO Unit := do
+  unless book.useCases.isEmpty do
+    let catalog ← IO.ofExcept (Lean.Json.parse book.catalog >>= Lean.Json.getArr?)
+    discard <| IO.ofExcept (UseCase.resolve book.useCases catalog)
   match book.problems with
   | [] => pure ()
   | problems => throw (IO.userError ("\n\n".intercalate problems))

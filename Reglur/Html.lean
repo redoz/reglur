@@ -44,13 +44,15 @@ def credits (data : Json) : Html :=
 
 private def contents (b : Book) : Html × Html := Id.run do
   let hasEvents := !(b.items "event").isEmpty
+  let hasGoals := !(b.items "useCase").isEmpty
   let headings := [
     ("domain", "Domain model", "", domain b),
+    ("use-cases", "Use cases", "", if hasGoals then useCases b else .empty),
     (
       "actions",
       if hasEvents then "Actions & events" else "Actions",
       if hasEvents then "Actions are requests. Events happen without a requester." else "",
-      useCases b ++ grouped b "actions"
+      (if hasGoals then Html.empty else useCases b) ++ grouped b "actions"
     ),
     (
       "scenarios",

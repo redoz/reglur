@@ -271,7 +271,7 @@ Lean remains available without a partial translation.
 The separate checks list shows the checks
 actually selected for execution. Declaring a rule alone doesn't select it.
 
-Select a request in the use case diagram, or expand an action or event.
+Follow a use case to its behaviour, or expand an action or event.
 **Requirements checked** lists the rules and laws that the model checked
 for this action or event in written scenarios. Different inputs or earlier
 steps may bring other requirements into play.
@@ -342,7 +342,7 @@ a role and optional name, or `none` for an event such as time passing.
 and name together identify a lane in the scenario builder. Use the same values for the same person
 in the same role.
 
-**Use cases** groups requests by role. Lean checks the requester with symbolic
+If you omit `useCases`, the diagram groups requests by role. Lean checks the requester with symbolic
 inputs. For example, a customer name can vary while the role stays `Customer`.
 If the role itself depends on the input, the diagram omits that request.
 Only `@[action]` declarations can appear here. `@[event]` and `@[fixture]`
@@ -365,6 +365,46 @@ Check `participants.notifications (← announced)` in a scenario to verify
 the recipients and messages. The runner compares the original announcements
 in order. Send `[]` for silence. Missing or `null` announcements interrupt
 the comparison because the driver cannot confirm what was delivered.
+
+### Describe an actor’s goals
+
+An actor represents a role outside the system. A participant in a scenario
+can play that role: `reader.participant "Jo"` names Jo as a reader. In
+[Reglur’s own book](../rulebook/ReglurSpec.lean), an author can also do
+everything a reader can do. Creating and editing a book both include
+assembling it.
+
+```lean
+def reader : Reglur.Actor := { role := "Rulebook reader" }
+def author : Reglur.Actor := { role := "Rulebook author", specializes := [reader] }
+
+def assemble : Reglur.UseCase where
+  title := "Assemble a rulebook"
+  behaviour := [``Authoring.assemblyProblem, ``Authoring.gather]
+
+def edit : Reglur.UseCase where
+  title := "Edit a rulebook"
+  actors := [author]
+  includes := [assemble]
+  behaviour := [``Publication.English.previewRows]
+```
+
+Define each goal separately so Lean can supply its declaration name.
+List the main goals in `declare_rulebook` with `useCases := [create, edit]`.
+Reglur follows `includes` and publishes `assemble` once. Shared behaviour
+can have no direct actor. Several actors can participate in one goal.
+
+Use `includes` for required behaviour. For conditional behaviour, name an
+extension point on the base, for example `extensionPoints := ["the comparison result"]`
+on `verify`. On the extension, write
+`extendsAt := [⟨verify, "the comparison result", "the replies differ"⟩]`.
+Include the extension in the book. Its arrow points to the base.
+
+`rulebook.check` and publication check the extension point, require a
+nonblank condition, and resolve behaviour links to this book’s actions,
+events, requirements, or scenarios. Conditions describe when an extension
+applies. They do not execute a branch, grant permission, or count as evidence.
+Use cases leave the driver vocabulary unchanged.
 
 ### Build a scenario
 

@@ -96,6 +96,7 @@ elab_rules : command
         throwErrorAt name "field `{name}` has already been specified"
       unless [
           `laws, `pickAction, `randomScenarios, `shortest, `longest, `participants, `tags,
+          `useCases,
           `processes, `processDepth, `processBudget, `fieldFormats, `diagramNotes, `sourceLink
         ].contains name.getId do
         throwErrorAt name "unknown rulebook field `{name}`"
