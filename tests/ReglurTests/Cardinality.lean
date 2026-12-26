@@ -22,10 +22,6 @@ structure Shop where
 @[relationship (per order := .between 1 20) (per line := .exactly 1)]
 def contents (order : Order) (line : Line) : Prop := order.number = line.orderNumber
 
-instance (order : Order) (line : Line) : Decidable (contents order line) := by
-  unfold contents
-  infer_instance
-
 def withLines (n : Nat) : Shop := ⟨[⟨1⟩], (List.range n).map fun i => ⟨i, 1⟩⟩
 
 def emptyShop : Shop := ⟨[], []⟩
@@ -46,10 +42,6 @@ example : ¬ domain_valid% orphanLine [contents] := by decide
 @[relationship (per line := .atMost 1) (per order := .atLeast 2)]
 def optionalOrder (line : Line) (order : Order) : Prop := line.orderNumber = order.number
 
-instance (line : Line) (order : Order) : Decidable (optionalOrder line order) := by
-  unfold optionalOrder
-  infer_instance
-
 example : ¬ domain_valid% (withLines 1) [optionalOrder] := by decide
 example : domain_valid% (withLines 2) [optionalOrder] := by decide
 example : domain_valid% (withLines 21) [optionalOrder] := by decide
@@ -58,10 +50,6 @@ example : domain_valid% ({ orphanLine with orders := [] }) [optionalOrder] := by
 -- A line shared by both orders is allowed only if its bound permits it.
 @[relationship (per order := .any) (per line := .atMost 1)]
 def exclusiveToOrder (order : Order) (line : Line) : Prop := line.orderNumber ≤ order.number
-
-instance (order : Order) (line : Line) : Decidable (exclusiveToOrder order line) := by
-  unfold exclusiveToOrder
-  infer_instance
 
 @[relationship (per order := .any) (per line := .any)]
 def shared (order : Order) (line : Line) : Prop := exclusiveToOrder order line

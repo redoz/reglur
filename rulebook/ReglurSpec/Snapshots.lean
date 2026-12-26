@@ -194,6 +194,35 @@ Write @[relationship .manyToOne] or @[relationship (per x := bound) (per y := bo
 def relationshipDeclaration (input : RelationshipShape) (issue : Option AnnotationIssue) : Prop :=
   issue = relationshipIssue input.binary input.sourceEntity input.targetEntity input.limits
 
+inductive DecisionSource where
+  | supplied
+  | inferred
+  | proofOnly
+deriving DecidableEq
+
+/--
+For example, `Courses.belongsTo` compares a seat's order number with an order's number.
+Lean can decide this equality for any pair, so the definition alone suffices for
+`by decide` and for checks on observations. A relationship without a decision
+procedure can still appear in a proposition.
+-/
+@[rule "Use the author's decision procedure for a relationship when supplied. Otherwise infer one when Lean can decide the body for every pair."]
+def relationshipDecision (available : Bool × Bool) (source : DecisionSource) : Prop :=
+  let (supplied, decidableBody) := available
+  source
+    = if supplied then
+        .supplied
+      else if decidableBody then
+        .inferred
+      else
+        .proofOnly
+
+#guard Id.run do
+  let accepts := (rules_for% [relationshipDecision]).permits
+  return accepts (true, true) .supplied && ! accepts (true, true) .inferred
+    && accepts (true, false) .supplied && accepts (false, true) .inferred
+    && accepts (false, false) .proofOnly && ! accepts (false, false) .inferred
+
 structure Annotation where
   contents : Option AnnotationIssue
   globalScope : Bool
@@ -464,7 +493,7 @@ structure Direction where
 /--
 Count matching entries for each source, including sources with zero matches. Even if the bound requires exactly one match, count repeated entries separately. Check key uniqueness separately. Then reverse the predicate. Apply the other bounds to each target. A relationship takes two explicit entity arguments and returns a proposition. Specify bounds by argument name in argument order.
 
-For exactly one match, use Reglur.Domain.ManyToOne relation sources targets. For other constrained bounds, use Reglur.Domain.CountsWithin { lower := minimum, upper := maximum } relation sources targets. For the reverse direction, swap the lists. Use fun b a => relation a b. A proposition can name a relationship without a decision procedure. To evaluate it, supply Decidable for each pair. Also supply decidable key equality.
+For exactly one match, use Reglur.Domain.ManyToOne relation sources targets. For other constrained bounds, use Reglur.Domain.CountsWithin { lower := minimum, upper := maximum } relation sources targets. For the reverse direction, swap the lists. Use fun b a => relation a b. Evaluating a snapshot requires decidable key equality and a decision procedure for each constrained relationship.
 -/
 @[invariant "Each match count must meet the inclusive minimum and any inclusive maximum. An empty source collection satisfies its direction."]
 def cardinality (direction : Direction) : Prop :=

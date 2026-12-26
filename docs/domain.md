@@ -14,20 +14,17 @@ namespace Banking
 @[value]
 structure Money where
   pennies : Nat
-deriving DecidableEq
 
 @[entity id]
 structure Customer where
   id : Nat
   name : String
-deriving DecidableEq
 
-@[entity accountNumber]
+@[entity number]
 structure Account where
-  accountNumber : Nat
+  number : Nat
   owner : Nat
   balance : Money
-deriving DecidableEq
 
 @[relationship .manyToOne]
 def ownership (account : Account) (customer : Customer) : Prop :=
@@ -46,8 +43,8 @@ end Banking
 - `@[value]` names a domain type with no separate identity. Use ordinary
   Lean equality. This annotation records the distinction for tools; it adds
   no constraints.
-- `@[entity accountNumber]` names the field that identifies an account. Compare
-  `a.accountNumber = b.accountNumber` for identity and `a = b` for equality of the whole
+- `@[entity number]` names the field that identifies an account. Compare
+  `a.number = b.number` for identity and `a = b` for equality of the whole
   record. Account numbers must be unique within a snapshot. Whether a number
   may ever be reused is a separate law about the history of the bank.
 - `@[relationship .manyToOne]` gives the direction by argument order. Each
@@ -56,6 +53,48 @@ end Banking
 - `@[domain]` describes a snapshot. Each field is a list of entities, with
   at most one list per entity type. Two lists of accounts would leave it
   unclear where to look for an account.
+
+## Choosing the snapshot
+
+If the whole model is observable, use it as the snapshot. In
+[Banking](../examples/banking/Banking/Model.lean), `Ledger` is the model
+and the observer returns it unchanged:
+
+```lean
+@[observer]
+def ledger : Reglur.Observer Ledger Ledger where
+  name := "ledger"
+  sees := id
+```
+
+If the model needs extra state, put the snapshot in a field or compute it
+from the model. In [Courses](../rulebook/Courses/Domain.lean), the model
+also tracks invitations and learners. The orders observer exposes only the
+register of orders and seats:
+
+```lean
+@[observer]
+def orders : Reglur.Observer Model Register where
+  name := "orders"
+  sees := Model.register
+```
+
+You can also extend the snapshot. Lean then lets you write `m.seats`
+directly and supplies `Model.toRegister` for the observer:
+
+```lean
+structure Model extends Register where
+  nextInvitation : Nat := 100
+
+@[observer]
+def orders : Reglur.Observer Model Register where
+  name := "orders"
+  sees := Model.toRegister
+```
+
+Changing `nextInvitation` alone leaves this observation unchanged.
+An observer can also return a summary, such as a total and a submission
+flag. Use `@[domain]` only for views that group entity collections.
 
 ## Checking a snapshot
 
@@ -75,15 +114,17 @@ and every account has exactly one owner in the bank. The list selects the
 relationships to check. `domain_valid% bank []` checks keys alone. Importing
 another chapter cannot quietly add a new obligation to `validBank`.
 
-For `by decide` on concrete snapshots, Lean needs decidable equality on the
-keys and target records, and a way to decide the relationship. For ownership
-the latter is just a comparison of two numbers:
+For `by decide`, Lean needs decidable equality on the keys and a way to
+decide each constrained relationship. `ownership` compares two numbers,
+so its definition is enough:
 
 ```lean
-instance (a : Account) (c : Customer) : Decidable (ownership a c) := by
-  unfold ownership
-  infer_instance
+example : domain_valid% (Bank.mk [⟨1, "Jane"⟩] [⟨101, 1, ⟨100⟩⟩]) [ownership] := by decide
 ```
+
+Reglur infers a low-priority `Decidable` instance when Lean can decide
+the body of the relationship for any pair. You can supply an ordinary
+instance yourself. A relationship can still be used in proofs without one.
 
 The proposition is about one snapshot. It takes a proof to show that all
 the rules preserve it, and observations from a driver to check it against

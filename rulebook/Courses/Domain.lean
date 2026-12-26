@@ -7,14 +7,12 @@ inductive Status where
   | draft
   | submitted
   | paid
-deriving Repr, DecidableEq, Inhabited, Lean.ToJson, Lean.FromJson
 
 /-- A team places one order for an online course. Submitting the order fixes the number of seats. -/
 @[entity number]
 structure Order where
   number : Nat
   status : Status := .draft
-deriving Repr, DecidableEq, Inhabited, Lean.ToJson, Lean.FromJson
 
 abbrev Invitation := Reglur.Handle "invitation"
 abbrev Learner := Reglur.OwnName "learner"
@@ -23,7 +21,6 @@ abbrev Learner := Reglur.OwnName "learner"
 inductive Allocation where
   | available
   | claimed
-deriving Repr, DecidableEq, Inhabited, Lean.ToJson, Lean.FromJson
 
 /-- A seat gives one learner access to the course. Its price is in euro cents. -/
 @[entity number]
@@ -33,20 +30,18 @@ structure Seat where
   price : Nat := 5000
   allocation : Allocation := .available
   invitation : Option Invitation := none
-deriving Repr, DecidableEq, Inhabited, Lean.ToJson, Lean.FromJson
 
 /-- Each seat belongs to one order. A team can buy one to twenty seats. -/
 @[relationship (per seat := .exactly 1) (per order := .between 1 20)]
 def belongsTo (seat : Seat) (order : Order) : Prop := seat.orderNumber = order.number
 
-instance (s : Seat) (o : Order) : Decidable (belongsTo s o) :=
-  inferInstanceAs (Decidable (s.orderNumber = o.number))
-
 @[domain]
 structure Register where
   orders : List Order := []
   seats : List Seat := []
-deriving Repr, DecidableEq, Inhabited, Lean.ToJson, Lean.FromJson
+
+deriving instance Repr, DecidableEq, Inhabited, Lean.ToJson, Lean.FromJson for
+  Status, Allocation, Order, Seat, Register
 
 def Register.order (r : Register) (number : Nat) := r.orders.find? fun o => o.number == number
 

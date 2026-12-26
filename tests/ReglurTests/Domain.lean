@@ -3,10 +3,6 @@ import ReglurTests.Support
 
 namespace Banking
 
-instance (a : Account) (c : Customer) : Decidable (ownership a c) := by
-  unfold ownership
-  infer_instance
-
 -- Use the metadata from another module, as a chapter would.
 def jane : Customer := ⟨1, "Jane"⟩
 def john : Customer := ⟨2, "John"⟩
@@ -32,8 +28,13 @@ example (l : Ledger) : domain_valid% l [] ↔ (l.accounts.map Account.number).No
 example (a b : Ledger) : domain_step% a b [] := trivial
 
 -- A proposition can use a relationship without a decision procedure.
+open scoped Classical in
 @[relationship (per first := .exactly 1) (per second := .atMost 1)]
 def sameAccount (first second : Account) : Prop := ∀ n : Nat, n = first.number → n = second.number
+
+#fails_with "failed to synthesize"
+  example : Decidable (sameAccount current paid) := inferInstance
+#end
 
 example (l : Ledger) (h : domain_valid% l [sameAccount]) : domain_valid% l [] := h.1.1
 example (l : Ledger)
@@ -60,9 +61,19 @@ example (l : Ledger)
 def matchesEveryone (_ : Account) (_ : Customer) : Prop := True
 
 -- Having at least one match isn't enough.
-example : ¬ domain_valid% bank [matchesEveryone] := by
-  unfold Reglur.Domain.ManyToOne matchesEveryone
-  decide
+example : ¬ domain_valid% bank [matchesEveryone] := by decide
+
+@[relationship .manyToOne]
+def fundedAccountOf (a : Account) (c : Customer) : Prop := ownership a c ∧ a.balance.pennies > 0
+
+#guard fundedAccountOf current jane
+#guard ¬ fundedAccountOf current john
+
+instance manual (a : Account) (c : Customer) : Decidable (fundedAccountOf a c) := by
+  unfold fundedAccountOf
+  infer_instance
+
+#guard_expr (inferInstance : Decidable (fundedAccountOf current jane)) = manual current jane
 
 #fails_with "identity field"
   @[entity missing]

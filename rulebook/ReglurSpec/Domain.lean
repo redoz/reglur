@@ -52,12 +52,6 @@ def sourceEntity (relationship : RelationshipDefinition) (entity : EntityDefinit
 def targetEntity (relationship : RelationshipDefinition) (entity : EntityDefinition) : Prop :=
   relationship.target = entity.name
 
-instance (r : RelationshipDefinition) (e : EntityDefinition) : Decidable (sourceEntity r e) :=
-  inferInstanceAs (Decidable (r.source = e.name))
-
-instance (r : RelationshipDefinition) (e : EntityDefinition) : Decidable (targetEntity r e) :=
-  inferInstanceAs (Decidable (r.target = e.name))
-
 /-- A domain definition lists the entities and relationships in a rulebook. -/
 @[domain]
 structure DomainDefinition where

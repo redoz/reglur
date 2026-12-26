@@ -9,13 +9,11 @@ abbrev AccountNumber := Nat
 @[entity name]
 structure Customer where
   name : String
-deriving Repr, DecidableEq, Lean.FromJson
 
 inductive Status where
   | active
   | hold
   | closed
-deriving Repr, DecidableEq, Lean.FromJson
 
 @[entity accountNumber]
 structure Account where
@@ -23,14 +21,10 @@ structure Account where
   owner : String
   balance : EuroCents
   status : Status := .active
-deriving Repr, DecidableEq, Lean.FromJson
 
 /-- Each account belongs to one customer. A customer can own any number of accounts. -/
 @[relationship .manyToOne]
 def ownership (account : Account) (customer : Customer) : Prop := account.owner = customer.name
-
-instance (a : Account) (c : Customer) : Decidable (ownership a c) :=
-  inferInstanceAs (Decidable (a.owner = c.name))
 
 @[entity transactionNumber]
 structure Transaction where
@@ -39,7 +33,6 @@ structure Transaction where
   destination : AccountNumber
   amount : EuroCents
   reference : Nat
-deriving Repr, DecidableEq, Lean.FromJson
 
 /-- Each transaction debits one source account. -/
 @[relationship .manyToOne]
@@ -51,11 +44,7 @@ def debit (transaction : Transaction) (account : Account) : Prop :=
 def credit (transaction : Transaction) (account : Account) : Prop :=
   transaction.destination = account.accountNumber
 
-instance (t : Transaction) (a : Account) : Decidable (debit t a) :=
-  inferInstanceAs (Decidable (t.source = a.accountNumber))
-
-instance (t : Transaction) (a : Account) : Decidable (credit t a) :=
-  inferInstanceAs (Decidable (t.destination = a.accountNumber))
+deriving instance Repr, DecidableEq, Lean.FromJson for Customer, Status, Account, Transaction
 
 @[lifecycle Account.status]
 def accountLife : Reglur.Lifecycle Status where
@@ -81,7 +70,6 @@ inductive Response where
   | holdReleased
   | accountOnHold
   | notOnHold
-deriving Repr, DecidableEq, Lean.FromJson
 
 @[entity reference]
 structure Receipt where
@@ -90,7 +78,6 @@ structure Receipt where
   destination : AccountNumber
   amount : EuroCents
   response : Response
-deriving Repr, DecidableEq, Lean.FromJson
 
 /-- A receipt names the requested source account, which may be unknown. -/
 @[relationship (per receipt := .atMost 1) (per account := .any)]
@@ -106,22 +93,14 @@ def destination (receipt : Receipt) (account : Account) : Prop :=
 def payment (transaction : Transaction) (receipt : Receipt) : Prop :=
   transaction.reference = receipt.reference
 
-instance (r : Receipt) (a : Account) : Decidable (source r a) :=
-  inferInstanceAs (Decidable (r.source = a.accountNumber))
-
-instance (r : Receipt) (a : Account) : Decidable (destination r a) :=
-  inferInstanceAs (Decidable (r.destination = a.accountNumber))
-
-instance (t : Transaction) (r : Receipt) : Decidable (payment t r) :=
-  inferInstanceAs (Decidable (t.reference = r.reference))
-
 @[domain]
 structure Ledger where
   customers : List Customer := []
   accounts : List Account := []
   transactions : List Transaction := []
   receipts : List Receipt := []
-deriving Repr, DecidableEq, Lean.FromJson
+
+deriving instance Repr, DecidableEq, Lean.FromJson for Response, Receipt, Ledger
 
 def Ledger.account (book : Ledger) (accountNumber : AccountNumber) : Option Account :=
   book.accounts.find? (·.accountNumber == accountNumber)

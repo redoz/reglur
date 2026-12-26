@@ -213,14 +213,6 @@ def applies (evaluation : Evaluation) (check : Authoring.Check) : Prop :=
 def evaluates (evaluation : Evaluation) (observation : Execution.Observation) : Prop :=
   evaluation.position = observation.position
 
-instance (e : Evaluation) (c : Authoring.Check) : Decidable (applies e c) := by
-  unfold applies
-  infer_instance
-
-instance (e : Evaluation) (o : Execution.Observation) : Decidable (evaluates e o) := by
-  unfold evaluates
-  infer_instance
-
 /-- An inspection counts examinations of generated output for one requirement in this audit. -/
 @[entity requirement]
 structure Inspection where

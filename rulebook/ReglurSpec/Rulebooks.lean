@@ -109,18 +109,6 @@ structure Check where
 def tests (check : Check) (requirement : Requirement) : Prop :=
   check.requirement = some requirement.name
 
-instance (s : ScenarioDefinition) (r : Requirement) : Decidable (illustrates s r) := by
-  unfold illustrates
-  infer_instance
-
-instance (p : Proof) (r : Requirement) : Decidable (establishes p r) := by
-  unfold establishes
-  infer_instance
-
-instance (c : Check) (r : Requirement) : Decidable (tests c r) := by
-  unfold tests
-  infer_instance
-
 @[domain]
 structure Rulebook where
   chapters : List Composition.ChapterDefinition
@@ -230,9 +218,6 @@ Even if the actions in a step can occur in several orders, Reglur records one sc
 @[relationship (per script := .exactly 1) (per scenario := .exactly 1)]
 def records (script : Script) (scenario : ScenarioDefinition) : Prop :=
   script.scenario = scenario.name
-
-instance (script : Script) (scenario : ScenarioDefinition) : Decidable (records script scenario) :=
-  inferInstanceAs (Decidable (script.scenario = scenario.name))
 
 @[domain]
 structure Edition where

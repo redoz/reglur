@@ -14,9 +14,6 @@ def unrestricted (seat : Seat) (order : Order) : Prop := belongsTo seat order
 @[relationship .manyToOne]
 def attached (seat : Seat) (order : Order) : Prop := belongsTo seat order
 
-instance (seat : Seat) (order : Order) : Decidable (attached seat order) :=
-  inferInstanceAs (Decidable (belongsTo seat order))
-
 theorem unrestricted_adds_nothing (r : Register)
     : domain_valid% r [unrestricted] ↔ domain_valid% r [] :=
   Iff.rfl

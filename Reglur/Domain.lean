@@ -112,6 +112,26 @@ initialize
       record name kind (.entity (name ++ key.getId))
   }
 
+-- Keep the named proposition in proofs and use its body only to find a decision procedure.
+private def inferRelationshipDecision (info : ConstantInfo) : MetaM Unit := do
+  if !info.isDefinition || (← isReducible info.name) then return
+  forallTelescope info.type fun args _ => do
+    let relation := mkAppN (← mkConstWithLevelParams info.name) args
+    let target := mkApp (mkConst ``Decidable) relation
+    if let some supplied ← synthInstance? target then
+      unless supplied.isAppOf ``Classical.propDecidable do
+        return
+    let some body ← unfoldDefinition? relation
+      | return
+    let some decision ← synthInstance? (mkApp (mkConst ``Decidable) body)
+      | return
+    let name ← mkAuxDeclName `_decidable
+    -- A classical decision or a comparison involving an axiom may be proof-only.
+    discard <| mkAuxDefinition name (← mkForallFVars args target) (← mkLambdaFVars args decision)
+      (logCompileErrors := false)
+    unless isNoncomputable (← getEnv) name do
+      registerInstance name .global (eval_prio low)
+
 initialize
   registerBuiltinAttribute {
     name := `relationship
@@ -138,6 +158,7 @@ initialize
         | `(relationshipSpec| .manyToOne) => pure (Bounds.mk 1 (some 1), Bounds.mk 0 none)
         | _ => throwErrorAt stx "expected relationship bounds"
       record name kind (.relationship source target left right)
+      (inferRelationshipDecision info).run'
   }
 
 initialize
