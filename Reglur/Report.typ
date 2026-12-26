@@ -367,18 +367,20 @@ Page numbers beside domain and scenario headings link to their Lean declarations
     domain(c)
   }
 }
-#if book.useCases.len() > 0 or goals.len() > 0 {
+#if book.useCaseMap != none {
+  let map = book.useCaseMap
   section("Use cases")
   if goals.len() == 0 { block(sticky: true)[These requests can still be refused.] }
+  let description = map.system + ": " + series(map.goals.map(id => book.catalog.find(g => g.id == id).title))
+  block(breakable: false, image(bytes(map.svg), format: "svg", width: 100%, alt: description,
+    height: calc.min(204mm, 162mm * map.height / map.width), fit: "contain"))
   for group in book.useCases {
-    if group.specializes.len() > 0 {
-      block(sticky: true)[#group.role also acts as #series(group.specializes).]
-    }
-    let description = group.role + " → " + group.system + ": " + series(group.requests.map(r => r.action))
-    if group.svg == none { par(description) } else {
-      block(sticky: true, image(bytes(group.svg), format: "svg", width: 100%, alt: description))
-    }
-    block(series(group.requests.map(r => page-link(codes.at(r.declaration), r.action))))
+    let parents = if group.specializes.len() > 0 [ (also acts as #series(group.specializes))]
+    block[#strong(group.role)#parents: #series(group.requests.map(r => page-link(codes.at(r.declaration), r.action)))]
+  }
+  let shared = goals.filter(g => g.actors.len() == 0)
+  if shared.len() > 0 {
+    block[*Shared behaviour:* #series(shared.map(g => page-link(codes.at(g.id), g.title)))]
   }
   for goal in goals {
     entry(codes.at(goal.id), goal.title)
@@ -386,11 +388,6 @@ Page numbers beside domain and scenario headings link to their Lean declarations
     if goal.points.len() > 0 { block(sticky: true)[Extension points: #series(goal.points)] }
     for relation in goal.links {
       let target = goals.find(g => g.id == relation.target)
-      let verb = if relation.kind == "include" { " includes " } else { " extends " }
-      if relation.svg != none {
-        block(sticky: true, image(bytes(relation.svg), format: "svg", width: 100%,
-          alt: goal.title + verb + target.title))
-      }
       block(sticky: true)[#if relation.kind == "include" [Includes: ] else [Extends: ]#link(label(codes.at(target.id)), target.title)#if relation.kind == "extend" [
         at #relation.point when #relation.condition].]
     }

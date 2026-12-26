@@ -155,6 +155,39 @@ private def goalDefinition (goal : Reglur.UseCase) : Publication.Goal :=
   ⟨goal.includes.map (·.id.toString), goal.extensionPoints, goal.behaviour.map Name.toString⟩
 
 open Reglur.Reader in
+private def inspectUseCaseOverview (index : Book) (intent : Publication.Intent)
+    : Inspection Unit := do
+  let map := field index.data "useCaseMap"
+  let actors ← map.getObjValAs? (Array String) "actors"
+  let goals ← map.getObjValAs? (Array String) "goals"
+  let svg ← map.getObjValAs? String "svg"
+  let rendered := (useCases index).render
+  unless rendered.contains svg && (rendered.splitOn "<svg xmlns=").length == 2 do
+    throw "expected a single use case overview"
+  let mut marks : List Publication.UseCaseMark := []
+  for tag in svg.splitOn "<" do
+    unless tag.startsWith "g data-" || tag.startsWith "path data-" do
+      continue
+    let kind :: indices :: _ := tag.splitOn "\""
+      | throw "missing use case endpoints"
+    let some ends := (indices.splitOn " ").mapM String.toNat?
+      | throw "invalid use case endpoints"
+    let mark : Option Publication.UseCaseMark := do
+      match kind, ends with
+      | "g data-actor=", [i] => return .actor (← actors[i]?)
+      | "g data-goal=", [i] => return .goal (← goals[i]?)
+      | "path data-pursues=", [i, j] => return .pursues (← actors[i]?) (← goals[j]?)
+      | "path data-specializes=", [i, j] => return .specializes (← actors[i]?) (← actors[j]?)
+      | "g data-include=", [i, j] => return .includes (← goals[i]?) (← goals[j]?)
+      | "g data-extend=", [i, j] => return .extendsAt (← goals[i]?) (← goals[j]?)
+      | _, _ => none
+    let some mark := mark
+      | throw s!"unknown use case element {kind}{indices}"
+    marks := mark :: marks
+  checkRules (rules_for% [Publication.useCaseOverview]) intent [marks]
+    "the use case diagram disagrees with the declarations"
+
+open Reglur.Reader in
 private def inspectUseCases (index : Book) (roots : List Reglur.UseCase) (book : Authoring.Rulebook)
     : Inspection Unit := do
   let mut goals := roots
@@ -220,6 +253,7 @@ private def inspectUseCases (index : Book) (roots : List Reglur.UseCase) (book :
         (field item "requesterRole").getStr?.toOption
         (← occurrence.getObjValAs? (List String) "requirements")
   let intent : Publication.Intent := ⟨actors, useCases.reverse, actions⟩
+  inspectUseCaseOverview index intent
   unless decide (domain_valid% intent []) && decide (Publication.knownParticipants intent) do
     throw "invalid actor, action or use case identity"
   recordInspection ``Publication.knownParticipants
@@ -248,8 +282,10 @@ private def inspectActionMaps (data : Json) : Inspection Unit := do
     let expected := checked.map fun name => (index.codes.getD name "", true)
     checkRules (rules_for% [Publication.actionMap]) expected shown
       s!"incomplete action map for {id}"
-    let [caption] := elements "figcaption" diagram
-      | throw s!"missing caption for {id}"
+    let .element "figure" _ (.seq parts) := diagram
+      | throw s!"missing action map for {id}"
+    let some caption@(.element "figcaption" _ _) := parts.back?
+      | throw s!"the proof must follow the last branch for {id}"
     let links := proofLinks index caption
     checkRules (rules_for% [Publication.exhaustiveMap]) (checked.map String.toName, decisions) links
       s!"incorrect exhaustiveness evidence for {id}"

@@ -107,6 +107,8 @@ function installNavigation() {
     const anchor = chapter && !fragment ? heading : page==='whole' ? article.querySelector('h1') :
       document.getElementById((fragment || page)==='processes'?'builder':fragment || page);
     const target = anchor?.matches('section') ? anchor.firstElementChild : anchor;
+    const viewer = article.querySelector('.map dialog[open]');
+    if (viewer && !viewer.contains(target)) viewer.querySelector('.map-close').click();
     const restore = Number.isFinite(history.state?.readingPosition);
     if (target && !restore) revealDetails(target);
     if (map) {

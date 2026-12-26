@@ -312,7 +312,7 @@ def diagramWidth (pane width : Nat) : Prop := width = pane
 #guard ! (rules_for% [diagramWidth]).permits 390 672
 
 /-- Keep the same proportions and layout as in the book. Readers can then zoom in. -/
-@[rule "On opening the full-screen viewer, the entire domain diagram must fit on screen with or without fields."]
+@[rule "On opening the full-screen viewer, the entire diagram must fit on screen, including any visible properties."]
 def mapFit (available : Nat × Nat) (drawing : Nat × Nat) : Prop :=
   0 < drawing.1 ∧ drawing.1 ≤ available.1 ∧ 0 < drawing.2 ∧ drawing.2 ≤ available.2
 
@@ -327,7 +327,7 @@ Measure line width in hundredths of a screen pixel. Zoom changes the size of the
 and its labels. Keep the same line weight for each association, outline,
 field divider and note leader in both views.
 -/
-@[rule "When the reader zooms the domain diagram, each line must keep its width on screen."]
+@[rule "When the reader zooms a diagram, each line must keep its width on screen."]
 def mapLineWidth (before : Nat) (after : Nat) : Prop := before > 0 ∧ after = before
 
 #guard (rules_for% [mapLineWidth]).permits 150 150
@@ -336,11 +336,12 @@ def mapLineWidth (before : Nat) (after : Nat) : Prop := before > 0 ∧ after = b
 #guard ! (rules_for% [mapLineWidth]).permits 0 0
 
 /--
-Tap or click either preview to open it full screen. The expand button
-also opens the viewer. Pinch or use the mouse wheel to zoom around the point
-of interest. Drag to pan. Close with the × button or Escape.
+Use the same viewer for the domain model and the use cases. Tap the drawing
+or use the expand button. Pinch or use the mouse wheel to zoom around the
+point of interest. Drag to pan. Close with the × button or Escape.
+Following a link out of the viewer opens the destination in the book.
 -/
-@[rule "Opening the concept map full screen must preserve the drawing. Closing it must return the reader to the same place."]
+@[rule "Opening a diagram full screen must preserve the drawing. Closing it must return the reader to the same place."]
 def mapViewer (opening : String × Nat) (views : List String × Nat) : Prop :=
   views.1 ≠ [] ∧ (∀ drawing ∈ views.1, drawing = opening.1) ∧ views.2 = opening.2
 
@@ -417,6 +418,17 @@ def referenceCount (links : List String) (shown : Option Nat) : Prop :=
 #guard (rules_for% [referenceCount]).permits ["ownership", "titles"] (some 2)
 #guard (rules_for% [referenceCount]).permits [] none
 #guard ! (rules_for% [referenceCount]).permits [] (some 0)
+
+/--
+Allow enough room for the widest number in the reference list. Align
+wrapped titles, field names and evidence with the start of the title.
+-/
+@[rule "All references in a list must share one number column and one title column."]
+def referenceColumns (rows : List (Nat × Nat)) (columns : Nat × Nat) : Prop :=
+  columns.1 < columns.2 ∧ ∀ row ∈ rows, row = columns
+
+#guard (rules_for% [referenceColumns]).permits [(0, 42), (0, 42)] (0, 42)
+#guard ! (rules_for% [referenceColumns]).permits [(0, 36), (0, 42)] (0, 42)
 
 @[rule "In lists of fields, requests, or references, join two items with “and”. For three or more items, use commas, including a comma before “and”."]
 def fieldList (names : List String) (shown : String) : Prop :=
@@ -509,11 +521,12 @@ def actionMap (checked : List (String × Bool)) (branches : List String) : Prop 
 /--
 “Proved exhaustive by” names the proof that for every input the displayed
 rules permit exactly one response. Several rows may require the same response.
-Link to the proof of that result. Make clear that the guarantee concerns
+Centre this caption below the last row, with a link to the proof.
+Omit it when there is no such proof. Make clear that the guarantee concerns
 the displayed rules. A proof that one chosen response satisfies the rules
 does not exclude other responses.
 -/
-@[rule "An action map must link to the proofs that its displayed rules determine exactly one response for every input."]
+@[rule "Close the action map with a centred link to each proof that its displayed rules determine exactly one response for every input."]
 def exhaustiveMap
     (input : List Lean.Name × List (Lean.Name × List Lean.Name)) (links : List Lean.Name)
     : Prop :=
@@ -838,8 +851,8 @@ Apply the requester declaration to each action constructor with symbolic inputs.
 Use a role only when it reduces to a fixed name. Omit setup, all events
 and cases where the role depends on a particular input. Group requests by role.
 Use the system name as the boundary. Keep the connecting lines clear of the
-role name. A request can still be refused. In print, keep the heading with
-the first diagram and each diagram with its action links.
+role name. A request can still be refused. Keep the full action links below
+the overview in both editions.
 -/
 @[rule "Derive each requester's role from its declaration. Do not infer the role from examples."]
 def useCases (actions : List Capability) (links : List (String × String)) : Prop :=
@@ -871,6 +884,54 @@ def actorGoals (actor : Actor × List (String × List String)) (goals : List Str
     [("Read", ["Reader", "Author"]), ("Write", ["Author"]), ("Pay", ["Buyer"])]
   )
   ["Read", "Write"]
+
+inductive UseCaseMark where
+  | actor (role : String)
+  | goal (declaration : String)
+  | specializes (role general : String)
+  | pursues (role declaration : String)
+  | includes (goal shared : String)
+  | extendsAt (extension base : String)
+deriving DecidableEq
+
+/--
+Place the actors outside one system boundary and all goals inside, including
+shared behaviour with no direct actor. A hollow triangle points to the more
+general role. Draw only direct participation: follow the triangle to find
+inherited goals. Dashed arrows point to the included goal or the base of an
+extension. Keep the extension points and conditions in the linked details.
+When there are no declared goals, use the actions with known requesters.
+-/
+@[rule "Both editions must show one use case diagram with each actor, goal and direct relationship exactly once."]
+def useCaseOverview (intent : Intent) (diagrams : List (List UseCaseMark)) : Prop :=
+  let declared : List UseCaseMark :=
+    intent.actors.flatMap fun actor =>
+      .actor actor.name :: actor.generalRoles.map (.specializes actor.name)
+  let goals : List UseCaseMark :=
+    intent.useCases.flatMap fun goal =>
+      [.goal goal.name] ++ goal.actors.map (fun role => .pursues role goal.name)
+        ++ goal.definition.includes.map (.includes goal.name)
+        ++ goal.extensions.map (fun link => .extendsAt goal.name link.base)
+  let requests : List UseCaseMark :=
+    intent.actions.flatMap fun action =>
+      match action.requester with
+      | none => []
+      | some role => [.actor role, .goal action.name, .pursues role action.name]
+  let expected := (if goals.isEmpty then requests else declared ++ goals).eraseDups
+  if expected.isEmpty then
+    diagrams = []
+  else
+    diagrams.length = 1 ∧ diagrams.flatten.Nodup ∧ diagrams.flatten ⊆ expected
+      ∧ expected ⊆ diagrams.flatten
+
+#guard Id.run do
+  let goal : UseCase := ⟨"read", ["Reader"], ⟨[], [], ["open"]⟩, []⟩
+  let intent : Intent := ⟨[⟨"Author", ["Reader"]⟩, ⟨"Reader", []⟩], [goal], []⟩
+  let permits := (rules_for% [useCaseOverview]).permits intent
+  let roles : List UseCaseMark := [.actor "Author", .actor "Reader", .specializes "Author" "Reader"]
+  let marks := roles ++ [.goal "read", .pursues "Reader" "read"]
+  return permits [marks] && ! permits [roles, marks.drop 3] && ! permits [.goal "read" :: marks]
+    && ! permits [.pursues "Author" "read" :: marks]
 
 /--
 Keep the full wording in the links below the diagram. In HTML, hovering

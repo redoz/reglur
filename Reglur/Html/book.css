@@ -160,10 +160,14 @@ section>details>p,.inputs>p{font-style:italic}
     @position-try --center-references{inset:0;margin:auto}
   }
 }
+.references:popover-open,.evidence dd:has(> :first-child>.serial){
+  display:grid;grid-template-columns:max-content minmax(0,1fr);column-gap:12px;text-align:start;overflow-wrap:anywhere}
+.references>.reference-heading{grid-column:1/-1}
+.use,.use>a,.evidence dd>:has(>.serial){display:grid;grid-column:1/-1;grid-template-columns:subgrid}
 .use{padding:9px 0}
 .use+.use{border-top:1px solid var(--line)}
-.use>a{display:flex;gap:12px;color:var(--ink);text-decoration:none}
-.use>small,.use>details{display:block;margin-left:36px;color:var(--soft)}
+.use>a{color:var(--ink);text-decoration:none}
+.use>small,.use>details{grid-column:2;color:var(--soft)}
 .use summary{justify-content:flex-start;font-size:.8125rem;padding:2px 0;color:var(--teal)}
 /* Inset shadows accept subpixel widths without changing card dimensions. */
 .node{display:flex;flex-direction:column;position:relative;padding:0 1px 1px;background:var(--paper)}
@@ -214,23 +218,22 @@ section>details>p,.inputs>p{font-style:italic}
 :is(.illustration,.diagram) .card-body{fill:var(--paper);stroke:var(--outline)}
 :is(.illustration,.diagram) .card-heading{fill:var(--heading);stroke:var(--outline)}
 figure.illustration svg{padding:14px}
-.illustration .request path{fill:var(--heading);stroke:var(--accent);stroke-width:1}
+.illustration .request path{fill:var(--heading);stroke:var(--accent);stroke-width:var(--pixel)}
 .illustration .capability,.illustration .role{font-weight:bold;fill:var(--heading-ink)}
-#concept-map header{display:flex;align-items:center;justify-content:flex-end;gap:8px;margin-bottom:12px;position:sticky;top:0;z-index:2;background:var(--paper)}
+.map>header{display:flex;align-items:center;justify-content:flex-end;gap:8px;margin-bottom:12px;position:sticky;top:0;z-index:2;background:var(--paper)}
 .map-fields{min-height:44px;gap:4px;color:var(--teal);font-weight:500}
 .map-fields:is(:hover,:focus-visible){text-decoration:underline;text-underline-offset:3px}
-#concept-map .illustration{margin:0;padding:18px 16px 6px}
-#concept-map .illustration svg{display:block}
-#concept-map .illustration a{cursor:pointer}
-#concept-map[data-mode] .map-frame{cursor:zoom-in}
+.map .illustration{margin:0;padding:18px 16px 6px}
+.map .illustration svg{display:block}
+.map .illustration a{cursor:pointer}
+.map.ready .map-frame{cursor:zoom-in}
 .map-open,.map-close,.map-zoom button{color:var(--teal);width:44px;height:44px;justify-content:center;flex:none}
 .map-zoom button:disabled{opacity:.35;cursor:default}
 :is(.map-open,.map-close,.map-zoom button):hover:enabled{background:var(--pale)}
-#concept-map dialog{position:fixed;inset:0;margin:0;padding:0;border:0;width:100%;height:100%;max-width:none;max-height:none;overflow:hidden;background:var(--paper)}
-html:has(#concept-map dialog[open]){overflow:hidden;overscroll-behavior:none}
-#concept-map[data-mode] .map-frame,.map-surface{overflow:clip;display:grid;place-items:unsafe center;grid-template:100% / 100%}
-#concept-map[data-mode] .map-canvas{width:max-content}
-#concept-map[data-mode] .illustration{width:672px}
+.map dialog{position:fixed;inset:0;margin:0;padding:0;border:0;width:100%;height:100%;max-width:none;max-height:none;overflow:hidden;background:var(--paper)}
+html:has(.map dialog[open]){overflow:hidden;overscroll-behavior:none}
+.map.ready .map-frame,.map-surface{overflow:clip;display:grid;place-items:unsafe center;grid-template:100% / 100%}
+.map.ready .map-canvas{width:max-content}
 #concept-map[data-mode] .graph.network{
   display:block;padding:0;
   .domain-band{display:contents}
@@ -243,16 +246,19 @@ html:has(#concept-map dialog[open]){overflow:hidden;overscroll-behavior:none}
 }
 .map-surface{position:absolute;inset:62px 0;touch-action:none;user-select:none;cursor:grab}
 .map-surface:active{cursor:grabbing}
-#concept-map dialog .map-fields{position:absolute;top:max(12px,env(safe-area-inset-top));right:max(64px,calc(env(safe-area-inset-right) + 52px))}
+.map dialog .map-fields{position:absolute;top:max(12px,env(safe-area-inset-top));right:max(64px,calc(env(safe-area-inset-right) + 52px))}
 .map-close,.map-zoom{position:absolute;right:max(12px,env(safe-area-inset-right));background:var(--paper);border:1px solid var(--line);border-radius:5px}
 .map-close{top:max(12px,env(safe-area-inset-top));font-size:26px}
 .map-zoom{bottom:max(12px,env(safe-area-inset-bottom));display:flex}
 .map-zoom button{font-size:21px}
 #concept-map .snapshot{fill:color-mix(in srgb,var(--fold) 10%,transparent);stroke:var(--fold);stroke-width:var(--pixel)}
 #concept-map .snapshot-title{fill:var(--soft);stroke:none;text-anchor:middle;font:italic 16px var(--serif)}
-#concept-map .illustration a:is(:hover,:focus-visible) text{text-decoration:underline}
-#concept-map .illustration a:is(:hover,:focus-visible) :is(.card-heading,path){stroke-width:calc(2 * var(--pixel))}
-.illustration a:is(:hover,:focus-visible) .request path{stroke-width:3}
+.map .illustration a:is(:hover,:focus-visible) text{text-decoration:underline}
+.map .illustration a:is(:hover,:focus-visible) :is(.card-heading,path,circle){stroke-width:calc(2 * var(--pixel))}
+.case-index{margin:14px 0 24px;font-size:.875rem;overflow-wrap:anywhere}
+.case-index dt{font-weight:600;color:var(--ink);margin-top:8px}
+.case-index dd{margin:0}
+.case-index a{color:var(--teal);text-underline-offset:.18em}
 .illustration text[data-tip]{cursor:help}
 .illustration figcaption{font-size:.875rem;color:var(--soft);text-align:center;margin-top:8px}
 .illustration figcaption a{color:var(--teal);text-underline-offset:.18em}
@@ -343,7 +349,6 @@ summary:hover{color:var(--teal)}
 .evidence dt,.claim .inside p.unlinked{color:var(--soft);font-style:italic}
 .claim .inside p.unlinked{margin:10px 0 0}
 .evidence dd{margin:0}
-.evidence dd>a,.occurrence{display:flex;gap:9px}
 .evidence a{color:var(--ink);text-decoration:none}
 .evidence a:hover,.checks a:hover{text-decoration:underline}
 .evidence .serial{line-height:inherit}
@@ -385,9 +390,9 @@ summary:hover{color:var(--teal)}
 .actions>li{padding-inline:0}
 .actions .claim{width:100%;min-width:0}
 .action-map{margin:12px 0 18px;container-type:inline-size;padding:0 14px 5px}
-.action-map figcaption{color:var(--soft);background:var(--paper);margin:0 -14px 14px;padding-bottom:12px}
-.action-map .coverage{display:block;margin-top:5px;color:var(--ink)}
-.coverage a{white-space:nowrap;margin-right:.65em;color:var(--teal);font-weight:600;text-underline-offset:.18em}
+.action-map .guide{color:var(--soft);background:var(--paper);margin:0 -14px 14px;padding-bottom:12px}
+.action-map .coverage{display:flex;flex-wrap:wrap;justify-content:center;gap:4px .65em;text-align:center;text-wrap:balance;margin:14px -14px -5px;padding-top:12px;background:var(--paper);border-top:1px solid var(--outline);break-before:avoid}
+.coverage a{white-space:nowrap;color:var(--teal);font-weight:600;text-underline-offset:.18em}
 .implication{margin:9px 0}
 .implication>summary{display:grid;grid-template-columns:minmax(0,1fr) 92px minmax(0,29%);gap:0;padding:0;align-items:center;color:inherit;font-size:.9375rem}
 details.implication>summary:after{content:none}
@@ -687,7 +692,7 @@ article{container-type:inline-size}
  }
 }
 @media print{
-  .reference-count,.references,.source-button,.source-panel,#concept-map header{display:none}
+  .reference-count,.references,.source-button,.source-panel,.map>header{display:none}
   .why,.branch ol,.inspection>summary{display:none}
   #builder{display:none}
   .process-print{display:block}.process-print div{break-inside:avoid}

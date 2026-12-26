@@ -265,12 +265,12 @@ def actionMap (b : Book) (x : Json) : Html :=
     if proofs.isEmpty then
       Html.empty
     else
-      html%{<span class="coverage">{proofs}For every input, these rules permit exactly one response.</span>}
+      html%{<figcaption class="coverage">{proofs}<span>For every input, these rules permit exactly one response.</span></figcaption>}
   if branches.isEmpty then
     .empty
   else
-    html%{<figure class="action-map"><figcaption>Response conditions checked in written scenarios.
-      Read each row independently.{coverage}</figcaption>{branches}</figure>}
+    html%{<figure class="action-map"><div class="guide">Response conditions checked in written scenarios.
+      Read each row independently.</div>{branches}{coverage}</figure>}
 
 private def step (b : Book) (x : Json) : Html :=
   let code := b.code x
@@ -345,10 +345,7 @@ private def goalDetails (b : Book) (goal : Json) : Html :=
       let verb := if text link "kind" == "include" then " includes " else " extends "
       let point := text link "point"
       let condition := if point.isEmpty then "" else s!" at {point} when {text link "condition"}"
-      let caption :=
-        html%{<a href={"#" ++ b.code goal}>{text goal "title"}</a>{verb}
-      <a href={"#" ++ b.code target}>{text target "title"}</a>{condition}.}
-      illustration link (text goal "title" ++ verb ++ text target "title" ++ condition) caption ""
+      html%{<p>{text goal "title"}{verb}<a href={"#" ++ b.code target}>{text target "title"}</a>{condition}.</p>}
   let incoming := fun kind =>
     (b.items "useCase").filterMap fun other => do
       guard ((entries other "links").any fun link =>
@@ -365,28 +362,37 @@ private def goalDetails (b : Book) (goal : Json) : Html :=
 
 def useCases (b : Book) : Html :=
   let goals := b.items "useCase"
-  let pictures :=
-    (entries b.data "useCases").map fun group =>
-      let links :=
-        (entries group "requests").map fun r =>
-          let code := b.codes.getD (text r "declaration") ""
-          html%{<a href={"#" ++ code}>{text r "action"}</a>}
-      let names := Reading.enumerate ((entries group "requests").toList.map (text · "action"))
-      let role := text group "role"
-      let parents := Reading.enumerate ((entries group "specializes").toList.map str)
-      let inheritance :=
-        if parents.isEmpty then
-          Html.empty
-        else
-          html%{<div>{role} also acts as {parents}.</div>}
-      let subject := s!"{role} → {text group "system"}"
-      illustration group s!"{subject}: {names}"
-        (inheritance ++ .ofList (Reading.series links.toList .text)) subject
-  if !goals.isEmpty then
-    html%{{pictures}<div class="box">{goals.map (goalDetails b)}</div>}
-  else if pictures.isEmpty then
+  let map := field b.data "useCaseMap"
+  if map.isNull then
     .empty
   else
-    html%{<h3>Use cases</h3><p>These requests can still be refused.</p>{pictures}}
+    let drawing :=
+      diagramViewer "use-case-map" "Use cases"
+        html%{<div class="illustration" role="group" aria-label={text map "system"}>{Html.raw (text map "svg")}</div>}
+    let link := fun (id name : String) =>
+      html%{<a href={"#" ++ b.codes.getD id ""} data-declaration={id}>{name}</a>}
+    let roles :=
+      (entries b.data "useCases").mapIdx fun i group =>
+        let links :=
+          (entries group "requests").toList.map fun r =>
+            link (text r "declaration") (text r "action")
+        let parents := Reading.enumerate ((entries group "specializes").toList.map str)
+        let inheritance := if parents.isEmpty then "" else s!" (also acts as {parents})"
+        html%{<dt id={"actor-" ++ toString i}>{text group "role"}{inheritance}</dt>
+        <dd>{Reading.series links .text}</dd>}
+    let shared :=
+      goals.toList.filterMap fun goal => do
+        guard (entries goal "actors").isEmpty
+        return link (text goal "id") (text goal "title")
+    let other :=
+      if shared.isEmpty then
+        .empty
+      else
+        html%{<dt>Shared behaviour</dt><dd>{Reading.series shared .text}</dd>}
+    let index := html%{<dl class="case-index">{roles}{other}</dl>}
+    if goals.isEmpty then
+      html%{<h3>Use cases</h3><p>These requests can still be refused.</p>{drawing}{index}}
+    else
+      html%{{drawing}{index}<div class="box">{goals.map (goalDetails b)}</div>}
 
 end Reglur.Reader

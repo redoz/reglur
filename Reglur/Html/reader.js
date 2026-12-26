@@ -110,22 +110,6 @@ for (const el of article.querySelectorAll('[data-note]')) el.innerHTML=noteText(
 for (const el of article.querySelectorAll('[data-reading]')) el.innerHTML=readingText(el.textContent);
 for (const el of article.querySelectorAll('[data-step-title]'))
   el.innerHTML=escapeText(el.textContent).replace(/\{([^{}]+)\}/g,'<em>{$1}</em>');
-for (const figure of article.querySelectorAll(':is(#actions,#use-cases) .illustration')) {
-  const links = figure.querySelectorAll('figcaption a');
-  figure.querySelectorAll('g.request').forEach((g,i)=>{
-    const link = document.createElementNS(g.namespaceURI,'a');
-    link.setAttribute('href',links[i].hash);
-    g.replaceWith(link);
-    link.append(g);
-  });
-  for (const title of figure.querySelectorAll('text > title')) {
-    const target = title.closest('a') || title.parentElement;
-    target.dataset.tip = title.textContent;
-    target.setAttribute('aria-label',title.textContent);
-    if (!target.matches('a')) target.setAttribute('tabindex','0');
-    title.remove();
-  }
-}
 // A link can open several nested disclosures. Fade them in at their final
 // size so the destination stays in view as its ancestors open.
 function revealDisclosure(el) {

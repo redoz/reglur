@@ -86,6 +86,10 @@ private def broken := {
     | return false
   let .arr #[request] := group.getObjValD "requests"
     | return false
+  let map := data.getObjValD "useCaseMap"
+  unless map.getObjValD "goals" == Lean.toJson [(``Model.readTimer).toString]
+      && (Reglur.Reader.text map "svg").contains "data-pursues=\"0 0\"" do
+    return false
   let .arr #[story] := data.getObjValD "examples"
     | return false
   let .arr #[setup, occurrence, reading] := story.getObjValD "steps"

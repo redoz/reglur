@@ -162,8 +162,34 @@ function connectDomain(graph) {
   return draw;
 }
 
+function mapLink(node,href,label) {
+  const anchor = document.createElementNS(node.namespaceURI,'a');
+  anchor.setAttribute('href',href);
+  anchor.setAttribute('aria-label',label);
+  node.replaceWith(anchor);
+  anchor.append(node);
+}
+
+function installUseCaseMap(map) {
+  const links = new Map([...article.querySelectorAll('.case-index a')].map(a=>[a.dataset.declaration,a]));
+  for (const node of map.querySelectorAll('[data-goal]')) {
+    const link = links.get(book.useCaseMap.goals[node.dataset.goal]);
+    mapLink(node,link.hash,link.textContent);
+  }
+  for (const node of map.querySelectorAll('[data-actor]')) {
+    mapLink(node,'#actor-'+node.dataset.actor,book.useCaseMap.actors[node.dataset.actor]);
+  }
+  for (const title of map.querySelectorAll('text > title')) {
+    const target = title.closest('a') || title.parentElement;
+    target.dataset.tip = title.textContent;
+    target.setAttribute('aria-label',title.textContent);
+    if (!target.matches('a')) target.setAttribute('tabindex','0');
+    title.remove();
+  }
+  installMapViewer(map,{inlineLinks:true});
+}
+
 function installConceptMap(map) {
-  const header = map.querySelector('header');
   const fields = map.querySelector('.map-fields');
   const frame = map.querySelector('.map-frame');
   const canvas = map.querySelector('.map-canvas');
@@ -173,7 +199,6 @@ function installConceptMap(map) {
   // The preview and viewer share the same drawing, including its line breaks.
   frame.setAttribute('role','img');
   frame.setAttribute('aria-label',book.conceptMap?.description || 'Domain model');
-  canvas.inert = true;
   // Filtered chapters use the flexible layout at both sizes.
   const headings = graph.querySelectorAll('.node > h4,.edge > b');
   for (const heading of headings) {
@@ -181,33 +206,14 @@ function installConceptMap(map) {
     link.append(heading.firstChild);
     heading.prepend(link);
   }
-  const viewer = document.createElement('dialog');
-  viewer.setAttribute('aria-label', 'Domain model');
-  viewer.innerHTML = `<div class="map-surface"></div>
-    <button type="button" class="map-close" aria-label="Close domain model" autofocus>×</button>
-    <div class="map-zoom">
-      <button type="button" aria-label="Zoom out">−</button>
-      <button type="button" aria-label="Zoom in">+</button>
-    </div>`;
-  map.append(viewer);
-  const surface = viewer.querySelector('.map-surface');
-  if (preview && book.conceptMap.width) preview.style.width = (book.conceptMap.width+32)+'px';
   for (const node of map.querySelectorAll('g[data-concept],g[data-link]')) {
     const {concept,link} = node.dataset;
     const id = link === undefined ? book.conceptMap.entities[concept] : book.conceptMap.links[link].relationship;
     if (!destinations.has(id)) continue;
-    const anchor = document.createElementNS(node.namespaceURI,'a');
-    anchor.setAttribute('href','#'+destinations.get(id));
-    anchor.setAttribute('aria-label','View definition: '+node.querySelector('.identity,.edge-label').textContent);
-    node.replaceWith(anchor);
-    anchor.append(node);
+    mapLink(node,'#'+destinations.get(id),'View definition: '+node.querySelector('.identity,.edge-label').textContent);
   }
   preview?.setAttribute('role','group');
-  const open = map.querySelector('.map-open');
-  header.hidden = false;
-  const [close,smaller,larger] = viewer.querySelectorAll('button');
-  const pointers = new Map();
-  let x = 0, y = 0, scale = 1, position = 0, dragged = false;
+  const {viewer,reset,focusItem} = installMapViewer(map,{draw,controls:[fields]});
   function show(mode) {
     const compact = mode==='minimized';
     const fixed = compact && preview && !map.hasAttribute('data-filtered');
@@ -235,6 +241,43 @@ function installConceptMap(map) {
     if (!matchMedia('(prefers-reduced-motion: reduce)').matches)
       canvas.animate([{opacity:.3},{opacity:1}],{duration:180});
   };
+  map.addEventListener('domainview',e=>{
+    const {mode,target} = e.detail;
+    show(mode);
+    if (target) {
+      const item = target.closest('.subject,.association')?.firstElementChild;
+      focusItem(item,target.matches('.row') ? target : item);
+    }
+  });
+  show(relations.length ? 'minimized' : 'full');
+}
+
+// Move the same canvas between the reading pane and the dialog. Only the
+// drawing knows how to lay itself out or what its links mean.
+function installMapViewer(map,{draw,controls=[],inlineLinks=false}={}) {
+  const header = map.querySelector('header');
+  const open = map.querySelector('.map-open');
+  const frame = map.querySelector('.map-frame');
+  const canvas = map.querySelector('.map-canvas');
+  const preview = canvas.querySelector('.illustration');
+  if (preview) preview.style.width = (preview.querySelector('svg').viewBox.baseVal.width+32)+'px';
+  const viewer = document.createElement('dialog');
+  viewer.setAttribute('aria-label',map.dataset.title);
+  viewer.innerHTML = `<div class="map-surface"></div>
+    <button type="button" class="map-close" autofocus>×</button>
+    <div class="map-zoom">
+      <button type="button" aria-label="Zoom out">−</button>
+      <button type="button" aria-label="Zoom in">+</button>
+    </div>`;
+  map.append(viewer);
+  const surface = viewer.querySelector('.map-surface');
+  const [close,smaller,larger] = viewer.querySelectorAll('button');
+  close.setAttribute('aria-label','Close '+map.dataset.title.toLowerCase());
+  canvas.inert = !inlineLinks;
+  header.hidden = false;
+  map.classList.add('ready');
+  const pointers = new Map();
+  let x = 0, y = 0, scale = 1, position = 0, dragged = false;
   const clamp = (v,limit) => Math.max(-limit,Math.min(v,limit));
   let maxScale = 8;
   // The canvas transform scales even SVG non-scaling strokes. Express one
@@ -322,26 +365,30 @@ function installConceptMap(map) {
   resize.observe(surface);
   addEventListener('resize',render);
   open.onclick = ()=>{
+    hideTip();
     position = scrollY;
-    viewer.prepend(fields);
+    viewer.prepend(...controls);
     surface.append(canvas);
     canvas.inert = false;
     viewer.showModal();
+    draw?.();
     reset();
-    draw();
   };
-  frame.onclick = ()=>open.click();
+  frame.onclick = e=>{
+    if (!e.target.closest('a,[data-tip]')) open.click();
+  };
   function restore() {
     if (canvas.parentElement===frame) return;
     pointers.clear();
-    header.prepend(fields);
+    header.prepend(...controls);
     frame.append(canvas);
-    canvas.inert = true;
+    canvas.inert = !inlineLinks;
+    draw?.();
     reset();
-    draw();
     scrollTo(0,position);
   }
   close.onclick = ()=>{
+    hideTip();
     viewer.close();
     restore();
   };
@@ -349,28 +396,17 @@ function installConceptMap(map) {
     e.preventDefault();
     close.click();
   };
-  // A link to a specific field or declaration should be readable immediately.
-  function focusItem(target) {
-    const item = target.closest('.subject,.association')?.firstElementChild;
+  function focusItem(item,target) {
+    if (!viewer.open) open.click();
     if (!item?.offsetWidth) return;
     const view = surface.getBoundingClientRect(), box = item.getBoundingClientRect();
     const factor = Math.min(item.offsetWidth,view.width-16)/box.width;
-    const focus = target.matches('.row') ? target.getBoundingClientRect() : box;
+    const focus = target.getBoundingClientRect();
     zoom(Math.max(1,factor),{
       x:box.left+box.width/2-view.left-view.width/2,
       y:focus.top+focus.height/2-view.top-view.height/2
     },{x:0,y:0});
   }
-  map.addEventListener('domainview',e=>{
-    const {mode,target} = e.detail;
-    if (!target && viewer.open) close.click();
-    show(mode);
-    if (target) {
-      if (!viewer.open) open.click();
-      focusItem(target);
-    }
-  });
-  show(relations.length ? 'minimized' : 'full');
   // A browser can suppress the click immediately after a pinch or drag.
   viewer.addEventListener('touchend',e=>{
     const button = e.target.closest('button');
@@ -396,6 +432,10 @@ function installConceptMap(map) {
     e.preventDefault();
     render();
   };
+  reset();
+  return {viewer,reset,focusItem};
 }
 const conceptMap = article.querySelector('#concept-map');
 if (conceptMap) installConceptMap(conceptMap);
+const useCaseMap = article.querySelector('#use-case-map');
+if (useCaseMap) installUseCaseMap(useCaseMap);

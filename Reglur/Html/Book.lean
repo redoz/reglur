@@ -134,19 +134,25 @@ def layers (visual definitions lean : Html) (title := "View definition") : Html 
         html%{<details class="inspection" data-layer="Definitions"><summary>{title}</summary>{deeper}</details>}
     html%{<div data-layer="Visual">{visual}</div>{more}}
 
-def illustration (x : Json) (description : String) (caption : Html) (alternative := description)
-    : Html :=
+def diagramViewer (id title : String) (drawing : Html) (controls : Html := .empty) : Html :=
+  let expand := "Expand " ++ title.decapitalize
+  html%{<div id={id} class="map" data-title={title}>
+    <header hidden="hidden">{controls}
+      <button type="button" class="map-open" title={expand} aria-label={expand} aria-haspopup="dialog">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10V4h6m4 0h6v6m0 4v6h-6m-4 0H4v-6"></path></svg>
+      </button>
+    </header>
+    <div class="map-frame"><div class="map-canvas">{drawing}</div></div>
+  </div>}
+
+def illustration (x : Json) (description : String) (caption : Html) : Html :=
   let svg := text x "svg"
   let drawing :=
     if svg.isEmpty then
       Html.empty
     else
       html%{<div role="img" aria-label={description}>{Html.raw svg}</div>}
-  let fallback :=
-    if alternative.isEmpty then
-      Html.empty
-    else
-      html%{<div class={if svg.isEmpty then "" else "alternative"}>{alternative}</div>}
+  let fallback := html%{<div class={if svg.isEmpty then "" else "alternative"}>{description}</div>}
   html%{<figure class="illustration">{drawing}<figcaption>{fallback}{caption}</figcaption></figure>}
 
 end Reglur.Reader

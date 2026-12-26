@@ -53,6 +53,12 @@ def timer := {
       else
         []
   let html := (Reader.useCases index).render
+  let svg := Reader.text (Reader.field data "useCaseMap") "svg"
+  unless html.contains svg && (html.splitOn "<svg xmlns=").length == 2
+      && (svg.splitOn "data-goal=").length == 5 && (svg.splitOn "data-actor=").length == 4
+      && (svg.splitOn "data-pursues=").length == 6 && (svg.splitOn "data-specializes=").length == 4
+      && (svg.splitOn "data-include=").length == 4 && svg.contains "data-extend=\"1 0\"" do
+    return false
   return (index.items "useCase").size == 4 && index.codes[(``countdown).toString]? == some "U03"
     && goals "Reader" == ["Read the clock"]
     && goals "Timekeeper" == ["Signal the finish", "Read the clock"]
@@ -83,6 +89,17 @@ def timer := {
     && (Reader.text (Reader.entries (Diagram.goalEntry goal) "links")[0]! "svg").contains title
     && (Reader.text links[1]! "svg").contains title
     && (Reader.text links[1]! "svg").contains ">Signal the finish</text>"
+
+#guard Id.run do
+  let goals :=
+    (List.range 10).map fun i => { readClock with id := .mkSimple s!"read{i}", actors := [reader] }
+  let overview := Diagram.UseCases.overview "Time" #[] ⟨goals, [reader]⟩
+  let svg := Reader.text overview "svg"
+  let lone := { readClock with actors := [] }
+  let shared := Diagram.UseCases.overview "Time" #[] ⟨[lone], []⟩
+  return (svg.splitOn "data-goal=").length == 11 && (svg.splitOn "data-pursues=").length == 11
+    && (Reader.text shared "svg").contains "Read the clock"
+    && (Diagram.UseCases.overview "Time" #[] ⟨[], []⟩).isNull
 
 private def rejects (goals : List UseCase) (message : String) : Bool :=
   match { timer with useCases := goals }.reportData with

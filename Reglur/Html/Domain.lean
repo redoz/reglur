@@ -171,19 +171,10 @@ private def domainDiagram (b : Book) : Html := Id.run do
       let items := row.mapIdx fun j x => domainItem b uses x s!"domain-source-{i}-{j}"
       html%{<div class="domain-band">{items}</div>}
   if bands.isEmpty && overview.isEmpty then return .empty
-  return
-    html%{<div id="concept-map">
-    <header hidden="hidden">
-      <button type="button" class="map-fields" aria-controls="domain-fields" aria-expanded="false">Show properties</button>
-      <button type="button" class="map-open" title="Expand domain model" aria-label="Expand domain model"
-     aria-haspopup="dialog">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10V4h6m4 0h6v6m0 4v6h-6m-4 0H4v-6"></path></svg>
-      </button>
-    </header>
-    <div class="map-frame"><div class="map-canvas">
-      {overview}<div id="domain-fields" class="graph"><svg class="connections" aria-hidden="true"></svg>{bands}</div>
-    </div></div>
-  </div>}
+  let drawing :=
+    html%{{overview}<div id="domain-fields" class="graph"><svg class="connections" aria-hidden="true"></svg>{bands}</div>}
+  return diagramViewer "concept-map" "Domain model" drawing
+    html%{<button type="button" class="map-fields" aria-controls="domain-fields" aria-expanded="false">Show properties</button>}
 
 def lifecycle (b : Book) (x : Json) (i : Nat) : Html :=
   let name :=

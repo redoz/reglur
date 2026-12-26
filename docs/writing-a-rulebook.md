@@ -410,9 +410,16 @@ List the main goals in `declare_rulebook` with `useCases := [create, edit]`.
 Reglur follows `includes` and publishes `assemble` once. Shared behaviour
 can have no direct actor. Several actors can participate in one goal.
 
-Long names end in an ellipsis in the diagram. Hover over a shortened name
-or focus it with the keyboard to read it in full. The links below the
-diagram keep the complete titles.
+The [use case overview](https://redoz.github.io/reglur/#use-cases) shows
+each actor and goal once. Solid lines connect actors to their own goals.
+A hollow triangle points to the role whose goals they inherit. Dashed
+arrows point to included goals and to the bases of extensions.
+
+Select a goal to open its details, or an actor to see all its goals,
+including inherited ones. Hover over a shortened name or focus it to read
+the full title. Select the background or the expand button to use the
+same full-screen viewer as the domain model. Drag to pan, pinch or scroll
+to zoom, and press Escape to return to the book.
 
 Use `includes` for required behaviour. For conditional behaviour, name an
 extension point on the base, for example `extensionPoints := ["the comparison result"]`

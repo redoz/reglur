@@ -112,7 +112,7 @@ def contents (b : Book) : Html × Html := Id.run do
 private def bookFeatures :=
   String.intercalate "\n" [
     include_str "Html/lean.js", include_str "Html/observations.js", include_str "Html/builder.js",
-    include_str "Html/concepts.js"
+    include_str "Html/maps.js"
   ]
 
 def pdfLink (companion : Option String) : Html :=
