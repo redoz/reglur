@@ -396,8 +396,10 @@ summary:hover{color:var(--teal)}
 .actions .claim{width:100%;min-width:0}
 .action-map{margin:12px 0 18px;container-type:inline-size;padding:0 14px 5px}
 .action-map .guide{color:var(--soft);background:var(--paper);margin:0 -14px 14px;padding-bottom:12px}
-.action-map .coverage{display:flex;flex-wrap:wrap;justify-content:center;gap:4px .65em;text-align:center;text-wrap:balance;margin:14px -14px -5px;padding-top:12px;background:var(--paper);border-top:1px solid var(--outline);break-before:avoid}
+.action-map .coverage{display:flex;flex-wrap:wrap;justify-content:center;gap:4px .65em;text-align:center;text-wrap:balance;
+  font-size:.8125rem;font-style:italic;margin:14px -14px -5px;padding-top:12px;background:var(--paper);border-top:1px solid var(--outline);break-before:avoid}
 .coverage a{white-space:nowrap;color:var(--teal);font-weight:600;text-underline-offset:.18em}
+.coverage .serial{font:inherit}
 .implication{margin:9px 0}
 .implication>summary{display:grid;grid-template-columns:minmax(0,1fr) 92px minmax(0,29%);gap:0;padding:0;align-items:center;color:inherit;font-size:.9375rem}
 details.implication>summary:after{content:none}

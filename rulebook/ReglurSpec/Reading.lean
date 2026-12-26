@@ -521,7 +521,8 @@ def actionMap (checked : List (String × Bool)) (branches : List String) : Prop 
 /--
 “Proved exhaustive by” names the proof that for every input the displayed
 rules permit exactly one response. Several rows may require the same response.
-Centre this caption below the last row, with a link to the proof.
+Centre this caption below the last row, with a link to the proof. Set
+the link and explanation in italics, slightly smaller than the guide.
 Omit it when there is no such proof. Make clear that the guarantee concerns
 the displayed rules. A proof that one chosen response satisfies the rules
 does not exclude other responses.
