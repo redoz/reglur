@@ -99,6 +99,7 @@ function installNavigation() {
   let destinationFlash;
   function revealTarget() {
     destinationFlash?.cancel();
+    if (typeof hideTip==='function') hideTip();
     for (const panel of article.querySelectorAll('[popover]')) panel.hidePopover?.();
     const [page,fragment] = location.hash.slice(1).split('/');
     const chapter = available.find(c=>chapterHash(c)===page);
@@ -119,9 +120,15 @@ function installNavigation() {
     if (restore) {
       scrollTo(0,history.state.readingPosition);
       highlight();
+    }
+    if (target?.matches('.case-panel')) {
+      const link = article.querySelector(`.map svg a[href="#${target.id}"]`);
+      if (!restore && !link?.closest('dialog')) link?.scrollIntoView({block:'nearest'});
+      target.showPopover();
+      target.querySelector('button').focus({preventScroll:true});
       return;
     }
-    if (!target) return;
+    if (restore || !target) return;
     if (target.matches('.source-panel')) {
       const button=article.querySelector(`.source-button[popovertarget="${target.id}"]`);
       if (!button?.closest('dialog')) button?.scrollIntoView({block:'center'});

@@ -415,11 +415,14 @@ each actor and goal once. Solid lines connect actors to their own goals.
 A hollow triangle points to the role whose goals they inherit. Dashed
 arrows point to included goals and to the bases of extensions.
 
-Select a goal to open its details, or an actor to see all its goals,
-including inherited ones. Hover over a shortened name or focus it to read
-the full title. Select the background or the expand button to use the
-same full-screen viewer as the domain model. Drag to pan, pinch or scroll
-to zoom, and press Escape to return to the book.
+Hover over a goal or focus it with the keyboard to read its full title,
+actors and linked behaviour. Select the goal to keep the details open,
+or to jump to its entry in the PDF. Select an actor in HTML to see its
+goals, including inherited ones.
+
+Select the background or the expand button to use the same full-screen
+viewer as the domain model. Drag to pan, pinch or scroll to zoom, and
+press Escape to return to the book.
 
 Use `includes` for required behaviour. For conditional behaviour, name an
 extension point on the base, for example `extensionPoints := ["the comparison result"]`

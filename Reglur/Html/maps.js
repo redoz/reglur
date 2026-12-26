@@ -168,16 +168,27 @@ function mapLink(node,href,label) {
   anchor.setAttribute('aria-label',label);
   node.replaceWith(anchor);
   anchor.append(node);
+  return anchor;
 }
 
 function installUseCaseMap(map) {
-  const links = new Map([...article.querySelectorAll('.case-index a')].map(a=>[a.dataset.declaration,a]));
+  const codes = map.querySelector('[data-goals]').dataset.goals.split(' ');
+  for (const panel of map.querySelectorAll('.case-panel')) {
+    panel.popover = 'auto';
+    panel.role = 'dialog';
+  }
   for (const node of map.querySelectorAll('[data-goal]')) {
-    const link = links.get(book.useCaseMap.goals[node.dataset.goal]);
-    mapLink(node,link.hash,link.textContent);
+    const label = node.querySelector('title') || node.querySelector('text');
+    const code = codes[node.dataset.goal];
+    const link = mapLink(node,'#'+code,label.textContent);
+    if (document.getElementById(code)?.matches('.case-panel')) {
+      link.dataset.tipPanel = code;
+      link.setAttribute('aria-haspopup','dialog');
+    }
   }
   for (const node of map.querySelectorAll('[data-actor]')) {
-    mapLink(node,'#actor-'+node.dataset.actor,book.useCaseMap.actors[node.dataset.actor]);
+    const actor = mapLink(node,'#actor-'+node.dataset.actor,book.useCaseMap.actors[node.dataset.actor]);
+    actor.setAttribute('aria-haspopup','dialog');
   }
   for (const title of map.querySelectorAll('text > title')) {
     const target = title.closest('a') || title.parentElement;
@@ -375,7 +386,7 @@ function installMapViewer(map,{draw,controls=[],inlineLinks=false}={}) {
     reset();
   };
   frame.onclick = e=>{
-    if (!e.target.closest('a,[data-tip]')) open.click();
+    if (!e.target.closest('a,[data-tip],[popover]')) open.click();
   };
   function restore() {
     if (canvas.parentElement===frame) return;

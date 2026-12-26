@@ -851,8 +851,8 @@ Apply the requester declaration to each action constructor with symbolic inputs.
 Use a role only when it reduces to a fixed name. Omit setup, all events
 and cases where the role depends on a particular input. Group requests by role.
 Use the system name as the boundary. Keep the connecting lines clear of the
-role name. A request can still be refused. Keep the full action links below
-the overview in both editions.
+role name. A request can still be refused. Link each request in the diagram
+to the corresponding action.
 -/
 @[rule "Derive each requester's role from its declaration. Do not infer the role from examples."]
 def useCases (actions : List Capability) (links : List (String × String)) : Prop :=
@@ -868,8 +868,10 @@ def useCases (actions : List Capability) (links : List (String × String)) : Pro
 /--
 An actor is a role outside the system. A named participant can play that role
 in a scenario. Neither participation nor specialisation grants permission.
+In the interactive edition, select an actor to see its goals, including
+inherited ones. Leave the list out of the ordinary reading flow.
 -/
-@[rule "Show each actor’s own use cases and those of all its general roles, once each."]
+@[rule "Selecting an actor must show its own use cases and those of all its general roles, once each."]
 def actorGoals (actor : Actor × List (String × List String)) (goals : List String) : Prop :=
   goals
     = (actor.2.filterMap fun (goal, roles) =>
@@ -901,6 +903,8 @@ general role. Draw only direct participation: follow the triangle to find
 inherited goals. Dashed arrows point to the included goal or the base of an
 extension. Keep the extension points and conditions in the linked details.
 When there are no declared goals, use the actions with known requesters.
+Do not repeat the diagram as an index of actors and goals. In print,
+follow the diagram with the full entries.
 -/
 @[rule "Both editions must show one use case diagram with each actor, goal and direct relationship exactly once."]
 def useCaseOverview (intent : Intent) (diagrams : List (List UseCaseMark)) : Prop :=
@@ -934,7 +938,23 @@ def useCaseOverview (intent : Intent) (diagrams : List (List UseCaseMark)) : Pro
     && ! permits [.pursues "Author" "read" :: marks]
 
 /--
-Keep the full wording in the links below the diagram. In HTML, hovering
+Hover over a goal or focus it with the keyboard to read its full entry,
+including actors, relationships, conditions and linked behaviour. Keep
+the entry open while the pointer moves onto its links. Selecting the goal
+or following its address opens the same entry for touch and keyboard use.
+Keep the entries in the reading flow when scripting is unavailable.
+-/
+@[rule "Preview the selected goal in the diagram. Keep its links usable and omit the separate list of entries."]
+def goalPreview (selected : Option String) (visible : List String) : Prop :=
+  visible = selected.toList
+
+#guard (rules_for% [goalPreview]).permits none []
+#guard (rules_for% [goalPreview]).permits (some "edit") ["edit"]
+#guard ! (rules_for% [goalPreview]).permits (some "edit") ["edit", "assemble"]
+#guard ! (rules_for% [goalPreview]).permits (some "edit") ["create"]
+
+/--
+Link the goals in the diagram to their full entries. In HTML, hovering
 over a shortened label or focusing it with the keyboard reveals the full name.
 This applies to the actor, the system and both ends of an inclusion or extension.
 -/

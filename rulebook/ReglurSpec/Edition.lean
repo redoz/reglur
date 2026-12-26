@@ -161,9 +161,25 @@ private def inspectUseCaseOverview (index : Book) (intent : Publication.Intent)
   let actors ← map.getObjValAs? (Array String) "actors"
   let goals ← map.getObjValAs? (Array String) "goals"
   let svg ← map.getObjValAs? String "svg"
-  let rendered := (useCases index).render
-  unless rendered.contains svg && (rendered.splitOn "<svg xmlns=").length == 2 do
+  let overview := useCases index
+  let .element "div" attrs _ := overview
+    | throw "expected a single use case overview"
+  let rendered := overview.render
+  unless attrs.toList.lookup "id" == some "use-case-map" && rendered.contains svg
+      && (rendered.splitOn "<svg xmlns=").length == 2 do
     throw "expected a single use case overview"
+  let codes := goals.toList.map fun id => index.codes.getD id ""
+  unless rendered.contains s!"data-goals=\"{String.intercalate " " codes}\"" do
+    throw "the diagram must link to the corresponding goals"
+  let panels :=
+    (elements "div" overview).filterMap fun node => do
+      let .element _ attrs _ := node
+        | none
+      guard (attrs.toList.lookup "class" == some "case-panel")
+      attrs.toList.lookup "id"
+  for code in codes do
+    unless panels.count code == 1 do
+      throw s!"expected one preview for {code}"
   let mut marks : List Publication.UseCaseMark := []
   for tag in svg.splitOn "<" do
     unless tag.startsWith "g data-" || tag.startsWith "path data-" do

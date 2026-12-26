@@ -371,17 +371,17 @@ Page numbers beside domain and scenario headings link to their Lean declarations
   let map = book.useCaseMap
   section("Use cases")
   if goals.len() == 0 { block(sticky: true)[These requests can still be refused.] }
-  let description = map.system + ": " + series(map.goals.map(id => book.catalog.find(g => g.id == id).title))
-  block(breakable: false, image(bytes(map.svg), format: "svg", width: 100%, alt: description,
-    height: calc.min(204mm, 162mm * map.height / map.width), fit: "contain"))
-  for group in book.useCases {
-    let parents = if group.specializes.len() > 0 [ (also acts as #series(group.specializes))]
-    block[#strong(group.role)#parents: #series(group.requests.map(r => page-link(codes.at(r.declaration), r.action)))]
-  }
-  let shared = goals.filter(g => g.actors.len() == 0)
-  if shared.len() > 0 {
-    block[*Shared behaviour:* #series(shared.map(g => page-link(codes.at(g.id), g.title)))]
-  }
+  let description = (map.system, ..book.useCases.map(group =>
+    group.role + ": " + series(group.requests.map(r => r.action))),
+    ..goals.filter(g => g.actors.len() == 0).map(g => g.title)).join(". ")
+  let unit = calc.min(162mm / map.width, 204mm / map.height)
+  block(breakable: false, align(center, box(width: unit * map.width, {
+    for (id, (x, y, w, h)) in map.goals.zip(map.goalBounds) {
+      place(top + left, dx: unit * x, dy: unit * y,
+        link(label(codes.at(id)), box(width: unit * w, height: unit * h)))
+    }
+    image(bytes(map.svg), format: "svg", width: 100%, alt: description)
+  })))
   for goal in goals {
     entry(codes.at(goal.id), goal.title)
     if goal.actors.len() > 0 { block(sticky: true)[Actors: #series(goal.actors)] }

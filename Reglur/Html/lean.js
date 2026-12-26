@@ -127,11 +127,20 @@ article.addEventListener('click',event=>{
   for (const use of block.querySelectorAll(`button[aria-controls="${id}"]`))
     use.setAttribute('aria-expanded',String(open));
 });
-const tooltip = document.getElementById('lean-tip');
+const leanTip = document.getElementById('lean-tip');
+let tooltip = leanTip;
 const typePreviews = new Map(book.catalog.map(x=>[x.id,x.preview ?? x.sourceView?.statement]));
 const fieldPreviews = new Map([...article.querySelectorAll('[data-domain][data-preview]')]
   .map(row=>[row.dataset.domain,row.dataset.preview]));
 let tipOwner, tipScrollY, tipPanelScroll, tipClose;
+// Closing a popover restores focus to its link. That focus change must
+// not immediately open the preview again.
+let closingPanel;
+article.addEventListener('beforetoggle',event=>{
+  if (event.newState!=='closed' || !event.target.matches('.case-panel')) return;
+  closingPanel = event.target;
+  requestAnimationFrame(()=>{closingPanel=null});
+},true);
 function positionTip(token) {
   const field = token.getBoundingClientRect();
   const entity = token.closest('.node,.edge')?.getBoundingClientRect();
@@ -162,14 +171,31 @@ function positionTip(token) {
   tooltip.style.top = `${fitsAbove ? anchor.top-space-tooltip.offsetHeight : anchor.bottom+space}px`;
 }
 function showTip(event) {
-  const token = event.target.closest('[data-tip]');
+  const token = event.target.closest('[data-tip],[data-tip-panel]');
   if (token || tooltip.contains(event.target)) clearTimeout(tipClose);
   if (!token || token===tipOwner) return;
   hideTip();
-  // A native popover is above the document, including fixed-position tooltips.
-  const layer = token.closest('.source-panel,dialog') || document.body;
-  if (tooltip.parentElement!==layer) layer.append(tooltip);
+  if (event.type==='focusin' && closingPanel && token.dataset.tipPanel===closingPanel.id) return;
+  if (article.querySelector('.case-panel:popover-open')) return;
+  if (token.dataset.tipPanel) {
+    tooltip = document.getElementById(token.dataset.tipPanel);
+    tooltip.classList.add('preview');
+    tooltip.showPopover();
+  } else {
+    // Code hints must appear above their enclosing dialog or source popover.
+    const layer = token.closest('.source-panel,dialog') || document.body;
+    if (tooltip.parentElement!==layer) layer.append(tooltip);
+    describeTerm(token);
+    tooltip.hidden = false;
+    tipPanelScroll = layer.scrollTop;
+  }
   tipOwner = token;
+  tooltip.scrollTop = 0;
+  token.setAttribute('aria-describedby',tooltip.id);
+  tipScrollY = scrollY;
+  positionTip(token);
+}
+function describeTerm(token) {
   tooltip.replaceChildren();
   function line(tag,content,style='') {
     const part = document.createElement(tag);
@@ -216,34 +242,34 @@ function showTip(event) {
     link.href = token.getAttribute('href');
   } else if (hint) line('div',hint);
   tooltip.role = token.matches('a') ? 'group' : 'tooltip';
-  tooltip.hidden = false;
-  tooltip.scrollTop = 0;
-  token.setAttribute('aria-describedby',tooltip.id);
-  tipScrollY = scrollY;
-  tipPanelScroll = layer.scrollTop;
-  positionTip(token);
 }
 function hideTip() {
   clearTimeout(tipClose);
   if (!tipOwner) return;
-  tooltip.hidden = true;
   tipOwner.removeAttribute('aria-describedby');
   tipOwner = null;
+  if (tooltip===leanTip) tooltip.hidden = true;
+  else {
+    tooltip.hidePopover();
+    tooltip.classList.remove('preview');
+    tooltip.removeAttribute('style');
+    tooltip = leanTip;
+  }
 }
 function leaveTip(event) {
   if (!tipOwner || !(tipOwner.contains(event.target) || tooltip.contains(event.target))) return;
   const next = event.relatedTarget;
   if (next instanceof Node && (tipOwner.contains(next) || tooltip.contains(next))) return;
-  if (event.type==='pointerout' && tipOwner.closest('.node,.edge')) tipClose = setTimeout(hideTip,200);
+  if (event.type==='pointerout' && tipOwner.closest('.node,.edge,[data-tip-panel]')) tipClose = setTimeout(hideTip,200);
   else hideTip();
 }
-tooltip.addEventListener('pointerenter',()=>clearTimeout(tipClose));
+leanTip.addEventListener('pointerenter',()=>clearTimeout(tipClose));
 // Closing a source window can uncover a field under a stationary pointer.
 article.addEventListener('pointermove',showTip);
 article.addEventListener('focusin',showTip);
 document.addEventListener('pointerout',leaveTip);
 document.addEventListener('focusout',leaveTip);
-tooltip.addEventListener('click',event=>{if (event.target.closest('a')) hideTip()});
+leanTip.addEventListener('click',event=>{if (event.target.closest('a')) hideTip()});
 // Focusing an off-screen token scrolls it into view before focusin, but
 // delivers the scroll event after the tooltip has already been positioned.
 for (const panel of article.querySelectorAll('.source-panel')) {

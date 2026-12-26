@@ -55,6 +55,9 @@ def timer := {
   let html := (Reader.useCases index).render
   let svg := Reader.text (Reader.field data "useCaseMap") "svg"
   unless html.contains svg && (html.splitOn "<svg xmlns=").length == 2
+      && html.contains "data-goals=\"U01 U02 U03 U04\"" && ! html.contains "case-index"
+      && (html.splitOn "class=\"case-panel\"").length == 8
+      && (Reader.entries (Reader.field data "useCaseMap") "goalBounds").size == 4
       && (svg.splitOn "data-goal=").length == 5 && (svg.splitOn "data-actor=").length == 4
       && (svg.splitOn "data-pursues=").length == 6 && (svg.splitOn "data-specializes=").length == 4
       && (svg.splitOn "data-include=").length == 4 && svg.contains "data-extend=\"1 0\"" do

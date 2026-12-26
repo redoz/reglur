@@ -142,7 +142,7 @@ section>details>p,.inputs>p{font-style:italic}
 .node .reference-count{box-shadow:inset 0 var(--pixel) var(--line)}
 .reference-count svg{width:15px;height:15px}
 .reference-count:is(:hover,:focus-visible),.reference-count:has(+ :popover-open){background:var(--pale)}
-.references,.source-panel{width:min(32rem,100% - 32px);max-height:75dvh;padding:0 18px 6px;border:1px solid var(--line);border-radius:3px;box-shadow:0 8px 36px #0003;background:var(--paper);color:var(--ink);font-size:.9rem;overscroll-behavior:contain}
+.references,.source-panel,.case-panel[popover]{width:min(32rem,100% - 32px);max-height:75dvh;padding:0 18px 6px;border:1px solid var(--line);border-radius:3px;box-shadow:0 8px 36px #0003;background:var(--paper);color:var(--ink);font-size:.9rem;overscroll-behavior:contain}
 .source-panel{width:min(50rem,100% - 24px);padding:0 14px 14px;scroll-padding-top:52px}
 .source-panel .lean{margin-top:10px}
 .reference-heading{display:flex;align-items:center;justify-content:space-between;gap:10px;position:sticky;top:0;z-index:1;background:var(--paper);border-bottom:1px solid var(--line)}
@@ -255,10 +255,15 @@ html:has(.map dialog[open]){overflow:hidden;overscroll-behavior:none}
 #concept-map .snapshot-title{fill:var(--soft);stroke:none;text-anchor:middle;font:italic 16px var(--serif)}
 .map .illustration a:is(:hover,:focus-visible) text{text-decoration:underline}
 .map .illustration a:is(:hover,:focus-visible) :is(.card-heading,path,circle){stroke-width:calc(2 * var(--pixel))}
-.case-index{margin:14px 0 24px;font-size:.875rem;overflow-wrap:anywhere}
-.case-index dt{font-weight:600;color:var(--ink);margin-top:8px}
-.case-index dd{margin:0}
-.case-index a{color:var(--teal);text-underline-offset:.18em}
+.case-panel{overflow-wrap:anywhere;cursor:auto;text-align:start;user-select:text}
+.case-panel.preview{position:fixed;inset:auto;margin:0}
+.case-panel:not([popover]) button{display:none}
+.case-panel h5{display:flex;align-items:baseline;gap:12px;padding:10px 0}
+.case-panel p{margin:8px 0;font:italic .9375rem/1.45 var(--serif)}
+.case-panel :is(p,li) a{color:var(--teal);text-underline-offset:.18em}
+.case-panel ul{list-style:none;padding:0;margin:6px 0}
+.case-panel li a{display:block;padding:5px 0}
+.case-panel .evidence{margin:8px 0}
 .illustration text[data-tip]{cursor:help}
 .illustration figcaption{font-size:.875rem;color:var(--soft);text-align:center;margin-top:8px}
 .illustration figcaption a{color:var(--teal);text-underline-offset:.18em}
@@ -692,7 +697,7 @@ article{container-type:inline-size}
  }
 }
 @media print{
-  .reference-count,.references,.source-button,.source-panel,.map>header{display:none}
+  .reference-count,.references,.source-button,.source-panel,.case-panel,.map>header{display:none}
   .why,.branch ol,.inspection>summary{display:none}
   #builder{display:none}
   .process-print{display:block}.process-print div{break-inside:avoid}

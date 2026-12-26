@@ -166,6 +166,7 @@ private def drawing (system : String) (actors : List Actor) (goals : List Goal) 
     svg := svg ++ s!"<g data-goal=\"{i}\">" ++ useCase g.title start levels[i]! ++ "</g>"
   return Json.mkObj [
     ("system", system), ("actors", toJson roles), ("goals", toJson ids),
+    ("goalBounds", toJson (levels.map fun y => #[start, y - 27, 284, 54])),
     ("width", toJson width), ("height", toJson height), ("svg", canvas width height svg)
   ]
 

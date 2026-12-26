@@ -335,6 +335,12 @@ def grouped (b : Book) (kind : String) : Html :=
       else
         html%{<details class="chapter" data-owner={toString i}><summary>{heading}</summary>{body}</details>}
 
+private def casePanel (id : String) (heading body : Html) : Html :=
+  html%{<div class="case-panel" id={id} aria-labelledby={id ++ "-title"}>
+    <div class="reference-heading"><h5 id={id ++ "-title"}>{heading}</h5>
+      <button type="button" popovertarget={id} popovertargetaction="hide" aria-label="Close">×</button></div>
+    {body}</div>}
+
 private def goalDetails (b : Book) (goal : Json) : Html :=
   let names := fun key => Reading.enumerate ((entries goal key).toList.map str)
   let line := fun (title value : String) =>
@@ -356,9 +362,19 @@ private def goalDetails (b : Book) (goal : Json) : Html :=
       ("Included by", incoming "include"), ("Extended by", incoming "extend"),
       ("Behaviour", (entries goal "behaviour").map (b.link ∘ str))
     ]
-  html%{<details class="claim" id={b.code goal}><summary>{serial (b.code goal)}{note (text goal "title")}</summary>
-    <div class="inside">{line "Actors" (names "actors")}{line "Extension points" (names "points")}
-    {relations}{links}</div></details>}
+  let title := html%{{serial (b.code goal)}{note (text goal "title")}}
+  casePanel (b.code goal) title
+    html%{{line "Actors" (names "actors")}{line "Extension points" (names "points")}{relations}{links}}
+
+private def actorGoals (b : Book) (i : Nat) (group : Json) : Html :=
+  let id := "actor-" ++ toString i
+  let parents := Reading.enumerate ((entries group "specializes").toList.map str)
+  let inheritance := if parents.isEmpty then "" else s!" (also acts as {parents})"
+  let links :=
+    (entries group "requests").map fun r =>
+      let code := b.codes.getD (text r "declaration") ""
+      html%{<li><a href={"#" ++ code}>{text r "action"}</a></li>}
+  casePanel id (.text (text group "role" ++ inheritance)) html%{<ul>{links}</ul>}
 
 def useCases (b : Book) : Html :=
   let goals := b.items "useCase"
@@ -366,33 +382,15 @@ def useCases (b : Book) : Html :=
   if map.isNull then
     .empty
   else
+    let codes := (entries map "goals").toList.map fun id => b.codes.getD (str id) ""
+    let roles := (entries b.data "useCases").mapIdx (actorGoals b)
     let drawing :=
       diagramViewer "use-case-map" "Use cases"
-        html%{<div class="illustration" role="group" aria-label={text map "system"}>{Html.raw (text map "svg")}</div>}
-    let link := fun (id name : String) =>
-      html%{<a href={"#" ++ b.codes.getD id ""} data-declaration={id}>{name}</a>}
-    let roles :=
-      (entries b.data "useCases").mapIdx fun i group =>
-        let links :=
-          (entries group "requests").toList.map fun r =>
-            link (text r "declaration") (text r "action")
-        let parents := Reading.enumerate ((entries group "specializes").toList.map str)
-        let inheritance := if parents.isEmpty then "" else s!" (also acts as {parents})"
-        html%{<dt id={"actor-" ++ toString i}>{text group "role"}{inheritance}</dt>
-        <dd>{Reading.series links .text}</dd>}
-    let shared :=
-      goals.toList.filterMap fun goal => do
-        guard (entries goal "actors").isEmpty
-        return link (text goal "id") (text goal "title")
-    let other :=
-      if shared.isEmpty then
-        .empty
-      else
-        html%{<dt>Shared behaviour</dt><dd>{Reading.series shared .text}</dd>}
-    let index := html%{<dl class="case-index">{roles}{other}</dl>}
+        html%{<div class="illustration" role="group" aria-label={text map "system"}
+          data-goals={String.intercalate " " codes}>{Html.raw (text map "svg")}{roles}{goals.map (goalDetails b)}</div>}
     if goals.isEmpty then
-      html%{<h3>Use cases</h3><p>These requests can still be refused.</p>{drawing}{index}}
+      html%{<h3>Use cases</h3><p>These requests can still be refused.</p>{drawing}}
     else
-      html%{{drawing}{index}<div class="box">{goals.map (goalDetails b)}</div>}
+      drawing
 
 end Reglur.Reader
