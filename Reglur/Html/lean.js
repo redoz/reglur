@@ -27,7 +27,9 @@ const explanations = new Map(Object.entries({
 }));
 const definitions = book.catalog.filter(x=>x.statement).map(x=>x.sourceView ? {id:x.id,...x.sourceView} : x);
 const definitionIndex = new Map(definitions.map((d,i)=>[d.id,i]));
+let nextSourceId = 0;
 function highlightLean(source,{refs=[],path=[],hovers=[],interactive=true}={}) {
+  const sourceId = nextSourceId++;
   const targets = new Map();
   for (const [end,name] of refs) {
     if ((destinations.has(name) || originals.has(name)) && !targets.has(end)) targets.set(end,name);
@@ -70,7 +72,7 @@ function highlightLean(source,{refs=[],path=[],hovers=[],interactive=true}={}) {
         return `<a class="${kind || 'field'}" href="#${destinations.get(name)}"${hover} data-tip="View ${title} in the domain model">${text}</a>`;
       const index = definitionIndex.get(name);
       if (!path.includes(index))
-        return `<button type="button" class="${kind || 'field'}" data-definition="${index}" aria-label="Definition of ${title}" aria-expanded="false" aria-controls="definition-${nextPanel()}"${hover}${hover ? ' data-tip' : ''}>${text}</button>`;
+        return `<button type="button" class="${kind || 'field'}" data-definition="${index}" aria-label="Definition of ${title}" aria-expanded="false" aria-controls="definition-${sourceId}-${index}"${hover}${hover ? ' data-tip' : ''}>${text}</button>`;
     }
     const tip = explanations.get(token==='map' && source.slice(Math.max(0,offset-5),offset)==='List.' ? 'List.map' : token);
     if (tip || (hover && !/^[.,;()[\]{}]$/.test(token)))
@@ -110,6 +112,7 @@ article.addEventListener('click',event=>{
   const entry = definitions[index];
   const id = button.getAttribute('aria-controls');
   let panel = document.getElementById(id);
+  const open = !panel || panel.hidden;
   if (!panel) {
     const path = block.dataset.path.split(',').map(Number);
     panel = document.createElement('div');
@@ -120,9 +123,9 @@ article.addEventListener('click',event=>{
     panel.append(copy);
     block.append(panel);
   }
-  const open = button.getAttribute('aria-expanded')==='false';
   panel.hidden = !open;
-  button.setAttribute('aria-expanded',String(open));
+  for (const use of block.querySelectorAll(`button[aria-controls="${id}"]`))
+    use.setAttribute('aria-expanded',String(open));
 });
 const tooltip = document.getElementById('lean-tip');
 const typePreviews = new Map(book.catalog.map(x=>[x.id,x.preview ?? x.sourceView?.statement]));

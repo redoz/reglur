@@ -45,8 +45,6 @@ for (const life of lives) {
   for (const name of [life.initial,...life.terminal,...life.edges.flat()])
     destinations.set(`${life.stateType}.${name}`,destinations.get(life.id));
 }
-let panelId = 0;
-function nextPanel() { return ++panelId; }
 const inlineCode = new RegExp(book.inlineCodePattern,'gu');
 const escapeText = text => String(text).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
 const words = text => escapeText(String(text).replace(/([a-z])([A-Z])/g,(_,a,b)=>a+' '+b.toLowerCase()).replaceAll('_',' '));
@@ -120,6 +118,13 @@ for (const figure of article.querySelectorAll(':is(#actions,#use-cases) .illustr
     g.replaceWith(link);
     link.append(g);
   });
+  for (const title of figure.querySelectorAll('text > title')) {
+    const target = title.closest('a') || title.parentElement;
+    target.dataset.tip = title.textContent;
+    target.setAttribute('aria-label',title.textContent);
+    if (!target.matches('a')) target.setAttribute('tabindex','0');
+    title.remove();
+  }
 }
 // A link can open several nested disclosures. Fade them in at their final
 // size so the destination stays in view as its ancestors open.

@@ -253,13 +253,13 @@ html:has(#concept-map dialog[open]){overflow:hidden;overscroll-behavior:none}
 #concept-map .illustration a:is(:hover,:focus-visible) text{text-decoration:underline}
 #concept-map .illustration a:is(:hover,:focus-visible) :is(.card-heading,path){stroke-width:calc(2 * var(--pixel))}
 .illustration a:is(:hover,:focus-visible) .request path{stroke-width:3}
+.illustration text[data-tip]{cursor:help}
 .illustration figcaption{font-size:.875rem;color:var(--soft);text-align:center;margin-top:8px}
 .illustration figcaption a{color:var(--teal);text-underline-offset:.18em}
 .illustration .alternative{display:none}
 @container (max-width:460px){
   .illustration svg{display:none}
   .illustration .alternative{display:block}
-  #use-cases .claim .alternative{display:none}
 }
 .life{margin-top:28px;font-size:.9375rem;container-type:inline-size}
 .life table{width:100%;border-collapse:collapse;text-align:left}

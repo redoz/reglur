@@ -25,7 +25,7 @@ private def capability (entry : Json) : Option Capability := do
 private def actor (role : String) (y : Nat) :=
   s!"<circle cx=\"104\" cy=\"{y - 32}\" r=\"10\"/>"
     ++ s!"<path d=\"M104 {y - 22}v30m-20 -20h40m-20 20l-16 21m16 -21l16 21M129 {y}H208\"/>"
-    ++ text 104 (y + 53) role "role" 17
+    ++ text 104 (y + 53) role "role" 17 (limit := some 19)
 
 -- Four cubic arcs with tangent handles about 69% of each half-axis
 -- approximate the exponent-2.5 superellipse within half a percent.
@@ -35,11 +35,10 @@ private def superellipse (x y : Nat) :=
 private def useCase (name : String) (x y : Nat) :=
   s!"<g class=\"request\"><path d=\"{superellipse x y}\" \
       fill=\"#e5f0e9\" stroke=\"#437e71\"/>"
-    ++ text (x + 142) (y + 6) name "capability" 17 ++ "</g>"
+    ++ text (x + 142) (y + 6) name "capability" 17 (limit := some 28) ++ "</g>"
 
 private def drawRole (system role : String) (actions : List String) : Option String := do
-  guard (role.length ≤ 18 && system.length ≤ 38 && actions.length ≤ 7)
-  guard (actions.all fun name => name.length ≤ 26)
+  guard (actions.length ≤ 7)
   let height := max 192 (70 + 78 * actions.length)
   let center := height / 2 + 8
   let boundary := cardBody 242 6 418 (height - 12)
@@ -48,7 +47,7 @@ private def drawRole (system role : String) (actions : List String) : Option Str
       let y := center + 23 + 78 * i - 39 * (actions.length - 1)
       s!"<path d=\"M208 {center}L310 {y}\"/>" ++ useCase name 310 y
   return canvas 672 height <|
-    boundary ++ heading 242 6 418 44 system 18 ++ actor role center ++ String.join cases
+    boundary ++ heading 242 6 418 44 system 18 (some 40) ++ actor role center ++ String.join cases
 
 /--
 One compact view per role. The list also supplies an accessible text
@@ -75,9 +74,8 @@ def useCases (system : String) (catalog : Array Json) (model : UseCase.Model)
   return (requests.map Capability.role).eraseDups.map fun (role : String) =>
     roleView system role (requests.filter (·.role == role)) []
 
-private def dependency (goal target : UseCase) (kind : String) : Option String := do
-  guard (goal.title.length ≤ 26 && target.title.length ≤ 26)
-  return canvas 720 76 <|
+private def dependency (goal target : UseCase) (kind : String) :=
+  canvas 720 76 <|
     useCase goal.title 10 38 ++ useCase target.title 426 38
       ++ "<path d=\"M294 38H426\" stroke-dasharray=\"6 4\"/><path d=\"M416 32l10 6-10 6\"/>"
       ++ lineLabel 360 32 s!"«{kind}»" 17

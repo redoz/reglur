@@ -872,6 +872,24 @@ def actorGoals (actor : Actor × List (String × List String)) (goals : List Str
   )
   ["Read", "Write"]
 
+/--
+Keep the full wording in the links below the diagram. In HTML, hovering
+over a shortened label or focusing it with the keyboard reveals the full name.
+This applies to the actor, the system and both ends of an inclusion or extension.
+-/
+@[rule "A long name must keep its place in the use case diagram. End a shortened label with an ellipsis."]
+def useCaseLabel (name : String) (shown : String × Option String) : Prop :=
+  let start := (shown.1.dropEnd 1).toString
+  shown = (name, none)
+    ∨ (start ≠ "" ∧ start ≠ name ∧ name.startsWith start ∧ shown = (start ++ "…", some name))
+
+#guard Id.run do
+  let title := "Turn a C# scenario into runnable cases"
+  let permits := (rules_for% [useCaseLabel]).permits title
+  return permits (title, none) && permits ("Turn a C# scenario…", some title)
+    && ! permits ("Turn a C# scenario…", none) && ! permits ("Other…", some title)
+    && ! permits ("", none)
+
 def Goal.grounded (goals : List (String × Goal)) (known : List String) : Nat → Goal → Bool
   | 0, _ => false
   | depth + 1, goal =>
@@ -1195,6 +1213,23 @@ def definitionToggle (expanded : Bool) (controls : DisclosureChange × Option Di
 #guard (rules_for% [definitionToggle]).permits false (.expand, none)
 #guard (rules_for% [definitionToggle]).permits true (.collapse, none)
 #guard ! (rules_for% [definitionToggle]).permits true (.collapse, some .collapse)
+
+/--
+Select any occurrence to open or close the definition for all of them.
+Use Lean’s qualified name to distinguish declarations with the same spelling.
+Each source block, including a nested definition, has its own expansions.
+-/
+@[rule "Within a source block, all uses of the same declaration must share one definition and show the same expansion state."]
+def sharedDefinition (uses : List Lean.Name) (view : List Bool × List Lean.Name) : Prop :=
+  let (expanded, definitions) := view
+  definitions.Nodup ∧ definitions ⊆ uses ∧ expanded = uses.map definitions.contains
+
+#guard Id.run do
+  let permits := (rules_for% [sharedDefinition]).permits [`A.refuse, `B.refuse, `A.refuse]
+  return permits ([true, false, true], [`A.refuse]) && permits ([false, false, false], [])
+    && ! permits ([true, false, false], [`A.refuse])
+    && ! permits ([false, false, false], [`C.refuse])
+    && ! permits ([true, false, true], [`A.refuse, `A.refuse])
 
 /--
 On hover or keyboard focus, show the original type declaration inline.

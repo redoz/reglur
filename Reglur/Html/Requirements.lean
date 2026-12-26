@@ -348,10 +348,7 @@ private def goalDetails (b : Book) (goal : Json) : Html :=
       let caption :=
         html%{<a href={"#" ++ b.code goal}>{text goal "title"}</a>{verb}
       <a href={"#" ++ b.code target}>{text target "title"}</a>{condition}.}
-      if (field link "svg").isNull then
-        html%{<p>{caption}</p>}
-      else
-        illustration link (text goal "title" ++ verb ++ text target "title" ++ condition) caption
+      illustration link (text goal "title" ++ verb ++ text target "title" ++ condition) caption ""
   let incoming := fun kind =>
     (b.items "useCase").filterMap fun other => do
       guard ((entries other "links").any fun link =>
@@ -382,8 +379,9 @@ def useCases (b : Book) : Html :=
           Html.empty
         else
           html%{<div>{role} also acts as {parents}.</div>}
-      illustration group (s!"{role} → {text group "system"}: {names}")
-        (inheritance ++ .ofList (Reading.series links.toList .text))
+      let subject := s!"{role} → {text group "system"}"
+      illustration group s!"{subject}: {names}"
+        (inheritance ++ .ofList (Reading.series links.toList .text)) subject
   if !goals.isEmpty then
     html%{{pictures}<div class="box">{goals.map (goalDetails b)}</div>}
   else if pictures.isEmpty then

@@ -62,6 +62,28 @@ def timer := {
     && ["U01", "U03", "U04", "A01", "E01", "L01", "S01"].all fun code =>
       html.contains s!"href=\"#{code}\""
 
+#guard Id.run do
+  let actor : Actor := { role := "Timekeeper for the final race" }
+  let goal := {
+    timeRace with
+    title := "Time the race for the <junior> & senior teams"
+    actors := [actor]
+  }
+  let system := "The official timing system for all championship events"
+  let [group] := Diagram.useCases system #[] ⟨[goal], [actor]⟩
+    | return false
+  let svg := Reader.text group "svg"
+  let title := "<title>Time the race for the &lt;junior&gt; &amp; senior teams</title>"
+  let extension := { signalFinish with extendsAt := [⟨goal, "finish", "the timer expires"⟩] }
+  let links := Reader.entries (Diagram.goalEntry extension) "links"
+  return svg.contains (title ++ "Time the race for the…")
+    && svg.contains s!"<title>{actor.role}</title>" && svg.contains s!"<title>{system}</title>"
+    && (svg.splitOn "…</text>").length == 4
+    && Reader.text (Reader.entries group "requests")[0]! "action" == goal.title
+    && (Reader.text (Reader.entries (Diagram.goalEntry goal) "links")[0]! "svg").contains title
+    && (Reader.text links[1]! "svg").contains title
+    && (Reader.text links[1]! "svg").contains ">Signal the finish</text>"
+
 private def rejects (goals : List UseCase) (message : String) : Bool :=
   match { timer with useCases := goals }.reportData with
   | .error problem => problem.contains message

@@ -279,7 +279,9 @@ structure when available. You can also focus the field with the keyboard.
 In source previews, follow the domain link to find the field in the diagram.
 
 Select a name with a dotted underline to expand its definition below the statement.
-You can follow further definitions there. A solid underline links to the
+If the same declaration occurs several times in that statement, select any
+occurrence to open or close the shared definition. You can follow further
+definitions there. A solid underline links to the
 domain model. If Reglur cannot translate the whole statement, the checked
 Lean remains available without a partial translation.
 The separate checks list shows the checks
@@ -407,6 +409,10 @@ Define each goal separately so Lean can supply its declaration name.
 List the main goals in `declare_rulebook` with `useCases := [create, edit]`.
 Reglur follows `includes` and publishes `assemble` once. Shared behaviour
 can have no direct actor. Several actors can participate in one goal.
+
+Long names end in an ellipsis in the diagram. Hover over a shortened name
+or focus it with the keyboard to read it in full. The links below the
+diagram keep the complete titles.
 
 Use `includes` for required behaviour. For conditional behaviour, name an
 extension point on the base, for example `extensionPoints := ["the comparison result"]`

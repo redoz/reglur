@@ -134,14 +134,19 @@ def layers (visual definitions lean : Html) (title := "View definition") : Html 
         html%{<details class="inspection" data-layer="Definitions"><summary>{title}</summary>{deeper}</details>}
     html%{<div data-layer="Visual">{visual}</div>{more}}
 
-def illustration (x : Json) (description : String) (caption : Html) : Html :=
+def illustration (x : Json) (description : String) (caption : Html) (alternative := description)
+    : Html :=
   let svg := text x "svg"
   let drawing :=
     if svg.isEmpty then
       Html.empty
     else
       html%{<div role="img" aria-label={description}>{Html.raw svg}</div>}
-  html%{<figure class="illustration">{drawing}<figcaption>{caption}
-    <span class={if svg.isEmpty then "" else "alternative"}>{description}</span></figcaption></figure>}
+  let fallback :=
+    if alternative.isEmpty then
+      Html.empty
+    else
+      html%{<div class={if svg.isEmpty then "" else "alternative"}>{alternative}</div>}
+  html%{<figure class="illustration">{drawing}<figcaption>{fallback}{caption}</figcaption></figure>}
 
 end Reglur.Reader
