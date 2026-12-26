@@ -82,6 +82,23 @@ private def review : Reglur.Lifecycle Lean.Name where
 #guard (Reglur.Diagram.lifecycleSvg review [{}, {}, {}]).any fun svg =>
   (svg.splitOn "</svg>").length == 2 && svg.endsWith "</svg>"
 
+-- A portrait tree must turn each state around the centre used to route its arrows.
+#guard Id.run do
+  let tree : Reglur.Lifecycle Lean.Name := {
+    initial := `pending
+    terminal := [`approved, `cancelled]
+    transitions := [(`pending, `approved), (`pending, `cancelled)]
+  }
+  let some layout := Reglur.Diagram.layered tree
+    | return false
+  let some svg :=
+      Reglur.Diagram.lifecycleSvg tree [{ caption := "Approve" }, { caption := "Cancel" }]
+    | return false
+  return svg.contains "class=\"tree\""
+    && (svg.splitOn "class=\"edge-label\" x=\"0\" y=\"0\"").length == tree.transitions.length + 1
+    && layout.states.all fun (_, centre) =>
+      svg.contains s!"class=\"state\" transform-origin=\"{centre.x}px {centre.y}px\""
+
 -- Prefer the table to a drawing that drops an edge between siblings.
 #guard (Reglur.Diagram.layered {
   review with

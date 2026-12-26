@@ -787,6 +787,22 @@ def runDiagram
 #guard ! (rules_for% [runDiagram]).permits Execution.progress
   (some { Execution.progress with terminal := [.passed, .failed, .cutShort] })
 
+/--
+On narrow screens the lifecycle can run from top to bottom. Keep the
+states and transition labels upright, with every state visible and its
+arrows attached, whichever way the diagram reads.
+-/
+@[rule "Each end of a lifecycle arrow must meet the boundary of its state."]
+def lifecycleEndpoint (state : Rectangle) (point : Nat × Nat) : Prop :=
+  let (x, y) := point
+  (x = state.left ∨ x = state.right) ∧ state.top ≤ y ∧ y ≤ state.bottom
+    ∨ (y = state.top ∨ y = state.bottom) ∧ state.left ≤ x ∧ x ≤ state.right
+
+#guard Id.run do
+  let attached := (rules_for% [lifecycleEndpoint]).permits ⟨10, 130, 20, 100⟩
+  return attached (10, 60) && attached (70, 20) && attached (80, 100) && ! attached (70, 60)
+    && ! attached (70, 110) && ! attached (150, 20)
+
 structure LifecycleEdge where
   lifecycle : Lean.Name
   before : Lean.Name

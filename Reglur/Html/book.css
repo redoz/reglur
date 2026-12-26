@@ -285,12 +285,12 @@ html:has(.map dialog[open]){overflow:hidden;overscroll-behavior:none}
 .diagram .edge-control:focus-visible text{text-decoration:underline;text-underline-offset:4px}
 /* Swap axes and shorten the paths. Keep type upright and end markers round. */
 .portrait .tree{transform:matrix(0,calc(2/3),1,0,0,0)}
-.portrait :is(.state,.edge-label,circle){transform-box:fill-box;transform-origin:center}
-.portrait circle{transform:scaleX(1.5)}
+.portrait circle{transform-box:fill-box;transform-origin:center;transform:scaleX(1.5)}
 .portrait .state{transform:matrix(0,1,1.5,0,0,0)}
-/* A 120-unit state spans 80 units between ports after transposition. */
-.portrait .state rect{transform-box:fill-box;transform-origin:center;transform:scaleY(calc(80/52))}
-.diagram .portrait .edge-label{transform:matrix(0,1,1.5,0,0,19);stroke-width:9px}
+/* Resize around the same fixed centre as the state, before swapping axes. */
+.portrait .state rect{transform-origin:inherit;transform:scaleY(calc(80/52))}
+/* Move the baseline from 13 units above the rail to 6 below its midpoint. */
+.diagram .portrait .edge-label{transform:matrix(0,1,1.5,0,9,13);stroke-width:9px}
 .diagram .portrait .edge-control .hit{stroke-width:48}
 @container (max-width:480px){
   .diagram .edge-control .hit{stroke-width:36}

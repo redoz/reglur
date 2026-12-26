@@ -15,7 +15,7 @@ private def stateNode (name : Name) (p : Point) : Option String := do
   guard (label.length ≤ 12)
   let x := p.x - stateWidth / 2
   let y := p.y - stateHeight / 2
-  return "<g class=\"state\">"
+  return s!"<g class=\"state\" transform-origin=\"{p.x}px {p.y}px\">"
     ++ heading x y stateWidth stateHeight label (if label.length > 10 then 15 else 18) ++ "</g>"
 
 private def arrow (i : Nat) (r : Route) (label : Reading.TransitionLabel) : String :=
@@ -32,7 +32,7 @@ private def arrow (i : Nat) (r : Route) (label : Reading.TransitionLabel) : Stri
     if label.caption.isEmpty || label.caption.length * 9 + 10 > space then
       ""
     else
-      lineLabel mid baseline label.caption
+      s!"<g transform=\"translate({mid} {baseline})\">{lineLabel 0 0 label.caption}</g>"
   let condition :=
     if label.condition.isEmpty || label.condition.length * 7 + 18 > space then
       ""
