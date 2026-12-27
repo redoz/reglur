@@ -143,4 +143,6 @@ step. Return `none` for an unrelated step and an error for an unreadable
 one. See the [deposit example](../tests/ReglurTests/Rules.lean).
 
 These rules constrain outcomes. A scenario that needs to predict a specific
-next model uses the [action's handler](writing-a-rulebook.md#3-the-actions).
+next model uses the [action's handler](writing-a-rulebook.md#actions).
+The [proposal for deriving handlers](deriving-handlers.md) explores when
+the rules already determine that outcome.

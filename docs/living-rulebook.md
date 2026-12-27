@@ -73,7 +73,7 @@ An `@[action]` structure names the request and its inputs. Rules can use
 that type before there is an executable model. A separate `@[handler]`
 function specifies the expected outcome for the model. Its name is private to the
 model's design: changing it does not rename the step or the driver method.
-The [combined form](writing-a-rulebook.md#3-the-actions) remains useful for
+The [combined form](writing-a-rulebook.md#actions) remains useful for
 small examples.
 
 ```lean
