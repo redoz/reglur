@@ -15,6 +15,43 @@ def access : Reglur.Lifecycle Allocation where
 def repeatInvitation (previous : Invitation) (response : Response) : Prop :=
   response = .invited previous
 
+structure Claim where
+  seat : Nat
+  code : Invitation
+  before : Register
+  issued : Invitations
+
+def Claim.ready (c : Claim) : Bool :=
+  c.issued.codes.contains c.code && ! c.before.seats.any (·.invitation == some c.code)
+    && c.before.seats.any fun s => s.number == c.seat && s.allocation == .available
+
+@[rule "Enrolment requires an unused invitation and an available seat."]
+def eligible (c : Claim) (result : Reglur.Effect Register Response) : Prop :=
+  (result.returned matches .enrolled _) → c.ready = true
+
+@[rule "The learner receives the chosen seat under their invitation."]
+def enrolled (c : Claim) (result : Reglur.Effect Register Response) : Prop :=
+  c.ready = true
+    → result.returned = .enrolled c.seat
+      ∧ ∃ seat ∈ result.after.seats,
+        seat.number = c.seat ∧ seat.allocation = .claimed ∧ seat.invitation = some c.code
+
+@[rule "A refusal leaves every seat and its invitation unchanged."]
+def refused (c : Claim) (result : Reglur.Effect Register Response) : Prop :=
+  c.ready = false → result.after.seats = c.before.seats
+
+def claims := rules_for% [eligible, enrolled, refused]
+
+#guard Id.run do
+  let seat : Seat := { number := 1, orderNumber := 1 }
+  let before := Register.mk [⟨1, .paid⟩] [seat]
+  let after := { before with seats := [{ seat with allocation := .claimed, invitation := some 1 }] }
+  let invited := claims.permits ⟨1, 1, before, { codes := [1] }⟩
+  let unknown := claims.permits ⟨1, 1, before, {}⟩
+  return invited ⟨.enrolled 1, after⟩ && ! invited ⟨.enrolled 1, before⟩
+    && unknown ⟨.invalidInvitation, before⟩ && ! unknown ⟨.invalidInvitation, after⟩
+    && ! unknown ⟨.enrolled 1, before⟩
+
 @[invariant "Each claimed seat must have an invitation. Each invitation can claim at most one seat."]
 def exclusive (r : Register) : Prop :=
   (r.seats.filterMap (·.invitation)).Nodup

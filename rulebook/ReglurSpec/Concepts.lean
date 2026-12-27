@@ -30,10 +30,29 @@ structure Actor where
 def specializes (actor general : Actor) : Prop := general.name ∈ actor.generalRoles
 
 @[value]
+structure Contract where
+  intent : String := ""
+  preconditions : List String := []
+  success : List String := []
+  guarantees : List String := []
+  requirements : List String := []
+deriving DecidableEq
+
+def Contract.clauses (c : Contract) :=
+  c.preconditions ++ c.success ++ c.guarantees ++ c.requirements
+
+structure Examples where
+  scenarios : List String := []
+  actions : List String := []
+  events : List String := []
+deriving DecidableEq
+
+@[value]
 structure Goal where
-  includes : List String
-  points : List String
-  behaviour : List String
+  includes : List String := []
+  points : List String := []
+  contract : Contract := {}
+  examples : Examples := {}
 deriving DecidableEq
 
 @[value]
@@ -85,16 +104,18 @@ def requests (actor : Actor) (action : Action) : Prop := action.requester = some
 def governedBy (action : Action) (rule : Requirement) : Prop :=
   rule.kind = .rule ∧ rule.name ∈ action.rules
 
+/-- The scenarios illustrating this goal request the action. -/
 @[relationship (per goal := .any) (per action := .any)]
-def involves (goal : UseCase) (action : Action) : Prop := action.name ∈ goal.definition.behaviour
+def involves (goal : UseCase) (action : Action) : Prop :=
+  action.name ∈ goal.definition.examples.actions
 
 @[relationship (per goal := .any) (per requirement := .any)]
 def specifies (goal : UseCase) (requirement : Requirement) : Prop :=
-  requirement.name ∈ goal.definition.behaviour
+  requirement.name ∈ goal.definition.contract.clauses
 
 @[relationship (per goal := .any) (per scenario := .any)]
 def exemplifiedBy (goal : UseCase) (scenario : ScenarioDefinition) : Prop :=
-  scenario.name ∈ goal.definition.behaviour
+  scenario.name ∈ goal.definition.examples.scenarios
 
 @[domain]
 structure Intent where
@@ -124,9 +145,9 @@ instance (intent : Intent) : Decidable (knownParticipants intent) := by
   infer_instance
 
 #guard Id.run do
-  let base : UseCase := ⟨"pay", ["Buyer"], ⟨[], ["receipt"], ["charge"]⟩, []⟩
+  let base : UseCase := ⟨"pay", ["Buyer"], { points := ["receipt"], contract.intent := "Pay" }, []⟩
   let extra : UseCase :=
-    ⟨"print", [], ⟨[], [], ["printReceipt"]⟩, [⟨"pay", "receipt", "requested"⟩]⟩
+    ⟨"print", [], { contract.intent := "Print a receipt" }, [⟨"pay", "receipt", "requested"⟩]⟩
   let intent : Intent := ⟨[⟨"Buyer", []⟩], [extra, base], [⟨"charge", "charge", some "Buyer", []⟩]⟩
   return decide (knownParticipants intent)
     && ! decide (knownParticipants { intent with actors := [] })

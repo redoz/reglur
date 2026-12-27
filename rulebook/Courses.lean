@@ -50,12 +50,25 @@ def paymentChecks :=
     | .paymentReceived number => some ⟨before, number, .paid⟩
     | _ => none
 
+def claimChecks :=
+  (Enrolment.claims.laws fun seen => do
+      let some json := seen.action
+        | return none
+      let some (seat, code) := Action.input.claim (← Lean.fromJson? json)
+        | return none
+      let request :=
+        Enrolment.Claim.mk seat code (← orders.readView seen.before)
+          (← invitations.readView seen.before)
+      return some (request, ⟨← Lean.fromJson? seen.returned, ← orders.readView seen.after⟩)).map
+    Reglur.Law.forAction
+
 declare_rulebook "Online courses" where
   sourceLink := fun s => Reglur.generatorRevision.map fun rev => s.github "redoz/reglur" rev "rulebook"
-  laws := totalChecks ++ additionChecks ++ paymentChecks ++
+  laws := totalChecks ++ additionChecks ++ paymentChecks ++ claimChecks ++
     laws_for% orders [Orders.pricing, Enrolment.exclusive, Enrolment.retained] ++
     domain_laws% orders [belongsTo, Orders.checkout, Enrolment.access]
   participants := participants
+  useCases := [Goals.orderSeats, Goals.inviteLearner, Goals.enrol, Goals.reminders]
   processes := [enrolment, .explore "How many seats can I order?" choices]
   processDepth := 5
   fieldFormats := [(``Seat.price, fun cents => s!"€{cents / 100}.{cents / 10 % 10}{cents % 10}")]

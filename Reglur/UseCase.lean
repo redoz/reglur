@@ -23,13 +23,17 @@ structure Extension (α : Type) where
 deriving BEq, Repr
 
 /--
-Declare each goal once. Refer to shared goals directly and to executable
-declarations by their qualified Lean names.
+Declare a goal once. Cite rules and laws by name. Scenarios name the goals
+they illustrate, so the goal can stand on its own before any steps are written.
 -/
 structure UseCase where
   title : String
   actors : List Actor := []
-  behaviour : List Name := []
+  intent : String := ""
+  preconditions : List Name := []
+  success : List Name := []
+  guarantees : List Name := []
+  requirements : List Name := []
   includes : List UseCase := []
   extensionPoints : List String := []
   extendsAt : List (Extension UseCase) := []
@@ -65,19 +69,20 @@ structure Model where
 def resolve (roots : List UseCase) (catalog : Array Json) : Except String Model := do
   let goals ← collect roots (·.id.toString) fun g => g.includes ++ g.extendsAt.map (·.base)
   let actors ← collect (goals.flatMap (·.actors)) (·.role) (·.specializes)
-  let kinds := ["action", "event", "rule", "invariant", "transition", "scenario"]
+  let kinds := ["rule", "invariant", "transition"]
   for goal in goals do
     if goal.id.isAnonymous || goal.title.trimAscii.isEmpty then
       throw "a use case needs a declaration name and a title"
     if catalog.any (·.getObjValD "id" == .str goal.id.toString) then
       throw s!"{goal.id} already identifies a declaration in this book"
-    if goal.behaviour.isEmpty && goal.includes.isEmpty then
-      throw s!"{goal.id} needs behaviour or an included use case"
-    for name in goal.behaviour do
+    let clauses := goal.preconditions ++ goal.success ++ goal.guarantees ++ goal.requirements
+    if goal.intent.trimAscii.isEmpty && clauses.isEmpty && goal.includes.isEmpty then
+      throw s!"{goal.id} needs intent, requirements or an included use case"
+    for name in clauses do
       unless catalog.any (fun x =>
           x.getObjValD "id" == .str name.toString
             && kinds.contains ((x.getObjValD "kind").getStr?.toOption.getD "")) do
-        throw s!"{goal.id}: {name} is not an action, event, requirement, or scenario in this book"
+        throw s!"{goal.id}: {name} is not a requirement in this book"
     if goal.extensionPoints.any (·.trimAscii.isEmpty)
         || goal.extensionPoints.eraseDups != goal.extensionPoints then
       throw s!"{goal.id} needs distinct, nonblank extension points"
@@ -86,6 +91,13 @@ def resolve (roots : List UseCase) (catalog : Array Json) : Except String Model 
         throw s!"{goal.id}: {ext.base.id} has no extension point '{ext.point}'"
       if ext.condition.trimAscii.isEmpty then
         throw s!"{goal.id}: state when the extension applies at '{ext.point}'"
+  for item in catalog do
+    if item.getObjValD "kind" != .str "scenario" then continue
+    let .arr targets := item.getObjValD "goals"
+      | continue
+    for target in targets do
+      unless goals.any (fun goal => target == .str goal.id.toString) do
+        throw s!"{item.getObjValD "id"} illustrates {target}, a use case outside this book"
   return ⟨goals, actors⟩
 
 end UseCase

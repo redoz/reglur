@@ -357,14 +357,24 @@ private def goalDetails (b : Book) (goal : Json) : Html :=
       guard ((entries other "links").any fun link =>
         text link "kind" == kind && field link "target" == field goal "id")
       return b.link (text other "id")
+  let refs := fun key => (entries goal key).map (b.link ∘ str)
+  let steps := fun key =>
+    (entries goal key).map fun id =>
+      let step := b.declarations.getD (str id) .null
+      let code := b.code step
+      html%{<a href={"#" ++ code}>{serial code}<span data-step-title>{stepTitle b step}</span></a>}
   let links :=
     evidenceList [
       ("Included by", incoming "include"), ("Extended by", incoming "extend"),
-      ("Behaviour", (entries goal "behaviour").map (b.link ∘ str))
+      ("Before", refs "preconditions"), ("On success", refs "success"),
+      ("Guarantees", refs "guarantees"), ("Requirements", refs "requirements"),
+      ("Illustrated by", refs "scenarios"), ("Actions in scenarios", steps "actions"),
+      ("Events in scenarios", steps "events")
     ]
   let title := html%{{serial (b.code goal)}{note (text goal "title")}}
   casePanel (b.code goal) title
-    html%{{line "Actors" (names "actors")}{line "Extension points" (names "points")}{relations}{links}}
+    html%{{line "Actors" (names "actors")}{line "Intent" (text goal "intent")}
+      {line "Extension points" (names "points")}{relations}{links}}
 
 private def actorGoals (b : Book) (i : Nat) (group : Json) : Html :=
   let id := "actor-" ++ toString i

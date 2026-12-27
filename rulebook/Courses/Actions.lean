@@ -85,16 +85,19 @@ end Enrolment.Service
 declare_actions
 deriving instance Lean.FromJson for Action
 
+def administrator : Reglur.Actor := { role := "Team administrator" }
+def learner : Reglur.Actor := { role := "Learner" }
+
 def participants : Reglur.Participants Action Notice where
   system := "Online courses"
   requester
     | .paidOrder | .paymentReceived _ => none
-    | .claim .. => some { role := "Learner" }
-    | _ => some { role := "Team administrator" }
+    | .claim .. => some learner.participant
+    | _ => some administrator.participant
   notification notice :=
-    let admin : Reglur.Participant := { role := "Team administrator" }
+    let admin := administrator.participant
     match notice with
-    | .invited _ => ⟨{ role := "Learner" }, "Course invitation"⟩
+    | .invited _ => ⟨learner.participant, "Course invitation"⟩
     | .added => ⟨admin, "Seats added"⟩
     | .groupRateApplied => ⟨admin, "Group rate applied"⟩
     | .paymentConfirmed => ⟨admin, "Payment confirmed"⟩

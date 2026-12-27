@@ -1,6 +1,9 @@
 import ReglurSpec.Inspect
 import ReglurSpec.Decisions
 import ReglurSpec.Operations
+import ReglurSpec.Attachments
+import ReglurSpec.Families
+import ReglurSpec.Language
 
 namespace ReglurSpec
 
@@ -189,30 +192,62 @@ def participants : Reglur.Participants Action Reglur.Silent where
   requester _ := some rulebookAuthor.participant
   notification notice := nomatch notice
 
+namespace Goals
+
+def validate : Reglur.UseCase where
+  title := "Validate a rulebook"
+  actors := [rulebookAuthor]
+  intent := "Find mistakes in my domain and conflicting requirements before I rely on the book."
+  success := [``Validation.accept]
+  guarantees := [``Decisions.conflict, ``Decisions.ambiguous]
+
+def verify : Reglur.UseCase where
+  title := "Verify a system"
+  actors := [rulebookAuthor]
+  intent := "Find out where the system agrees with the rulebook and where it differs."
+  success := [``Execution.Observations.responses]
+  guarantees := [``Evidence.implementationIdentity, ``Evidence.groupCoverage]
+  requirements := [
+    ``Commands.auditPasses, ``Commands.casePositions, ``Behaviour.groupAnswer,
+    ``Commands.familyRows, ``Evidence.obligation, ``Evidence.outsideGroups
+  ]
+  extensionPoints := ["the comparison result"]
+
+def publish : Reglur.UseCase where
+  title := "Publish a rulebook"
+  actors := [rulebookAuthor]
+  intent := "Share the same requirements with readers online and in print."
+  success := [``Commands.htmlEdition, ``Commands.typstEdition]
+  guarantees := [``Publication.printEdition]
+
+end Goals
+
 open Reglur.Scenario
 
 namespace Commands
 
-@[scenario "Publish the online course rulebook for reading and for typesetting.",
-  illustrates [htmlEdition, typstEdition]]
-def editions : Scenario Unit := do
-  expect (← publish .html) = .htmlReport
-  expect (← publish .typst) = .typstSource
+@[scenario]
+def editions : Scenario.Example where
+  title := "Publish the online course rulebook for reading and for typesetting."
+  illustrates := [``Goals.publish, ``htmlEdition, ``typstEdition]
+  steps := do
+    expect (← publish .html) = .htmlReport
+    expect (← publish .typst) = .typstSource
 
 @[scenario "Adding 3 to 2 gives the expected total and keeps the law.",
-  illustrates [matchesTotal, nondecreasing]]
+  illustrates [Goals.verify, matchesTotal, nondecreasing]]
 def expectedTotal : Scenario Unit := do
   expect (← runScenario 5) = .scenarioPassed
   expect (← checkLaw 5) = .lawKept
 
 @[scenario "An unchanged total fails the scenario but keeps the law.",
-  illustrates [differsFromTotal, nondecreasing]]
+  illustrates [Goals.verify, differsFromTotal, nondecreasing]]
 def unchangedTotal : Scenario Unit := do
   expect (← runScenario 2) = .scenarioFailed
   expect (← checkLaw 2) = .lawKept
 
 @[scenario "A decrease fails the scenario and breaks the law.",
-  illustrates [differsFromTotal, decreased]]
+  illustrates [Goals.verify, differsFromTotal, decreased]]
 def fallingTotal : Scenario Unit := do
   expect (← runScenario 1) = .scenarioFailed
   expect (← checkLaw 1) = .lawBroken
@@ -236,7 +271,8 @@ def agreement : Scenario Unit := do
   let repeated ← resolve [.includeChapter, .includeChapter]
   expect repeated = .includeChapter
 
-@[scenario "Reversing the requirements does not resolve a conflict.", illustrates [conflict]]
+@[scenario "Reversing the requirements does not resolve a conflict.",
+  illustrates [Goals.validate, conflict]]
 def disagreement : Scenario Unit := do
   let first ← resolve [.includeChapter, .omitChapter]
   expect first = .conflict
@@ -247,7 +283,7 @@ end Decisions
 
 namespace Validation
 
-@[scenario "Reglur accepts its own domain.", illustrates [accept]]
+@[scenario "Reglur accepts its own domain.", illustrates [Goals.validate, accept]]
 def selfValidation : Scenario Unit := do
   let response ← validate ourDomain
   expect response = .accepted

@@ -25,7 +25,7 @@ private def capability (entry : Json) : Option Capability := do
 private def actor (role : String) (x y : Nat) :=
   s!"<circle cx=\"{x}\" cy=\"{y - 32}\" r=\"10\"/>"
     ++ s!"<path d=\"M{x} {y - 22}v30m-20 -20h40m-20 20l-16 21m16 -21l16 21\"/>"
-    ++ text x (y + 53) role "role" 17 (limit := some 19)
+    ++ text x (y + 53) role "role" 17 (limit := some 21)
 
 -- Four cubic arcs with tangent handles about 69% of each half-axis
 -- approximate the exponent-2.5 superellipse within half a percent.
@@ -222,7 +222,11 @@ def goalEntry (goal : UseCase) : Json :=
   Json.mkObj [
     ("kind", "useCase"), ("id", goal.id.toString), ("title", goal.title),
     ("actors", toJson (goal.actors.map (·.role)).eraseDups),
-    ("behaviour", toJson (goal.behaviour.map Name.toString).eraseDups),
+    ("intent", goal.intent),
+    ("preconditions", toJson (goal.preconditions.map Name.toString)),
+    ("success", toJson (goal.success.map Name.toString)),
+    ("guarantees", toJson (goal.guarantees.map Name.toString)),
+    ("requirements", toJson (goal.requirements.map Name.toString)),
     ("points", toJson goal.extensionPoints), ("links", toJson (includes ++ extensions))
   ]
 

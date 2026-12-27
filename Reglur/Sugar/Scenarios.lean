@@ -1,11 +1,14 @@
 import Lean
 import Reglur.Scenario
 import Reglur.Sugar.Registry
+import Reglur.Requirements
+import Reglur.UseCase
 
 /-!
 # `@[scenario "..."]` and `expect`
 
-A scenario is an ordinary definition with a title:
+`@[scenario]` checks a `Scenario.Example` with `title`, `illustrates` and
+`steps` fields. A title on the attribute lets the definition just give the steps:
 
     @[scenario "paying the exact price gives no change"]
     def exactPrice : Scenario Unit := do
@@ -48,29 +51,42 @@ unsafe def evalProblemUnsafe (problem : Expr) : MetaM (Option String) :=
 @[implemented_by evalProblemUnsafe]
 opaque evalProblem (problem : Expr) : MetaM (Option String)
 
-/-- The model a scenario is about, read from its type. -/
-def scenarioModel (scenario : Name) : MetaM Name := do
-  let info ← getConstInfo scenario
-  let (``Reglur.Scenario, #[model, _, _, _, result]) := (← whnfR info.type).getAppFnArgs
+def checkIllustration (target : Name) : CoreM Unit := do
+  unless requirement (← getEnv) target
+      || (← MetaM.run' (whnfR (← getConstInfo target).type)).isConstOf ``UseCase do
+    throwError "expected a rule, law or use case, got `{target}`"
+
+private def checkScenario (name : Name) (title : Option String) : MetaM TaggedScenario := do
+  let value := mkConst name
+  let (title, targets, steps) ←
+    match title with
+    | some title => pure (title, none, value)
+    | none => do
+      unless (← whnfR (← getConstInfo name).type).isAppOf ``Scenario.Example do
+        throwError "use `@[scenario]` on a `Scenario.Example` or give `Scenario Unit` a title"
+      let .lit (.strVal title) ← whnf (← mkAppM ``Scenario.Example.title #[value])
+        | throwError "expected a scenario title"
+      let names : List Name ← reduceEval (← mkAppM ``Scenario.Example.illustrates #[value])
+      for target in names do
+        checkIllustration target
+      pure (title, some names.toArray, ← mkAppM ``Scenario.Example.steps #[value])
+  let (``Reglur.Scenario, #[model, _, _, _, result]) := (← whnfR (← inferType steps)).getAppFnArgs
     | throwError "`@[scenario]` goes on a definition of type `Scenario Unit`"
   unless result.isConstOf ``Unit || result.isConstOf ``PUnit do
     throwError "`@[scenario]` goes on a definition of type `Scenario Unit`"
-  let .const modelName _ := model
-    | throwError "the model of the scenario `{scenario}` has no name"
-  return modelName
-
-/-- Run a scenario against the rules. Gives what is wrong, if anything. -/
-def scenarioProblem? (scenario : Name) : MetaM (Option String) := do
-  let model ← scenarioModel scenario
+  let .const model _ := model
+    | throwError "the model of the scenario `{name}` has no name"
   let some declared := (declaredExt.getState (← getEnv)).find? (·.model == model)
     | throwError "no actions are declared for `{model}`: `declare_actions` must come before \
         the scenarios"
   let problem ←
-    mkAppM ``Reglur.Scenario.problem?
-      #[mkConst scenario, mkConst declared.perform, mkConst declared.start]
-  evalProblem problem
+    mkAppM ``Reglur.Scenario.problem? #[steps, mkConst declared.perform, mkConst declared.start]
+  if let some message ← evalProblem problem then
+    throwError "the rules do not meet the scenario \"{title}\"\
+      \n{message}"
+  return ⟨name, model, title, targets⟩
 
-syntax (name := scenario) "scenario " str : attr
+syntax (name := scenario) "scenario" (ppSpace str)? : attr
 
 /--
 Lean may apply attributes even after recovering from an error in a helper.
@@ -99,14 +115,12 @@ initialize
     add := fun declaration stx kind => do
       unless kind == .global do
         throwError "`@[scenario]` cannot be local or scoped"
-      let `(attr| scenario $title:str) := stx
-        | throwError "`@[scenario]` needs a title: `@[scenario \"what this shows\"]`"
+      let `(attr| scenario $[$title:str]?) := stx
+        | throwUnsupportedSyntax
       if recoveredBody (← getEnv) declaration then return
-      if let some problem ← (scenarioProblem? declaration).run' then
-        throwError "the rules do not meet the scenario \"{title.getString}\"\
-          \n{problem}"
+      let entry ← (checkScenario declaration (title.map (·.getString))).run'
       assignAnnotation `scenario declaration
-      modifyEnv (scenarioExt.addEntry · (declaration, title.getString))
+      modifyEnv (scenarioExt.addEntry · entry)
   }
 
 /-! ## `expect` -/

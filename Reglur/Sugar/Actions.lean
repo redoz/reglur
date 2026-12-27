@@ -210,6 +210,10 @@ elab_rules : command
         /-- A scenario for this model. A whole scenario is a `Scenario Unit`. -/
         abbrev $scenarioType :=
           Reglur.Scenario $model $actionType $(first.returned) $(first.announced)))
+    elabCommand
+      (← `(
+        abbrev $(mkIdent `Scenario.Example) :=
+          Reglur.Scenario.Example $model $actionType $(first.returned) $(first.announced)))
 
     for signature in signatures do
       let short := signature.step.short

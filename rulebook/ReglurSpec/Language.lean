@@ -867,11 +867,14 @@ namespace ReglurSpec.Recording
 structure ScenarioDeclaration where
   title : Option String
   closedScenarioUnit : Bool
+  hasExampleFields : Bool := false
 
 /--
 After declare_actions, write @[scenario "Title"] on a definition. Preserve the literal exactly,
-including empty or whitespace-only titles. For example, @[scenario ""] is valid. For @[scenario], report
-the missing string literal at the closing bracket.
+including empty or whitespace-only titles. For example, @[scenario ""] is valid.
+Alternatively, put @[scenario] on a Scenario.Example with a title, an optional
+list of declarations it illustrates and a `steps` block. Use one source of
+metadata. Both forms have the same declaration identity and checks.
 
 An abbreviation for Scenario Unit is valid. For a parameter, another result type or an unrelated
 definition, report this error at the attribute:
@@ -883,9 +886,15 @@ definition, report this error at the attribute:
 At declaration time, before declare_rulebook, check the body from a fresh model. Keep successful
 scenarios in declaration order, even when titles repeat or no actions occur.
 -/
-@[rule "A scenario must have a literal title. Its definition must have type Scenario Unit with no remaining arguments."]
+@[rule "A scenario must supply a title and closed Scenario Unit steps, together in an example or with the title on the declaration."]
 def scenarioShape (declaration : ScenarioDeclaration) (wellFormed : Bool) : Prop :=
-  wellFormed = (declaration.title.isSome && declaration.closedScenarioUnit)
+  wellFormed
+    = (declaration.title.isSome != declaration.hasExampleFields && declaration.closedScenarioUnit)
+
+#guard Id.run do
+  let valid := (rules_for% [scenarioShape]).permits
+  return valid ⟨none, true, true⟩ true && valid ⟨some "Read", true, false⟩ true
+    && valid ⟨some "Read", true, true⟩ false && valid ⟨none, true, false⟩ false
 
 inductive ScenarioHelper where
   | quickly

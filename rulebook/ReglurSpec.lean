@@ -63,61 +63,43 @@ namespace Goals
 
 def assemble : Reglur.UseCase where
   title := "Assemble a rulebook"
-  behaviour := [``Authoring.assemblyProblem, ``Authoring.gather, ``Composition.placeChapters]
+  intent := "Bring the declarations together in the right chapters."
+  success := [``Authoring.gather, ``Composition.placeChapters]
+  requirements := [``Authoring.assemblyProblem]
 
 def create : Reglur.UseCase where
   title := "Create a rulebook"
   actors := [rulebookAuthor]
   includes := [assemble]
-  behaviour := [``Authoring.actionCases, ``Authoring.stepName, ``Behaviour.projectedInput]
+  intent := "Describe what people can ask of the system and how it should respond."
+  requirements := [``Authoring.actionCases, ``Authoring.stepName, ``Behaviour.projectedInput]
 
 def edit : Reglur.UseCase where
   title := "Edit a rulebook"
   actors := [rulebookAuthor]
   includes := [assemble]
-  behaviour := [``Publication.English.previewRows, ``Commands.vocabularyStatus]
-
-def validate : Reglur.UseCase where
-  title := "Validate a rulebook"
-  actors := [rulebookAuthor]
-  behaviour := [
-    ``Validation.Validate, ``Validation.selfValidation, ``Decisions.Resolve,
-    ``Decisions.disagreement
-  ]
+  intent := "Review the effect of a change before I share the revised book."
+  requirements := [``Publication.English.previewRows, ``Commands.vocabularyStatus]
 
 def explore : Reglur.UseCase where
   title := "Explore behaviour"
   actors := [rulebookReader]
-  behaviour := [
+  intent := "Try different requests and see what the rules predict."
+  requirements := [
     ``Processes.fromState, ``Processes.selection, ``Publication.interaction,
     ``Exploration.reachedGoals
   ]
 
-def verify : Reglur.UseCase where
-  title := "Verify a system"
-  actors := [rulebookAuthor]
-  behaviour := [
-    ``Commands.RunScenario, ``Commands.CheckLaw, ``Commands.auditPasses,
-    ``Commands.casePositions, ``Evidence.implementationIdentity, ``Execution.Observations.responses,
-    ``Behaviour.groupAnswer, ``Evidence.groupCoverage, ``Commands.familyRows,
-    ``Evidence.obligation, ``Evidence.outsideGroups
-  ]
-  extensionPoints := ["the comparison result"]
-
 def investigate : Reglur.UseCase where
   title := "Investigate a disagreement"
   actors := [rulebookAuthor]
-  behaviour := [
+  intent := "Reproduce a disagreement and isolate the steps that explain it."
+  requirements := [
     ``Evidence.auditLinks, ``Evidence.replay, ``Evidence.compatibleEdition, ``Evidence.repeated,
     ``Evidence.reduction
   ]
   extendsAt :=
     [⟨verify, "the comparison result", "the actual response differs from the prediction"⟩]
-
-def publish : Reglur.UseCase where
-  title := "Publish a rulebook"
-  actors := [rulebookAuthor]
-  behaviour := [``Commands.Publish, ``Commands.editions, ``Publication.printEdition]
 
 end Goals
 

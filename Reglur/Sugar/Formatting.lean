@@ -13,6 +13,7 @@ open Lean Fmt
 
 @[fmt Reglur.Sugar.scenario]
 def fmtScenario : Fmt := fun
+  | `(attr| scenario%$keyword) => fmt keyword
   | `(attr| scenario%$keyword $title:str) => do
     return Layouts.spacedAtomic #[← fmt keyword, ← fmtRaw false title]
   | _ => throw .partialFormatter

@@ -22,7 +22,9 @@ Start with [A complete example](https://redoz.github.io/reglur/#chapter-ReglurSp
 The [online course rulebook](https://redoz.github.io/reglur/courses.html)
 ([source](Courses.lean)) follows a team ordering seats,
 submitting the order, receiving payment confirmation and inviting learners.
-Two learners can try to claim the last seat. The [written scenarios](Courses/Scenarios.lean)
+Open [Enrol in a course](https://redoz.github.io/reglur/courses.html#U03)
+to see when a learner can enrol and what happens on refusal. Follow its
+scenarios to see two learners try to claim the last seat. The [written scenarios](Courses/Scenarios.lean)
 also show repeat invitations and concurrent changes to the reminder delay.
 
 The [exchange](Exchange.lean) selects “Add twice” and one law from that book.

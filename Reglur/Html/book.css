@@ -416,8 +416,12 @@ details.implication>summary:after{content:none}
   .implication>summary{grid-template-columns:minmax(0,1fr)}
   .implies{border:0;border-left:1px solid;margin:0 0 0 30px;padding:4px 12px;text-align:left}
   .implies:after{left:-4px;bottom:2px;transform:rotate(135deg)}
-  :is(.actions,.life,#use-cases) .evidence{display:block}
-  :is(.actions,.life,#use-cases) .evidence dd+dt{margin-top:8px}
+  :is(.actions,.life) .evidence{display:block}
+  :is(.actions,.life) .evidence dd+dt{margin-top:8px}
+}
+@media(max-width:510px){
+  .case-panel .evidence{display:block}
+  .case-panel .evidence dd+dt{margin-top:8px}
 }
 .activity{--arrow:56px;--test:calc((100% - var(--arrow)) * .56);margin:18px 0 24px;padding:14px;line-height:1.5;font-size:1.067rem;color:var(--ink);font-style:normal;text-align:center;overflow-wrap:anywhere;text-wrap:pretty}
 .activity .fork{display:grid;grid-template-columns:var(--test) var(--arrow) minmax(0,1fr);align-items:center;position:relative;gap:0;padding:38px 0 0;font:inherit;color:inherit}

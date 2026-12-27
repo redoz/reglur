@@ -151,8 +151,33 @@ private def inspectRequesters (index : Reglur.Reader.Book) (steps : List StepDef
   checkRules (rules_for% [Publication.useCases]) declared shown
     "incorrect requester for the rulebook author's actions"
 
-private def goalDefinition (goal : Reglur.UseCase) : Publication.Goal :=
-  ⟨goal.includes.map (·.id.toString), goal.extensionPoints, goal.behaviour.map Name.toString⟩
+private def goalDefinition (goal : Reglur.UseCase) : Publication.Goal where
+  includes := goal.includes.map (·.id.toString)
+  points := goal.extensionPoints
+  contract := {
+    intent := goal.intent
+    preconditions := goal.preconditions.map Name.toString
+    success := goal.success.map Name.toString
+    guarantees := goal.guarantees.map Name.toString
+    requirements := goal.requirements.map Name.toString
+  }
+
+private def illustrations (actual : Reglur.Rulebook Model Action Response Reglur.Silent)
+    : Except String (List Publication.Illustration) := do
+  let catalog ← (← Json.parse actual.catalog).getArr?
+  let stories := catalog.filter (·.getObjValD "kind" == .str "scenario")
+  let mut result := #[]
+  for story in stories, (_, recording) in actual.recorded do
+    let .ok script := recording
+      | throw "missing scenario recording"
+    let requests := script.steps.flatMap (·.actions)
+    let names := fun kind =>
+      (requests.filter (actual.stepKind · == kind)).filterMap fun action =>
+        (actual.stepSource action).map Name.toString
+    result :=
+      result.push (Publication.Illustration.mk (← story.getObjValAs? String "id")
+        (← story.getObjValAs? (List String) "goals") (names .action) (names .event))
+  return result.toList
 
 open Reglur.Reader in
 private def inspectUseCaseOverview (index : Book) (intent : Publication.Intent)
@@ -204,7 +229,9 @@ private def inspectUseCaseOverview (index : Book) (intent : Publication.Intent)
     "the use case diagram disagrees with the declarations"
 
 open Reglur.Reader in
-private def inspectUseCases (index : Book) (roots : List Reglur.UseCase) (book : Authoring.Rulebook)
+private def inspectUseCases
+    (index : Book) (roots : List Reglur.UseCase) (book : Authoring.Rulebook)
+    (stories : List Publication.Illustration)
     : Inspection Unit := do
   let mut goals := roots
   for _ in [:(index.items "useCase").size] do
@@ -229,19 +256,32 @@ private def inspectUseCases (index : Book) (roots : List Reglur.UseCase) (book :
     checkRules (rules_for% [Publication.actorGoals])
       (⟨actor.role, actor.specializes.map (·.role)⟩, roles) (requests.map (text · "declaration"))
       s!"wrong goals for {actor.role}"
-  let kinds := ["action", "event", "rule", "invariant", "transition", "scenario"]
-  let known := kinds.flatMap fun kind => (index.items kind).toList.map (text · "id")
+  let known := book.requirements.map (·.name)
   let definitions := ids.zip (goals.map goalDefinition)
   let mut useCases := []
   for goal in goals, item in published do
     let links ← item.getObjValAs? (List Json) "links"
     let includes := (links.filter (text · "kind" == "include")).map (text · "target")
-    let actual : Publication.Goal := ⟨
-      includes,
-      ← item.getObjValAs? (List String) "points",
-      ← item.getObjValAs? (List String) "behaviour"
-    ⟩
-    unless actual == goalDefinition goal && text item "title" == goal.title
+    let names := item.getObjValAs? (List String)
+    let actual : Publication.Goal := {
+      includes
+      points := ← names "points"
+      contract := ⟨
+        ← item.getObjValAs? String "intent",
+        ← names "preconditions",
+        ← names "success",
+        ← names "guarantees",
+        ← names "requirements"
+      ⟩
+      examples := ⟨← names "scenarios", ← names "actions", ← names "events"⟩
+    }
+    let declared := goalDefinition goal
+    checkRules (rules_for% [Publication.goalContract]) declared.contract actual.contract
+      s!"incorrect contract for {goal.id}"
+    checkRules (rules_for% [Publication.goalExamples]) (goal.id.toString, stories) actual.examples
+      s!"incorrect scenarios or steps for {goal.id}"
+    unless actual.includes == declared.includes && actual.points == declared.points
+        && text item "title" == goal.title
         && entries item "actors" == (goal.actors.map fun a => Json.str a.role).toArray do
       throw s!"incorrect behaviour for {goal.id}"
     checkRules (rules_for% [Publication.groundedGoal]) (definitions, known) actual
@@ -799,7 +839,7 @@ private def checkEdition (actual : Reglur.Rulebook Model Action Response Reglur.
   let book ← readBook actual catalog
   inspectEvidence index book
   inspectRequesters index book.steps
-  inspectUseCases index actual.useCases book
+  inspectUseCases index actual.useCases book (← illustrations actual)
   unless decide (domain_valid% book []) do
     throw "duplicate declaration"
   unless decide (namedInputs book) do

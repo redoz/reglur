@@ -23,7 +23,7 @@ gathers everything written so far into a definition called `rulebook`:
 
 * the actions, from `declare_actions`;
 * every observer tagged `@[observer]`;
-* every scenario tagged `@[scenario "..."]`.
+* every scenario tagged `@[scenario]` or `@[scenario "..."]`.
 
 It also derives `Lean.ToJson` for the rulebook's types where that is missing,
 and works out the vocabulary for the tools that write drivers.
@@ -109,12 +109,10 @@ elab_rules : command
         let observers ←
           (observerExt.getState (← getEnv)).filterM fun observer =>
             return (← observerTypes observer).1 == declared.model
-        let scenarios ←
-          (scenarioExt.getState (← getEnv)).filterM fun (scenario, _) =>
-            return (← scenarioModel scenario) == declared.model
+        let scenarios := (scenarioExt.getState (← getEnv)).filter (·.model == declared.model)
         checkAnnotations fun role name =>
           (role == `observer && observers.contains name)
-            || ([`scenario, `illustration].contains role && scenarios.any (·.1 == name))
+            || ([`scenario, `illustration].contains role && scenarios.any (·.name == name))
         let (returned, announced) ← outcomeTypes declared
         let views ← observers.mapM fun observer => return (← observerTypes observer).2
         return (observers, scenarios, returned, announced, views)
@@ -174,9 +172,12 @@ elab_rules : command
     let observerTerms ←
       observers.mapM fun observer => `(($(mkCIdent observer) : Reglur.AnyObserver $model))
     let scenarioTerms ←
-      scenarios.mapM fun (scenario, scenarioTitle) =>
-        `(($(quote scenarioTitle), $(mkCIdent scenario)))
-    let mut members := tagged.map (·.declaration) ++ observers ++ scenarios.map Prod.fst
+      scenarios.mapM fun story => do
+        let value := mkCIdent story.name
+        let steps ←
+          if story.illustrates.isSome then `(Reglur.Scenario.Example.steps $value) else `($value)
+        `(($(quote story.title), $steps))
+    let mut members := tagged.map (·.declaration) ++ observers ++ scenarios.map (·.name)
     for (name, _) in Domain.registry.getState environment do
       if namespaceName.isPrefixOf name then members := members.push name
     for (name, _) in ruleExt.getState environment do

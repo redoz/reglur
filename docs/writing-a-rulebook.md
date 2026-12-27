@@ -287,7 +287,7 @@ Lean remains available without a partial translation.
 The separate checks list shows the checks
 actually selected for execution. Declaring a rule alone doesn't select it.
 
-Follow a use case to its behaviour, or expand an action or event.
+Follow a use case to its requirements and scenarios, or expand an action or event.
 **Requirements checked** lists the rules and laws that the model checked
 for this action or event in written scenarios. Different inputs or earlier
 steps may bring other requirements into play.
@@ -396,17 +396,20 @@ def author : Reglur.Actor := { role := "Rulebook author", specializes := [reader
 
 def assemble : Reglur.UseCase where
   title := "Assemble a rulebook"
-  behaviour := [``Authoring.assemblyProblem, ``Authoring.gather]
+  intent := "Bring the declarations together in the right chapters."
+  success := [``Authoring.gather, ``Composition.placeChapters]
+  requirements := [``Authoring.assemblyProblem]
 
 def edit : Reglur.UseCase where
   title := "Edit a rulebook"
   actors := [author]
   includes := [assemble]
-  behaviour := [``Publication.English.previewRows]
+  intent := "Review the effect of a change before I share the revised book."
+  requirements := [``Publication.English.previewRows]
 ```
 
 Define each goal separately so Lean can supply its declaration name.
-List the main goals in `declare_rulebook` with `useCases := [create, edit]`.
+List the main goals in `declare_rulebook` with `useCases := [edit]`.
 Reglur follows `includes` and publishes `assemble` once. Shared behaviour
 can have no direct actor. Several actors can participate in one goal.
 
@@ -416,7 +419,7 @@ A hollow triangle points to the role whose goals they inherit. Dashed
 arrows point to included goals and to the bases of extensions.
 
 Hover over a goal or focus it with the keyboard to read its full title,
-actors and linked behaviour. Select the goal to keep the details open,
+actors, intent, requirements and scenarios. Select the goal to keep the details open,
 or to jump to its entry in the PDF. Select an actor in HTML to see its
 goals, including inherited ones.
 
@@ -430,11 +433,54 @@ on `verify`. On the extension, write
 `extendsAt := [⟨verify, "the comparison result", "the replies differ"⟩]`.
 Include the extension in the book. Its arrow points to the base.
 
-`rulebook.check` and publication check the extension point, require a
-nonblank condition, and resolve behaviour links to this book’s actions,
-events, requirements, or scenarios. Conditions describe when an extension
-applies. They do not execute a branch, grant permission, or count as evidence.
-Use cases leave the driver vocabulary unchanged.
+`rulebook.check` and publication check the extension point and require a
+nonblank condition. Conditions describe when an extension applies. They
+do not execute a branch, grant permission, or count as evidence.
+
+### Connect a goal to its scenarios
+
+Start with `intent` alone. As the promises become precise, link the rules
+and laws that express them. Here is the learner’s goal in
+[Courses](../rulebook/Courses/Scenarios.lean), followed by a short example:
+
+```lean
+open Enrolment
+
+def enrol : Reglur.UseCase where
+  title := "Enrol in a course"
+  actors := [learner]
+  intent := "Use my invitation to join the course my team paid for."
+  preconditions := [``eligible]
+  success := [``enrolled]
+  guarantees := [``refused, ``exclusive, ``retained]
+
+@[scenario]
+def join : Scenario.Example where
+  title := "Jo claims the last seat"
+  illustrates := [``enrol, ``enrolled]
+  steps := do
+    paidOrder
+    expect (← invite "Jo") = .invited 1
+    expect (← claim (seat := 1) (code := 1)) = .enrolled 1
+```
+
+`preconditions` describe what success requires. `success` describes the
+result. `guarantees` apply even on refusal. Use `requirements` for other
+rules and laws. Each name must identify a requirement in this book. Select
+the checks separately in `laws`, as [Courses does](../rulebook/Courses.lean).
+This lets a refusal illustrate the goal without assuming its preconditions.
+
+A scenario can illustrate several goals and requirements. List each one
+explicitly. A link to `enrol` alone would give `enrolled` no evidence.
+Reglur gathers the linked scenarios under each goal and lists the actions
+and events in their recorded steps, including simultaneous requests. Setup
+stays out of those lists. Use cases leave the driver vocabulary unchanged.
+
+To migrate an older `behaviour` list, move its rules and laws into the
+appropriate fields above and name the goal in each scenario’s `illustrates`.
+Remove action and event names. An existing `Scenario Unit` can use
+`@[scenario "Jo claims the last seat", illustrates [enrol, enrolled]]`
+with its original `do` block.
 
 ### Build a scenario
 

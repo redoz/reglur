@@ -95,6 +95,11 @@ def Scenario (Model Action Returned Announced : Type) (α : Type) : Type :=
 
 namespace Scenario
 
+structure Example (Model Action Returned Announced : Type) where
+  title : String
+  illustrates : List Lean.Name := []
+  steps : Scenario Model Action Returned Announced Unit
+
 variable {Model Action Returned Announced : Type}
 
 instance : Monad (Scenario Model Action Returned Announced) where

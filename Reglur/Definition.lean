@@ -262,9 +262,8 @@ Fail unless the rules meet every scenario's expectations. Put
 def Rulebook.check (book : Rulebook Model Action Returned Announced) : IO Unit := do
   IO.ofExcept (Family.validateSelection book.families (book.families.map (·.name.toString)) [])
   IO.ofExcept book.validateGoals
-  unless book.useCases.isEmpty do
-    let catalog ← IO.ofExcept (Lean.Json.parse book.catalog >>= Lean.Json.getArr?)
-    discard <| IO.ofExcept (UseCase.resolve book.useCases catalog)
+  let catalog ← IO.ofExcept (Lean.Json.parse book.catalog >>= Lean.Json.getArr?)
+  discard <| IO.ofExcept (UseCase.resolve book.useCases catalog)
   match book.problems with
   | [] => pure ()
   | problems => throw (IO.userError ("\n\n".intercalate problems))

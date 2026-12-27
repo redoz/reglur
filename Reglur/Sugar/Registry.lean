@@ -84,11 +84,14 @@ initialize observerExt : SimplePersistentEnvExtension Name (Array Name) ←
     addImportedFn := fun imported => imported.flatten
   }
 
-/--
-The scenarios tagged `@[scenario "..."]`, each with its title, in the order
-they were written.
--/
-initialize scenarioExt : SimplePersistentEnvExtension (Name × String) (Array (Name × String)) ←
+structure TaggedScenario where
+  name : Name
+  model : Name
+  title : String
+  /-- Present when the author supplied the metadata in a `Scenario.Example`. -/
+  illustrates : Option (Array Name)
+
+initialize scenarioExt : SimplePersistentEnvExtension TaggedScenario (Array TaggedScenario) ←
   registerSimplePersistentEnvExtension {
     addEntryFn := Array.push
     addImportedFn := fun imported => imported.flatten

@@ -17,7 +17,7 @@ structure Links where
   proof : Bool
 
 /--
-In the attribute list, place one global illustrates [names] after scenario "Title". Supply at least one name. Resolve each identifier at the attribute. If the target is not already a rule or law, reject it. At assembly, reject targets outside the book namespace. Preserve order and repetitions in the catalog. Executing a relevant step alone does not establish an illustration link.
+Name the rules, laws and use cases illustrated by a scenario in its `illustrates` field or in one global `illustrates [names]` after `scenario "Title"`. Reject other declarations, targets outside the book and goals absent from the edition. Preserve requirement order and repetitions in the catalog. A use case link does not imply a link to its requirements. Executing a relevant step alone does not establish an illustration link.
 -/
 @[rule "A scenario illustrates exactly the requirements its author names."]
 def illustration (sources : Sources) (links : Links) : Prop :=

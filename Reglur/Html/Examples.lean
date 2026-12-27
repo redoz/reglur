@@ -129,7 +129,8 @@ def examples (b : Book) : Html :=
         html%{<div class="journal"><table class="step-table">
       <thead><tr><th class="label">Step</th><th class="label">Expected response</th>{tracks.map Column.heading}</tr></thead>
       <tbody>{rows}</tbody></table></div>}
-      let refs := evidence "Illustrates" ((entries x "targets").map (b.link ∘ str))
+      let refs :=
+        evidence "Illustrates" ((entries x "goals" ++ entries x "targets").map (b.link ∘ str))
       let visual := description (text x "description") ++ table
       let attrs := if i == 0 then #[("open", "")] else #[]
       html%{<details id={code} class="example" {...attrs}><summary>{serial code}{note (text ex "title")}</summary>

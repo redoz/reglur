@@ -385,6 +385,14 @@ Page numbers beside domain and scenario headings link to their Lean declarations
   for goal in goals {
     entry(codes.at(goal.id), goal.title)
     if goal.actors.len() > 0 { block(sticky: true)[Actors: #series(goal.actors)] }
+    if goal.intent != "" { block[Intent: #prose(goal.intent)] }
+    for (title, ids) in (("Before", goal.preconditions), ("On success", goal.success),
+        ("Guarantees", goal.guarantees), ("Requirements", goal.requirements)) {
+      for (i, id) in ids.enumerate() {
+        let claim = (rules + laws).find(x => x.id == id)
+        block[#if i == 0 [#title: ]#reference(codes.at(id)) #prose(claim.title)]
+      }
+    }
     if goal.points.len() > 0 { block(sticky: true)[Extension points: #series(goal.points)] }
     for relation in goal.links {
       let target = goals.find(g => g.id == relation.target)
@@ -393,7 +401,8 @@ Page numbers beside domain and scenario headings link to their Lean declarations
     }
     let incoming(kind) = goals.filter(g => g.links.any(r => r.kind == kind and r.target == goal.id)).map(g => g.id)
     reference-line(refs("Included by", incoming("include")), refs("Extended by", incoming("extend")),
-      refs("Behaviour", goal.behaviour))
+      refs("Illustrated by", goal.scenarios))
+    reference-line(refs("Actions in scenarios", goal.actions), refs("Events in scenarios", goal.events))
   }
 }
 #for c in chapters {
@@ -515,7 +524,7 @@ Page numbers beside domain and scenario headings link to their Lean declarations
   let x = s.declaration
   entry(s.code, ex.title, extra: if x != none and "sourceView" in x { page-link("lean-" + s.code, none) })
   if x != none {
-    reference-line(refs("Illustrates", x.targets), sticky: true)
+    reference-line(refs("Illustrates", x.at("goals", default: ()) + x.targets), sticky: true)
     note(x)
   }
   if ex.steps.len() == 0 { return }

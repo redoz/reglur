@@ -135,7 +135,7 @@ private def baseline : Evidence.Coverage := (
   [
     ``Authoring.knownRequirements, ``Authoring.knownChapters, ``Authoring.namedInputs,
     ``Authoring.evidenceTargets, ``Authoring.evidenceLinks, ``Publication.actionDeclarations,
-    ``Publication.knownParticipants,
+    ``Publication.knownParticipants, ``Publication.goalContract, ``Publication.goalExamples,
     ``Composition.ownership, ``Evidence.conclusion, ``Evidence.illustration,
     ``Evidence.selection, ``Evidence.missingLinks,
     ``Publication.readingLayers, ``Publication.actionMap, ``Publication.exhaustiveMap,

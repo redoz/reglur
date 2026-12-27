@@ -73,7 +73,8 @@ Expand a rule or law in an HTML rulebook. Its links answer three different
 questions. Each link also leads back to the requirement.
 
 * **Illustrated by**: the author chose an example. Add `illustrates [replay]`
-  after `scenario "..."` in the same attribute. List several declarations
+  after `scenario "..."` in the same attribute, or set
+  ``` illustrates := [``replay] ``` in a `Scenario.Example`. List several declarations
   separated by commas if the example shows several things. Merely performing
   the action does not make the example an illustration of every related rule.
 * **Checked by**: the book selects this declaration through `laws_for%`,

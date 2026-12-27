@@ -6,6 +6,7 @@ import Reglur.Reading.Objects
 import Reglur.Reading.Steps
 import Reglur.Diagram.Svg
 import Reglur.Sugar.Actions
+import Reglur.Sugar.Scenarios
 import Reglur.Sugar.Source
 import Lean.Widget.TaggedText
 import Lean.Data.Lsp.Utf16
@@ -26,20 +27,22 @@ syntax (name := illustrates) &"illustrates" "[" ident,+ "]" : attr
 initialize
   registerBuiltinAttribute {
     name := `illustrates
-    descr := "requirements illustrated by this scenario"
+    descr := "requirements and use cases illustrated by this scenario"
     applicationTime := .afterCompilation
     add := fun name stx scope => do
       let `(attr| illustrates [$ids:ident,*]) := stx
         | throwError "expected requirements"
       let env ← getEnv
-      unless scope == .global && (scenarioExt.getState env).any (·.1 == name) do
-        throwError "put `illustrates` after `scenario` on a scenario definition"
+      let some story := (scenarioExt.getState env).find? (·.name == name)
+        | throwError "put `illustrates` after `scenario` on a scenario definition"
+      unless scope == .global do
+        throwError "`illustrates` cannot be local or scoped"
+      if story.illustrates.isSome then throwError "set `illustrates` in the example"
       if (illustrations.getState env).contains name then throwError "already annotated `{name}`"
       let targets ←
         ids.getElems.mapM fun id => do
           let target ← Elab.realizeGlobalConstNoOverloadWithInfo id
-          unless requirement env target do
-            throwErrorAt id "expected a rule or law"
+          withRef id <| checkIllustration target
           return target
       assignAnnotation `illustration name
       modifyEnv (illustrations.addEntry · (name, targets))
@@ -337,7 +340,7 @@ second list of requirements. The catalog describes declarations, not coverage.
 -/
 def catalogFor
     (root : Name) (chapters : List Chapter) (steps : Array TaggedAction)
-    (scenarios : Array (Name × String))
+    (scenarios : Array TaggedScenario)
     (views : Array (String × Name) := #[])
     : MetaM Json := do
   let env ← getEnv
@@ -390,13 +393,16 @@ def catalogFor
     pending := pending ++ refs
 
   items := items ++ (← referencedDefinitions root seen pending)
-  for (name, title) in scenarios do
-    let targets := ((illustrations.getState env).find? name).getD #[]
+  for story in scenarios do
+    let name := story.name
+    let targets := story.illustrates.getD ((illustrations.getState env).getD name #[])
     for target in targets do
       unless root.isPrefixOf target do
         throwError "`{name}` illustrates `{target}` outside the book"
     let source ← declarationSource root name
-    let scenario := linkedEvidence "scenario" title targets
+    let (claims, goals) := targets.partition (requirement env)
+    let scenario := linkedEvidence "scenario" story.title claims
+    let scenario := scenario.setObjVal! "goals" (toJson (goals.toList.eraseDups.map Name.toString))
     items := items.push (← entry name (source.mergeObj scenario))
 
   let registry := Domain.registry.getState env

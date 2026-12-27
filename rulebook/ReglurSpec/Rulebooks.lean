@@ -280,7 +280,7 @@ namespace Publication
 open Authoring
 
 chapter "The reading edition and the driver" where
-  description := "Readers need to know which actions they can request from the system under test. The driver also needs to know how to set up each example. Both descriptions come from the same declarations."
+  description := "A reader can start with an actor’s goal, review what the system promises and follow a scenario to the requests and events that illustrate it. The driver needs the vocabulary of steps, including setup."
 
 structure Edition where
   actions : List StepDefinition

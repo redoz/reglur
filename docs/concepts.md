@@ -17,9 +17,10 @@ each term is defined. Select **Hide properties** to return to the overview.
 
 Three paths through Reglur’s own model explain how a book works:
 
-- **Intent.** An actor pursues a use case. A use case can include a shared
-  goal or extend another goal under a condition. Follow its behaviour to
-  the actions people request, the requirements and the examples.
+- **Intent.** An actor pursues a goal. Its use case describes what success
+  requires, what the actor gains and what the system guarantees even on
+  refusal. A goal can include another goal or extend it under a condition.
+  Follow its scenarios to see which actions and events occur.
 - **Evidence.** A scenario illustrates a requirement. A proof establishes
   a conclusion under its assumptions. A check selects a law to evaluate.
   Follow an evaluation to the observation from a particular run and step.

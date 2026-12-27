@@ -3,12 +3,44 @@ import Courses.Actions
 namespace Courses
 open Reglur.Scenario
 
+namespace Goals
+open Enrolment
+
+def orderSeats : Reglur.UseCase where
+  title := "Order course seats"
+  actors := [administrator]
+  intent := "Buy places for my team at the applicable rate."
+  success := [``Orders.total, ``Orders.pricing]
+  guarantees := [``Orders.capacity, ``Orders.Payment.permitted]
+  requirements := [``Orders.decision, ``Orders.Payment.decision]
+
+def inviteLearner : Reglur.UseCase where
+  title := "Invite a learner"
+  actors := [administrator]
+  intent := "Give a team member an invitation to join the course."
+  guarantees := [``repeatInvitation, ``History.kept]
+
+def enrol : Reglur.UseCase where
+  title := "Enrol in a course"
+  actors := [learner]
+  intent := "Use my invitation to join the course my team paid for."
+  preconditions := [``eligible]
+  success := [``enrolled]
+  guarantees := [``refused, ``exclusive, ``retained]
+
+def reminders : Reglur.UseCase where
+  title := "Set a reminder"
+  actors := [administrator]
+  intent := "Choose how long to wait before reminding learners."
+
+end Goals
+
 namespace Orders
 
 /--
 The first request opens the order. The second gives the team the group rate on all five seats.
 -/
-@[scenario "Add twice", illustrates [decision, total, monotone, pricing]]
+@[scenario "Add twice", illustrates [Goals.orderSeats, decision, total, monotone, pricing]]
 def twice : Scenario Unit := do
   expect (← add 2) = .added 2 false
   expect (← add 3) = .added 5 true
@@ -16,7 +48,8 @@ def twice : Scenario Unit := do
   expect (← see summary).total = 5
   expect (← see orders).seats.all (·.price == 4000)
 
-@[scenario "An addition over the limit fails in full", illustrates [capacity, total]]
+@[scenario "An addition over the limit fails in full",
+  illustrates [Goals.orderSeats, capacity, total]]
 def tooMany : Scenario Unit := do
   add 10
   add 9
@@ -25,7 +58,8 @@ def tooMany : Scenario Unit := do
   expect (← add 1) = .added 20 true
   expect (← announced) = [.added]
 
-@[scenario "Two administrators add seats at the same time", illustrates [assigned, monotone]]
+@[scenario "Two administrators add seats at the same time",
+  illustrates [Goals.orderSeats, assigned, monotone]]
 def shared : Scenario Unit := do
   together do
     add 2
@@ -40,19 +74,25 @@ namespace Enrolment
 /--
 Jo cannot join until payment is confirmed. After enrolment the invitation cannot claim another seat.
 -/
-@[scenario "Invite a learner after payment", illustrates [Orders.Payment.permitted, exclusive]]
-def enrol : Scenario Unit := do
-  add 2
-  expect (← submit 1) = .submitted
-  expect (← add 1) = .alreadySubmitted
-  expect (← invite "Jo") = .paymentRequired
-  paymentReceived 1
-  expect (← invite "Jo") = .invited 1
-  expect (← claim (seat := 1) (code := 1)) = .enrolled 1
-  expect (← claim (seat := 2) (code := 1)) = .alreadyEnrolled
+@[scenario]
+def enrol : Scenario.Example where
+  title := "Invite a learner after payment"
+  illustrates := [
+    ``Goals.inviteLearner, ``Goals.enrol, ``Orders.Payment.permitted,
+    ``eligible, ``enrolled, ``refused, ``exclusive
+  ]
+  steps := do
+    add 2
+    expect (← submit 1) = .submitted
+    expect (← add 1) = .alreadySubmitted
+    expect (← invite "Jo") = .paymentRequired
+    paymentReceived 1
+    expect (← invite "Jo") = .invited 1
+    expect (← claim (seat := 1) (code := 1)) = .enrolled 1
+    expect (← claim (seat := 2) (code := 1)) = .alreadyEnrolled
 
 @[scenario "A repeated payment confirmation sends no second notice",
-  illustrates [Orders.Payment.decision, Orders.Payment.statusOnly]]
+  illustrates [Goals.orderSeats, Orders.Payment.decision, Orders.Payment.statusOnly]]
 def duplicate : Scenario Unit := do
   add 1
   expect (← paymentReceived 1) = .notSubmitted
@@ -62,7 +102,8 @@ def duplicate : Scenario Unit := do
   expect (← paymentReceived 1) = .alreadyPaid
   expect (← announced) = []
 
-@[scenario "Invite two learners for the last seat", illustrates [History.kept, exclusive, retained]]
+@[scenario "Invite two learners for the last seat",
+  illustrates [Goals.inviteLearner, Goals.enrol, History.kept, exclusive, retained]]
 def lastSeat : Scenario Unit := do
   paidOrder
   together do
@@ -76,7 +117,7 @@ def lastSeat : Scenario Unit := do
   expect seats.map (·.allocation) = [.claimed]
   expect (← claim (seat := 1) (code := 1)) ∈ [Response.alreadyEnrolled, .seatTaken]
 
-@[scenario "Two administrators change the reminder delay"]
+@[scenario "Two administrators change the reminder delay", illustrates [Goals.reminders]]
 def concurrentEdits : Scenario Unit := do
   quickly (together do
     setReminder 4
@@ -86,7 +127,7 @@ def concurrentEdits : Scenario Unit := do
   expect (← checkReminder) = .reminder days
   expect (← checkReminder) = .reminder days
 
-@[scenario "Invite the same learner again", illustrates [repeatInvitation]]
+@[scenario "Invite the same learner again", illustrates [Goals.inviteLearner, repeatInvitation]]
 def repeatInvite : Scenario Unit := do
   paidOrder
   let first ← invite "Jo"
@@ -100,7 +141,7 @@ end Enrolment
 namespace Orders
 
 @[scenario "Two valid requests can fill the order together",
-  illustrates [capacity, assigned, pricing]]
+  illustrates [Goals.orderSeats, capacity, assigned, pricing]]
 def twoBatches : Scenario Unit := do
   together do
     add 10
@@ -108,7 +149,8 @@ def twoBatches : Scenario Unit := do
   expect (← see summary).total = 20
   expect (← add 1) = .full
 
-@[scenario "A refused quantity leaves the order empty", illustrates [decision, total]]
+@[scenario "A refused quantity leaves the order empty",
+  illustrates [Goals.orderSeats, decision, total]]
 def invalidQuantity : Scenario Unit := do
   expect (← add 0) = .invalidQuantity
   expect (← add 11) = .invalidQuantity

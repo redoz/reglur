@@ -330,6 +330,30 @@ private def processData
     ("responseCases", toJson (responseCases vocabulary)), ("choices", toJson choices)
   ]
 
+open Reader in
+private def goalEntries (goals : List UseCase) (catalog : Array Json) (examples : List Json)
+    : Array Json := Id.run do
+  if goals.isEmpty then return #[]
+  let kinds := Std.HashMap.ofArray (catalog.map fun x => (text x "id", text x "kind"))
+  let stories := catalog.filter (text · "kind" == "scenario")
+  let mut result := #[]
+  for goal in goals do
+    let mut scenarios := #[]
+    let mut sources := #[]
+    for story in stories, recording in examples do
+      if field story "title" != field recording "title" then continue
+      unless (entries story "goals").contains (.str goal.id.toString) do
+        continue
+      scenarios := scenarios.push (text story "id")
+      sources := sources ++ (entries recording "steps").flatMap (entries · "sources")
+    let steps := sources.toList.eraseDups
+    let ofKind := fun kind => toJson (steps.filter fun id => kinds[str id]? == some kind)
+    let links :=
+      Json.mkObj
+        [("scenarios", toJson scenarios), ("actions", ofKind "action"), ("events", ofKind "event")]
+    result := result.push ((Diagram.goalEntry goal).mergeObj links)
+  return result
+
 /-- Both editions publish the same declarations, evidence and model replay. -/
 def Rulebook.reportData (book : Rulebook Model Action Returned Announced) : Except String Json := do
   let catalog ← (← Json.parse book.catalog).getArr?
@@ -353,7 +377,7 @@ def Rulebook.reportData (book : Rulebook Model Action Returned Announced) : Exce
   let model ← UseCase.resolve book.useCases entries
   let system := (book.participants.map (·.system)).getD book.name
   let useCases := Diagram.useCases system entries model
-  let catalog := entries ++ model.goals.toArray.map Diagram.goalEntry
+  let catalog := entries ++ goalEntries model.goals entries examples
   let chapters :=
     book.chapters.map fun c =>
       Json.mkObj [

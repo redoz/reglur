@@ -946,7 +946,7 @@ def useCaseOverview (intent : Intent) (diagrams : List (List UseCaseMark)) : Pro
       ∧ expected ⊆ diagrams.flatten
 
 #guard Id.run do
-  let goal : UseCase := ⟨"read", ["Reader"], ⟨[], [], ["open"]⟩, []⟩
+  let goal : UseCase := ⟨"read", ["Reader"], { contract.intent := "Read" }, []⟩
   let intent : Intent := ⟨[⟨"Author", ["Reader"]⟩, ⟨"Reader", []⟩], [goal], []⟩
   let permits := (rules_for% [useCaseOverview]).permits intent
   let roles : List UseCaseMark := [.actor "Author", .actor "Reader", .specializes "Author" "Reader"]
@@ -956,7 +956,7 @@ def useCaseOverview (intent : Intent) (diagrams : List (List UseCaseMark)) : Pro
 
 /--
 Hover over a goal or focus it with the keyboard to read its full entry,
-including actors, relationships, conditions and linked behaviour. Keep
+including the actor’s intent, contract, relationships and scenarios. Keep
 the entry open while the pointer moves onto its links. Selecting the goal
 or following its address opens the same entry for touch and keyboard use.
 Keep the entries in the reading flow when scripting is unavailable.
@@ -991,26 +991,76 @@ def useCaseLabel (name : String) (shown : String × Option String) : Prop :=
 def Goal.grounded (goals : List (String × Goal)) (known : List String) : Nat → Goal → Bool
   | 0, _ => false
   | depth + 1, goal =>
-    (!goal.includes.isEmpty || !goal.behaviour.isEmpty) && goal.behaviour.all known.contains
+    (!goal.includes.isEmpty || !goal.contract.intent.trimAscii.isEmpty
+        || !goal.contract.clauses.isEmpty)
+      && goal.contract.clauses.all known.contains
       && goal.includes.all fun id => (goals.lookup id).any (Goal.grounded goals known depth)
 
 /--
-An included use case contributes required behaviour. It can be shared and
-need not have a direct actor. Each chain of inclusions ends in a declared
-action, event, scenario, or requirement. Show each goal once, with its own
-links. An association does not establish that the system meets a requirement.
+An actor can have a goal before the author writes any actions or scenarios.
+An included goal can be shared and need not have a direct actor. Each chain
+of inclusions ends in an intent or a requirement of this book.
 -/
-@[rule "A use case must name behaviour in this book or include a use case that does."]
+@[rule "A use case must state an intent, cite requirements of this book or include a goal that does."]
 def groundedGoal (book : List (String × Goal) × List String) (goal : Goal) : Prop :=
   goal.grounded book.1 book.2 (book.1.length + 1) = true
 
 #guard Id.run do
   let goals : List (String × Goal) :=
-    [("Validate", ⟨[], [], ["validate"]⟩), ("Loop", ⟨["Loop"], [], ["publish"]⟩)]
+    [("Validate", { contract.intent := "Check my book" }), ("Loop", { includes := ["Loop"] })]
   let permits := (rules_for% [groundedGoal]).permits (goals, ["validate", "publish"])
-  return permits ⟨["Validate"], [], []⟩ && permits ⟨[], [], ["publish"]⟩ && ! permits ⟨[], [], []⟩
-    && ! permits ⟨[], [], ["unknown"]⟩ && ! permits ⟨["Loop"], [], []⟩
-    && ! permits ⟨["Missing"], [], ["publish"]⟩
+  return permits { includes := ["Validate"] } && permits { contract.success := ["publish"] }
+    && ! permits {} && ! permits { contract.preconditions := ["unknown"] }
+    && ! permits { includes := ["Loop"] }
+    && ! permits { includes := ["Missing"], contract.success := ["publish"] }
+
+/--
+Preconditions describe the starting situation for success. A refusal can
+illustrate the goal too. Guarantees apply even on refusal. Naming a requirement
+here neither selects a check nor supplies evidence that the SUT meets it.
+-/
+@[rule "Publish the actor’s intent, preconditions, successful outcome, guarantees and other requirements separately, in declaration order."]
+def goalContract (declared : Contract) (published : Contract) : Prop := published = declared
+
+structure Illustration where
+  scenario : String
+  goals : List String
+  actions : List String
+  events : List String
+
+/--
+Use the recorded steps of explicitly linked scenarios, including every member
+of a simultaneous request. Omit setup. Sharing a step or a requirement does
+not associate two goals. A title need not identify a unique scenario.
+-/
+@[rule "Show the scenarios illustrating each goal and the actions and events in those scenarios, once each in order of first appearance."]
+def goalExamples (input : String × List Illustration) (shown : Examples) : Prop :=
+  let stories := input.2.filter (·.goals.contains input.1)
+  shown
+    = ⟨
+      stories.map (·.scenario),
+      (stories.flatMap (·.actions)).eraseDups,
+      (stories.flatMap (·.events)).eraseDups
+    ⟩
+
+#guard Id.run do
+  let contract : Contract := {
+    intent := "Join"
+    preconditions := ["invited"]
+    success := ["enrolled"]
+  }
+  let matchesGoal := (rules_for% [goalContract]).permits contract
+  let matchesStories :=
+    (rules_for% [goalExamples]).permits (
+      "join",
+      [
+        ⟨"one", ["buy", "join"], ["invite", "claim", "claim"], ["paid"]⟩,
+        ⟨"two", ["buy"], ["add"], []⟩, ⟨"three", ["join"], ["claim"], []⟩
+      ]
+    )
+  return matchesGoal contract && ! matchesGoal { contract with success := [] }
+    && matchesStories ⟨["one", "three"], ["invite", "claim"], ["paid"]⟩
+    && ! matchesStories ⟨["one"], ["claim"], []⟩
 
 /--
 The base use case stands on its own. Show the extension, the point in the
@@ -1022,7 +1072,7 @@ def extensionPoint (base : Goal) (extension : String × String) : Prop :=
     ∧ extension.2.trimAscii.isEmpty = false
 
 #guard Id.run do
-  let permits := (rules_for% [extensionPoint]).permits ⟨[], ["Result"], ["run"]⟩
+  let permits := (rules_for% [extensionPoint]).permits { points := ["Result"] }
   return permits ("Result", "The replies differ") && ! permits ("Start", "The replies differ")
     && ! permits ("Result", " ")
 
@@ -1076,7 +1126,8 @@ def objectLinks (view : ObjectView) (shown : List (String × String)) : Prop :=
     | return false
   let .ok links := figure.getObjValAs? (List (String × String)) "links"
     | return false
-  return (rules_for% [useCases]).permits [⟨"Claim", some "Learner", .action⟩] [(role, action)]
+  return (role, action) == (Courses.learner.role, Courses.Goals.enrol.title)
+    && request.getObjValD "declaration" == .str (``Courses.Goals.enrol).toString
     && (rules_for% [objectLinks]).permits
       ⟨true, true, [("Seat 1", "Order 1"), ("Seat 2", "Order 1")]⟩ links
     && figure.getObjValD "relationship" == .str "belongsTo"
