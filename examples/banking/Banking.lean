@@ -5,22 +5,16 @@ namespace Banking
 
 deriving instance Lean.FromJson for Action
 
-def transferRequest (action : Action) (before : Ledger) : Option Transfers.Request :=
-  match action with
-  | .transfer source destination amount reference =>
-    some { source, destination, amount, reference, before }
-  | _ => none
-
 def transferChecks :=
   Transfers.firstRules.onAction ledger fun action before => do
-    let request ← transferRequest action before
+    let request ← Action.input.transfer action
     guard (before.receipt request.reference).isNone
-    return request
+    return ⟨request, before⟩
 
 def retryChecks :=
   Transfers.retryRules.onAction ledger fun action before => do
-    let request ← transferRequest action before
-    return ⟨request, ← before.receipt request.reference⟩
+    let request ← Action.input.transfer action
+    return ⟨⟨request, before⟩, ← before.receipt request.reference⟩
 
 def statusChecks :=
   Accounts.rules.onAction ledger fun (action : Action) before =>

@@ -58,20 +58,7 @@ def invite (m : Model) (learner : Learner) : Outcome :=
 
 @[action "claim seat {seat} with invitation {code}"]
 def claim (m : Model) (seat : Nat) (code : Invitation) : Outcome :=
-  let seats := m.register.seats
-  if code ∉ m.invitations.codes then
-    ⟨.invalidInvitation, [], m⟩
-  else if seats.any (·.invitation == some code) then
-    ⟨.alreadyEnrolled, [], m⟩
-  else
-    match seats.find? (·.number == seat) with
-    | none => ⟨.missing, [], m⟩
-    | some s =>
-      if s.allocation = .claimed then
-        ⟨.seatTaken, [], m⟩
-      else
-        let updated := { s with allocation := .claimed, invitation := some code }
-        ⟨.enrolled seat, [], { m with register.seats := seats.replace s updated }⟩
+  context.perform enrolment m (seat, code) fun register => { m with register }
 
 @[action "send invitation reminders after {days} days"]
 def setReminder (m : Model) (days : Nat) : Outcome :=

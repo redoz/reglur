@@ -17,6 +17,9 @@ import ReglurTests.Chapters
 import ReglurTests.Rules
 import ReglurTests.Laws
 import ReglurTests.Fixtures
+import ReglurTests.Decision
+import ReglurTests.DeriveDecision
+import ReglurTests.DecisionPublication
 import ReglurTests.Families
 import ReglurTests.Formatting
 import ReglurTests.Events

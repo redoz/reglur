@@ -87,7 +87,7 @@ inductive Notice where
   | paymentConfirmed
   | invited (code : Invitation)
   | reminderChanged (days : Nat)
-deriving Repr, DecidableEq, Lean.ToJson
+deriving Repr, DecidableEq, Lean.ToJson, Lean.FromJson
 
 abbrev Outcome := Reglur.Outcome Model Response Notice
 

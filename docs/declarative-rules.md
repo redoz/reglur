@@ -75,6 +75,9 @@ not make it ambiguous. For a yes/no question supply `[true, false]`.
 The result is relative to that list and that input. If you omitted an
 answer, `.conflict` might mean the missing answer was the right one.
 Multiple answers can also be deliberate. See the [decision examples](../rulebook/ReglurSpec/Decisions.lean).
+For a readable explanation use `rules.diagnose input answers`. It names
+two permitted answers or the rules excluding each candidate, and
+distinguishes a [sample from a complete search](deriving-handlers.md#when-the-rules-leave-a-choice).
 
 ## Checking the system under test
 
@@ -90,15 +93,16 @@ def payWithdrawal (request : Withdrawal) (effect : Effect) : Prop :=
     effect.returned = .paid ∧ effect.after.balance + request.amount = request.balance
 ```
 
-Connect the rules to the action and the observer:
+Use the [same context as the executable decision](deriving-handlers.md)
+to connect the rules to the action and the observer:
 
 ```lean
 def withdrawals := rules_for% [refuseOverdraft, payWithdrawal]
 
-def withdrawalChecks := withdrawals.onAction account fun (action : Action) before =>
-  match action with
-  | .withdraw amount => some { balance := before.balance, amount }
-  | _ => none
+def withdrawal := account.context fun request before => Withdrawal.mk request before.balance
+
+-- After declare_actions
+def withdrawalChecks := withdrawal.effects withdrawals Action.input.withdraw
 ```
 
 Add `withdrawalChecks` to the book's `laws`. The observer's view, action
@@ -144,5 +148,4 @@ one. See the [deposit example](../tests/ReglurTests/Rules.lean).
 
 These rules constrain outcomes. A scenario that needs to predict a specific
 next model uses the [action's handler](writing-a-rulebook.md#actions).
-The [proposal for deriving handlers](deriving-handlers.md) explores when
-the rules already determine that outcome.
+When the rules determine one answer, [derive it and its proof](deriving-handlers.md).

@@ -71,7 +71,8 @@ itself; there is no separate “operation” to declare.
 
 An `@[action]` structure names the request and its inputs. Rules can use
 that type before there is an executable model. A separate `@[handler]`
-function specifies the expected outcome for the model. Its name is private to the
+function supplies the expected outcome for the model. It can use a
+[decision derived from the rules](deriving-handlers.md). Its name is private to the
 model's design: changing it does not rename the step or the driver method.
 The [combined form](writing-a-rulebook.md#actions) remains useful for
 small examples.

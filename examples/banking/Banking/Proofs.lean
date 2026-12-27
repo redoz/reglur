@@ -2,6 +2,22 @@ import Banking.Model
 
 namespace Banking
 
+theorem retry_exact
+    (book : Ledger) (request : Transfers.Transfer)
+    {original : Receipt} (used : book.receipt request.reference = some original)
+    (out : Outcome)
+    : Transfers.replay ⟨⟨request, book⟩, original⟩ ⟨out.returned, out.model⟩
+      ↔ out = book.send request := by
+  rw [Ledger.send, used]
+  simpa [Transfers.retryRules, Reglur.Rules.permits, Transfers.replay] using
+    Transfers.retry.silentExact ⟨⟨request, book⟩, original⟩ out
+
+private theorem retry_unchanged
+    (book : Ledger) (request : Transfers.Transfer)
+    {original : Receipt} (used : book.receipt request.reference = some original)
+    : (book.send request).model = book :=
+  ((retry_exact book request used _).mpr rfl).1
+
 private theorem other_account
     (accounts : List Account)
     (source destination : AccountNumber) (different : source ≠ destination)
@@ -37,9 +53,11 @@ private theorem change_in_total
 @[evidence "In the Lean model, a transfer preserves the total balance, whatever the response"]
 theorem transfer_conserves_money (book : Ledger) (request : Transfers.Transfer)
     : conservesMoney book (book.send request).model := by
-  unfold Ledger.send
-  split
-  · rfl
+  cases used : book.receipt request.reference
+  case some =>
+    rw [retry_unchanged book request used]
+    rfl
+  rw [Ledger.send, used]
   change conservesMoney book (book.firstTransfer request).model
   unfold Ledger.firstTransfer
   split
@@ -68,20 +86,31 @@ theorem transfer_conserves_money (book : Ledger) (request : Transfers.Transfer)
 
 theorem transfer_idempotent (book : Ledger) (request : Transfers.Transfer)
     : (book.send request).model.send request = book.send request := by
-  unfold Ledger.send
   cases h : book.receipt request.reference with
-  | some original => simp [answer, h]
-  | none => simp [answer, Ledger.receipt]
+  | some original => rw [retry_unchanged book request h]
+  | none =>
+    have recorded
+        : (book.send request).model.receipt request.reference
+          = some ⟨
+            request.reference,
+            request.source,
+            request.destination,
+            request.amount,
+            (book.send request).returned
+          ⟩ := by
+      rw [Ledger.send, h]
+      simp [answer, Ledger.receipt]
+    exact ((retry_exact _ request recorded _).mp (by simp [Transfers.replay])).symm
 
 @[evidence "In the Lean model, refusing a transfer leaves customers, accounts and transactions unchanged"]
 theorem refusal_preserves_finances (book : Ledger) (request : Transfers.Transfer)
     : let result := book.send request
       Transfers.refusalIsHarmless ⟨request, book⟩ ⟨result.returned, result.model⟩ := by
-  simp only [Transfers.refusalIsHarmless, Ledger.send]
-  split
-  · simp [answer]
-  · unfold Ledger.firstTransfer
-    split <;> simp [answer]
+  cases used : book.receipt request.reference
+  case some => simp [Transfers.refusalIsHarmless, retry_unchanged book request used]
+  simp only [Transfers.refusalIsHarmless, Ledger.send, used]
+  unfold Ledger.firstTransfer
+  split <;> simp [answer]
 
 theorem transaction_history (book : Ledger) (request : Transfers.Transfer)
     : (book.send request).model.transactions
@@ -96,10 +125,9 @@ theorem transaction_history (book : Ledger) (request : Transfers.Transfer)
           ⟩]
         else
           book.transactions := by
-  unfold Ledger.send
   cases h : book.receipt request.reference
-  case some => simp [answer]
-  simp only [Option.isNone_none, true_and, answer]
+  case some => simp [retry_unchanged book request h]
+  simp only [Ledger.send, h, Option.isNone_none, true_and, answer]
   unfold Ledger.firstTransfer
   split
   · next reason refused =>
@@ -114,15 +142,28 @@ theorem transaction_history (book : Ledger) (request : Transfers.Transfer)
       simp [answer, h]
   · simp [answer]
 
+theorem status_exact (request : Accounts.Request) (out : Outcome)
+    : (Accounts.holds request ⟨out.returned, out.model⟩
+        ∧ Accounts.decision request ⟨out.returned, out.model⟩
+        ∧ Accounts.statusOnly request ⟨out.returned, out.model⟩)
+      ↔ out = request.outcome := by
+  by_cases closed : request.target = .closed <;> simpa [Accounts.rules, Reglur.Rules.permits,
+      Accounts.holds, Accounts.decision, Accounts.statusOnly, Accounts.Request.outcome, closed]
+    using Accounts.changeStatus.silentExact request out
+
+private theorem status_ledger (request : Accounts.Request)
+    : request.outcome.model = request.result :=
+  ((status_exact request _).mpr rfl).2.2
+
 theorem status_preserves_history (request : Accounts.Request)
     : request.outcome.model.transactions = request.before.transactions := by
-  simp only [Accounts.Request.outcome, answer, Accounts.Request.result]
+  rw [status_ledger, Accounts.Request.result]
   split <;> rfl
 
 @[evidence "In the Lean model, holding, releasing or closing an account preserves the total balance"]
 theorem status_change_conserves_money (request : Accounts.Request)
     : conservesMoney request.before request.outcome.model := by
-  simp only [Accounts.Request.outcome, answer, Accounts.Request.result]
+  rw [status_ledger, Accounts.Request.result]
   split
   · unfold conservesMoney
     simp only [Ledger.total, List.map_map]

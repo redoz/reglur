@@ -41,7 +41,9 @@ The same action can occur several times in one script.
 | **Rulebook** | A description of how a system should behave, apart from its code | `examples/vending/` |
 | **Model** | The rules' own record of what the SUT should be remembering. A plain value in Lean, which never touches the SUT. Every scenario starts from a fresh one of its own, and nothing of it is shared | `Model`: stock, coins, credit, takings |
 | **Action** | One thing that can be done to the SUT, with its inputs | `select (slot)` |
-| **Rule** | A requirement relating an input to an allowed response | Refuse a selection when the slot is empty |
+| **Context** | Combines a request with the observations needed to apply the rules | A selection and the available credit |
+| **Rule** | A proposition relating an input to a possible answer | Refuse a selection when the slot is empty |
+| **[Decision](deriving-handlers.md)** | A function and a proof that the selected rules permit exactly its answer for every input | A decision about the reply alone leaves changes to stock open |
 | **Handler** | A function from the model and the inputs to the expected outcome | `Model.select` |
 | **Outcome** | The three results of an action: what it hands back, what it announces, the model it leaves | `Reglur.Outcome` |
 | **Handed back** | What the one who did the action gets | `vended change`, `refused soldOut` |

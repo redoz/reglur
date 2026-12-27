@@ -1,48 +1,20 @@
-# Deriving handlers from rules
+# Deriving behaviour from rules
 
-**Design proposal.** Today an author supplies a handler to run an action.
-The proposal is to let Reglur derive that handler when the author’s rules
-determine exactly one outcome for every input. The author writes the
-business decision once, and Lean checks that the executable model captures
-it exactly.
+When a customer withdraws 30 from an account holding 100, the rules say
+the customer gets paid and 70 remains. You can state the accounting
+identity once and let Lean work out the subtraction.
 
-Consider two questions from existing rulebooks:
+A **decision** gives an answer for every input and proves that the
+selected rules permit exactly that answer. Its scope is the answer type.
+For a reply alone the proof says nothing about the balance afterwards.
+For a reply and an observed balance it covers both.
 
-* With 100 in an account, what happens when I withdraw 30? The rules say
-  I get paid and 70 remains. The handler repeats that decision.
-* If I use my invitation again to claim the seat I already hold, should I
-  hear “already enrolled” or “seat taken”? The handler chooses one. The
-  claim rules allow both.
+## Withdraw from an account
 
-In the first case Reglur could save the author work. In the second it
-could bring a product decision to the author’s attention before anyone
-implements the system.
-
-## One model of behaviour
-
-An **action** names a request and its inputs. An **event** describes an
-input that originates outside the actor’s request. Both can use the same
-reasoning about outcomes.
-
-A **rule** is a Lean proposition about an input and a possible answer.
-A **decision** is the conjunction of the rules the author selects. If one
-condition takes precedence over another, the rules must say so. Changing
-their declaration order has no effect.
-
-A **handler** takes the current model and a request and produces an
-`Outcome`: the reply, the ordered announcements and the next model. A
-derived handler and a handwritten one have the same type and run through
-the same scenario machinery.
-
-The author should be able to declare the request, discuss the rules and
-revise the decision before supplying any executable model. Derivation
-becomes relevant when the author wants to run the action.
-
-## A withdrawal the rules already determine
-
-The [withdrawal example](../tests/ReglurTests/Fixtures.lean) separates
-what the customer supplies from what we know about the account. These
-declarations work in Reglur today:
+The [working example](../tests/ReglurTests/Fixtures.lean) starts with
+an account whose only field is `balance`. The customer supplies `amount`.
+The context adds the starting balance. A possible answer pairs the
+response with the resulting account.
 
 ```lean
 @[action "withdraw {amount}"]
@@ -65,141 +37,193 @@ def payWithdrawal (request : Withdrawal) (effect : Effect) : Prop :=
     → effect.returned = .paid ∧ effect.after.balance + request.amount = request.balance
 
 def withdrawals := rules_for% [refuseOverdraft, payWithdrawal]
+
+@[decision "The balance and requested amount determine the reply and the remaining balance."]
+def payment : Reglur.Decision withdrawals := by derive_decision
 ```
 
-The author would associate `Withdraw` with `withdrawals` and supply the
-starting balance from the model. That is all the information needed here.
-The exact spelling of that association is open.
+`rules_for%` selects requirements by declaration. All selected rules must
+hold, in any order. `derive_decision` constructs the function and its
+proof. `@[decision "…"]` publishes the result alongside other proofs, with
+links to the governing rules and back. You can leave off the attribute for
+a private calculation.
 
-| Balance | Amount | Rule that determines the result | Reply | Balance afterwards |
+For a decision that covers only a reply, choose explicitly what to do
+with the state and announcements. For instance, [Reglur's own book](../rulebook/ReglurSpec/Operations.lean)
+has one rule per requested report format. The [handler](../rulebook/ReglurSpec/Validation.lean)
+uses `readOnly` to preserve the model and send no announcements:
+
+```lean
+def publicationRules := rules_for% [htmlEdition, typstEdition]
+def editionDetermined : Reglur.Decision publicationRules := by derive_decision
+
+@[handler]
+def Model.publishReport (model : Model) := Commands.editionDetermined.readOnly model
+```
+
+In the withdrawal example, these are the results of running `payment`:
+
+| Balance | Amount | Applicable rule | Reply | Balance afterwards |
 | ---: | ---: | --- | --- | ---: |
 | 100 | 30 | `payWithdrawal` | `paid` | 70 |
 | 100 | 100 | `payWithdrawal` | `paid` | 0 |
 | 100 | 150 | `refuseOverdraft` | `insufficientFunds` | 100 |
 
-The rules express the debit as an accounting identity. A handler can
-compute the balance by subtraction because the payment condition ensures
-there is enough money. The equality case matters: withdrawing the entire
-balance succeeds.
-
-Here the model contains only the balance. Announcements have type
-`Reglur.Silent`, which has no values, so the only possible list is empty.
-We can account for every part of the outcome.
-
-## What Lean would check
-
-Ask Reglur to construct an ordinary executable function and prove one
-statement about it:
-
-> For every starting model, request and candidate outcome, the rules
-> permit the candidate if and only if it equals the handler’s result.
-
-One direction says the handler produces a permitted result. The other
-says it covers every permitted result. A total Lean function supplies a
-result for every input, so together these establish existence and
-uniqueness. Proving only that the handler follows the rules would still
-allow it to choose silently between several permitted answers.
-
-<details>
-<summary>Lean proof for the existing handwritten withdrawal handler</summary>
-
-This proof checks the proposed criterion against `Model.pay` today.
-The proof a generator would need to supply has the same statement.
+Use the same observer to run the model and to read the account reported
+by the system under test (SUT):
 
 ```lean
-import ReglurTests.Fixtures
+@[observer]
+def account : Reglur.Observer Model Model where
+  name := "account"
+  sees := id
 
-open ReglurTests.Fixtures
+def withdrawal := account.context fun request before => Withdrawal.mk request before.balance
 
-theorem withdrawal_exact (before : Model) (request : Withdraw) (out : Outcome) :
-    withdrawals.permits { request with balance := before.balance }
-      ⟨out.returned, out.model⟩ = true ↔ out = before.pay request := by
-  obtain ⟨reply, notices, ⟨balance⟩⟩ := out
-  cases notices with
-  | cons notice _ => cases notice
-  | nil =>
-    rcases before with ⟨funds⟩
-    simp [withdrawals, Reglur.Rules.permits, Model.pay]
-    split
-    · rename_i h
-      simp [h, Nat.not_le.mpr h]
-    · rename_i h
-      simp [h, Nat.le_of_not_gt h]
-      omega
+@[handler]
+def Model.pay := withdrawal.silent payment
+
+declare_actions
+deriving instance Lean.FromJson for Action
+
+def withdrawalChecks := withdrawal.effects withdrawals Action.input.withdraw
 ```
 
-</details>
+`silent` works when the observer sees the whole model unchanged and
+announcements have type `Reglur.Silent`. There are no values of this
+type, so the list of announcements must be empty. A refusal by itself
+implies nothing about changes or announcements.
 
-### A unique reply may still leave the outcome open
+Select `withdrawalChecks` in `laws` to check observed effects. Each
+requirement keeps its own identity and verdict. The checks read the
+actual reply and the observed balance afterwards. They can detect a fee
+charged on refusal or a short debit on success. A model proof alone
+records no evidence about the SUT.
 
-[`Effect`](../Reglur/Rules.lean) contains a reply and an observed view
-after the action. That view might cover only part of the model. It also
-omits announcements. A rule about the balance alone cannot establish
-whether a failed withdrawal increments a counter or alerts the customer.
+## Claim a course seat
 
-For a richer model the author must specify what else changes, what stays
-fixed and what is announced. Any policy such as “keep all other fields
-unchanged” must be explicit, visible in the rulebook and included in the
-proof. A refusal carries no universal assumption about side effects.
+If a learner tries to claim their own seat again, two things are true:
+the invitation is used and the seat is taken. The [Courses rules](../rulebook/Courses/Enrolment.lean)
+give the invitation priority. The learner hears “already enrolled”.
 
-## When derivation should stop
-
-**Several outcomes fit.** In [Courses](../rulebook/Courses/Enrolment.lean),
-suppose invitation 1 has already claimed seat 1. The learner asks for
-seat 1 again. The three rules in `claims` exclude a successful enrolment
-and preserve the seats. Both replies below satisfy them. The
-[handler](../rulebook/Courses/Actions.lean) checks the invitation first.
-
-```text
-Claim seat 1 with invitation 1
-  Invitation 1 already holds seat 1.
-  Two permitted outcomes:
-    alreadyEnrolled, seats unchanged
-    seatTaken,       seats unchanged
-  Which reason should the learner see?
+```lean
+@[rule "Refuse unknown and used invitations before checking for a missing or occupied seat."]
+def reply (c : Claim) (result : Result) : Prop :=
+  result.returned =
+    if c.code ∉ c.issued.codes then .invalidInvitation
+    else if c.before.seats.any (·.invitation == some c.code) then .alreadyEnrolled
+    else match c.chosen with
+      | none => .missing
+      | some s => if s.allocation = .claimed then .seatTaken else .enrolled c.seat
 ```
 
-If recognising the learner takes priority, specify `alreadyEnrolled` for
-a used invitation and restrict `seatTaken` to a valid, unused invitation.
-That resolves this overlap. Deriving the entire handler would still
-require accounting for every other input and effect.
+`Result` is `Reglur.Outcome Register Response Notice`. The allocation
+rule uses the reply to determine the register. A third rule requires
+silence. All three are needed to determine this answer.
 
-**No outcome fits.** Change the overdraft condition from `>` to `≥`.
-At a balance and amount of 100, `refuseOverdraft` now demands
-`insufficientFunds` and `payWithdrawal` demands `paid`. Report the input
-and both requirements. Reordering them cannot repair the contradiction.
+```lean
+def outcomes := rules_for% [reply, allocation, silent]
 
-**Reglur cannot establish the answer.** A failed proof or an unsupported
-expression says something about the derivation procedure. Report where
-it stopped. Claim ambiguity only with distinct permitted outcomes, and
-claim a conflict only when every outcome has been excluded.
-[`Rules.resolve`](declarative-rules.md#when-there-are-only-a-few-possible-answers)
-can help with finite choices, but its conclusions are relative to the
-candidates supplied for that input.
+@[decision "A claim determines the reply, the course register and all announcements."]
+def enrolment : Reglur.Decision outcomes := by derive_decision
 
-Some choices are deliberately open. Either of two simultaneous claims
-may win the last seat. Keep such requirements useful as checks over
-observations. If a handwritten handler chooses a particular outcome for
-model replay, identify that choice as a modelling assumption. A proof
-that the choice is permitted establishes less than the equivalence above.
+def context := (orders.context fun (seat, code) => Claim.mk seat code).reading invitations
+```
 
-## A first experiment
+The request supplies the seat and invitation code. The `orders` observer
+supplies the register before and after the claim. `reading invitations`
+adds the invitation history to the input. The [action](../rulebook/Courses/Actions.lean)
+states where the resulting register goes:
 
-1. State the derivation requirements in Reglur’s own rulebook. Start with
-   single requests, decidable conditions, equalities and a fully observed
-   model with no announcements.
-2. Derive the withdrawal handler from the two named rules. Split on the
-   guards, construct a result for each branch and let Lean check the
-   equivalence. Keep the existing scenario and driver vocabulary unchanged.
-3. Remove the balance constraint on refusal and require two example
-   balances that fit. Introduce the `≥` overlap and require a conflict
-   at equality. Try an unsupported expression and require an explanation
-   without a claim about the consistency of the rules.
-4. Run the existing checks against faulty observations: a fee on refusal
-   and a short debit on payment must still fail. Then try Courses and
-   reproduce the two permitted refusal reasons before revising any rules.
+```lean
+@[action "claim seat {seat} with invitation {code}"]
+def claim (m : Model) (seat : Nat) (code : Invitation) : Outcome :=
+  context.perform enrolment m (seat, code) fun register => { m with register }
+```
 
-Keep the original propositions available for proofs, publication and
-[checks against the system under test](declarative-rules.md#checking-the-system-under-test).
-Derivation supplies executable model behaviour. Only observations of the
-system under test can tell us how that system behaved.
+Lean checks that reading the updated model with `orders` recovers the
+register the decision chose. A direct field update proves this by
+reflexivity. A more complex update may need a proof as the final argument
+to `perform`. The record update preserves the rest of the model. The decision proves
+what happens to the register, reply and announcements. It makes no claim
+about unobserved data in the SUT.
+
+Select `context.checks outcomes Action.input.claim` in the book's `laws`.
+The observer views, action, reply and notices need `Lean.FromJson`
+instances. Missing views and unreadable values stop the check. In
+particular, a `quickly` step skips slow observers, so make sure the
+preceding step supplies the observations needed for the next request.
+The first before-view comes from the starting model.
+
+Prefer `observer.context` and `reading` to constructing `Context` directly.
+If you supply `prepare` and `read` yourself, keep them in agreement:
+given the same request and views they must build the same input.
+`perform_sound` covers the model update. The decoder still needs tests
+against real observations.
+
+The [scenario](../rulebook/Courses/Scenarios.lean) for a repeated claim
+checks the order of reasons. The weaker use-case requirements `eligible`,
+`enrolled` and `refused` stay available as independent checks. The
+theorem `enrolmentClaims` proves that every decision satisfies all three.
+The last-seat race still allows either
+learner to win. A `together` group has a single resulting observation;
+use [group checks](declarative-rules.md#simultaneous-requests) for claims
+about the group. Individual checks skip it.
+
+## When the rules leave a choice
+
+The [diagnostic examples](../tests/ReglurTests/Decision.lean) deliberately
+make payment and refusal overlap at 100. Try the following in their
+namespace:
+
+```lean
+#eval overlap.diagnose 100 [.paid, .refused]
+#eval (rules_for% [pay]).diagnose 101 [.paid, .refused]
+#eval overlap.diagnose 100 [.paid]
+```
+
+1. Both replies are excluded. The conflict report names the rule that
+   rejects each reply.
+2. Both replies are permitted. These two witnesses establish ambiguity
+   for that input. Some requirements deliberately leave choices open.
+3. Only one candidate was tried. Finding no match in this sample cannot
+   establish a conflict.
+
+`diagnose` tries to prove by cases that the list covers the answer type.
+You can supply `.exhaustive proof` yourself or request `.sample`. When
+coverage is unknown, the result stays relative to the supplied answers.
+Even an exhaustive check for one input says nothing about other inputs.
+
+## What Lean can derive
+
+Start with equalities for the answer or its fields, conjunctions and
+decidable conditions on the input. Equations can refer to other result
+fields. The tactic splits input conditions, substitutes known fields,
+then verifies every applicable condition. For natural numbers it can
+solve `x + a = b` when it can establish `a ≤ b`.
+
+Guards on a candidate answer currently need a separate proof. For
+example, a rule saying “if the answer is paid, the amount was affordable”
+can serve as an independent check. General logical constraints can determine an answer that the tactic
+cannot find. For example, two inequalities can force equality. A failed
+derivation leaves the question open. Keep the rules as checks, or supply
+the function and proof directly as in the
+[two bounds example](../tests/ReglurTests/DecisionPublication.lean).
+Both use the same `Reglur.Decision` type.
+
+The reader can list replies for a decision that splits on the sole
+enumerated field of a request. More complex inputs may have a proved
+decision without a response diagram. Follow **Model decisions** to see
+the proof and the rules.
+
+For `d : Reglur.Decision rules`, the proof `d.exact input answer` states
+`rules.permits input answer = true ↔ answer = d.determine input`.
+`d.sound` establishes permission and `d.unique` gives equality for any
+permitted answer. `d.silentExact` lifts this result to a silent outcome
+when the effect covers the full model.
+
+In [Banking](../examples/banking/Banking/Model.lean), retrying a transfer
+uses the recorded receipt and the decision derived from `replay`. A new
+transfer still uses an explicit calculation. Its [independent requirements](../examples/banking/Banking/Rules.lean)
+check the amounts, account identities, transaction and receipt. They
+remain useful without requiring a proof that they specify every field.

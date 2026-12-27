@@ -21,7 +21,7 @@ def Ledger.givenAccount
   answer { book with customers, accounts := book.accounts ++ [account] } .ready
 
 def Accounts.Request.outcome (request : Accounts.Request) : Outcome :=
-  answer request.result request.response
+  (Accounts.changeStatus.determine request).outcome
 
 @[handler]
 def Ledger.place (book : Ledger) (request : Accounts.PlaceHold) : Outcome :=
@@ -64,14 +64,7 @@ def Ledger.firstTransfer (book : Ledger) (request : Transfers.Transfer) : Outcom
 @[handler]
 def Ledger.send (book : Ledger) (request : Transfers.Transfer) : Outcome :=
   match book.receipt request.reference with
-  | some original =>
-    let response :=
-      if request.source = original.source ∧ request.destination = original.destination
-          ∧ request.amount = original.amount then
-        original.response
-      else
-        .referenceConflict
-    answer book response
+  | some original => (Transfers.retry.determine ⟨⟨request, book⟩, original⟩).outcome
   | none =>
     let result := book.firstTransfer request
     let receipt : Receipt :=

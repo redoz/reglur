@@ -30,37 +30,14 @@ def publicationRules := rules_for% [htmlEdition, typstEdition]
 def scenarioRules := rules_for% [matchesTotal, differsFromTotal]
 def lawRules := rules_for% [nondecreasing, decreased]
 
-def Publish.answer (request : Publish) : Response :=
-  match request.format with
-  | .html => .htmlReport
-  | .typst => .typstSource
+@[decision "An HTML request permits only an HTML report. A Typst request permits only Typst source."]
+def editionDetermined : Reglur.Decision publicationRules := by derive_decision
 
-def RunScenario.answer (request : RunScenario) : Response :=
-  if request.finalTotal = 5 then .scenarioPassed else .scenarioFailed
+@[decision "With a final total of 5, Add twice passes. With any other total, it fails."]
+def scenarioDetermined : Reglur.Decision scenarioRules := by derive_decision
 
-def CheckLaw.answer (request : CheckLaw) : Response :=
-  if request.finalTotal < 2 then .lawBroken else .lawKept
-
-@[evidence "An HTML request permits only an HTML report. A Typst request permits only Typst source."]
-theorem editionDetermined (request : Publish) (response : Response)
-    : (htmlEdition request response ∧ typstEdition request response)
-      ↔ response = request.answer := by
-  rcases request with ⟨_ | _⟩ <;> simp [htmlEdition, typstEdition, Publish.answer]
-
-@[evidence "With a final total of 5, Add twice passes. With any other total, it fails."]
-theorem scenarioDetermined (request : RunScenario) (response : Response)
-    : (matchesTotal request response ∧ differsFromTotal request response)
-      ↔ response = request.answer := by
-  by_cases h : request.finalTotal = 5
-    <;> simp [matchesTotal, differsFromTotal, RunScenario.answer, h]
-
-@[evidence "A final total of 2 or more keeps the order total law. A smaller total breaks it."]
-theorem lawDetermined (request : CheckLaw) (response : Response)
-    : (nondecreasing request response ∧ decreased request response)
-      ↔ response = request.answer := by
-  by_cases h : request.finalTotal < 2
-  · simp [nondecreasing, decreased, CheckLaw.answer, h, Nat.not_le_of_lt h]
-  · simp [nondecreasing, decreased, CheckLaw.answer, h, Nat.le_of_not_lt h]
+@[decision "A final total of 2 or more keeps the order total law. A smaller total breaks it."]
+def lawDetermined : Reglur.Decision lawRules := by derive_decision
 
 #guard publicationRules.permits ⟨.typst⟩ .typstSource
 #guard scenarioRules.permits ⟨4⟩ .scenarioFailed && lawRules.permits ⟨4⟩ .lawKept

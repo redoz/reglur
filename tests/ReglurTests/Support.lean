@@ -27,10 +27,11 @@ elab_rules : command
         elabCommand command
       catch problem =>
         logException problem
-    let reported := (← get).messages
-    set before
+    let after ← get
+    -- Retain tactic execution information for Lean's unreachable-tactic linter.
+    set { before with infoState := after.infoState }
     let errors ←
-      reported.toList.filterMapM fun message => do
+      after.messages.toList.filterMapM fun message => do
         if message.severity == .error then return some (← message.data.toString) else return none
     if errors.isEmpty then
       throwError "expected an error containing {repr expected.getString}, but there was none"

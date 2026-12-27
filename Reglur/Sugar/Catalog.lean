@@ -1,6 +1,6 @@
 import Reglur.Chapters
 import Reglur.Laws
-import Reglur.Rules
+import Reglur.Decision
 import Reglur.Reading
 import Reglur.Reading.Objects
 import Reglur.Reading.Steps
@@ -72,8 +72,16 @@ private partial def decisionRules (env : Environment) (body : Expr) : Option (Ar
   guard (input == mkBVar 1 && response == mkBVar 0 && (ruleExt.getState env).contains rule)
   return #[rule]
 
+-- If no row applied, all responses would be allowed. To rule that out
+-- from uniqueness, the response map needs at least two alternatives.
+private def responseEnum (type : Expr) : CoreM Bool := do
+  let some name := type.constName?
+    | return false
+  unless ← isEnumType name do
+    return false
+  return (← getConstInfoInduct name).ctors.length ≥ 2
+
 -- For every input and response, the rules hold iff response = answer(input).
--- If no row applied, all responses would be allowed. This needs two alternatives.
 private def determinedResponse (type : Expr) : CoreM (Option (Array Name)) := do
   let .forallE _ _ body _ := type.consumeMData
     | return none
@@ -85,11 +93,8 @@ private def determinedResponse (type : Expr) : CoreM (Option (Array Name)) := do
     | return none
   unless response == mkBVar 0 && ! answer.hasLooseBVar 0 do
     return none
-  let some name := responseType.constName?
-    | return none
-  unless ← isEnumType name do
+  unless ← responseEnum responseType do
     return none
-  if (← getConstInfoInduct name).ctors.length < 2 then return none
   return decisionRules (← getEnv) rules
 
 private abbrev EdgeProofs := Std.HashMap (Name × Name × Name) (Array Name)
@@ -99,8 +104,29 @@ private def provedEdge (claim : Expr) : Option (Name × Name × Name) := do
     | none
   return (← life.constName?, ← before.constName?, ← after.constName?)
 
-initialize proofs : SimplePersistentEnvExtension (Name × String) (Array (Name × String)) ←
+structure TaggedProof where
+  name : Name
+  title : String
+  decision : Option (Array Name) := none
+
+initialize proofs : SimplePersistentEnvExtension TaggedProof (Array TaggedProof) ←
   registerSimplePersistentEnvExtension { addEntryFn := Array.push, addImportedFn := Array.flatten }
+
+private def recordProof (proof : TaggedProof) (scope : AttributeKind) : CoreM Unit := do
+  unless scope == .global && !proof.title.trimAscii.isEmpty do
+    throwError "give the proof a global title"
+  if (proofs.getState (← getEnv)).any (·.name == proof.name) then
+    throwError "`{proof.name}` is already tagged as evidence"
+  -- The compiled checks contain unfolded propositions, so also check the
+  -- named declarations themselves for dependencies lost through reduction.
+  for name in #[proof.name] ++ proof.decision.getD #[] do
+    for axiomName in ← collectAxioms name do
+      unless [``propext, ``Classical.choice, ``Quot.sound].contains axiomName do
+        throwError "proof depends on `{axiomName}`"
+  if proof.decision.isSome && isNoncomputable (← getEnv) proof.name then
+    throwError "a published decision must be executable"
+  assignAnnotation `proof proof.name
+  modifyEnv (proofs.addEntry · proof)
 
 syntax (name := evidence) &"evidence" str : attr
 
@@ -114,19 +140,59 @@ initialize
         | throwError "expected a proof title"
       let .thmInfo info ← getConstInfo name
         | throwError "evidence must be a theorem"
-      unless scope == .global && !title.getString.trimAscii.isEmpty do
-        throwError "give the proof a global title"
-      if (proofs.getState (← getEnv)).any (·.1 == name) then
-        throwError "`{name}` is already tagged as evidence"
       let env ← getEnv
       unless (conclusions info.type).any (fun c => (requirementName env c).isSome)
           || (← determinedResponse info.type).isSome do
         throwError "the theorem must conclude a rule or law"
-      for axiomName in ← collectAxioms name do
-        unless [``propext, ``Classical.choice, ``Quot.sound].contains axiomName do
-          throwError "proof depends on `{axiomName}`"
-      assignAnnotation `proof name
-      modifyEnv (proofs.addEntry · (name, title.getString))
+      recordProof { name, title := title.getString } scope
+  }
+
+-- A Rule's name is just data. Check the proposition passed to `decide` under
+-- both binders, so a hand-written check cannot borrow another rule's name.
+private def checkedRule? (env : Environment) (entry : Expr) : Option Name := do
+  let_expr Rule.mk _ _ key title check := entry
+    | none
+  let name ← key.name?
+  guard (title == toExpr (← (ruleExt.getState env).find? name))
+  let .lam i input (.lam a answer body ab) ib := check
+    | none
+  let_expr Decidable.decide prop _ := body
+    | none
+  let predicate := Expr.lam i input (.lam a answer prop ab) ib
+  guard (← (Kernel.isDefEq env {} predicate (mkConst name)).toOption)
+  return name
+
+private def decisionTargets? (env : Environment) (name : Name) : Option (Array Name) := do
+  let .defnInfo selection ← env.find? name
+    | none
+  let_expr Rules.mk _ _ list := selection.value
+    | none
+  let (_, entries) ← list.listLit?
+  let targets ← entries.mapM (checkedRule? env)
+  guard (!targets.isEmpty && targets.eraseDups == targets)
+  return targets.toArray
+
+syntax (name := decision) &"decision" str : attr
+
+initialize
+  registerBuiltinAttribute {
+    name := `decision
+    descr := "publish a decision under the rules that determine its answer"
+    applicationTime := .afterCompilation
+    add := fun name stx scope => do
+      let `(attr| decision $title:str) := stx
+        | throwError "expected a decision title"
+      let .defnInfo info ← getConstInfo name
+        | throwError "a decision must be a definition"
+      let_expr Decision _ _ selection := info.type
+        | throwError "a decision must have type `Reglur.Decision rules`"
+      unless info.safety == .safe do
+        throwError "a decision must be a safe definition"
+      let some rules := selection.constName?
+        | throwError "a decision needs a named `rules_for%` selection"
+      let some targets := decisionTargets? (← getEnv) rules
+        | throwError "`{rules}` must check the propositions named by `rules_for%`"
+      recordProof { name, title := title.getString, decision := some targets } scope
   }
 
 private def bounds (b : Domain.Bounds) : Json :=
@@ -374,20 +440,29 @@ def catalogFor
     seen := seen.insert name
 
   let mut edgeProofs : EdgeProofs := {}
-  for (name, title) in proofs.getState env do
+  for ⟨name, title, decision⟩ in proofs.getState env do
     unless root.isPrefixOf name do
       continue
     let type := (← getConstInfo name).type
     let claims := conclusions type
-    let decision ← determinedResponse type
-    let all := decision.getD (claims.filterMap (requirementName env))
+    let response ← determinedResponse type
+    let all := decision.getD (response.getD (claims.filterMap (requirementName env)))
     let targets := all.filter (root.isPrefixOf ·)
+    if decision.isSome && targets.size != all.size then
+      throwError "decision `{name}` depends on rules outside the book"
     if targets.isEmpty then continue
     for edge in (claims.filterMap provedEdge).toList.eraseDups do
       edgeProofs := edgeProofs.insert edge ((edgeProofs.getD edge #[]).push name)
     let (source, refs) ← statement root type
     let mut proof := linkedEvidence "proof" title targets
-    if decision.isSome && targets.size == all.size then
+    let mut exhaustive := response.isSome
+    if decision.isSome then
+      let answer ← whnf type.appFn!.appArg!
+      exhaustive ← responseEnum answer
+      proof := proof.setObjVal! "decision" true
+      proof := proof.setObjVal! "answerType" (← ppExpr answer).pretty
+      seen := seen.insert name
+    if exhaustive && targets.size == all.size then
       proof := proof.setObjVal! "exhaustive" true
     items := items.push (← entry name (source.mergeObj proof))
     pending := pending ++ refs

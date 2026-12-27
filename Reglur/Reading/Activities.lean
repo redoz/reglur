@@ -38,35 +38,62 @@ private def responseLabel (answer : Expr) : ReadM String := do
   return if details.isEmpty then title else title ++ ": " ++ enumerate details
 
 private def actionResponse (e : Expr) : ReadM String := do
-  let_expr Reglur.Outcome.mk _ _ _ answer _ _ := ← whnf e
-    | failure
+  let e ← whnf e
+  let_expr Reglur.Outcome.mk _ _ _ answer _ _ := e
+    | responseLabel e
   responseLabel answer
 
-/--
-Read a choice inside the returned value. Only unfold the immediate helper;
-do not recurse through arbitrary model computations or sample its inputs.
--/
+private def withHandler (value : Expr) (read : Array Expr → Expr → ReadM α) : MetaM (Option α) := do
+  let value ← whnf value
+  forallTelescopeReducing (← inferType value) fun xs _ => (read xs (mkAppN value xs).headBeta).run
+
+-- A projection can be stuck on a dependent choice. Reduce it separately in
+-- each branch, keeping only results independent of the branch hypothesis.
+private partial def responseHead (e : Expr) (project : Expr → Expr := id) : ReadM Expr := do
+  let e ← whnfHeadPred e fun e => return !(e.isIte || e.isDIte || (← isMatcherApp e))
+  if e.isProj then return ← responseHead e.projExpr! (project ∘ e.updateProj!)
+  let_expr dite _ test inst yes no := e
+    | return project e
+  let branch := fun b =>
+    lambdaBoundedTelescope b 1 fun hs body => do
+      let #[h] := hs
+        | failure
+      let result ← responseHead (project body)
+      guard (! result.containsFVar h.fvarId!)
+      return result
+  mkAppOptM ``ite #[none, some test, some inst, some (← branch yes), some (← branch no)]
+
+/-- Read a choice inside the returned value, including an exhaustive enum request. -/
 def responseChoices (value : Expr) : MetaM (Option (List String)) :=
-  lambdaTelescope value fun _ body =>
-    OptionT.run do
-      let_expr Reglur.Outcome.mk _ _ _ answer _ _ := ← whnf body
+  withHandler value fun xs body => do
+    let_expr Reglur.Outcome.mk _ _ _ answer _ _ := ← whnf body
+      | failure
+    let choice ← responseHead answer
+    if choice.isIte then
+      let_expr ite _ _ _ yes no := choice
         | failure
-      let choice ←
-        if answer.isAppOf ``ite || (← matchMatcherApp? answer).isSome then
-          pure answer
-        else
-          OptionT.mk (unfoldDefinition? answer)
-      if choice.isAppOf ``ite then
-        let_expr ite _ _ _ yes no := choice
-          | failure
-        return [← responseLabel yes, ← responseLabel no]
-      let some matcher ← matchMatcherApp? choice
-        | failure
+      return [← responseLabel yes, ← responseLabel no]
+    if let some matcher ← matchMatcherApp? choice then
       let #[subject] := matcher.discrs
         | failure
       let enum ← enumeration subject
       guard (!enum.ctors.isEmpty)
-      enum.ctors.mapM fun name => do responseLabel (← specialise matcher #[mkConst name])
+      return ← enum.ctors.mapM fun name => do responseLabel (← specialise matcher #[mkConst name])
+    -- `cases` need not leave a matcher. Specialise the whole request so
+    -- dependent eliminations also reduce, only when every input is covered.
+    let some input := xs.back?
+      | failure
+    let .const type [] ← inferType input
+      | failure
+    let some info := getStructureInfo? (← getEnv) type
+      | failure
+    let #[field] := info.fieldNames
+      | failure
+    let enum ← enumeration (← mkProjection input field)
+    guard (!enum.ctors.isEmpty)
+    let ctor := mkConst (getStructureCtor (← getEnv) type).name
+    enum.ctors.mapM fun name => do
+      responseLabel (← whnf (answer.replaceFVar input (mkApp ctor (mkConst name))))
 
 private def timeTerm (e : Expr) : MetaM Bool := do
   let some name := (← inferType e).constName?
@@ -149,7 +176,23 @@ private def positiveQuestion (e : Expr) : ReadM String := do
     return s!"Is {← quantity b} the same as {← quantity a}?"
   | _ => failure
 
+-- Reduce projections through prepared inputs without unfolding comparison operators.
+private def reduceFields (e : Expr) : MetaM Expr :=
+  transform e fun e => do
+    if e.isAppOfArity ``id 2 then return .visit e.appArg!
+    let some name := e.getAppFn.constName?
+      | return .continue
+    let some info ← getProjectionFnInfo? name
+      | return .continue
+    if info.fromClass then return .continue
+    let some p ← unfoldDefinition? e
+      | return .continue
+    let some f ← reduceProj? p.getAppFn
+      | return .continue
+    return .visit (mkAppN f p.getAppArgs).headBeta
+
 private def guardText (test : Expr) : MetaM (String × Bool) := do
+  let test ← reduceFields test
   let cond ←
     match_expr (meta := false) test with
     | Eq _ cond truth => pure (if truth.isConstOf ``Bool.true then cond else test)
@@ -211,19 +254,22 @@ private partial def actionBranches (expression : Expr) : ReadM Json := do
     return questionNode question negative (answerNode answer) (← actionBranches rest)
 
   let some matcher ← matchMatcherApp? body
-    | return answerNode (← actionResponse body)
+    | do
+      let_expr Reglur.Outcome.mk _ _ _ answer _ _ := ← whnf body
+        | return answerNode (← responseLabel body)
+      actionBranches (← responseHead answer)
   let #[subject] := matcher.discrs
     | failure
   let_expr Option type := ← inferType subject
     | failure
-  let definition := (← unfoldDefinition? subject).headBeta
+  let definition ← reduceFields (← unfoldDefinition? subject).headBeta
   if definition.isAppOf ``ite || definition.isAppOf ``Option.none then
     earlyReturns matcher definition actionBranches
   else
     lookupBranches matcher subject type definition actionBranches
 
-def actionOutcomes (value : Expr) : MetaM (Option Json) := do
-  lambdaTelescope value fun _ body => do (actionBranches body).run
+def actionOutcomes (value : Expr) : MetaM (Option Json) :=
+  withHandler value fun _ body => actionBranches body
 
 def actionActivity (value : Expr) : MetaM (Option Json) := do
   return (← actionOutcomes value).filter fun graph => !(graph.getObjValD "guard").isNull

@@ -14,21 +14,6 @@ private def bounds (x : Json) : String :=
   else
     lo ++ " to " ++ hi
 
-/-- Only checked references count. Follow helpers once, including recursive definitions. -/
-private def references (b : Book) (root : Json) : Std.HashSet String := Id.run do
-  let mut seen := {}
-  let mut pending := #[root]
-  while let some x := pending.back? do
-    pending := pending.pop
-    for ref in entries x "refs" do
-      let #[_, .str id] := array ref
-        | continue
-      if seen.contains id then continue
-      seen := seen.insert id
-      if let some d := b.declarations[id]? then
-        if text d "kind" == "definition" then pending := pending.push d
-  return seen
-
 private abbrev Uses := Array (Json × Std.HashSet String)
 
 private def referenceLinks (b : Book) (uses : Uses) (x : Json) : Array Html :=
@@ -159,7 +144,7 @@ private def domainDiagram (b : Book) : Html := Id.run do
       Html.empty
     else
       html%{<div class="illustration" role="img" aria-label={text map "description"} hidden="hidden">{Html.raw svg}</div>}
-  let uses := b.requirements.map fun x => (x, references b x)
+  let uses := b.requirements.map fun x => (x, Reading.references b.declarations x)
   let bands := entries map "bands"
   let rows : Array (Array Json) :=
     if bands.isEmpty then

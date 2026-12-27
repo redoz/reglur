@@ -24,14 +24,12 @@ deriving instance Lean.FromJson for Action
 
 private def responseChecks (rules : Reglur.Rules Input Response) (select : Action → Option Input) :=
   rules.requirements.flatMap fun rule =>
-    ((Reglur.Rules.mk [rule]).laws fun seen => do
-      let some json := seen.action
-        | return none
-      let some input := select (← fromJson? json)
+    (Reglur.Rules.mk [rule]).onSingle fun action seen => do
+      let some input := select action
         | return none
       unless Evidence.constrainsResponse (rule.permits input) do
         return none
-      return some (input, ← fromJson? seen.returned)).map Reglur.Law.forAction
+      return some (input, ← fromJson? seen.returned)
 
 def validationChecks :=
   responseChecks Validation.rules fun action => (Action.input.validate action).map (·.book)
@@ -72,7 +70,10 @@ def create : Reglur.UseCase where
   actors := [rulebookAuthor]
   includes := [assemble]
   intent := "Describe what people can ask of the system and how it should respond."
-  requirements := [``Authoring.actionCases, ``Authoring.stepName, ``Behaviour.projectedInput]
+  requirements := [
+    ``Authoring.actionCases, ``Authoring.stepName, ``Behaviour.projectedInput,
+    ``Decisions.exactAnswer, ``Decisions.diagnosis, ``Decisions.observedInput
+  ]
 
 def edit : Reglur.UseCase where
   title := "Edit a rulebook"

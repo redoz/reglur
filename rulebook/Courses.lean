@@ -50,17 +50,9 @@ def paymentChecks :=
     | .paymentReceived number => some ⟨before, number, .paid⟩
     | _ => none
 
+open Enrolment in
 def claimChecks :=
-  (Enrolment.claims.laws fun seen => do
-      let some json := seen.action
-        | return none
-      let some (seat, code) := Action.input.claim (← Lean.fromJson? json)
-        | return none
-      let request :=
-        Enrolment.Claim.mk seat code (← orders.readView seen.before)
-          (← invitations.readView seen.before)
-      return some (request, ⟨← Lean.fromJson? seen.returned, ← orders.readView seen.after⟩)).map
-    Reglur.Law.forAction
+  context.effects claims Action.input.claim ++ context.checks outcomes Action.input.claim
 
 declare_rulebook "Online courses" where
   sourceLink := fun s => Reglur.generatorRevision.map fun rev => s.github "redoz/reglur" rev "rulebook"

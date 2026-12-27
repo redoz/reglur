@@ -272,6 +272,13 @@ def actionMap (b : Book) (x : Json) : Html :=
     html%{<figure class="action-map"><div class="guide">Response conditions checked in written scenarios.
       Read each row independently.</div>{branches}{coverage}</figure>}
 
+def modelDecisions (b : Book) (x : Json) : Html :=
+  let links :=
+    (b.items "proof").filterMap fun proof => do
+      guard ((entries proof "usedBy").contains (field x "id"))
+      return b.link (text proof "id")
+  evidence "Model decisions" links
+
 private def step (b : Book) (x : Json) : Html :=
   let code := b.code x
   let name := stepTitle b x
@@ -282,7 +289,7 @@ private def step (b : Book) (x : Json) : Html :=
       html%{<p><b>Requested by:</b> {text x "requesterRole"}</p>}
   let responses :=
     if (field x "responses").isNull then
-      html%{Reglur could not derive the response from <code class="inline-code">{text x "handler"}</code>.}
+      html%{See the definition of <code class="inline-code">{text x "handler"}</code>.}
     else
       prose (String.intercalate "; " ((entries x "responses").toList.map str))
   let r := field x "reaction"
@@ -301,7 +308,7 @@ private def step (b : Book) (x : Json) : Html :=
   let cause := inspectLean source (text r "collection")
   let definitions :=
     html%{{description (text x "description")}{requester}
-    <p><b>Expected response:</b> {responses}</p>{description (text r "description")}{cause}{occurrences b x}}
+    <p><b>Expected response:</b> {responses}</p>{modelDecisions b x}{description (text r "description")}{cause}{occurrences b x}}
   html%{<li><details id={code} class="claim" data-source={text x "id"} {...attrs}><summary>{serial code}<span data-step-title>{name}</span></summary>
     <div class="inside">{layers visual definitions (statement x)}</div></details></li>}
 

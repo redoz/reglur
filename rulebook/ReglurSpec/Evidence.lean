@@ -29,6 +29,11 @@ def selection (sources : Sources) (links : Links) : Prop :=
 
 /--
 Before assembly, put @[evidence "Title"] on a theorem. Follow universal conclusions, local let bindings and both sides of conjunctions. Do not follow hypotheses, negations, disjunctions or proof terms. Permit only propext, Classical.choice and Quot.sound as axioms. Read the theorem statement to identify its assumptions.
+
+For an executable decision, use `@[decision "Title"]`. Its proof establishes
+all the selected requirements for the answer it computes. Verify that each
+selected check is the proposition it names. Naming a rule in a different
+check does not establish that rule.
 -/
 @[rule "A proof must conclude the requirement. An assumption alone does not establish it."]
 def conclusion (sources : Sources) (links : Links) : Prop :=

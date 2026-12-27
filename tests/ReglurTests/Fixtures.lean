@@ -5,7 +5,7 @@ namespace ReglurTests.Fixtures
 
 structure Model where
   balance : Nat := 0
-deriving DecidableEq, Lean.FromJson
+deriving Repr, DecidableEq, Lean.FromJson
 
 inductive Returned where
   | ready
@@ -43,18 +43,18 @@ def payWithdrawal (request : Withdrawal) (effect : Effect) : Prop :=
 
 def withdrawals := rules_for% [refuseOverdraft, payWithdrawal]
 
+@[decision "The balance and requested amount determine the reply and the remaining balance."]
+def payment : Reglur.Decision withdrawals := by derive_decision
+
+@[observer]
+def account : Reglur.Observer Model Model where
+  name := "account"
+  sees := id
+
+def withdrawal := account.context fun request before => Withdrawal.mk request before.balance
+
 @[handler]
-def Model.pay (model : Model) (request : Withdraw) : Outcome :=
-  if request.amount > model.balance then {
-    model
-    returned := .insufficientFunds
-    announced := []
-  }
-  else {
-    model := { balance := model.balance - request.amount }
-    returned := .paid
-    announced := []
-  }
+def Model.pay := withdrawal.silent payment
 
 declare_actions
 
@@ -63,27 +63,22 @@ deriving instance Lean.FromJson for Action
 #guard (Action.input.withdraw (.withdraw 9)).map (·.amount) == some 9
 #guard (Action.input.withdraw (.givenAccount 9)).isNone
 
-@[observer]
-def account : Reglur.Observer Model Model where
-  name := "account"
-  sees := id
-
 @[transition "Withdrawals cannot increase the balance"]
 def neverIncreases (before after : Model) : Prop :=
   requirement% before after "The balance must not increase."
 
 theorem withdrawal_follows_rules (before : Model) (amount : Nat)
     : let outcome := perform before (.withdraw amount)
-      withdrawals.permits { balance := before.balance, amount } ⟨outcome.returned, outcome.model⟩
+      withdrawals.permits (withdrawal.prepare ⟨amount⟩ before) ⟨outcome.returned, outcome.model⟩
         = true := by
-  simp [withdrawals, Reglur.Rules.permits, perform, Model.pay]
-  split <;> simp_all
+  exact payment.sound (withdrawal.prepare ⟨amount⟩ before)
 
-def withdrawalChecks :=
-  withdrawals.onAction account fun (action : Action) before =>
-    match action with
-    | .withdraw amount => some { balance := before.balance, amount }
-    | _ => none
+theorem withdrawal_exact (before : Model) (request : Withdraw) (out : Outcome)
+    : withdrawals.permits (withdrawal.prepare request before) ⟨out.returned, out.model⟩ = true
+      ↔ out = before.pay request :=
+  payment.silentExact (withdrawal.prepare request before) out
+
+def withdrawalChecks := withdrawal.effects withdrawals Action.input.withdraw
 
 open Reglur.Scenario
 

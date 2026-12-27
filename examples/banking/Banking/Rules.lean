@@ -117,6 +117,9 @@ def replay (request : Retry) (effect : Effect) : Prop :=
 
 def retryRules := rules_for% [replay]
 
+@[decision "Retry a transfer with a used reference"]
+def retry : Reglur.Decision retryRules := by derive_decision
+
 end Transfers
 
 namespace Accounts
@@ -163,6 +166,9 @@ def Request.result : Ledger :=
 def statusOnly : Prop := effect.after = request.result
 
 def rules := rules_for% [holds, decision, statusOnly]
+
+@[decision "Place or release a hold, or close an account"]
+def changeStatus : Reglur.Decision rules := by derive_decision
 
 end Accounts
 end Banking

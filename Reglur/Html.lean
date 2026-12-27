@@ -26,11 +26,25 @@ private def proofs (b : Book) : Html :=
   let rows :=
     (b.items "proof").map fun x =>
       let code := b.code x
-      let refs := evidence "Proves" ((entries x "targets").map (b.link ∘ str))
+      let decision := field x "decision" == .bool true
+      let refs :=
+        evidenceList [
+          (
+            if decision then "Governing rules" else "Proves",
+            (entries x "targets").map (b.link ∘ str)
+          ),
+          ("Used by", (entries x "usedBy").map (b.link ∘ str))
+        ]
+      let scope :=
+        if decision then
+          html%{<p>For every input, these rules permit exactly one answer, and the decision returns it.
+            The proof covers only what the answer type <code class="inline-code">{text x "answerType"}</code> represents.</p>}
+        else
+          Html.empty
       let explanation :=
         if (text x "description").isEmpty then Html.empty else note (text x "description")
       html%{<details class="claim" id={code}><summary>{serial code}{note (text x "title")}</summary>
-      <div class="inside">{explanation}{refs}{inspectLean (statement x)}</div></details>}
+      <div class="inside">{scope}{explanation}{refs}{inspectLean (statement x)}</div></details>}
   if rows.isEmpty then .empty else html%{<div class="box">{rows}</div>}
 
 def sectionLink (id number title : String) : Html :=

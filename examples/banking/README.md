@@ -29,6 +29,10 @@ includes the Lean appendix. See [how to regenerate both editions](../../docs/wri
    decision to review when several reasons apply. `exactAmount` describes
    the required effect on each account. An account on hold can receive
    money, but it cannot send money or close until the hold is released.
+   For a retry, `replay` fixes both the response and the ledger. Lean
+   [derives](../../docs/deriving-handlers.md) `Transfers.retry` from that
+   rule and `Accounts.changeStatus` from the three account rules. Open
+   either proof to follow its governing rules.
 3. [Scenarios](Banking/Scenarios.lean). Start with `payment`. Then try
    `closedAtEitherEnd`: a closed account with no money could be refused
    for two reasons. Which should the customer hear? `fourPayments` follows

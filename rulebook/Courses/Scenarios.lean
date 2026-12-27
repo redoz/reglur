@@ -26,7 +26,8 @@ def enrol : Reglur.UseCase where
   intent := "Use my invitation to join the course my team paid for."
   preconditions := [``eligible]
   success := [``enrolled]
-  guarantees := [``refused, ``exclusive, ``retained]
+  guarantees := [``refused, ``exclusive, ``retained, ``silent]
+  requirements := [``reply, ``allocation]
 
 def reminders : Reglur.UseCase where
   title := "Set a reminder"
@@ -158,4 +159,16 @@ def invalidQuantity : Scenario Unit := do
   expect (← see orders).orders = []
 
 end Orders
+
+namespace Enrolment
+
+@[scenario "Claim the same seat again", illustrates [Goals.enrol, reply, allocation, silent]]
+def ownSeat : Scenario Unit := do
+  paidOrder
+  expect (← invite "Jo") = .invited 1
+  expect (← claim 1 1) = .enrolled 1
+  expect (← claim 1 1) = .alreadyEnrolled
+  expect (← announced) = []
+
+end Enrolment
 end Courses

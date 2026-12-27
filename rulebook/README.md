@@ -27,6 +27,12 @@ to see when a learner can enrol and what happens on refusal. Follow its
 scenarios to see two learners try to claim the last seat. The [written scenarios](Courses/Scenarios.lean)
 also show repeat invitations and concurrent changes to the reminder delay.
 
+Try [claiming the same seat again](https://redoz.github.io/reglur/courses.html#S11).
+The invitation is used and the seat is taken. Follow **Model decisions**
+from the claim action to see which reason the learner hears, which
+requirements determine it, and what Lean proved. The
+[authoring guide](../docs/deriving-handlers.md) walks through the code.
+
 The [exchange](Exchange.lean) selects “Add twice” and one law from that book.
 In the second response try changing
 both totals from 5 to 4. The model comparison must fail but the law must pass:

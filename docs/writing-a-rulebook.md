@@ -250,11 +250,20 @@ displayed rules permit exactly one response for every input. The proof
 doesn’t tell you which inputs the scenarios exercised. Without the link,
 exhaustiveness is unknown.
 
-To publish this result, annotate a theorem with `@[evidence "Title"]`.
+To publish this result for a [derived decision](deriving-handlers.md),
+use `@[decision "Title"]`. Open its proof to see the answer type and
+follow **Governing rules** back to each requirement. **Used by** links
+to the actions and events that refer to the decision in their model.
+The link is present even when no written scenario takes that branch.
+Only a response
+enumeration with at least two alternatives can earn the exhaustiveness
+caption. A decision about a register, reply and announcements has its
+own proof in the same section.
+
+You can also annotate a theorem with `@[evidence "Title"]`.
 Quantify over the input and response without additional assumptions. State
 that the conjunction of rules on those two arguments holds if and only if
-the response equals an answer computed from the input. The response type
-must be an enumeration with at least two alternatives. See
+the response equals an answer computed from the input. See
 [`answer_is_forced`](../rulebook/ReglurSpec/Decisions.lean). A proof that
 the expected answer satisfies the rules establishes only one direction.
 
@@ -633,17 +642,26 @@ The name `Withdraw` gives the scenario step `withdraw` (lowercase first
 letter). The fields become named inputs for scenarios and drivers. The
 optional title uses those names in reports.
 
-Write the [rules](declarative-rules.md) against that request. When you need
-to execute scenarios, supply the expected outcome separately:
+Write the [rules](declarative-rules.md) against that request and the
+balance before it. In this example `account` observes the whole model
+and there are no announcements. The two rules determine the reply and
+the new balance. Ask Lean to [derive the decision](deriving-handlers.md):
 
 ```lean
+def withdrawals := rules_for% [refuseOverdraft, payWithdrawal]
+
+@[decision "The balance and requested amount determine the reply and the remaining balance."]
+def payment : Reglur.Decision withdrawals := by derive_decision
+
+def withdrawal := account.context fun request before => Withdrawal.mk request before.balance
+
 @[handler]
-def Model.pay (model : Model) (request : Withdraw) : Outcome :=
-  if request.amount > model.balance then
-    { model, returned := .insufficientFunds, announced := [] }
-  else
-    { model := { balance := model.balance - request.amount }, returned := .paid, announced := [] }
+def Model.pay := withdrawal.silent payment
 ```
+
+After `declare_actions`, select
+`withdrawal.effects withdrawals Action.input.withdraw` in `laws` to check
+the actual reply and balance. The context builds the input for both uses.
 
 `declare_actions` finds the handler by its second argument's type. Each
 request needs exactly one handler by then. It can live in another file

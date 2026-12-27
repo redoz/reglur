@@ -316,15 +316,19 @@ private def inspectUseCases
   checkRules (rules_for% [Publication.actionDeclarations]) book intent
     "action declarations disagree with steps or response rules"
 
+private def commandDecisions := [
+  (``Commands.editionDetermined, Commands.publicationRules.requirements.map (·.name)),
+  (``Commands.scenarioDetermined, Commands.scenarioRules.requirements.map (·.name)),
+  (``Commands.lawDetermined, Commands.lawRules.requirements.map (·.name))
+]
+
 private def inspectActionMaps (data : Json) : Inspection Unit := do
   let index := Reglur.Reader.Book.index data
-  let decisions := [
-    (``Commands.editionDetermined, Commands.publicationRules.requirements.map (·.name)),
-    (``Commands.scenarioDetermined, Commands.scenarioRules.requirements.map (·.name)),
-    (``Commands.lawDetermined, Commands.lawRules.requirements.map (·.name)),
-    (``Decisions.answer_is_forced, Decisions.rules.requirements.map (·.name)),
-    (``Validation.answer_is_forced, Validation.rules.requirements.map (·.name))
-  ]
+  let decisions :=
+    commandDecisions ++ [
+      (``Decisions.answer_is_forced, Decisions.rules.requirements.map (·.name)),
+      (``Validation.answer_is_forced, Validation.rules.requirements.map (·.name))
+    ]
   for action in index.items "action" do
     let id ← action.getObjValAs? String "id"
     let occurrence := (data.getObjValD "occurrences").getObjValD id
@@ -347,6 +351,29 @@ private def inspectActionMaps (data : Json) : Inspection Unit := do
       s!"incorrect exhaustiveness evidence for {id}"
     unless (content caption).contains "Proved exhaustive by " && !links.isEmpty do
       throw s!"missing proof of exhaustiveness for {id}"
+
+open Reglur.Reader in
+private def inspectDecisions (index : Book) (checks : List Reglur.Law) : Inspection Unit := do
+  let declared := checks.filterMap (·.source)
+  let published := (entries index.data "checkSources").toList.map (fun x => (str x).toName)
+  for (name, requirements) in commandDecisions,
+      action in [``Commands.Publish, ``Commands.RunScenario, ``Commands.CheckLaw] do
+    let some proof := index.declarations[name.toString]?
+      | throw s!"missing decision {name}"
+    let targets ← proof.getObjValAs? (List String) "targets"
+    let certified := text proof "kind" == "proof" && field proof "decision" == .bool true
+    let users ← proof.getObjValAs? (List String) "usedBy"
+    let shown :=
+      (index.items "action").toList.filterMap fun step =>
+        if (proofLinks index (modelDecisions index step)).contains name then
+          some (text step "id")
+        else
+          none
+    unless users == shown do
+      throw s!"missing action links for {name}"
+    checkRules (rules_for% [Decisions.published]) ⟨requirements, true, declared, [action]⟩
+      ⟨targets.map String.toName, certified, published, users.map String.toName⟩
+      s!"incorrect decision evidence for {name}"
 
 private def inspectEvidence (index : Reglur.Reader.Book) (book : Authoring.Rulebook)
     : Inspection Unit := do
@@ -828,6 +855,7 @@ private def checkEdition (actual : Reglur.Rulebook Model Action Response Reglur.
         | _ => none
     checkRules (rules_for% [Publication.pdfLink]) file links "incorrect link to the print edition"
   inspectActionMaps data
+  inspectDecisions index actual.laws
   checkRules (rules_for% [Publication.printEdition]) (toJson data.compress).compress
     [← actual.typstReport] "the print edition lost publication data"
   let catalog ← (data.getObjValD "catalog").getArr?

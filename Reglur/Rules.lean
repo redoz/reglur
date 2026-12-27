@@ -16,6 +16,7 @@ namespace Reglur
 structure Effect (View Returned : Type) where
   returned : Returned
   after : View
+deriving Repr, DecidableEq
 
 structure Rule (Input Answer : Type) where
   name : Lean.Name
@@ -65,20 +66,26 @@ def laws (rules : Rules Input Answer) (observe : Seen → Except String (Option 
           | return none
         return some (r.permits input answer))
 
-private def onSingle
+/-- Check only single requests. A group has no separate after-view for its members. -/
+def onSingle
+    {Action : Type} [Lean.FromJson Action]
+    (rules : Rules Input Answer) (observe : Action → Seen → Except String (Option (Input × Answer)))
+    : List Law :=
+  (rules.laws fun seen => do
+    let some json := seen.action
+      | return none
+    observe (← Lean.fromJson? json) seen).map Law.forAction
+
+def onEffect
     {Model View Action Returned : Type}
     [Lean.FromJson View] [Lean.FromJson Action] [Lean.FromJson Returned]
     (rules : Rules Input (Effect View Returned)) (observer : Observer Model View)
     (select : Action → Seen → Except String (Option Input))
     : List Law :=
-  (rules.laws fun seen => do
-      let some json := seen.action
-        | return none
-      let action ← Lean.fromJson? json
-      let some input ← select action seen
-        | return none
-      return some (input, ⟨← Lean.fromJson? seen.returned, ← observer.readView seen.after⟩)).map
-    Law.forAction
+  rules.onSingle fun action seen => do
+    let some input ← select action seen
+      | return none
+    return some (input, ⟨← Lean.fromJson? seen.returned, ← observer.readView seen.after⟩)
 
 /-- Select the request's inputs without consulting any earlier observation. -/
 def onRequest
@@ -87,7 +94,7 @@ def onRequest
     (rules : Rules Input (Effect View Returned)) (observer : Observer Model View)
     (select : Action → Option Input)
     : List Law :=
-  rules.onSingle observer fun action _ => pure (select action)
+  rules.onEffect observer fun action _ => pure (select action)
 
 /-- Select an action using the preceding observation. -/
 def onAction
@@ -96,7 +103,7 @@ def onAction
     (rules : Rules Input (Effect View Returned)) (observer : Observer Model View)
     (select : Action → View → Option Input)
     : List Law :=
-  rules.onSingle observer fun action seen => do
+  rules.onEffect observer fun action seen => do
     return select action (← observer.readView seen.before)
 
 /-- Replies follow request order. The entire group shares one resulting observation. -/

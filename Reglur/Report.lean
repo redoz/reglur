@@ -377,7 +377,7 @@ def Rulebook.reportData (book : Rulebook Model Action Returned Announced) : Exce
   let model ← UseCase.resolve book.useCases entries
   let system := (book.participants.map (·.system)).getD book.name
   let useCases := Diagram.useCases system entries model
-  let catalog := entries ++ goalEntries model.goals entries examples
+  let catalog := Reading.linkDecisions entries ++ goalEntries model.goals entries examples
   let chapters :=
     book.chapters.map fun c =>
       Json.mkObj [

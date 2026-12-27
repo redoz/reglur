@@ -342,7 +342,11 @@ run_cmd do
 private def targets (kind : String) :=
   (catalog.filter fun entry => entry.getObjValD "kind" == .str kind).map (·.getObjValD "targets")
 #guard targets "scenario" == #[toJson [(``Fixtures.refuseOverdraft).toString]]
-#guard targets "proof" == #[toJson [(``Fixtures.neverIncreases).toString]]
+#guard targets "proof"
+  == #[
+    toJson [(``Fixtures.refuseOverdraft).toString, (``Fixtures.payWithdrawal).toString],
+    toJson [(``Fixtures.neverIncreases).toString]
+  ]
 #guard Fixtures.rulebook.laws.map (·.source)
   == [
     some ``Fixtures.refuseOverdraft, some ``Fixtures.payWithdrawal, some ``Fixtures.neverIncreases
@@ -366,6 +370,7 @@ private def report := { Fixtures.rulebook with name := unsafeTitle }.report
   let [body, _] := rest.splitOn "</article>"
     | return false
   return body.contains "&lt;/script&gt;" && body.contains "class=\"step-table\""
+    && body.contains "Model decisions" && body.contains "Governing rules" && body.contains "Used by"
     && body.contains "data-layer=\"Visual\"" && body.contains "<details class=\"inspection\""
     && body.contains "<details class=\"formal\" data-layer=\"Lean\"" && body.contains "data-decl="
     && body.contains "id=\"S01\"" && body.contains "href=\"#A01\"" && ! body.contains "<script"

@@ -156,28 +156,13 @@ def Model.decideChapter (model : Model) (request : Decisions.Resolve)
 }
 
 @[handler]
-def Model.publishReport (model : Model) (request : Commands.Publish)
-    : Reglur.Outcome Model Response Reglur.Silent := {
-  model
-  returned := request.answer
-  announced := []
-}
+def Model.publishReport (model : Model) := Commands.editionDetermined.readOnly model
 
 @[handler]
-def Model.runExample (model : Model) (request : Commands.RunScenario)
-    : Reglur.Outcome Model Response Reglur.Silent := {
-  model
-  returned := request.answer
-  announced := []
-}
+def Model.runExample (model : Model) := Commands.scenarioDetermined.readOnly model
 
 @[handler]
-def Model.checkExample (model : Model) (request : Commands.CheckLaw)
-    : Reglur.Outcome Model Response Reglur.Silent := {
-  model
-  returned := request.answer
-  announced := []
-}
+def Model.checkExample (model : Model) := Commands.lawDetermined.readOnly model
 
 declare_actions
 

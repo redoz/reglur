@@ -423,7 +423,7 @@ Page numbers beside domain and scenario headings link to their Lean declarations
       if "responses" in a {
         block[Expected response#(if a.responses.len() > 1 { "s" }): #series(a.responses.map(reading), conjunction: "or")]
       } else {
-        block[Reglur could not derive the response from #literal(a.handler).]
+        block[Expected response: see the definition of #literal(a.handler).]
       }
       if "reaction" in a {
         let r = a.reaction
@@ -436,7 +436,9 @@ Page numbers beside domain and scenario headings link to their Lean declarations
       }
       let occurrences = book.occurrences.at(a.id, default: (positions: (), requirements: ()))
       let links = occurrences.positions.map(((i, j)) => step-link(i, j))
+      let used = proofs.filter(p => p.at("usedBy", default: ()).contains(a.id))
       reference-line(
+        refs("Model decisions", used.map(p => p.id)),
         refs("Requirements checked", occurrences.requirements),
         refs("Response conditions proved exhaustive by", occurrences.at("exhaustive", default: ())),
         if links.len() > 0 [Scenarios~#series(links)] else [No written scenario uses this step.],
@@ -591,8 +593,14 @@ Page numbers beside domain and scenario headings link to their Lean declarations
   for (i, p) in proofs.enumerate() {
     entry(serial("P", i), p.title)
     let owner = chapters.find(c => c.id == p.chapter)
+    let decision = p.at("decision", default: false)
+    if decision {
+      block(sticky: true)[For every input, these rules permit exactly one answer, and the decision returns it.
+        The proof covers only what the answer type #literal(p.answerType) represents.]
+    }
     reference-line(if owner != none and owner.id != none { caption(owner.title) },
-      refs("Proves", p.targets), statement-link(serial("P", i)))
+      refs(if decision { "Governing rules" } else { "Proves" }, p.targets),
+      refs("Used by", p.at("usedBy", default: ())), statement-link(serial("P", i)))
     note(p)
   }
 }
