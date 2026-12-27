@@ -132,7 +132,7 @@ let tooltip = leanTip;
 const typePreviews = new Map(book.catalog.map(x=>[x.id,x.preview ?? x.sourceView?.statement]));
 const fieldPreviews = new Map([...article.querySelectorAll('[data-domain][data-preview]')]
   .map(row=>[row.dataset.domain,row.dataset.preview]));
-let tipOwner, tipScrollY, tipPanelScroll, tipClose;
+let tipOwner, tipScrollY, tipPanelScroll, tipOpen, tipClose;
 // Closing a popover restores focus to its link. That focus change must
 // not immediately open the preview again.
 let closingPanel;
@@ -173,10 +173,23 @@ function positionTip(token) {
 function showTip(event) {
   const token = event.target.closest('[data-tip],[data-tip-panel]');
   if (token || tooltip.contains(event.target)) clearTimeout(tipClose);
-  if (!token || token===tipOwner) return;
+  const hover = event.type==='pointermove';
+  if (!token || (token===tipOwner && (hover || !tipOpen))) return;
   hideTip();
   if (event.type==='focusin' && closingPanel && token.dataset.tipPanel===closingPanel.id) return;
   if (article.querySelector('.case-panel:popover-open')) return;
+  tipOwner = token;
+  tipScrollY = scrollY;
+  if (hover && token.dataset.tipPanel) {
+    tipOpen = setTimeout(()=>{
+      tipOpen = null;
+      openTip(token);
+      if (!matchMedia('(prefers-reduced-motion: reduce)').matches)
+        tooltip.animate({opacity:[0,1]},{duration:100,easing:'ease-out'});
+    },350);
+  } else openTip(token);
+}
+function openTip(token) {
   if (token.dataset.tipPanel) {
     tooltip = document.getElementById(token.dataset.tipPanel);
     tooltip.classList.add('preview');
@@ -189,10 +202,8 @@ function showTip(event) {
     tooltip.hidden = false;
     tipPanelScroll = layer.scrollTop;
   }
-  tipOwner = token;
   tooltip.scrollTop = 0;
   token.setAttribute('aria-describedby',tooltip.id);
-  tipScrollY = scrollY;
   positionTip(token);
 }
 function describeTerm(token) {
@@ -245,6 +256,8 @@ function describeTerm(token) {
 }
 function hideTip() {
   clearTimeout(tipClose);
+  clearTimeout(tipOpen);
+  tipOpen = null;
   if (!tipOwner) return;
   tipOwner.removeAttribute('aria-describedby');
   tipOwner = null;
@@ -260,7 +273,7 @@ function leaveTip(event) {
   if (!tipOwner || !(tipOwner.contains(event.target) || tooltip.contains(event.target))) return;
   const next = event.relatedTarget;
   if (next instanceof Node && (tipOwner.contains(next) || tooltip.contains(next))) return;
-  if (event.type==='pointerout' && tipOwner.closest('.node,.edge,[data-tip-panel]')) tipClose = setTimeout(hideTip,200);
+  if (!tipOpen && event.type==='pointerout' && tipOwner.closest('.node,.edge,[data-tip-panel]')) tipClose = setTimeout(hideTip,200);
   else hideTip();
 }
 leanTip.addEventListener('pointerenter',()=>clearTimeout(tipClose));

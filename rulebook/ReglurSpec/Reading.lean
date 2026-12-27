@@ -955,20 +955,25 @@ def useCaseOverview (intent : Intent) (diagrams : List (List UseCaseMark)) : Pro
     && ! permits [.pursues "Author" "read" :: marks]
 
 /--
-Hover over a goal or focus it with the keyboard to read its full entry,
-including the actor’s intent, contract, relationships and scenarios. Keep
-the entry open while the pointer moves onto its links. Selecting the goal
-or following its address opens the same entry for touch and keyboard use.
+Pause over a goal for 350 ms to preview its full entry, including the
+actor’s intent, contract, relationships and scenarios. Moving within the
+goal continues the wait. Leaving early cancels it. Fade the preview in
+over 100 ms unless the reader prefers reduced motion. Keyboard focus,
+selection and direct links open the entry immediately. Keep the entry open
+while the pointer moves onto its links.
 Keep the entries in the reading flow when scripting is unavailable.
 -/
-@[rule "Preview the selected goal in the diagram. Keep its links usable and omit the separate list of entries."]
-def goalPreview (selected : Option String) (visible : List String) : Prop :=
-  visible = selected.toList
+@[rule "Preview a goal after a brief hover or immediately on focus or selection. Keep its links usable and omit the separate list of entries."]
+def goalPreview (input : Option String × Option Nat) (visible : List String) : Prop :=
+  visible = if input.2.any (· < 350) then [] else input.1.toList
 
-#guard (rules_for% [goalPreview]).permits none []
-#guard (rules_for% [goalPreview]).permits (some "edit") ["edit"]
-#guard ! (rules_for% [goalPreview]).permits (some "edit") ["edit", "assemble"]
-#guard ! (rules_for% [goalPreview]).permits (some "edit") ["create"]
+#guard Id.run do
+  let permits := (rules_for% [goalPreview]).permits
+  return permits (none, none) [] && permits (some "edit", some 349) []
+    && permits (some "edit", some 350) ["edit"] && permits (some "edit", none) ["edit"]
+    && ! permits (some "edit", some 100) ["edit"]
+    && ! permits (some "edit", none) ["edit", "assemble"]
+    && ! permits (some "edit", none) ["create"]
 
 /--
 Link the goals in the diagram to their full entries. In HTML, hovering
